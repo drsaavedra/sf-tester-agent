@@ -252,7 +252,8 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   // Scoped to the header (D4): a page's own button named "Search" made two matches, a strict-mode error.
   const button = s.page.locator('#oneHeader').getByRole('button', { name: /^Search(: .*)?$/ });
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
-    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url() });
+    // header: how many #oneHeader the page has, so a 0 names the D4 scope as the cause.
+    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await s.page.locator('#oneHeader').count() });
     // A button not there yet, or covered, times out: the loop tries again. Any other error, two buttons say, is rethrown (DK12).
     // floored, not left: the check above ends a spent deadline, so a box that never opens is never SEARCH_FAILED.
     await button.click({ timeout: Math.min(1_000, floored(end)) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });

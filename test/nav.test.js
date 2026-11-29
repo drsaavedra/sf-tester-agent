@@ -419,6 +419,18 @@ test('search ignores a Search button outside the header, no org', async (t) => {
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
+// D4, no org: with no #oneHeader the scoped button matches nothing, so the box never opens. The evidence says the
+// header was not found, which tells a renamed header apart from a slow or covered button.
+test('search with no #oneHeader says the header was not found, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <input id="q" placeholder="Search..." hidden><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page }, 'BREAK no header', { timeout: 2_000 }),
+    (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === 0);
+});
+
 // DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
 // times out the fill; a box that hides on input leaves the press nothing to press in.
 const typingPage = (box) => `<!doctype html><html><body><header id="oneHeader"><button aria-label="Search">x</button></header>${box}<main></main></body></html>`;
