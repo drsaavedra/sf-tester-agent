@@ -253,7 +253,8 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
     if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url() });
     // A button not there yet, or covered, times out: the loop tries again. Any other error, two buttons say, is rethrown (DK12).
-    await button.click({ timeout: Math.min(1_000, left()) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    // floored, not left: the check above ends a spent deadline, so a box that never opens is never SEARCH_FAILED.
+    await button.click({ timeout: Math.min(1_000, floored(end)) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
   const isSearch = (u) => Buffer.from(u.hash.slice(1), 'base64').toString().includes('forceSearch');
