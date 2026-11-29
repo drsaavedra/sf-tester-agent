@@ -485,19 +485,19 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
     // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A read past the
     // time left, a gone match or one lost to a navigation is skipped; a poll that read none keeps the last covers, or marks it unread.
     let list = [];
-    let cut = false; // copies left unread at the deadline: the covers so far do not speak for them
-    let [clipped, missed] = [false, false]; // missed: a read lost its race, so a clipped copy does not speak for it
+    let cut = false; // copies left unread (the deadline, or a read that timed out): the covers so far do not speak for them
+    let clipped = false;
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && Date.now() >= end) { cut = true; break; } // the first copy is always read; no later one past the deadline
       const r = await readCopy(shown, i, true);
-      if (!r) { missed = true; continue; }
+      if (!r) { cut = true; continue; } // its cover is unread, as a copy past the deadline is
       if (collapsed(r)) { clipped = true; continue; } // not shown
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); return true; }
       list = list.concat(r.covered);
     }
     if (cut) { if (!covers.has(index)) unread.add(index); } // an earlier complete poll's covers stand
     else if (list.length) covers.set(index, list);
-    else if (clipped && !missed) covers.delete(index);
+    else if (clipped) covers.delete(index);
     else if (!covers.has(index)) unread.add(index);
     return false;
   };

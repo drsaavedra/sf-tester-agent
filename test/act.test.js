@@ -1260,6 +1260,24 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
   });
 });
 
+// No org: copy 0's cover read times out on every poll and copy 1 reads covered; copy 0 may be the shown one.
+test('a copy whose cover read timed out is cut, not covered by the others, no org', { timeout: 30_000 }, async (t) => {
+  const p = await localPage(t);
+  const one = '<p style="position:relative;margin:0">Size chosen: Large<span style="position:absolute;inset:0;background:#fff"></span></p>';
+  await p.setContent(`<main>${one.repeat(2)}</main>`);
+  const proto = Object.getPrototypeOf(p.locator('body'));
+  const real = proto.evaluate;
+  let timedOut = 0;
+  t.mock.method(proto, 'evaluate', function slow(fn, arg, ...rest) {
+    if (arg?.covered && / >> nth=0$/.test(this._selector)) { timedOut += 1; return Promise.reject(Object.assign(new Error('read timed out'), { name: 'TimeoutError' })); }
+    return real.call(this, fn, arg, ...rest);
+  });
+  const r = await act.waitFor(p.locator('body'), { text: 'Size chosen: Large', timeout: 500 }).then((x) => x, (x) => x);
+  assert.ok(timedOut >= 1, `${timedOut} timed-out reads`);
+  assert.equal(r?.code, undefined, `threw ${r?.code}`);
+  assert.equal(r.coverUnchecked, true);
+});
+
 // No org: a snapshot lists covered text after the cut, and a page with nothing covered is byte for byte as before.
 test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
   const browser = (await localPage(t)).context().browser();
