@@ -515,6 +515,24 @@ test('an open picklist with no option reads VALUE_NOT_FOUND, no org', { timeout:
   await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => /boom/.test(e.message) && e.code !== 'TIMEOUT');
 });
 
+// No org: the listbox is removed between its count and its read, so the 1 s read times out on nothing.
+test('a picklist listbox gone between its count and its read is TIMEOUT, not a raw TimeoutError, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  await page.setContent('<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" aria-expanded="false">--None--</button><button>Save</button></div><div id="lb" role="listbox" hidden></div>');
+  const proto = Object.getPrototypeOf(page.locator('body'));
+  const real = proto.count;
+  let removed = 0;
+  t.mock.method(proto, 'count', async function gone(...a) {
+    const n = await real.apply(this, a);
+    if (n > 0 && /listbox/.test(this._selector)) { removed += 1; await page.evaluate(() => document.getElementById('lb')?.remove()); }
+    return n;
+  });
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT');
+  assert.equal(removed, 1, 'control: the listbox was counted, then removed before its read');
+});
+
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
 test('a lookup with two records of the asked name is AMBIGUOUS, not the first, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
