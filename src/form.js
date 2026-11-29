@@ -168,7 +168,7 @@ async function formOf(s, recordId, model, open) {
 }
 
 // Navigation closes the edit dialog, so a form object can outlive it; say so instead of waiting on nothing.
-const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId} is no longer open`, { recordId: f.recordId });
+const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open`, { recordId: f.recordId });
 async function stillOpen(f) {
   if (!(await isOpen(f))) throw gone(f);
   await uncovered(f);

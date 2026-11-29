@@ -2075,6 +2075,13 @@ test('a form under a dialog over it is still open, no org', { timeout: 60_000 },
   await assert.rejects(form.save(f), { code: 'FORM_CLOSED' }); // control: its dialog is gone
 });
 
+// No org, lane-11 C10: a create form has no record id yet, so a closed one is named as the new record.
+test('FORM_CLOSED on a create names the new record, not undefined, no org', async () => {
+  const closed = (recordId) => ({ scope: { count: async () => 0 }, marked: null, s: { page: {} }, recordId });
+  await assert.rejects(form.setFields(closed(undefined), {}), (e) => e.code === 'FORM_CLOSED' && /the edit form for the new record is/.test(e.message));
+  await assert.rejects(form.setFields(closed('001000000000001AAA'), {}), (e) => /the edit form for 001000000000001AAA is/.test(e.message)); // control: an edit keeps its id
+});
+
 // No org: a navigation while the cover list is read destroys the context; the form is gone, not a raw evaluate error.
 test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
   let now = 0;
