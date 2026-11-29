@@ -464,9 +464,8 @@ test('search does not settle on a heading that only holds "No matching records",
   assert.equal(await main.getByRole('rowheader').count(), 1, 'returned before the rows drew');
 });
 
-// DC4, no org: only the line `didn't find any matches for "<term>"`, term trimmed, settles a no-match page. A section
-// text that holds "find any matches" (rows 500 ms later) does not, nor the line for a longer term ("Acme Corp" for
-// Acme); a curly apostrophe and quotes, and spaces, do.
+// DC4, no org: only `didn't find any matches for "<term>"` (trimmed, quotes curly or straight) settles a no-match page;
+// a section text holding the words (rows 500 ms later) does not, nor the line for "Acme Corp" when the term is Acme.
 test('search settles only on the find any matches line for its own term, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
