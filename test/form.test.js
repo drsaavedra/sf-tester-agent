@@ -1241,15 +1241,16 @@ test('a save reads each error once and stops on a dialog drawn again, no org', {
   const body = (html) => `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(html).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
   t.mock.method(api, 'call', async () => ({ fields: {} }));
   const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
-  for (const [html, open] of [[twice, 0], [again, 1]]) {
+  const pop = '<div role="dialog" aria-label="Record Form Error Dialog"><button title="Close" onclick="this.parentNode.remove()">Close</button><ul><li><a href="#">Subject</a></li></ul></div>';
+  for (const [html, open, fields] of [[twice, 0, ['Status']], [again, 1, ['Status']], [again + pop, 1, ['Status', 'Subject']]]) {
     await page.unrouteAll();
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: body(html) }));
     await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
     const t0 = Date.now();
     const r = await form.save(f, { timeout: 10_000 });
     assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
-    assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors], ['blocked', ['Status'], ['Something went wrong.']]);
-    assert.equal(await page.getByRole('dialog').count(), open, 'a dialog drawn again on each Close stays');
+    assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors, !!r.errorDialogLeft], ['blocked', fields, ['Something went wrong.'], !!open]);
+    assert.equal(await page.getByRole('dialog').count(), open, 'a dialog drawn again on each Close stays, the other is read and closed');
   }
 });
 

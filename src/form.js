@@ -780,14 +780,16 @@ async function save(f, { timeout = 30_000 } = {}) {
   }
 
   const [labels, pageErrors] = [[], []];
-  // Two passes, one per dialog kind: a dialog drawn again on Close is read once more, not until a click times out.
-  for (let pass = 0; pass < 2 && (await snag.isVisible()); pass++) {
-    labels.push(...(await snag.getByRole('link').allInnerTexts()));
-    pageErrors.push(...(await snag.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
-    const shown = await snag.elementHandle(); // pinned: once it closes, snag names the next one
-    await snag.getByRole('button', { name: 'Close error dialog' }).or(snag.getByRole('button', { name: 'Close', exact: true })).click();
+  // Each dialog kind is read and closed once: one drawn again on Close stays, and errorDialogLeft says so.
+  for (const kind of [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })].map((d) => d.first())) {
+    if (!(await kind.isVisible())) continue;
+    labels.push(...(await kind.getByRole('link').allInnerTexts()));
+    pageErrors.push(...(await kind.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
+    const shown = await kind.elementHandle(); // pinned: a dialog drawn again is a new element
+    await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click();
     await shown.waitForElementState('hidden');
   }
+  const left = await snag.isVisible();
   const fieldErrors = [];
   for (const label of new Set(labels.map((l) => l.trim()))) { // both dialogs can name one field
     const field = f.model.fields.find((x) => x.label === label);
@@ -804,7 +806,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     fieldErrors.push({ apiName: field ? field.apiName : undefined, label, message });
   }
   if (f.footer) await page.waitForTimeout(1_000); // an inline Save within about 1 s of its block is dropped (measured)
-  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors: [...new Set(pageErrors)] };
+  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors: [...new Set(pageErrors)], ...(left && { errorDialogLeft: true }) };
 }
 
 // The user the form runs as: the Login As target, else the token's.
