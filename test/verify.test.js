@@ -58,6 +58,16 @@ test('a trigger is one item for its source and meta file, nested or not, keyed a
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
 });
 
+test('a dead link under classes/ is no class file, and a link to a file still is, no org', (t) => {
+  const { dir } = project(t, []);
+  touch(dir, [`${D}classes/Real.cls`]);
+  fs.symlinkSync(path.join(dir, 'gone.cls'), path.join(dir, D, 'classes/Dead.cls'));
+  fs.symlinkSync(path.join(dir, D, 'classes/Real.cls'), path.join(dir, D, 'classes/Linked.cls'));
+  const proj = { root: dir, dirs: ['force-app'] };
+  assert.equal(verify.classFile(proj, 'Dead', '.cls'), null);
+  assert.equal(verify.classFile(proj, 'Linked', '.cls'), path.join(dir, D, 'classes/Linked.cls'), 'control: a link to a file is kept');
+});
+
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['classes/SfUiProbeController.cls', 'classes/SfUiProbeController.cls-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'classes/SfUiProbeController', f);
