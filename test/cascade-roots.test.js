@@ -29,12 +29,14 @@ test('onSave finds a trigger and a flow in a subfolder, no org', (t) => {
   assert.deepEqual(onSave({ root, dirs: ['force-app'], namespace: null }, 'Foo__c', resolveCI), ['flows/F', 'triggers/T']);
 });
 
-test('onSave lists a flow once when a link under flows/ points back up, no org', (t) => {
+test('onSave lists a flow once when a link under flows/ points back up, and keeps a linked file, no org', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-link-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const flows = path.join(root, 'force-app/main/default/flows');
   fs.mkdirSync(flows, { recursive: true });
   fs.writeFileSync(path.join(flows, 'F.flow-meta.xml'), '<Flow>\n    <label>F</label>\n    <start><object>Foo__c</object><triggerType>RecordAfterSave</triggerType></start>\n    <status>Active</status>\n</Flow>');
   fs.symlinkSync('..', path.join(flows, 'up'));
-  assert.deepEqual(onSave({ root, dirs: ['force-app'], namespace: null }, 'Foo__c', resolveCI), ['flows/F']);
+  fs.symlinkSync('F.flow-meta.xml', path.join(flows, 'G.flow-meta.xml')); // a link to a file is a flow of its own
+  fs.symlinkSync('gone.flow-meta.xml', path.join(flows, 'Dead.flow-meta.xml'));
+  assert.deepEqual(onSave({ root, dirs: ['force-app'], namespace: null }, 'Foo__c', resolveCI), ['flows/F', 'flows/G']);
 });

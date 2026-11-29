@@ -64,9 +64,10 @@ const rootsOf = (proj, d) => {
 };
 // Every existing folder of this name under the package directories' metadata roots.
 const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((p) => path.join(proj.root, p, name)).filter((p) => fs.existsSync(p));
-// Recursive: a trigger or flow may sit in a subfolder of triggers/ or flows/. A link is not followed (readdir's
-// recursive option follows one, so a link back up listed each file again), as verify's walk does not.
-const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []));
+// Recursive: a trigger or flow may sit in a subfolder of triggers/ or flows/. A linked folder is not walked (readdir's
+// recursive option walks one, so a link back up listed each file again); a link to a file is kept, a dead one skipped.
+const linkedFile = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? under(p) : e.isFile() || (e.isSymbolicLink() && linkedFile(p)) ? [p] : []; });
 const files = (proj, name, ext) => folders(proj, name).flatMap((d) => under(d).filter((f) => f.endsWith(ext)));
 const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));
 // The flow's own <label>: the one at the indent of a root child (status, apiVersion, processType), whatever that indent is.
