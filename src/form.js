@@ -186,8 +186,12 @@ const free = async (f) => (await f.scope.count()) > 0 && !(await f.s.page.evalua
   return r.width > 0 && r.height > 0 && !d.closest('[aria-hidden="true"]') && !d.closest(`[data-sf-tester-form="${m}"]`) && !d.querySelector(`[data-sf-tester-form="${m}"]`);
 }), f.mark).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); })); // a navigation destroys the context
 
-// The names of the dialogs shown that are not the form's own; with has, only those holding it.
-const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) : f.s.page.getByRole('dialog')).evaluateAll((els, m) => els.filter((e) => !e.closest(m) && !e.querySelector(m)).map((e) => e.getAttribute('aria-label')
+// The names of the sized dialogs shown that are not the form's own, the modal ones if any (free's cover); with has,
+// only those holding it.
+const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) : f.s.page.getByRole('dialog')).evaluateAll((els, m) => els.filter((e) => {
+  const r = e.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && !e.closest(m) && !e.querySelector(m);
+}).filter((e, _, shown) => e.getAttribute('aria-modal') === 'true' || !shown.some((d) => d.getAttribute('aria-modal') === 'true')).map((e) => e.getAttribute('aria-label')
   || (e.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ')
   || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), `[data-sf-tester-form="${f.mark}"]`);
 

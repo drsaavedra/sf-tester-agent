@@ -2156,6 +2156,19 @@ test('a modal under aria-hidden or holding the form is no cover, no org', { time
   await assert.rejects(form.setFields(f, { Subject: 'L11 beside' }), { code: 'FORM_COVERED' }); // control
 });
 
+// No org, lane-11 C11: the evidence names the modal that covers the form, not a closed 0 x 0 modal nor a docked
+// dialog beside it; a form hidden under a dialog that is no modal names that dialog (the 'Choose values to keep' test).
+test('FORM_COVERED names the dialog that covers the form and no other, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const box = '<div data-sf-tester-form="m1"><input role="combobox" aria-label="Subject"></div>';
+  const f = { scope: page.locator('[data-sf-tester-form="m1"]'), s: { page }, recordId: '00T000000000001AAA', mark: 'm1', model: { fields: [{ apiName: 'Subject', label: 'Subject', dataType: 'ComboBox', editable: true }] } };
+  await page.setContent(`${box}<div role="dialog" aria-modal="true" aria-label="Kept" style="display:flex;width:0;height:0;overflow:hidden">closed</div>
+    <div role="dialog" aria-label="Docked" style="position:fixed;right:0;bottom:0;width:200px;height:100px">utility</div>
+    <div role="dialog" aria-modal="true" aria-label="New Contact" style="position:fixed;inset:0;background:#fff"><input aria-label="Last Name"></div>`);
+  await assert.rejects(form.setFields(f, { Subject: 'C11' }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join('|') === 'New Contact');
+});
+
 // No org, the delta's row 5: a navigation between the open check and the cover check destroys the page's context;
 // the form is gone then, so the action is FORM_CLOSED, not a raw "Execution context was destroyed".
 test('a navigation under the cover check is FORM_CLOSED, no org', { timeout: 30_000 }, async (t) => {
