@@ -2190,7 +2190,7 @@ test('a blur that fails for another reason than a page gone is not swallowed, no
   const other = fake(boom);
   await assert.rejects(form.cancel(other.f), (e) => e === boom);
   assert.equal(other.clicked, false, 'no click after a blur that failed');
-  for (const m of ['page.evaluate: Execution context was destroyed, most likely because of a navigation', 'page.evaluate: Target page, context or browser has been closed']) {
+  for (const m of ['page.evaluate: Execution context was destroyed, most likely because of a navigation', 'page.evaluate: Target page, context or browser has been closed', 'page.evaluate: Frame was detached']) {
     const gone = fake(new Error(m)); // control: a page gone is left to the click
     await form.cancel(gone.f);
     assert.equal(gone.clicked, true, m);
