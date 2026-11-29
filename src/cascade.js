@@ -72,7 +72,8 @@ const files = (proj, name, ext) => folders(proj, name).flatMap((d) => under(d).f
 const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));
 // The flow's own <label>: the one at the indent of a root child (status, apiVersion, processType), whatever that indent is.
 const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|processType|status)>/m) || [])[1]; return i && (xml.match(new RegExp(`^${i}<label>([^<]*)</label>`, 'm')) || [])[1]; };
-// Every active trigger and record-triggered flow on the branch, read once: each as its object (lower case), item key and flow label.
+// Every active trigger and record-triggered flow on the branch, read once: each as its object (lower case), item key and flow label;
+// labels: every active flow of any type (a subflow too), by item key and label, for the cascade diff's shared-label groups.
 function onSaveScan(proj) {
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
@@ -80,15 +81,18 @@ function onSaveScan(proj) {
     const meta = `${f}-meta.xml`;
     if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(fs.readFileSync(meta, 'utf8')))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
   }
-  const flows = [];
+  const [flows, labels] = [[], []];
   for (const f of files(proj, 'flows', '.flow-meta.xml')) {
     const xml = fs.readFileSync(f, 'utf8');
     const start = (xml.match(/<start>[\s\S]*?<\/start>/) || [''])[0];
     const obj = (start.match(/<object>([^<]*)<\/object>/) || [])[1];
     const name = path.basename(f, '.flow-meta.xml');
-    if (obj && /<status>Active<\/status>/.test(xml) && /<triggerType>Record/.test(start)) flows.push({ obj: obj.toLowerCase(), key: `flows/${name}`, label: unxml(rootLabel(xml) ?? name) });
+    if (!/<status>Active<\/status>/.test(xml)) continue;
+    const it = { key: `flows/${name}`, label: unxml(rootLabel(xml) ?? name) };
+    labels.push(it);
+    if (obj && /<triggerType>Record/.test(start)) flows.push({ obj: obj.toLowerCase(), ...it });
   }
-  return { triggers, flows };
+  return { triggers, flows, labels };
 }
 
 // An object's active validation rules, triggers and record-triggered flows on the branch, as item keys; resolveCI finds its folder

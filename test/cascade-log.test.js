@@ -736,6 +736,23 @@ test('--cascade with --since names a mapped flow and its off-map twin as one lab
   assert.equal(got.out.find((l) => l.startsWith('cascade diff:')), 'cascade diff: the map named 1; could run, did not: none; ran, the log cannot say which (one label): flows/Thing_Save or flows/Other_Save; ran, not on the map: trigger S4Cas_ProbeTrigger, rule SfUi_Count_Not_Negative, rule SfUi_Due_Not_Before_2000', got.out.join('\n'));
 });
 
+test('--cascade with --since groups an off-map autolaunched flow that shares a mapped flow\'s label, no org', async (t) => {
+  const D = 'force-app/main/default/';
+  const apex = { id: 'save', kind: 'apex', requirement: 'r', covers: ['classes/C'], persona: { profile: 'System Administrator', permissionSets: [] }, act: 'return C.go() != null;',
+    cases: [{ name: 'ok', expect: { returns: true } }, { name: 'bad', expect: { throws: 'x' } }] };
+  const flow = (start, status = 'Active') => `<Flow>\n    <apiVersion>66.0</apiVersion>\n    <label>S4Cas Probe Flow</label>\n    <processType>AutoLaunchedFlow</processType>\n    ${start}\n    <status>${status}</status>\n</Flow>\n`;
+  const files = (sub) => ({
+    [`${D}classes/C.cls`]: 'public class C { @AuraEnabled public static Id go() { insert new Thing__c(); return null; } }',
+    [`${D}classes/C.cls-meta.xml`]: '<x/>',
+    [`${D}flows/Thing_Save.flow-meta.xml`]: flow('<start><object>Thing__c</object><triggerType>RecordAfterSave</triggerType></start>'),
+    [`${D}flows/Sub_Probe.flow-meta.xml`]: sub });
+  const diffOf = async (sub) => { const r = rig(t, { checks: [apex], files: files(sub) }); return (await r.go(['verify', '--org', 'o', '--checks', r.checks, '--cascade', '--since', 'main'])).out.find((l) => l.startsWith('cascade diff:')); };
+  const tail = '; ran, not on the map: trigger S4Cas_ProbeTrigger, rule SfUi_Count_Not_Negative, rule SfUi_Due_Not_Before_2000';
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>')), `cascade diff: the map named 1; could run, did not: none; ran, the log cannot say which (one label): flows/Thing_Save or flows/Sub_Probe${tail}`);
+  // Control: a draft subflow cannot run, so the mapped flow alone ran.
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>', 'Draft')), `cascade diff: the map named 1; could run, did not: none${tail}`);
+});
+
 test('under --only the map starts only from what a selected check covers, and says what it left out', async (t) => {
   const D = 'force-app/main/default/';
   const check = (id, cls) => ({ id, kind: 'apex', requirement: 'r', covers: [`classes/${cls}`], persona: { profile: 'System Administrator', permissionSets: [] }, act: `return ${cls}.go() != null;`,
