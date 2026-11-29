@@ -53,6 +53,11 @@ test('an item key is the path inside its package directory, less main/default an
   assert.equal(verify.itemOf(`${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, proj).type, 'objects');
 });
 
+test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
+  const proj = { dirs: ['force-app'] };
+  for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
+});
+
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['classes/SfUiProbeController.cls', 'classes/SfUiProbeController.cls-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'classes/SfUiProbeController', f);
