@@ -673,7 +673,7 @@ async function save(f, { timeout = 30_000 } = {}) {
   const { page } = f.s;
   await armToasts(page);
   // An inline edit blocks in a popover by its footer, outside the panel, whose links name the fields (measured).
-  // Both can show for one Save, so each use takes the first; the block reads and closes them in turn.
+  // Both can show for one Save, so each wait takes the first copy; the block reads every copy of a kind and closes each.
   const copies = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })];
   const kinds = copies.map((d) => d.first());
   const snag = kinds[0].or(kinds[1]).first();
@@ -795,9 +795,13 @@ async function save(f, { timeout = 30_000 } = {}) {
     labels.push(...(await all.getByRole('link').allInnerTexts()));
     pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
-      const shown = await kind.elementHandle(); // pinned: a dialog drawn again is a new element
-      await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click();
-      await shown.waitForElementState('hidden');
+      // Each step is bounded: a copy gone mid-pass, or one Close does not hide, ends the loop; errorDialogLeft says what stayed.
+      const closed = await (async () => {
+        const shown = await kind.elementHandle({ timeout: 5_000 }); // pinned: a dialog drawn again is a new element
+        await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: 5_000 });
+        await shown.waitForElementState('hidden', { timeout: 5_000 });
+      })().then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+      if (!closed) break;
     }
   }
   const left = await snag.isVisible();

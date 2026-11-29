@@ -1297,6 +1297,15 @@ test('a save reads every copy of one error dialog kind shown at once, no org', {
   const r2 = await form.save(f, { timeout: 10_000 });
   assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
   assert.deepEqual([r2.outcome, r2.fieldErrors.map((e) => e.label), !!r2.errorDialogLeft], ['blocked', ['Status', 'Subject'], false]);
+  // A copy whose Close does not hide it: the bounded pass ends, and it is handed back as left, not a 30 s raw TimeoutError.
+  await page.unrouteAll();
+  const stays = body.replace('this.parentNode.remove()', 'void 0');
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: stays }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t1 = Date.now();
+  const r3 = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t1 < 15_000, `took ${Date.now() - t1} ms`);
+  assert.deepEqual([r3.outcome, r3.fieldErrors.map((e) => e.label), !!r3.errorDialogLeft], ['blocked', ['Status', 'Subject'], true]);
 });
 
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and
