@@ -307,6 +307,21 @@ test('sf_verify_checks refuses a folder swapped mid-walk for a link into the key
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// The link goes after its target's first read: the guard reads it once, so the gone link is skipped, not a TypeError deny.
+test('sf_verify_checks reads a link target once, so a link gone after that read is skipped, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-once-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app'), { recursive: true });
+    fs.symlinkSync(path.join(REPO, 'test', 'fixture'), path.join(root, 'force-app', 'safe'));
+    const pre = path.join(root, 'pre.js');
+    fs.writeFileSync(pre, "const fs = require('fs'); const r = fs.readlinkSync; let n = 0; fs.readlinkSync = (p, o) => { if (String(p).endsWith('safe') && n++ > 0) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return r(p, o); };");
+    const run = (args) => spawnSync('node', [...args, GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    const r = run(['-r', pre]);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a route step that uploads is judged like the upload itself', () => {
   const route = (paths, tool = 'sf_upload_file') => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool, args: { paths } }] });
   const t = 'mcp__sf-tester__sf_run_route';
