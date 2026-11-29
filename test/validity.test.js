@@ -561,8 +561,9 @@ test('a Tooling metadata read is retried once on a 5xx, no org', async (t) => {
     return () => asked;
   };
   slow(t);
+  const later = Date.now() + 60_000; // a retry needs a deadline
   let asked = answers([httpError(503)]);
-  const read = discover.metadataOf({}, 'FlexiPage', 'P');
+  const read = discover.metadataOf({}, 'FlexiPage', 'P', '', later);
   await flush();
   assert.equal(asked(), 1, 'the retry waits');
   t.mock.timers.tick(999);
@@ -572,10 +573,13 @@ test('a Tooling metadata read is retried once on a 5xx, no org', async (t) => {
   assert.deepEqual(await read, { regions: 1 }, 'one failure, then the metadata');
   assert.equal(asked(), 2, 'exactly one extra read');
   asked = answers([httpError(503), httpError(503)]);
-  await assert.rejects(ticking(t, discover.metadataOf({}, 'FlexiPage', 'P')), /503/);
+  await assert.rejects(ticking(t, discover.metadataOf({}, 'FlexiPage', 'P', '', later)), /503/);
   assert.equal(asked(), 2, 'two failures: no third read');
+  asked = answers([httpError(503)]);
+  await assert.rejects(discover.metadataOf({}, 'FlexiPage', 'P'), /503/);
+  assert.equal(asked(), 1, 'no deadline (a discover read): no retry, so a hung read is not waited on twice');
   asked = answers([httpError(400)]);
-  await assert.rejects(discover.metadataOf({}, 'FlexiPage', 'P'), /400/);
+  await assert.rejects(discover.metadataOf({}, 'FlexiPage', 'P', '', later), /400/);
   assert.equal(asked(), 1, 'a 4xx is not retried');
   asked = answers([httpError(503)]);
   await assert.rejects(ticking(t, discover.metadataOf({}, 'FlexiPage', 'P', '', Date.now() - 1)), /503/);

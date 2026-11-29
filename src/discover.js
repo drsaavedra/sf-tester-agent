@@ -8,10 +8,12 @@ const A = require('./anchors');
 const { isId } = require('./nav');
 
 // One component's metadata over Tooling, or undefined; more narrows the query when two share a name.
-// A blip is tried once more unless the deadline passed; required late: validity needs this file.
-async function metadataOf(s, type, name, more = '', deadline = Infinity) {
+// With a deadline, a blip is tried once more unless it passed; with none (a discover read) it is not, so a hung read
+// is not waited on twice (undici's 300 s each). Required late: validity needs this file.
+async function metadataOf(s, type, name, more = '', deadline) {
   const q = `SELECT Metadata FROM ${type} WHERE DeveloperName = '${name.replace(/'/g, '')}'${more} LIMIT 1`;
-  return (await require('./validity').retryOnce(() => api.call(s, `/tooling/query?q=${encodeURIComponent(q)}`, { as: 'admin' }), deadline)).records[0]?.Metadata;
+  const read = () => api.call(s, `/tooling/query?q=${encodeURIComponent(q)}`, { as: 'admin' });
+  return (await (deadline == null ? read() : require('./validity').retryOnce(read, deadline))).records[0]?.Metadata;
 }
 
 async function objectOf(s, recordId) {
