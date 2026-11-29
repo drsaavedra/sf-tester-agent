@@ -669,7 +669,6 @@ async function readBackRecord(f, names, signal) {
 // Saved = the form closes and what it set is proved (a read-back, or a left edit's stamp). Blocked = an error this Save
 // drew: the "We hit a snag." dialog, an inline popover or an Aura error (one an earlier block left is not).
 async function save(f, { timeout = 30_000 } = {}) {
-  const until = Date.now() + timeout; // the error dialogs are closed within what is left of it
   await stillOpen(f);
   const { page } = f.s;
   await armToasts(page);
@@ -789,6 +788,7 @@ async function save(f, { timeout = 30_000 } = {}) {
   // Each dialog kind is read and closed once, every copy shown at that moment, whichever kind shows next (one can show
   // only once the other closes); one drawn again on Close, or not hidden 5 s after it, stays, and errorDialogLeft says so.
   const done = new Set();
+  const until = Date.now() + timeout; // from the block seen, so slow reads before it or a late block do not spend it
   const next = async () => { for (const [i, k] of kinds.entries()) if (!done.has(i) && (await k.isVisible())) return i; return null; };
   for (let i; (i = await next()) !== null;) {
     done.add(i);
@@ -797,7 +797,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
       // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
-      // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of what is left of timeout.
+      // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of timeout, counted from the block.
       const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
       const step = () => Math.max(1, Math.min(5_000, until - Date.now()));
       const shown = await kind.elementHandle({ timeout: step() }).catch(miss); // pinned: a dialog drawn again is a new element

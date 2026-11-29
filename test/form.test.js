@@ -1343,6 +1343,22 @@ test('a save reads every copy of one error dialog kind shown at once, no org', {
   assert.deepEqual([r5.outcome, r5.fieldErrors.map((e) => e.label), vanished], ['blocked', ['Status', 'Subject'], 1]);
 });
 
+// No org: a snag that shows late in the save's bound, after slow reads before the Save, still gets its Close pressed.
+test('a save closes an error dialog that shows late in its bound, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const snag = '<div role="dialog" aria-label="We hit a snag."><button title="Close error dialog" onclick="this.parentNode.remove()">Close error dialog</button><ul><li><a href="#">Status</a></li></ul></div>';
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(snag).replace(/"/g, '&quot;')}), 1000)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => { await new Promise((r) => setTimeout(r, 1_500)); return { fields: {} }; }); // the read before the Save
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const r = await form.save(f, { timeout: 2_000 });
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), !!r.errorDialogLeft], ['blocked', ['Status'], false]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'the late dialog is closed');
+});
+
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and
 // closes the dialog late; it is saved, not blocked. A Save clicked within 1 s of a block is dropped (measured), so a
 // block is handed back after that settle and an at-once corrected save still lands.
