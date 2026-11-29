@@ -6,6 +6,7 @@ const { requireEnglish, nameWins, fold, distinct } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
+const { floored } = require('./wait');
 
 // A tool argument that goes into a page URL is one path segment: a slash or a ? would open another page.
 const segment = (...values) => { for (const v of values) if (v !== undefined && !/^\w+$/.test(v)) throw new SfUiError('BAD_ARGS', `not an id or an API name: ${v}`, { value: v }); };
@@ -244,10 +245,8 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const end = Date.now() + timeout;
   let notMarked; // set below, once the page is read; failed() puts it on every SEARCH_FAILED
   const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
-  // A floor, as lwc.locate has: 1 ms is under one protocol round trip
-  // (no-org test "search gives a wait that starts near its deadline the 100 ms floor" in test/nav.test.js).
-  // A spent deadline ends the call, so the floor is granted at most once (DK8).
-  const left = () => { const ms = end - Date.now(); if (ms < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return Math.max(100, ms); };
+  // The 100 ms floor of wait.floored; a spent deadline ends the call, so the floor is granted at most once (DK8).
+  const left = () => { if (end - Date.now() < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return floored(end); };
   await requireEnglish(s);
   const box = s.page.locator('input[placeholder="Search..."]').locator('visible=true');
   const button = s.page.getByRole('button', { name: /^Search(: .*)?$/ });
