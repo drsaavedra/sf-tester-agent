@@ -5,13 +5,14 @@
 // dialog the page did not hide, then the newest visible one.
 
 const { requireEnglish } = require('./session');
+const { floored } = require('./wait');
 
 // A true modal (aria-modal) while one shows: an open utility panel or docked composer is a dialog too, and may sit
 // after it in the page.
 // One deadline for both waits; 0 is one short look (Playwright reads a 0 timeout as none, so it would wait for ever).
 async function find(s, { timeout = 30_000, body = false } = {}) {
   const until = Date.now() + timeout;
-  const left = () => Math.max(100, until - Date.now());
+  const left = () => floored(until);
   // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). includeHidden: a stacked panel on an Aura
   // template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
   const role = (includeHidden = true) => s.page.getByRole('dialog', { includeHidden }).or(s.page.getByRole('alertdialog', { includeHidden }));

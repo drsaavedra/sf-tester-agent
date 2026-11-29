@@ -43,7 +43,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L34 did not come from the break run: they came from the corrections.
+A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections.
 
 ### Forms and fields
 
@@ -85,6 +85,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 - **L23** `sf_click`, `sf_launch_action`: a link, a button or an action that opens a new browser tab or window. `sf_click` answers ok, and `sf_launch_action` answers `navigated: true` with the URL of the page that did not move. No tool reads or closes the new tab.
 - **L24** `sf_open_record`: a record of an object that the user cannot read. The tool waits 60 s and answers `NO_HIGHLIGHTS`, not `RECORD_UNAVAILABLE`. `sf_page_snapshot` after the error shows the text of the page.
 - **L31** This preview corrects L31: `sf_search` returns the results page of a search that Salesforce reads as a question and that finds no row, for example "accounts created today". That page shows only the heading "No matching records". One test uses no org, and one test uses an org.
+- **L35** `sf_search`: a term that has more than 100 characters. The search box of the header keeps only the first 100 characters. Thus Salesforce searches for those 100 characters, and the tool gives the results for them.
+- **L36** `sf_search` finds the Search button only in the header element `#oneHeader`, and the search box only in the search dialog `.forceSearchAssistantDialog`. Thus a button or a box of the page with the same name does not get the click or the text. These two names are measured in the standard app and in 2 console apps. If Salesforce draws the header or the dialog with a different name, the tool answers `ACTION_NOT_AVAILABLE` after about 20 s. If the header is not found, `evidence.header` is 0.
 
 ### Aura and base components
 

@@ -51,7 +51,8 @@ and ask the repo owner. Do not add a class.
 4. Add the tool to the `tools:` line of `agents/sf-tester.md` if a tester needs it. If not, add it to `NOT_A_STEP`.
 5. Add a test that fails if you remove each limit. Remove the limit and make sure that the test fails.
 6. Run `npm test`.
-7. Do the full route replay in README.md, section "Tests".
+7. Do not run the full route replay for the pull request. CI replays the routes that the pull request changes. The
+   full route replay runs one time, at the end of the goal (see `CLAUDE.md`).
 8. Write the class of the tool in the pull request body.
 
 ## Allowed exceptions

@@ -140,8 +140,8 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
 test('search twice in a row returns the second results page, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       const shows = (term) => '<p>We searched for "' + term + '".</p><table><tr><th role=rowheader>hit ' + term + '</th></tr></table>';
       q.onkeydown = (e) => {
@@ -166,8 +166,8 @@ test('search twice in a row returns the second results page, no org', async (t) 
 test('search the same term again waits for the results page to redraw, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       let draws = 0;
       const draw = (term) => { document.querySelector('main').innerHTML = '<p>We searched for "' + term + '".</p><table><tr><th role=rowheader>hit ' + term + ' ' + (++draws) + '</th></tr></table>'; };
@@ -193,8 +193,8 @@ test('search the same term again waits for the results page to redraw, no org', 
 test('search again from a natural-language results page returns the new results, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       let draws = 0;
       const draw = (term) => { document.querySelector('main').innerHTML = '<p>Not what you are looking for? Try exact word matches for "' + term + '".</p><table><tr><th role=rowheader>hit ' + term + ' ' + (++draws) + '</th></tr></table>'; };
@@ -222,8 +222,8 @@ test('search again from a natural-language results page returns the new results,
 test('search a natural-language term with no rows returns its empty results page, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       const empty = '<h2>No matching records</h2><h2>Try searching instead:</h2><ul><li><button>accounts</button></li></ul>';
       const rows = (term) => '<table><tr><th role=rowheader>hit ' + term + '</th></tr></table>';
@@ -247,8 +247,8 @@ test('search a natural-language term with no rows returns its empty results page
 // Step 74 (D1, R10 a), no org: a results page that redraws in place, with a stub switch `stuck` that stops the redraw.
 // In main, beside the results, an Aura error node `src/form.js` marked earlier keeps `data-sf-tester-old` for good.
 const redrawPage = `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main><div data-sf-tester-old>Aura error</div><section></section></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><div data-sf-tester-old>Aura error</div><section></section></main>
     <script>
       window.stuck = false;
       const rows = (term) => '<table><tr><th role=rowheader>hit ' + term + '</th></tr></table>';
@@ -287,8 +287,8 @@ test('a search that fails from a results page leaves no search mark on it, no or
 test('search keeps one deadline across its waits, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -305,13 +305,68 @@ test('search keeps one deadline across its waits, no org', async (t) => {
   assert.ok(Date.now() - start < 2_700, `took ${Date.now() - start} ms on a 2000 ms timeout`);
 });
 
+// DK9, no org: search's clock stands still, so its waits get the whole timeout until Enter. Then 1 ms is left and the
+// results page opens 50 ms later: the floor lets the wait for it see it; without the floor it ends SEARCH_FAILED.
+test('search gives a wait that starts near its deadline the 100 ms floor, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..."></div><main></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const term = q.value;
+        window.nearDeadline();
+        setTimeout(() => {
+          location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term }));
+          document.querySelector('main').innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>';
+        }, 50);
+      };
+    </script></body></html>` }));
+  // waitForURL waits on navigation events, not on polls 20 and 50 ms apart, so it sees the page within the floor.
+  await page.exposeFunction('nearDeadline', () => t.mock.timers.setTime(29_999));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  t.mock.timers.enable({ apis: ['Date'], now: 0 }); // Playwright times its own waits on performance.now
+  page.once('framenavigated', () => t.mock.timers.setTime(0)); // only the wait for the results page runs on the floor
+  const main = await nav.search({ page }, 'BREAK floor', { timeout: 30_000 });
+  assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
+});
+
+// DK8, no org: search's clock stands still until Enter, then jumps past the deadline. The results page opens and draws
+// 80 ms later, inside a floor grant: the call must end at its next wait, not wait on through them on the floor.
+test('search ends at its next wait once its deadline is spent, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..."></div><main></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const term = q.value;
+        window.spendDeadline();
+        setTimeout(() => {
+          location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term }));
+          setTimeout(() => { document.querySelector('main').innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>'; }, 80);
+        }, 80);
+      };
+    </script></body></html>` }));
+  // The binding's call reaches Node before the navigation 80 ms later, so the wait for the results page or the one
+  // after it sees the spent deadline.
+  await page.exposeFunction('spendDeadline', () => t.mock.timers.setTime(1_001));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  t.mock.timers.enable({ apis: ['Date'], now: 0 }); // Playwright times its own waits on performance.now
+  const start = performance.now();
+  await assert.rejects(nav.search({ page }, 'BREAK spent', { timeout: 1_000 }),
+    (e) => e.code === 'SEARCH_FAILED' && /ran past its 1000 ms deadline/.test(e.message));
+  const took = Math.round(performance.now() - start);
+  assert.ok(took < 5_000, `took ${took} ms`);
+});
+
 // No org: a results page whose old row refuses the mark. The call then waits as from an unmarked page, and its
 // SEARCH_FAILED names the failed mark.
 test('a search whose mark fails names that on its SEARCH_FAILED, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
     <script>
       document.querySelector('th').setAttribute = () => { throw new Error('mark refused'); };
     </script></body></html>` }));
@@ -325,21 +380,127 @@ test('a search whose mark fails names that on its SEARCH_FAILED, no org', async 
 test('search gives up on a covered Search button by its deadline, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search">x</button></header><input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <div style="position:fixed;inset:0;z-index:9"></div></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   const started = Date.now();
-  await assert.rejects(nav.search({ page }, 'BREAK covered', { timeout: 3_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE');
+  await assert.rejects(nav.search({ page }, 'BREAK covered', { timeout: 3_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === 1);
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
+
+// DK12, no org: only a click that times out is tried again. Two matching Search buttons are a strict-mode error,
+// rethrown at once, not swallowed until the box loop gives up with "the header search box did not open".
+test('search rethrows a click on two Search buttons at once, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 3_000 }),
+    (e) => !e.code && /strict mode violation/.test(e.message));
+});
+
+// D4, no org: a page's own button named exactly "Search" sits outside #oneHeader. The header button alone is pressed,
+// so the search opens the box and returns its results, not a strict-mode error.
+test('search ignores a Search button outside the header, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><button>Search</button></main>
+    <script>
+      q.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p><table><tr><th role=rowheader>hit</th></tr></table>';
+        location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term: q.value }));
+      });
+    </script></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const main = await nav.search({ page }, 'BREAK body button', { timeout: 5_000 });
+  assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
+});
+
+// D4, no org: with no #oneHeader the scoped button matches nothing, so the box never opens. The evidence says the
+// header was not found, which tells a renamed header apart from a slow or covered button.
+test('search with no #oneHeader says the header was not found, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page }, 'BREAK no header', { timeout: 2_000 }),
+    (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === 0);
+});
+
+// No org: a page's own visible "Search..." input sits outside the search dialog. The header button is still pressed
+// and the dialog's box typed in, so the page input stays empty and the results page opens.
+test('search ignores a Search... input outside the search dialog, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div>
+    <main><input id="own" placeholder="Search..."></main>
+    <script>
+      q.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p><table><tr><th role=rowheader>hit</th></tr></table>';
+        location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term: q.value }));
+      });
+    </script></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const main = await nav.search({ page }, 'BREAK page input', { timeout: 5_000 });
+  assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
+});
+
+// DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
+// times out the fill; a box that hides on input leaves the press nothing to press in.
+const typingPage = (box) => `<!doctype html><html><body><header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog">${box}</div><main></main></body></html>`;
+for (const [name, box] of [
+  ['search ends SEARCH_FAILED when the box takes no typing, no org', '<input placeholder="Search..." readonly>'],
+  ['search ends SEARCH_FAILED when Enter cannot be pressed in the box, no org', '<input placeholder="Search..." oninput="this.hidden = true">'],
+]) {
+  test(name, async (t) => {
+    const page = await localPage(t);
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: typingPage(box) }));
+    await page.goto('https://x.lightning.force.com/lightning/page/home');
+    await assert.rejects(nav.search({ page }, 'BREAK no typing', { timeout: 1_000 }),
+      (e) => e.code === 'SEARCH_FAILED' && /did not take "BREAK no typing"/.test(e.message));
+  });
+}
+
+test('search rethrows a typing error that is not a timeout, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: typingPage('<input type="checkbox" placeholder="Search...">') }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page }, 'BREAK checkbox', { timeout: 5_000 }), (e) => !e.code && e.name !== 'TimeoutError');
+});
+
+// No org: a page that closes during one of the waits after Enter is a closed page, not a failed search, as for a fill.
+const resultsHash = `#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`;
+for (const [wait, start, onEnter] of [
+  ['the results page', 'lightning/page/home', ''],
+  ['a result row', 'lightning/page/home', `location.hash = '${resultsHash}x';`],
+  ['the redraw', `one/one.app${resultsHash}`, ''],
+]) {
+  test(`search rethrows a page closed during its wait for ${wait}, no org`, async (t) => {
+    const page = await localPage(t);
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+      <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+      <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
+      <script>q.onkeydown = (e) => { if (e.key === 'Enter') { ${onEnter} window.closeMe(); } };</script></body></html>` }));
+    await page.exposeFunction('closeMe', () => { setTimeout(() => page.close(), 300); });
+    await page.goto(`https://x.lightning.force.com/${start}`);
+    if (start.includes('home')) await page.evaluate(() => document.querySelector('main').replaceChildren());
+    await assert.rejects(nav.search({ page }, 'BREAK closed', { timeout: 5_000 }), (e) => !e.code && /closed/i.test(e.message));
+  });
+}
 
 // No org: only the exact heading "No matching records" settles an empty page. A longer heading that holds the words
 // (one section of a page whose rows come 500 ms later) does not, so the rows are waited for.
 test('search does not settle on a heading that only holds "No matching records", no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -354,12 +515,86 @@ test('search does not settle on a heading that only holds "No matching records",
   assert.equal(await main.getByRole('rowheader').count(), 1, 'returned before the rows drew');
 });
 
+// DC4, no org: only `didn't find any matches for "<term>"` (trimmed, quotes curly or straight) settles a no-match page;
+// a section text holding the words (rows 500 ms later) does not, nor the line for "Acme Corp" when the term is Acme.
+test('search settles only on the find any matches line for its own term, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const main = document.querySelector('main');
+        location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' }));
+        if (q.value.includes('none')) { main.innerHTML = '<p>We didn\\u2019t find any matches for \\u201c' + q.value.trim() + '\\u201d.</p>'; return; }
+        main.innerHTML = q.value.trim() === 'Acme' ? '<p>We didn\\u2019t find any matches for \\u201cAcme Corp\\u201d.</p>'
+          : '<p>We didn\\'t find any matches in Contacts</p>';
+        setTimeout(() => { main.innerHTML += '<table><tr><th role=rowheader>hit</th></tr></table>'; }, 500);
+      };
+    </script></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const main = await nav.search({ page }, 'BREAK sections', { timeout: 5_000 });
+  assert.equal(await main.getByRole('rowheader').count(), 1, 'returned before the rows drew');
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const none = await nav.search({ page }, '  BREAK (none)  ', { timeout: 5_000 });
+  assert.equal(await none.getByRole('rowheader').count(), 0, 'control: the no-match line for the term settles');
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const near = await nav.search({ page }, 'Acme', { timeout: 5_000 });
+  assert.equal(await near.getByRole('rowheader').count(), 1, 'settled on the line for "Acme Corp"');
+});
+
+// No org: a box with a maxlength keeps the start of a long term, and the page echoes what the box holds
+// (an org's box keeps 100 characters, probe 2026-11-29), from home and from an unmarked results page.
+for (const [name, start] of [
+  ['search settles on the no-match line for the part of a long term the box holds, no org', 'lightning/page/home'],
+  ['search waits for "We searched for" the part of a long term the box holds, no org',
+    `one/one.app#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`],
+]) {
+  test(name, async (t) => {
+    const page = await localPage(t);
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+      <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+      <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." maxlength="12" hidden></div><main></main>
+      <script>
+        q.onkeydown = (e) => {
+          if (e.key !== 'Enter') return;
+          location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term: q.value }));
+          document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p>'
+            + '<p>We didn\\'t find any matches for "' + q.value.trim() + '".</p>';
+        };
+      </script></body></html>` }));
+    await page.goto(`https://x.lightning.force.com/${start}`);
+    const main = await nav.search({ page }, 'BREAK long, longer than the box', { timeout: 3_000 });
+    assert.equal(await main.getByText('find any matches for "BREAK long,"').count(), 1);
+  });
+}
+
+// DC4, no org: the find any matches line of an earlier term still marks the old page, so a natural-language redraw,
+// which prints no "We searched for", is waited for by the mark leaving.
+test('a search from a find any matches page for another term marks it, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><p>We didn't find any matches for "old".</p></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const main = document.querySelector('main');
+        setTimeout(() => { main.innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>'; }, 100);
+      };
+    </script></body></html>` }));
+  await page.goto(`https://x.lightning.force.com/one/one.app#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`);
+  const main = await nav.search({ page }, 'my accounts', { timeout: 3_000 });
+  assert.equal(await main.getByRole('rowheader').count(), 1);
+});
+
 // Step 75 (D10, R10 b), no org: a results page with nothing on it before Enter cannot be marked; the SEARCH_FAILED says why.
 test('a search from an unmarked results page names why on its SEARCH_FAILED, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key === 'Enter') document.querySelector('main').innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>';
