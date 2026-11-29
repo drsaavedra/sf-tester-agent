@@ -367,6 +367,8 @@ function flowCheck(c, proj, items) {
   const p = flowPlan(xml);
   if (p.error) return { status: 'error', error: p.error };
   if (p.hand) return { status: 'handoff', error: p.hand };
+  // badChecks refuses this only when it was given the project; here the flow is always read.
+  if (p.shape === 'record' && c.cases.some((k) => k.record != null)) return { status: 'error', error: `flows/${c.flow} saves its own record: give input and expect.returns, not record` };
   if (items.has(`flows/${c.flow}`) && p.status !== 'Active') return { status: 'error', error: `flows/${c.flow} is ${p.status ?? 'unmarked'} on the branch, so this check is stale: a validate tests an Active flow only, and the persona would run the org's version. Update or remove the check if the branch turns the flow off on purpose` };
   const reads = 'String.valueOf(input.get(\'__reads\'))';
   // A managed flow is found by the namespace overload, createInterview(namespace, name, inputs): the project's namespace, as a flow's API name holds no __.

@@ -155,6 +155,18 @@ test('flowCheck with a record: made in system mode before the flow, its id is re
   assert.match(planned.out.join('\n'), /^BAD_CHECK r: flows\/F_Rec saves its own record/m);
 });
 
+test('flowCheck refuses a record case on a record-triggered flow without a project, no org', (t) => {
+  const p = project(t, [], { F_Auto: FLOW(''), F_Rec: FLOW('', { start: RECORD_START('Create') }) });
+  const proj = verify.loadProject(p.file);
+  const cases = [{ name: 'a', record: { Name: 'a' }, expect: { record: { F__c: 1 } } }, { name: 'b', expect: { throws: 't' } }];
+  // badChecks without the project passes it, so flowCheck is the refusal that holds.
+  assert.deepEqual(verify.badChecks({ checks: [rec('r', { object: 'X__c', cases })] }), []);
+  const got = verify.flowCheck(rec('r', { object: 'X__c', cases }), proj, new Map());
+  assert.deepEqual(got, { status: 'error', error: 'flows/F_Rec saves its own record: give input and expect.returns, not record' });
+  assert.equal(verify.flowCheck(auto('a', { object: 'X__c', cases }), proj, new Map()).apex.kind, 'apex', 'control: an autolaunched flow takes a record');
+  assert.equal(verify.flowCheck(rec('r'), proj, new Map()).apex.kind, 'apex', 'control: a record-triggered flow with no record case');
+});
+
 test('a trigger object that is not a plain API name is an ERROR and never reaches the generated Apex', (t) => {
   const odd = "Acc'); delete [SELECT Id FROM Account]; //";
   const p = project(t, [], { F_Rec: FLOW('', { start: RECORD_START('Create').replace('SfUiDyn__c', odd) }) });
