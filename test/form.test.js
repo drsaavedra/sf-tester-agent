@@ -2075,6 +2075,25 @@ test('a form under a dialog over it is still open, no org', { timeout: 60_000 },
   await assert.rejects(form.save(f), { code: 'FORM_CLOSED' }); // control: its dialog is gone
 });
 
+// No org: a navigation while the cover list is read destroys the context; the form is gone, not a raw evaluate error.
+test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => (now += 1_000)); // the 5 s cover wait ends at once
+  const fake = (open) => {
+    const destroyed = new Error('locator.evaluateAll: Execution context was destroyed, most likely because of a navigation');
+    const page = {
+      evaluate: async () => true, // a modal covers the form
+      waitForTimeout: async () => {},
+      getByRole: () => ({ evaluateAll: async () => { open.now = open.after; throw destroyed; }, count: async () => 0 }),
+    };
+    return { f: { scope: { count: async () => (open.now ? 1 : 0) }, s: { page }, recordId: '001000000000001AAA', mark: 'm' }, destroyed };
+  };
+  const gone = fake({ now: true, after: false });
+  await assert.rejects(form.setFields(gone.f, {}), { code: 'FORM_CLOSED' });
+  const open = fake({ now: true, after: true }); // control: the form still open keeps the real error
+  await assert.rejects(form.setFields(open.f, {}), (e) => e === open.destroyed);
+});
+
 // No org, the org's M4: a visible modal that is not the form covers it before the form is aria-hidden (measured on
 // sfui-s4-map); a hidden modal does not, nor the closed one pages keep at 0 x 0 (Account, Contact, Event, Task).
 test('a form under a modal dialog not yet aria-hidden is covered, no org', { timeout: 60_000 }, async (t) => {
