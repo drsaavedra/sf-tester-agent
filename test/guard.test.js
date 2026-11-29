@@ -224,6 +224,25 @@ test('sf_verify_checks may not work in a project root that holds the key', () =>
   allowed(t, { org: 'o', checksFile: path.join(tmp, 'app', 'checks.json') }); // control: no project root above the key now
 });
 
+test('sf_verify_checks may not work in a project root that links into the key, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  // verify lists a link as a file and reads it, so a link anywhere under the root reaches what it points at.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-proj-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'classes'), { recursive: true });
+    const checksFile = path.join(root, 'checks.json');
+    fs.symlinkSync(path.join(REPO, 'test', 'fixture'), path.join(root, 'force-app', 'safe'));
+    allowed(t, { org: 'o', checksFile }); // control: a link to a safe folder
+    fs.symlinkSync(path.join(bench, 'run1', 'briefs', 'a.txt'), path.join(root, 'force-app', 'classes', 'A.cls'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a link to a file in the key');
+    assert.ok(denied(t, { org: 'o', checks: [{}], project: root }), 'the same root given as a project');
+    fs.rmSync(path.join(root, 'force-app', 'classes', 'A.cls'));
+    fs.symlinkSync(bench, path.join(root, 'force-app', 'classes', 'deep'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a link to the key folder');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a route step that uploads is judged like the upload itself', () => {
   const route = (paths, tool = 'sf_upload_file') => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool, args: { paths } }] });
   const t = 'mcp__sf-tester__sf_run_route';

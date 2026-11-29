@@ -84,7 +84,13 @@ function judgeChecks({ checksFile, project }) {
     while (!fs.existsSync(path.join(root, 'sfdx-project.json')) && path.dirname(root) !== root) root = path.dirname(root);
     // With no sfdx-project.json at or above it, verify stops before reading anything.
     const r = real(root);
-    if (fs.existsSync(path.join(root, 'sfdx-project.json')) && keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
+    if (!fs.existsSync(path.join(root, 'sfdx-project.json'))) continue;
+    if (keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
+    // verify reads a link under the root as a file, so a link into the key is refused like the key itself.
+    // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
+    const links = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isSymbolicLink() ? [path.join(d, e.name)]
+      : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? links(path.join(d, e.name)) : []));
+    for (const l of links(root)) if (inKey(real(l))) deny(`checks in ${root}, which links into the bench key at ${l}`);
   }
 }
 // A route's verify step is judged like the call: absolute paths only, as the guard cannot see the server's folder.
