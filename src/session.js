@@ -111,7 +111,8 @@ const START_MS = 150_000;
 // A read that takes no timeout of its own ends at the deadline, as a TimeoutError naming what was not read.
 const byDeadline = (p, deadline, what) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error(`${what} was not read by the deadline`), { name: 'TimeoutError', read: true })), wait.left(deadline)); })]).finally(() => clearTimeout(t)); };
 
-// A late read (byDeadline) comes after Lightning loaded, so it is not called a page that never got there.
+// A late read (byDeadline, or an error marked read, as sf_start's policy read) comes after Lightning loaded, so it is
+// not called a page that never got there.
 const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_start ran out of time after Lightning loaded' : 'the browser did not reach Lightning in time'}: ${e.message.split('\n')[0]}`, { deadlineMs: ms });
 
 async function start({ instanceUrl, accessToken }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
