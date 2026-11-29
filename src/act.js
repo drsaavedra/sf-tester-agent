@@ -266,12 +266,12 @@ async function click(scope, { name, role = 'button', text, row, column, nth, dow
   }).catch(() => null);
   if (after && !after.clicked && (after.box.x !== before.x || after.box.y !== before.y)) {
     const dy = Math.round(after.box.y - before.y);
-    throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name, text, before, after: after.box });
+    throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name: name instanceof RegExp ? String(name) : name, text, before, after: after.box });
   }
   // It did not move, but the release missed it: the press disabled it, or opened a layer over it.
   if (after && !after.clicked && !after.released) {
     const why = after.disabled ? 'it was disabled by then (a handler the press ran, such as a blur, disabled it)' : after.over ? `a layer the press opened over it (${after.over.tag})` : 'nothing over it now names the cause';
-    throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
+    throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
   const opened = after && (await openedBy(el, target.page()));
@@ -322,7 +322,7 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
     // :focus-within reads the real tree, so it holds under synthetic shadow too. A label standing in for a hidden input
     // passes focus to its control, so the control is what must hold it.
     const landed = await target.evaluate((el) => ((el.localName === 'label' && el.control) || el).matches(':focus-within') || (document.activeElement || document.body).localName);
-    if (landed !== true) throw new SfUiError('NOT_FOCUSABLE', `the element took no focus (focus is on ${landed}); aim at the button or link that holds it`, { role, name, text, focusedTag: landed });
+    if (landed !== true) throw new SfUiError('NOT_FOCUSABLE', `the element took no focus (focus is on ${landed}); aim at the button or link that holds it`, { role, name: name instanceof RegExp ? String(name) : name, text, focusedTag: landed });
     await target.page().keyboard.press('Shift'); // keyboard modality, so a :focus-visible ring draws after a click
   }
   return { [AT]: { hovered: new Date().toISOString() } };

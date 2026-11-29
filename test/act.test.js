@@ -1107,6 +1107,20 @@ test('a click whose target moved before the release is TARGET_MOVED; one that la
   await assert.rejects(act.click(page, { name: 'Go', timeout: 2_000 }), (e) => e.code === 'CLICK_MISSED' && e.evidence.disabled === true && /disabled/.test(e.message) && !/layer/.test(e.message));
 });
 
+// No org: the server sends evidence through JSON.stringify, where a RegExp name becomes {}, as NOT_FOUND already avoids.
+test('every act error keeps a RegExp name as text in its evidence, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const named = (code, name) => (e) => e.code === code && JSON.parse(JSON.stringify(e.evidence)).name === String(name);
+  await page.setContent(`<input aria-label="Code" onblur="document.getElementById('err').style.display = 'none'">
+    <div id="err" style="height:18px">Use three capital letters</div><button>Check code</button>`);
+  await page.getByRole('textbox', { name: 'Code' }).focus();
+  await assert.rejects(act.click(page, { name: /check code/i, timeout: 2_000 }), named('TARGET_MOVED', /check code/i));
+  await page.setContent(`<button onmousedown="document.body.insertAdjacentHTML('beforeend', '<div style=&quot;position:fixed;inset:0&quot;></div>')">Veiled</button>`);
+  await assert.rejects(act.click(page, { name: /veiled/i, timeout: 2_000 }), named('CLICK_MISSED', /veiled/i));
+  await page.setContent('<span role="img" aria-label="Info icon">i</span>');
+  await assert.rejects(act.hover(page, { role: 'img', name: /info/i, focus: true, timeout: 2_000 }), named('NOT_FOCUSABLE', /info/i));
+});
+
 // No org: a white span painted over a status line. The text is in the DOM and visible to Playwright, but a user sees
 // nothing, so waitFor must not call it shown.
 test('waitFor does not take covered text as shown, no org', { timeout: 60_000 }, async (t) => {
