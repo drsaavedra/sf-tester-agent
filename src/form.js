@@ -62,7 +62,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   // Refused from object-info before any page: no create access, or a record type to choose that the caller did not name.
   const info = await api.call(s, `/ui-api/object-info/${objectApiName}`);
   if (!info.createable) throw new SfUiError('ACTION_NOT_AVAILABLE', `this user cannot create ${objectApiName}`, { objectApiName });
-  const types = Object.values(info.recordTypeInfos || {}).filter((r) => r.available && !r.master);
+  const types = discover.recordTypesOf(info);
   const names = types.map((r) => r.name);
   if (recordType != null && !names.includes(recordType)) throw new SfUiError('VALUE_NOT_FOUND', `${objectApiName} offers this user no record type "${recordType}"`, { objectApiName, recordType, recordTypes: names });
   // The picker of several types asks first; the caller names one, since New alone would stop at the picker.
