@@ -2,7 +2,8 @@
 
 // Readiness signals measured on a scratch org, never fixed sleeps.
 
-// Milliseconds to a deadline, at least 1 (0 means no timeout to Playwright) and at most cap.
+// Milliseconds to a deadline, at least 1 (0 means no timeout to Playwright) and at most cap: a hard deadline.
+// A wait that must get one protocol round trip near its deadline takes floored.
 const left = (deadline, cap = Infinity) => Math.min(cap, Math.max(1, deadline - Date.now()));
 
 // Milliseconds to a deadline, at least 100: 1 ms is under one protocol round trip
