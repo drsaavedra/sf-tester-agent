@@ -74,6 +74,8 @@ const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));
 const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|processType|status)>/m) || [])[1]; return i && (xml.match(new RegExp(`^${i}<label>([^<]*)</label>`, 'm')) || [])[1]; };
 // Every active trigger and record-triggered flow on the branch, read once: each as its object (lower case), item key and flow label;
 // labels: every active flow a save's test log can hold (a subflow too; no screen or scheduled flow), by item key and label.
+// The flow types a save can start, so its test log can name them; a screen, survey or other UI flow cannot.
+const RUNS_IN_SAVE = new Set(['AutoLaunchedFlow', 'Workflow', 'InvocableProcess', 'CustomEvent']);
 function onSaveScan(proj) {
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
@@ -89,7 +91,8 @@ function onSaveScan(proj) {
     const name = path.basename(f, '.flow-meta.xml');
     if (!/<status>Active<\/status>/.test(xml)) continue;
     const it = { key: `flows/${name}`, label: unxml(rootLabel(xml) ?? name) };
-    if (!/<processType>Flow<\/processType>/.test(xml) && !/<triggerType>Scheduled/.test(start)) labels.push(it);
+    const type = (xml.match(/<processType>([^<]*)<\/processType>/) || [, 'AutoLaunchedFlow'])[1];
+    if (RUNS_IN_SAVE.has(type) && !/<triggerType>Scheduled/.test(start)) labels.push(it);
     if (obj && /<triggerType>Record/.test(start)) flows.push({ obj: obj.toLowerCase(), ...it });
   }
   return { triggers, flows, labels };
