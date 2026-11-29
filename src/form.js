@@ -795,13 +795,13 @@ async function save(f, { timeout = 30_000 } = {}) {
     labels.push(...(await all.getByRole('link').allInnerTexts()));
     pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
-      // Each step is bounded: a copy gone mid-pass, or one Close does not hide, ends the loop; errorDialogLeft says what stayed.
-      const closed = await (async () => {
-        const shown = await kind.elementHandle({ timeout: 5_000 }); // pinned: a dialog drawn again is a new element
-        await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: 5_000 });
-        await shown.waitForElementState('hidden', { timeout: 5_000 });
-      })().then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
-      if (!closed) break;
+      // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
+      // button that cannot be found in 5 s is thrown, naming its locator.
+      const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
+      const shown = await kind.elementHandle({ timeout: 5_000 }).catch(miss); // pinned: a dialog drawn again is a new element
+      if (!shown) break;
+      await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: 5_000 });
+      if ((await shown.waitForElementState('hidden', { timeout: 5_000 }).then(() => true, miss)) === null) break;
     }
   }
   const left = await snag.isVisible();

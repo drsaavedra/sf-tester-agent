@@ -1306,6 +1306,15 @@ test('a save reads every copy of one error dialog kind shown at once, no org', {
   const r3 = await form.save(f, { timeout: 10_000 });
   assert.ok(Date.now() - t1 < 15_000, `took ${Date.now() - t1} ms`);
   assert.deepEqual([r3.outcome, r3.fieldErrors.map((e) => e.label), !!r3.errorDialogLeft], ['blocked', ['Status', 'Subject'], true]);
+  // A copy with no Close button to press is a fault, thrown with its locator within the 5 s bound, not a dialog left.
+  await page.unrouteAll();
+  const noClose = body.replace('>Close error dialog</button>', ' hidden>Close error dialog</button>');
+  assert.notEqual(noClose, body, 'control: the first Close button was hidden');
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: noClose }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t2 = Date.now();
+  await assert.rejects(form.save(f, { timeout: 10_000 }), (e) => e.name === 'TimeoutError' && /Close error dialog/.test(e.message));
+  assert.ok(Date.now() - t2 < 15_000, `took ${Date.now() - t2} ms`);
 });
 
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and
