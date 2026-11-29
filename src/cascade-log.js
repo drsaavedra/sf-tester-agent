@@ -186,7 +186,7 @@ function line(t) {
 }
 
 // The static map against what ran. mapped: the item keys the map named (flows/X, triggers/X, objects/O/validationRules/R);
-// tests: the parsed cases; labels: flows/X to the label the log names it by, every flow on the branch. Names compare without case, spaces or underscores.
+// tests: the parsed cases; labels: flows/X to the label the log names it by, for the mapped flows and every active record-triggered one (a subflow is not in it). Names compare without case, spaces or underscores.
 const flat = (n) => n.replace(/[\s_]/g, '').toLowerCase();
 function diff(mapped, tests, labels = new Map()) {
   const ran = new Map();
