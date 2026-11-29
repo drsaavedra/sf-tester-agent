@@ -141,7 +141,7 @@ test('search twice in a row returns the second results page, no org', async (t) 
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       const shows = (term) => '<p>We searched for "' + term + '".</p><table><tr><th role=rowheader>hit ' + term + '</th></tr></table>';
       q.onkeydown = (e) => {
@@ -167,7 +167,7 @@ test('search the same term again waits for the results page to redraw, no org', 
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       let draws = 0;
       const draw = (term) => { document.querySelector('main').innerHTML = '<p>We searched for "' + term + '".</p><table><tr><th role=rowheader>hit ' + term + ' ' + (++draws) + '</th></tr></table>'; };
@@ -194,7 +194,7 @@ test('search again from a natural-language results page returns the new results,
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       let draws = 0;
       const draw = (term) => { document.querySelector('main').innerHTML = '<p>Not what you are looking for? Try exact word matches for "' + term + '".</p><table><tr><th role=rowheader>hit ' + term + ' ' + (++draws) + '</th></tr></table>'; };
@@ -223,7 +223,7 @@ test('search a natural-language term with no rows returns its empty results page
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       const empty = '<h2>No matching records</h2><h2>Try searching instead:</h2><ul><li><button>accounts</button></li></ul>';
       const rows = (term) => '<table><tr><th role=rowheader>hit ' + term + '</th></tr></table>';
@@ -248,7 +248,7 @@ test('search a natural-language term with no rows returns its empty results page
 // In main, beside the results, an Aura error node `src/form.js` marked earlier keeps `data-sf-tester-old` for good.
 const redrawPage = `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main><div data-sf-tester-old>Aura error</div><section></section></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><div data-sf-tester-old>Aura error</div><section></section></main>
     <script>
       window.stuck = false;
       const rows = (term) => '<table><tr><th role=rowheader>hit ' + term + '</th></tr></table>';
@@ -288,7 +288,7 @@ test('search keeps one deadline across its waits, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -310,7 +310,7 @@ test('search keeps one deadline across its waits, no org', async (t) => {
 test('search gives a wait that starts near its deadline the 100 ms floor, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header id="oneHeader"><button aria-label="Search">x</button></header><input id="q" placeholder="Search..."><main></main>
+    <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..."></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -336,7 +336,7 @@ test('search gives a wait that starts near its deadline the 100 ms floor, no org
 test('search ends at its next wait once its deadline is spent, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header id="oneHeader"><button aria-label="Search">x</button></header><input id="q" placeholder="Search..."><main></main>
+    <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..."></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -366,7 +366,7 @@ test('a search whose mark fails names that on its SEARCH_FAILED, no org', async 
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
     <script>
       document.querySelector('th').setAttribute = () => { throw new Error('mark refused'); };
     </script></body></html>` }));
@@ -380,7 +380,7 @@ test('a search whose mark fails names that on its SEARCH_FAILED, no org', async 
 test('search gives up on a covered Search button by its deadline, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header id="oneHeader"><button aria-label="Search">x</button></header><input id="q" placeholder="Search..." hidden><main></main>
+    <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <div style="position:fixed;inset:0;z-index:9"></div></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   const started = Date.now();
@@ -394,7 +394,7 @@ test('search rethrows a click on two Search buttons at once, no org', async (t) 
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main></body></html>` }));
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 3_000 }),
     (e) => !e.code && /strict mode violation/.test(e.message));
@@ -406,7 +406,7 @@ test('search ignores a Search button outside the header, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main><button>Search</button></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><button>Search</button></main>
     <script>
       q.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
@@ -425,10 +425,30 @@ test('search with no #oneHeader says the header was not found, no org', async (t
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main></body></html>` }));
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   await assert.rejects(nav.search({ page }, 'BREAK no header', { timeout: 2_000 }),
     (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === 0);
+});
+
+// No org: a page's own visible "Search..." input sits outside the search dialog. The header button is still pressed
+// and the dialog's box typed in, so the page input stays empty and the results page opens.
+test('search ignores a Search... input outside the search dialog, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div>
+    <main><input id="own" placeholder="Search..."></main>
+    <script>
+      q.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p><table><tr><th role=rowheader>hit</th></tr></table>';
+        location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term: q.value }));
+      });
+    </script></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const main = await nav.search({ page }, 'BREAK page input', { timeout: 5_000 });
+  assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
 // No org: a header count that fails (the page closing at the deadline) leaves header null, never a raw error.
@@ -436,7 +456,7 @@ test('search keeps ACTION_NOT_AVAILABLE when the header count fails, no org', as
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main></body></html>` }));
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   const real = page.locator('#oneHeader');
   const closing = { getByRole: (...a) => real.getByRole(...a), count: () => Promise.reject(new Error('Target page, context or browser has been closed')) };
@@ -448,7 +468,7 @@ test('search keeps ACTION_NOT_AVAILABLE when the header count fails, no org', as
 
 // DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
 // times out the fill; a box that hides on input leaves the press nothing to press in.
-const typingPage = (box) => `<!doctype html><html><body><header id="oneHeader"><button aria-label="Search">x</button></header>${box}<main></main></body></html>`;
+const typingPage = (box) => `<!doctype html><html><body><header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog">${box}</div><main></main></body></html>`;
 for (const [name, box] of [
   ['search ends SEARCH_FAILED when the box takes no typing, no org', '<input placeholder="Search..." readonly>'],
   ['search ends SEARCH_FAILED when Enter cannot be pressed in the box, no org', '<input placeholder="Search..." oninput="this.hidden = true">'],
@@ -480,7 +500,7 @@ for (const [wait, start, onEnter] of [
     const page = await localPage(t);
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
       <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-      <input id="q" placeholder="Search..." hidden><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
+      <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
       <script>q.onkeydown = (e) => { if (e.key === 'Enter') { ${onEnter} window.closeMe(); } };</script></body></html>` }));
     await page.exposeFunction('closeMe', () => { setTimeout(() => page.close(), 300); });
     await page.goto(`https://x.lightning.force.com/${start}`);
@@ -495,7 +515,7 @@ test('search does not settle on a heading that only holds "No matching records",
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -516,7 +536,7 @@ test('search settles only on the find any matches line for its own term, no org'
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -550,7 +570,7 @@ for (const [name, start] of [
     const page = await localPage(t);
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
       <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-      <input id="q" placeholder="Search..." maxlength="12" hidden><main></main>
+      <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." maxlength="12" hidden></div><main></main>
       <script>
         q.onkeydown = (e) => {
           if (e.key !== 'Enter') return;
@@ -571,7 +591,7 @@ test('a search from a find any matches page for another term marks it, no org', 
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main><p>We didn't find any matches for "old".</p></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main><p>We didn't find any matches for "old".</p></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key !== 'Enter') return;
@@ -589,7 +609,7 @@ test('a search from an unmarked results page names why on its SEARCH_FAILED, no 
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
-    <input id="q" placeholder="Search..." hidden><main></main>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
       q.onkeydown = (e) => {
         if (e.key === 'Enter') document.querySelector('main').innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>';

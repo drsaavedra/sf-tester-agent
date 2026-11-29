@@ -35,7 +35,7 @@ test('openRecord waits for a Highlights Panel that draws after the record home',
 });
 
 test('search names a search that opens no results page SEARCH_FAILED', async (t) => {
-  const s = await page(t, '<input placeholder="Search..."><button>Search</button>');
+  const s = await page(t, '<div class="forceSearchAssistantDialog"><input placeholder="Search..."></div><button>Search</button>');
   await s.page.goto(`${ORIGIN}/lightning/page/home`);
   await assert.rejects(nav.search(s, 'nothing', { timeout: 500 }), (e) => e.code === 'SEARCH_FAILED' && e.evidence.text === 'nothing');
 });

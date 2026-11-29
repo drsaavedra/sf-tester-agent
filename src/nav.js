@@ -248,7 +248,8 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   // The 100 ms floor of wait.floored; a spent deadline ends the call, so its waits after the box opens overrun by one floor at most (DK8).
   const left = () => { if (end - Date.now() < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return floored(end); };
   await requireEnglish(s);
-  const box = s.page.locator('input[placeholder="Search..."]').locator('visible=true');
+  // The open box sits in the search dialog, not #oneHeader: scoped there so a page's own "Search..." input is never typed in.
+  const box = s.page.locator('.forceSearchAssistantDialog').locator('input[placeholder="Search..."]').locator('visible=true');
   // Scoped to the header (D4): a page's own button named "Search" made two matches, a strict-mode error.
   const header = s.page.locator('#oneHeader');
   const button = header.getByRole('button', { name: /^Search(: .*)?$/ });
