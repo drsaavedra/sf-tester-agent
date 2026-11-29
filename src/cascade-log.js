@@ -16,7 +16,9 @@ const LIMIT = 1048576;
 
 // Each test (a 01p code unit of self) with the triggers, flows, rules and classes that ran in it, self left out.
 // A test is partial without its own EXECUTION_FINISHED or with a cut mark inside it, never for a cut elsewhere.
-function parseLog(text, self) {
+// Self is left out by its whole name, bare or in the project's namespace ns: another namespace's class of that name ran.
+function parseLog(text, self, ns = null) {
+  const own = new Set([self, ns && `${ns}.${self}`].filter(Boolean).map((n) => n.toLowerCase()));
   const tests = {};
   let cur = null;
   let depth = 0;
@@ -44,7 +46,7 @@ function parseLog(text, self) {
     else if ((ev === 'VALIDATION_PASS' || ev === 'VALIDATION_FAIL') && rule) { once(cur.rules, { name: rule.name, result: ev.slice(11) }); rule = null; }
     else if (ev === 'METHOD_ENTRY' && f[1]?.startsWith('01p')) {
       const klass = f[2].replace(/\.[^.(]+\(.*$/, '');
-      if (klass.split('.').pop() !== self) once(cur.classes, klass);
+      if (!own.has(klass.toLowerCase())) once(cur.classes, klass);
     }
   }
   return { tests, truncated: Object.values(tests).some((t) => t.partial) || sawCut || Buffer.byteLength(text) >= LIMIT };

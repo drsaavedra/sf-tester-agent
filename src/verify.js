@@ -659,7 +659,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     Object.assign(time, deployTimes(rep));
     const got = validate(methods, { rep, err, acts });
     const text = rep?.debugLog;
-    const seen = text ? ranlog.parseLog(text, 'SfTesterVerifyTest') : null;
+    const seen = text ? ranlog.parseLog(text, 'SfTesterVerifyTest', proj.namespace) : null;
     // Tests ran per the report itself: a SETUP failure or a coverage failure ran them, yet every verdict is an error.
     // A log naming no case is no log, unless tests ran and it was cut: then the carried tests may have filled it.
     const ranTests = Number(rep?.details?.runTestResult?.numTestsRun) > 0;

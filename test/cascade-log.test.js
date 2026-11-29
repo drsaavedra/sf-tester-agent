@@ -36,9 +36,16 @@ test('a queueable run inside a test is not a test of its own: what it fires stay
 
 test('in a namespaced org a test method keys without its namespace, and the test class is still left out', () => {
   const log = sample('trigger-rule-flow.log').replaceAll('|S4Cas_ProbeTest.', '|ns.S4Cas_ProbeTest.');
-  const t = parseLog(log, 'S4Cas_ProbeTest').tests['S4Cas_ProbeTest.fires'];
+  const t = parseLog(log, 'S4Cas_ProbeTest', 'ns').tests['S4Cas_ProbeTest.fires'];
   assert.deepEqual(t?.flows, ['S4Cas Probe Flow']);
   assert.deepEqual(t.classes, ['S4Cas_Tally']);
+});
+
+test('a class of another namespace named like the test class still counts as ran, no org', () => {
+  const log = sample('trigger-rule-flow.log').replace('|S4Cas_Tally.count(', '|other.S4Cas_ProbeTest.count(');
+  // The project's own namespace is ns: other.S4Cas_ProbeTest is someone else's class, the bare one is still self.
+  assert.deepEqual(parseLog(log, 'S4Cas_ProbeTest', 'ns').tests['S4Cas_ProbeTest.fires'].classes, ['S4Cas_Tally', 'other.S4Cas_ProbeTest']);
+  assert.deepEqual(parseLog(log, 'S4Cas_ProbeTest').tests['S4Cas_ProbeTest.fires'].classes, ['S4Cas_Tally', 'other.S4Cas_ProbeTest']);
 });
 
 test('a flow, trigger or rule that fires on two DMLs is listed once', () => {
@@ -182,6 +189,14 @@ test('--cascade is one check-only validate over SOAP, debug header on the deploy
   assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally');
   assert.equal(got.out[i + 2], 'PASS count-rule accepts');
   assert.equal(got.out[i + 3], '  RAN no trigger, flow, rule or class ran');
+});
+
+test('--cascade in a namespaced project leaves its own namespaced test class out of RAN, no org', async (t) => {
+  const r = rig(t, { log: LOG.replaceAll('|SfTesterVerifyTest.', '|ns.SfTesterVerifyTest.') });
+  fs.writeFileSync(path.join(path.dirname(r.checks), 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+  const got = await r.go();
+  const i = got.out.findIndex((l) => l === 'PASS count-rule rejects');
+  assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally', got.out.join('\n'));
 });
 
 test('the zip sent holds the converted payload, readable by a zip reader', async (t) => {
