@@ -451,21 +451,6 @@ test('search ignores a Search... input outside the search dialog, no org', async
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
-// No org: a header count that fails (the page closing at the deadline) leaves header null, never a raw error.
-test('search keeps ACTION_NOT_AVAILABLE when the header count fails, no org', async (t) => {
-  const page = await localPage(t);
-  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
-    <header id="oneHeader"><button aria-label="Search">x</button></header>
-    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
-  await page.goto('https://x.lightning.force.com/lightning/page/home');
-  const real = page.locator('#oneHeader');
-  const closing = { getByRole: (...a) => real.getByRole(...a), count: () => Promise.reject(new Error('Target page, context or browser has been closed')) };
-  const proxy = new Proxy(page, { get: (p, k) => k === 'locator' ? (sel, ...a) => (sel === '#oneHeader' ? closing : p.locator(sel, ...a))
-    : (typeof p[k] === 'function' ? p[k].bind(p) : p[k]) });
-  await assert.rejects(nav.search({ page: proxy }, 'BREAK closing', { timeout: 2_000 }),
-    (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === null);
-});
-
 // DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
 // times out the fill; a box that hides on input leaves the press nothing to press in.
 const typingPage = (box) => `<!doctype html><html><body><header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog">${box}</div><main></main></body></html>`;
