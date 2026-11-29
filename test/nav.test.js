@@ -331,23 +331,26 @@ test('search gives a wait that starts near its deadline the 100 ms floor, no org
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
-// DK8, no org: search's clock stands still until Enter, then jumps past the deadline. The results page opens and draws
-// 80 ms later, inside a floor grant: the call must end at its next wait, not wait on through them on the floor.
-// E5, no org: the deadline passes between the box loop's check and its click timeout (4beb3a3). The check reads the
+// E5, no org: the deadline passes between the box loop's check and its click timeout (PR 8). The check reads the
 // deadline itself, the next read is 1 ms past it: floored gives the click its 100 ms floor, where left() threw.
+// The second click is counted, so an extra Date read that used up the deadline value shows as one click, not a pass.
 test('search ends ACTION_NOT_AVAILABLE when its deadline passes inside the box loop, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="window.arm()">x</button></header>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   let reads = null; // null: frozen at 0; then the deadline once, then 1 ms past it
-  await page.exposeFunction('arm', () => { reads ??= [2_000]; });
+  let clicks = 0;
+  await page.exposeFunction('arm', () => { clicks += 1; reads ??= [2_000]; });
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   t.mock.method(Date, 'now', () => (reads === null ? 0 : (reads.shift() ?? 2_001))); // Playwright waits on performance.now
   await assert.rejects(nav.search({ page }, 'BREAK box tick', { timeout: 2_000 }),
     (e) => e.code === 'ACTION_NOT_AVAILABLE' && /did not open/.test(e.message));
+  assert.equal(clicks, 2, 'the floored click must run once past the deadline');
 });
 
+// DK8, no org: search's clock stands still until Enter, then jumps past the deadline. The results page opens and draws
+// 80 ms later, inside a floor grant: the call must end at its next wait, not wait on through them on the floor.
 test('search ends at its next wait once its deadline is spent, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
