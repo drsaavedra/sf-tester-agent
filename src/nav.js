@@ -277,10 +277,11 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   // A wait that runs out of time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
   const timedOut = (message) => (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(message(e)); };
   const typed = timedOut((e) => `the header search box did not take "${text}": ${e.message.split('\n')[0]}`);
-  let held = String(text); // what the box holds: an org's box keeps 100 characters (maxlength), and the page echoes that
+  let held; // what the box holds: an org's box keeps 100 characters (maxlength), and the page echoes that
   try {
+    const max = Number(await box.first().getAttribute('maxlength', { timeout: left() }).catch(typed));
+    held = max > 0 ? String(text).slice(0, max) : String(text);
     await box.first().fill(String(text), { timeout: left() }).catch(typed);
-    held = await box.first().inputValue({ timeout: left() }).catch(typed);
     await box.first().press('Enter', { timeout: left() }).catch(typed);
     // A search from a results page redraws it in place (F-flow-20): the marked old results leaving is the redraw (R10).
     // Measured on new terms sharing a record, standard and console app: the mark left 35-208 ms after it was set (D2).
