@@ -91,6 +91,7 @@ function judgeChecks({ checksFile, project }) {
     // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
     // A folder gone mid-walk (ENOENT) is skipped; one swapped for a file (ENOTDIR) or a looping link (ELOOP) refuses.
     // Each folder is lstat'd before its readdir, so one swapped for a link is judged as a link, not walked through.
+    // ponytail: a swap between that lstat and the readdir, or after the guard returns, is still not seen; only verify reading through real paths would close it.
     if (walked.has(r)) continue; // r: two start paths can reach one root, one through a link
     walked.add(r);
     const list = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
