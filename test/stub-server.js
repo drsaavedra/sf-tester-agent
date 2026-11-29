@@ -122,6 +122,7 @@ const APPS = [{ label: 'SF UI App', developerName: 'SfUi_App', id: '06m1', conso
 lib.session.apps = async (s) => { if (s.noApp) throw new Error('UI API down'); return APPS; };
 lib.session.currentApp = async (s) => {
   if (s.noApp) throw new Error('UI API down');
+  if (s.alias === 'hungapp') return new Promise((ok) => { setTimeout(ok, 15_000, { label: 'Late', developerName: 'Late', id: '06mL' }).unref(); }); // an app read that answers after any test deadline
   return s.pageApp || { label: 'Sales', developerName: 'LightningSales', id: '06m0' };
 };
 lib.session.openApp = async (s, name) => {

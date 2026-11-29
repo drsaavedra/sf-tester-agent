@@ -278,6 +278,23 @@ test('start has one deadline: a page that never loads ends START_TIMEOUT within 
   } finally { srv.closeAllConnections(); srv.close(); }
 });
 
+// No org: a stub fetch answers the REST calls and a local page plays Lightning whose user read answers after 50 s.
+// The 25 s deadline is wide so a launch on a loaded machine (8 s seen) never reaches it before the user read.
+test('a hung identity read in start ends START_TIMEOUT at the deadline, no org', { timeout: 120_000 }, async (t) => {
+  const user = "new Promise((ok) => setTimeout(ok, 50000, '005stub'))";
+  const page = http.createServer((req, res) => res.setHeader('Content-Type', 'text/html').end(`<script>window.$A = { get: () => ${user} };</script>`));
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  t.after(() => page.close());
+  t.mock.method(require('../src/wait'), 'lightning', async () => {});
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const body = url.endsWith('/userinfo') ? { organization_id: '00Dstub', user_id: '005stub' } : url.endsWith('/services/data/') ? [{ version: '60.0' }] : { records: [{ IsSandbox: true }] };
+    return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
+  });
+  const got = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 25_000 })
+    .then((s) => session.end(s).then(() => 'started after the deadline'), (e) => e);
+  assert.deepEqual([got.code, /the page's user was not read/.test(got.message)], ['START_TIMEOUT', true], String(got.message ?? got));
+});
+
 // No org: Playwright's headed launch error on a host with no display is NO_DISPLAY; a headless one is not retyped.
 test('a headed launch with no display is NO_DISPLAY', async (t) => {
   const { chromium } = require('playwright-core');

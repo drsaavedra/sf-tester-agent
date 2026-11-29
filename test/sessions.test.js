@@ -323,6 +323,14 @@ test('a failed sf_start, sf_login_as or sf_run_route carries timings in its evid
   assert.deepEqual([login.isError, Object.keys(login.body.evidence.timings ?? {})], [true, ['user', 'login', 'whoami', 'failed']], JSON.stringify(login.body));
 });
 
+// No org: the page's app read never answers in time; the start's one deadline ends it, not the client's timeout.
+test('a hung app or identity read ends START_TIMEOUT at the deadline, no org', async (t) => {
+  const call = await serve(t, { STUB_START_MS: '1000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const hung = await call('sf_start', { org: 'hungapp' }, 30_000);
+  assert.deepEqual([hung.body.code, Object.keys(hung.body.evidence?.timings ?? {})], ['START_TIMEOUT', ['close', 'auth', 'browser', 'failed']], JSON.stringify(hung.body));
+  assert.equal((await call('sf_start', { org: 'stub' }, 10_000)).isError, false, 'control: an app read that answers starts');
+});
+
 // No org: a route says what it ended on, and what changed when it is given what it was saved against.
 test('sf_run_route returns its validity, and stale on a green or a red when the saved one differs', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);

@@ -108,6 +108,9 @@ const isProduction = (org) => !org.IsSandbox && !org.TrialExpirationDate && org.
 // One deadline for sf_start's launch, login and app open, under CI replay's 180 s sf_start ceiling.
 const START_MS = 150_000;
 
+// A read that takes no timeout of its own ends at the deadline, as a TimeoutError naming what was not read.
+const byDeadline = (p, deadline, what) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error(`${what} was not read by the deadline`), { name: 'TimeoutError' })), wait.left(deadline)); })]).finally(() => clearTimeout(t)); };
+
 const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `the browser did not reach Lightning in time: ${e.message.split('\n')[0]}`, { deadlineMs: ms });
 
 async function start({ instanceUrl, accessToken }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
@@ -146,7 +149,7 @@ async function start({ instanceUrl, accessToken }, { headless = true, channel = 
     await page.goto(`${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`, { timeout: wait.left(deadline, 60_000) });
     await wait.lightning(page, { timeout: wait.left(deadline, 60_000) });
     s.origin = new URL(page.url()).origin;
-    await assertIs(s, s.tokenUserId);
+    await byDeadline(assertIs(s, s.tokenUserId), deadline, "the page's user");
     return s;
   } catch (e) {
     await end({ browser }); // any failure after the launch closes it; past the updater's wake, within 5 s
@@ -297,4 +300,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
