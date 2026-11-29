@@ -400,6 +400,19 @@ test('sf_run_route returns its validity, and stale on a green or a red when the 
   assert.deepEqual([refused.body.evidence.code, refused.body.evidence.stale], ['BAD_ARGS', undefined], 'control: a step that never navigated opened nothing');
 });
 
+test('an entry step that throws on the start URL still counts as opened, no org', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const saved = { page: { object: 'Stub__c', formHash: 'then' } };
+  const nope = { tool: 'sf_open_tab', args: { tab: 'Nope_Tab' } };
+  await call('sf_run_route', { steps: [nope] }, 10_000); // the page is now the Nope_Tab URL
+  // The same tab again reloads the URL the route started on, then throws: its page is still the route's.
+  const again = await call('sf_run_route', { steps: [nope], validity: saved }, 10_000);
+  assert.deepEqual([again.body.evidence.code, again.body.evidence.stale, again.body.evidence.unread], ['TAB_UNAVAILABLE', ['form of Stub__c'], undefined], JSON.stringify(again.body));
+  const refused = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: '..' } }], validity: saved }, 10_000);
+  assert.deepEqual([refused.body.evidence.code, refused.body.evidence.stale], ['BAD_ARGS', undefined], 'control: an entry step refused before it navigated opened nothing');
+});
+
 // No org: with no session open there is no page, so a route run past its pre-run check opened none.
 test('sf_run_route with no session reads no page', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);

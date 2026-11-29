@@ -2,6 +2,7 @@
 
 // Preloaded into server.js (node -r) for tests that need no org or Chrome: a fake launch, and a locate whose
 // component "slow" answers only after "fast" has been read, so the two calls overlap in a known order.
+const EventEmitter = require('node:events');
 const lib = require('..');
 
 // The session's token, and a Playwright timeout whose call log carries it as frontdoor's sid=; alias "leak" starts so.
@@ -29,7 +30,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
-  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias === 'closed' ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: { isClosed: () => alias === 'shut', url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } } };
+  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias === 'closed' ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias === 'shut', url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
 let reads = 0;
@@ -137,7 +138,7 @@ lib.nav.openTab = (s, tab, opts) => {
   const page = {
     url: () => at,
     evaluate: async () => null,
-    goto: async (u) => { at = u; s.page.url = () => u; },
+    goto: async (u) => { at = u; s.page.url = () => u; s.page.emit?.('framenavigated', s.page.mainFrame?.()); }, // a reload of the same URL is heard too
     getByRole: (role) => (role === 'main' ? main : { waitFor: async () => {}, isVisible: async () => !at.endsWith('/lightning/n/SfUi_Vf') }),
   };
   return realOpenTab({ ...s, origin: '', page }, tab, opts);
