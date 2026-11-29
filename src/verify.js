@@ -1491,7 +1491,7 @@ async function main(a, { log = console.log, warn = console.error, git, sf, api =
     for (const l of map.lines) log(l);
     mapped = [...new Set(map.lines.map((l) => /^cascade .* > ((?:flows|triggers|objects)\/[^ :]+): /.exec(l)?.[1]).filter(Boolean))];
     labels = new Map(map.edges.filter((e) => e[0] === 'Flow').map((e) => [`flows/${e[4]}`, e[1]]));
-    // Every active flow's label, a subflow too, so a flow off the map that shares one is seen.
+    // Every active flow a save can run, a subflow too, so a flow off the map that shares a label is seen.
     if (a.cascade) for (const fl of onSaveScan(proj).labels) if (!labels.has(fl.key)) labels.set(fl.key, fl.label);
     // With an org, the dependency table is read once and compared; a failed read is a note, not a failure.
     if (s && map.edges.length) {
