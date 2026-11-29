@@ -423,6 +423,26 @@ test('search rethrows a typing error that is not a timeout, no org', async (t) =
   await assert.rejects(nav.search({ page }, 'BREAK checkbox', { timeout: 5_000 }), (e) => !e.code && e.name !== 'TimeoutError');
 });
 
+// No org: a page that closes during one of the waits after Enter is a closed page, not a failed search, as for a fill.
+const resultsHash = `#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`;
+for (const [wait, start, onEnter] of [
+  ['the results page', 'lightning/page/home', ''],
+  ['a result row', 'lightning/page/home', `location.hash = '${resultsHash}x';`],
+  ['the redraw', `one/one.app${resultsHash}`, ''],
+]) {
+  test(`search rethrows a page closed during its wait for ${wait}, no org`, async (t) => {
+    const page = await localPage(t);
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+      <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+      <input id="q" placeholder="Search..." hidden><main><table><tr><th role=rowheader>old hit</th></tr></table></main>
+      <script>q.onkeydown = (e) => { if (e.key === 'Enter') { ${onEnter} window.closeMe(); } };</script></body></html>` }));
+    await page.exposeFunction('closeMe', () => { setTimeout(() => page.close(), 300); });
+    await page.goto(`https://x.lightning.force.com/${start}`);
+    if (start.includes('home')) await page.evaluate(() => document.querySelector('main').replaceChildren());
+    await assert.rejects(nav.search({ page }, 'BREAK closed', { timeout: 5_000 }), (e) => !e.code && /closed/i.test(e.message));
+  });
+}
+
 // No org: only the exact heading "No matching records" settles an empty page. A longer heading that holds the words
 // (one section of a page whose rows come 500 ms later) does not, so the rows are waited for.
 test('search does not settle on a heading that only holds "No matching records", no org', async (t) => {

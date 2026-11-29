@@ -274,8 +274,9 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   notMarked = again && !(await shown.count()) && 'no result row or no-match text before Enter';
   const old = again && !notMarked && await shown.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
     .then(() => true, (e) => { notMarked = `the mark failed: ${e.message.split('\n')[0]}`; return false; });
-  // A box that takes no typing in time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
-  const typed = (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(`the header search box did not take "${text}": ${e.message.split('\n')[0]}`); };
+  // A wait that runs out of time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
+  const timedOut = (message) => (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(message(e)); };
+  const typed = timedOut((e) => `the header search box did not take "${text}": ${e.message.split('\n')[0]}`);
   let held = String(text); // what the box holds: an org's box keeps 100 characters (maxlength), and the page echoes that
   try {
     await box.first().fill(String(text), { timeout: left() }).catch(typed);
@@ -283,9 +284,8 @@ async function search(s, text, { timeout = 60_000 } = {}) {
     await box.first().press('Enter', { timeout: left() }).catch(typed);
     // A search from a results page redraws it in place (F-flow-20): the marked old results leaving is the redraw (R10).
     // Measured on new terms sharing a record, standard and console app: the mark left 35-208 ms after it was set (D2).
-    if (old) await marked.waitFor({ state: 'detached', timeout: left() }).catch(() => {
-      throw failed(`the results page for "${text}" was not redrawn: the old results are still on it`);
-    });
+    if (old) await marked.waitFor({ state: 'detached', timeout: left() })
+      .catch(timedOut(() => `the results page for "${text}" was not redrawn: the old results are still on it`));
   } finally {
     // A throw leaves the old results on the page: unmark them. A failed unmark means the page, and the mark, are gone.
     if (old) await marked.evaluateAll((els) => els.forEach((e) => e.removeAttribute('data-sf-tester-old'))).catch(() => {});
@@ -294,16 +294,13 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   if (!old) await (again
     ? main.getByText(`We searched for "${held}"`).first().waitFor({ timeout: left() })
     : s.page.waitForURL((u) => u.href !== before && isSearch(u), { timeout: left() })
-  ).catch(() => {
-    throw failed(`searching for "${text}" did not open the results page`);
-  });
+  ).catch(timedOut(() => `searching for "${text}" did not open the results page`));
   // The no-match line names the term, trimmed and between quote marks (DC4); quotes and apostrophe straight or curly.
   const term = held.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const q = '["\'\u2018\u2019\u201c\u201d]';
   const settled = ready(new RegExp(`didn.t find any matches for ${q}${term}${q}`));
-  await settled.waitFor({ timeout: left() }).catch(() => {
-    throw failed(`the results page for "${text}" never showed a result row or "no matches"`);
-  });
+  await settled.waitFor({ timeout: left() })
+    .catch(timedOut(() => `the results page for "${text}" never showed a result row or "no matches"`));
   return main;
 }
 
