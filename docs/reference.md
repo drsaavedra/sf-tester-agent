@@ -316,7 +316,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
-  (`classes/services/Foo`). A flow in a subfolder of `flows/` is keyed by its name only (`flows/Foo`), because a flow API name is unique. The cascade map also finds triggers and record-triggered flows in subfolders. It reads a link to a file, and it does not follow a link to a folder. `--plan` lists each changed item with the checks that cover it and runs nothing.
+  (`classes/services/Foo`). A flow or a trigger in a subfolder of `flows/` or `triggers/` is keyed by its name only (`flows/Foo`, `triggers/Foo`), because its API name is unique. A trigger's source and its meta file are one item. The cascade map also finds triggers and record-triggered flows in subfolders. It reads a link to a file, and it does not follow a link to a folder. The class and flow lookups of `verify` do the same, and they skip a dead link. `--plan` lists each changed item with the checks that cover it and runs nothing.
 - With `--since`, each changed LWC bundle or class also prints its cascade, one `cascade a > b > c` line per link: the Apex
   the bundle imports, the objects that Apex inserts, updates, upserts, deletes or merges, and each of those objects' active
   validation rules, triggers and record-triggered flows. The map reads branch source only, so `--plan` needs no org. An item
