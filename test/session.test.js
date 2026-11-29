@@ -231,6 +231,26 @@ test('openApp returns once the app\'s first page has loaded, and an app that nev
   assert.ok(Date.now() - t0 < 3_000, `a page that never loads ended APP_NOT_OPENED in the caller's timeout, took ${Date.now() - t0} ms`);
 });
 
+// The UI API answers the app list 6 s late: openApp ends APP_NOT_OPENED in its 1 s timeout, not after the list.
+test('openApp counts the app list read in its timeout, no org', { timeout: 20_000 }, async (t) => {
+  const http = require('node:http');
+  const srv = http.createServer((req, res) => {
+    const json = (body) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
+    if (req.url.startsWith('/services/data/v60.0/ui-api/apps')) return setTimeout(() => json({ apps: [{ appId: '06mA', type: 'Lightning', label: 'A', developerName: 'A' }] }), 6_000).unref();
+    if (req.url.startsWith('/services/data/v60.0/query')) return json({ records: [] });
+    res.setHeader('Content-Type', 'text/html');
+    res.end('<p>org</p>');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const origin = `http://127.0.0.1:${srv.address().port}`;
+  const s = { page: await localPage(t), origin, instanceUrl: origin, apiVersion: '60.0', accessToken: 'x' };
+  await s.page.goto(origin);
+  const t0 = Date.now();
+  await assert.rejects(session.openApp(s, 'A', { timeout: 1_000 }), (e) => e.code === 'APP_NOT_OPENED' && /the app list was not read by the deadline/.test(e.message));
+  assert.ok(Date.now() - t0 < 5_000, `ended in the caller's timeout, took ${Date.now() - t0} ms`);
+});
+
 test('pickApp matches a label or a developer name in any case, and an unknown one lists what the user can open', () => {
   const list = [{ label: 'SF UI App', developerName: 'SfUi_App', id: '06m1', console: false }, { label: 'Service Console', developerName: 'LightningService', id: '06m2', console: true }];
   assert.equal(session.pickApp(list, 'sf ui app').id, '06m1');

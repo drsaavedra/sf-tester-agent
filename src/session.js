@@ -247,9 +247,11 @@ async function currentApp(s, list) {
 
 // Opens an app in this browser by its URL, leaving the user's last-used app in the org as it was; kept as s.app.
 async function openApp(s, name, { timeout = 60_000 } = {}) {
-  const list = await apps(s);
+  const end = Date.now() + timeout; // the app list, goto and the wait share the caller's timeout
+  const list = await byDeadline(apps(s), end, 'the app list').catch((e) => {
+    throw e.name === 'TimeoutError' ? new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: ${e.message}`, { app: name }) : e;
+  });
   const { id, warning } = pickApp(list, name);
-  const end = Date.now() + timeout; // goto and the wait share the caller's timeout
   const notOpened = async () => {
     const seen = await s.page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : null)).catch(() => null);
     return new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: the page shows app ${seen || 'none'} at ${s.page.url()}`, { app: name, id, appContextId: seen, url: s.page.url() });
