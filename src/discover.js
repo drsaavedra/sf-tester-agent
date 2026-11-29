@@ -8,9 +8,10 @@ const A = require('./anchors');
 const { isId } = require('./nav');
 
 // One component's metadata over Tooling, or undefined; more narrows the query when two share a name.
-async function metadataOf(s, type, name, more = '') {
+// A blip is tried once more unless the deadline passed; required late: validity needs this file.
+async function metadataOf(s, type, name, more = '', deadline = Infinity) {
   const q = `SELECT Metadata FROM ${type} WHERE DeveloperName = '${name.replace(/'/g, '')}'${more} LIMIT 1`;
-  return (await api.call(s, `/tooling/query?q=${encodeURIComponent(q)}`, { as: 'admin' })).records[0]?.Metadata;
+  return (await require('./validity').retryOnce(() => api.call(s, `/tooling/query?q=${encodeURIComponent(q)}`, { as: 'admin' }), deadline)).records[0]?.Metadata;
 }
 
 async function objectOf(s, recordId) {

@@ -179,9 +179,9 @@ async function userFor(query, { profile, permissionSets }, self) {
 }
 
 // The UI API names a packaged app ns__App, and a standard app (Tooling's prefix standard) as it does a local one, which wins.
-const appMeta = (s, app) => {
+const appMeta = (s, app, deadline) => {
   const [name, ns] = app.split('__').reverse();
-  return metadata(s, 'CustomApplication', name, ns ? ` AND NamespacePrefix = '${ns.replace(/'/g, '')}'` : " AND (NamespacePrefix = null OR NamespacePrefix = 'standard') ORDER BY NamespacePrefix NULLS FIRST");
+  return metadata(s, 'CustomApplication', name, ns ? ` AND NamespacePrefix = '${ns.replace(/'/g, '')}'` : " AND (NamespacePrefix = null OR NamespacePrefix = 'standard') ORDER BY NamespacePrefix NULLS FIRST", deadline);
 };
 
 // The app the session opened: session.currentApp waits up to 15 s on a page that has not named its app yet.
@@ -257,7 +257,8 @@ async function check(s, saved, limit = LIMIT_MS) {
   const stale = [];
   const unchecked = [];
   const flexiPage = saved.page?.flexiPageHash && saved.page.flexiPage; // a hash with no name is nothing to look up
-  const read = await within(Promise.all([saved.app && appMeta(s, saved.app.name), flexiPage && metadata(s, 'FlexiPage', flexiPage), saved.persona && liveSets(s, saved.persona, unchecked, Date.now() + limit)]), limit);
+  const deadline = Date.now() + limit;
+  const read = await within(Promise.all([saved.app && appMeta(s, saved.app.name, deadline), flexiPage && metadata(s, 'FlexiPage', flexiPage, '', deadline), saved.persona && liveSets(s, saved.persona, unchecked, deadline)]), limit);
   if (!read) return { state: 'unknown', unchecked: [`the org did not answer the check in ${limit / 1000} s`] };
   const [app, flexi, sets] = read;
   if (saved.app && !app) stale.push(`app ${saved.app.name} is gone`);
