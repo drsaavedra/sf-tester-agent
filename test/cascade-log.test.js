@@ -676,7 +676,7 @@ test('two mapped flows that share a label are not both counted as ran when one r
   const labels = new Map([['flows/Acct_Update_A', 'Account Update'], ['flows/Acct_Update_B', 'account_update'], ['flows/Other', 'Other Flow']]);
   const mapped = ['triggers/T', 'flows/Acct_Update_A', 'flows/Other', 'flows/Acct_Update_B', 'flows/Acct_Update_A'];
   assert.deepEqual(diff(mapped, [T({ flows: ['Account Update', 'Other Flow'] })], labels),
-    { didNot: ['triggers/T', 'one of flows/Acct_Update_A, flows/Acct_Update_B ran'], unmapped: [] });
+    { didNot: ['triggers/T'], ambiguous: [['flows/Acct_Update_A', 'flows/Acct_Update_B']], unmapped: [] });
   // A key listed twice is not a shared label.
   assert.deepEqual(diff(['flows/Other', 'flows/Other'], [T({ flows: ['Other Flow'] })], labels), { didNot: [], unmapped: [] });
 });

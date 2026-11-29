@@ -201,12 +201,13 @@ function diff(mapped, tests, labels = new Map()) {
   const keys = new Map();
   for (const k of mapped) if (k.startsWith('flows/')) keys.set(id(k), new Set([...(keys.get(id(k)) || []), k]));
   const didNot = [];
+  const ambiguous = []; // groups the log names by one label: one of each ran, which one is unknown
   const said = new Set();
   for (const k of mapped) {
     const i = id(k);
-    if (keys.get(i)?.size > 1 && ran.has(i)) { if (!said.has(i)) didNot.push(`one of ${[...keys.get(i)].join(', ')} ran`); said.add(i); } else if (!ran.has(i)) didNot.push(k);
+    if (keys.get(i)?.size > 1 && ran.has(i)) { if (!said.has(i)) ambiguous.push([...keys.get(i)]); said.add(i); } else if (!ran.has(i)) didNot.push(k);
   }
-  return { didNot, unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
+  return { didNot, ...(ambiguous.length && { ambiguous }), unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
 }
 
 module.exports = { parseLog, zip, xmlObj, soapPost, VALIDATE, validate, line, diff };
