@@ -1302,10 +1302,21 @@ test('a save reads every copy of one error dialog kind shown at once, no org', {
   const stays = body.replace('this.parentNode.remove()', 'void 0');
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: stays }));
   await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const proto = Object.getPrototypeOf(await page.locator('body').elementHandle());
+  const real = proto.dispose;
+  let disposed = 0;
+  t.mock.method(proto, 'dispose', function counted(...a) { disposed += 1; return real.apply(this, a); });
   const t1 = Date.now();
   const r3 = await form.save(f, { timeout: 10_000 });
   assert.ok(Date.now() - t1 < 15_000, `took ${Date.now() - t1} ms`);
   assert.deepEqual([r3.outcome, r3.fieldErrors.map((e) => e.label), !!r3.errorDialogLeft], ['blocked', ['Status', 'Subject'], true]);
+  assert.equal(disposed, 1, 'the pinned handle of the copy that stayed is disposed on the timeout path');
+  // The close pass keeps to the save's timeout: a 2 s save does not wait the 5 s step bound on a Close that does not hide.
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t3 = Date.now();
+  const r4 = await form.save(f, { timeout: 2_000 });
+  assert.ok(Date.now() - t3 < 4_000, `took ${Date.now() - t3} ms`);
+  assert.deepEqual([r4.outcome, !!r4.errorDialogLeft], ['blocked', true]);
   // A copy with no Close button to press is a fault, thrown with its locator within the 5 s bound, not a dialog left.
   await page.unrouteAll();
   const noClose = body.replace('>Close error dialog</button>', ' hidden>Close error dialog</button>');

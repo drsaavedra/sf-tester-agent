@@ -669,6 +669,7 @@ async function readBackRecord(f, names, signal) {
 // Saved = the form closes and what it set is proved (a read-back, or a left edit's stamp). Blocked = an error this Save
 // drew: the "We hit a snag." dialog, an inline popover or an Aura error (one an earlier block left is not).
 async function save(f, { timeout = 30_000 } = {}) {
+  const until = Date.now() + timeout; // the error dialogs are closed within what is left of it
   await stillOpen(f);
   const { page } = f.s;
   await armToasts(page);
@@ -796,12 +797,15 @@ async function save(f, { timeout = 30_000 } = {}) {
     pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
       // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
-      // button that cannot be found in 5 s is thrown, naming its locator.
+      // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of what is left of timeout.
       const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
-      const shown = await kind.elementHandle({ timeout: 5_000 }).catch(miss); // pinned: a dialog drawn again is a new element
+      const step = () => Math.max(1, Math.min(5_000, until - Date.now()));
+      const shown = await kind.elementHandle({ timeout: step() }).catch(miss); // pinned: a dialog drawn again is a new element
       if (!shown) break;
-      await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: 5_000 });
-      if ((await shown.waitForElementState('hidden', { timeout: 5_000 }).then(() => true, miss)) === null) break;
+      try {
+        await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: step() });
+        if ((await shown.waitForElementState('hidden', { timeout: step() }).then(() => true, miss)) === null) break;
+      } finally { await shown.dispose(); }
     }
   }
   const left = await snag.isVisible();
