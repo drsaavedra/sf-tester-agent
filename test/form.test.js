@@ -2094,6 +2094,25 @@ test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
   await assert.rejects(form.setFields(open.f, {}), (e) => e === open.destroyed);
 });
 
+// No org, lane-11 C14: the blur before a footer press leaves only a page gone to the click; any other error is thrown.
+test('a blur that fails for another reason than a page gone is not swallowed, no org', async () => {
+  const fake = (err) => {
+    const out = { clicked: false };
+    const page = { evaluate: async (fn) => { if (String(fn).includes('blur')) throw err; return false; }, waitForTimeout: async () => {} };
+    out.f = { scope: { count: async () => 1, getByRole: () => ({ click: async () => { out.clicked = true; } }), waitFor: async () => {} }, s: { page }, recordId: '001000000000001AAA', mark: 'm' };
+    return out;
+  };
+  const boom = new Error('page.evaluate: TypeError: a.blur is not a function');
+  const other = fake(boom);
+  await assert.rejects(form.cancel(other.f), (e) => e === boom);
+  assert.equal(other.clicked, false, 'no click after a blur that failed');
+  for (const m of ['page.evaluate: Execution context was destroyed, most likely because of a navigation', 'page.evaluate: Target page, context or browser has been closed']) {
+    const gone = fake(new Error(m)); // control: a page gone is left to the click
+    await form.cancel(gone.f);
+    assert.equal(gone.clicked, true, m);
+  }
+});
+
 // No org, the org's M4: a visible modal that is not the form covers it before the form is aria-hidden (measured on
 // sfui-s4-map); a hidden modal does not, nor the closed one pages keep at 0 x 0 (Account, Contact, Event, Task).
 test('a form under a modal dialog not yet aria-hidden is covered, no org', { timeout: 60_000 }, async (t) => {

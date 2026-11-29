@@ -869,9 +869,10 @@ function valueCheck(held, before, after, unmatched = []) {
 // that finds no button within 5 s asks again whether the form is open; an open form's button that took no click is TIMEOUT.
 // The box typed in last is left first: its blur can draw a field error that moves the footer between mousedown and
 // mouseup, and the click is lost (measured, an inline Task Subject "").
+const GONE = /context was destroyed|been closed|Target closed/i; // as act.js lost(): only a page gone is left to the click
 const press = async (f, name) => {
   const button = (f.footer || f.scope).getByRole('button', { name, exact: true });
-  await f.s.page.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a.blur) a.blur(); }).catch(() => {}); // a page gone is read by the click below
+  await f.s.page.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a.blur) a.blur(); }).catch((e) => { if (!GONE.test(e.message)) throw e; }); // a page gone is read by the click below
   return button.click({ timeout: 5_000 }).catch(async (e) => {
     await stillOpen(f);
     const n = await button.count(); // two matches is Playwright's strict-mode error: AMBIGUOUS, naming each (F23)
