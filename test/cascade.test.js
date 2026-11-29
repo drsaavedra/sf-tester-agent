@@ -259,6 +259,12 @@ test('scan does not read FOR UPDATE in a query as an update', () => {
   assert.deepEqual(r.limits, []);
 });
 
+test('scan does not read UPDATE TRACKING or UPDATE VIEWSTAT as an update, no org', () => {
+  const r = scan('public class A { void f() { List<Account> a = [SELECT Id FROM Account UPDATE TRACKING]; List<Contact> c = [SELECT Id FROM Contact update  viewstat ]; List<Lead> l = [SELECT Id FROM Lead UPDATE VIEWSTAT, TRACKING]; Account tracking = new Account(); update tracking; } }');
+  assert.deepEqual([...r.writes], ['Account']);
+  assert.deepEqual(r.limits, []);
+});
+
 test('a changed @IsTest class is not a start: its test-data writes are not what a change sets off', async (t) => {
   const r = await plan(copy(t), [`${D}classes/SfUiProbeControllerTest.cls`]);
   assert.deepEqual(r.cascade, []);

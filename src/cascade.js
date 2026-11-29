@@ -9,8 +9,8 @@ const { unxml } = require('./replay');
 // Comments and string literals out in one left-to-right pass, so a // inside a string is not a comment.
 const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) => (m[0] === "'" ? "''" : ' '));
 const SKIP = new Set(['insert', 'update', 'upsert', 'delete', 'undelete', 'merge', 'return', 'new', 'else', 'throw', 'case', 'when', 'in', 'is']);
-// (?<!FOR\s+): `FOR UPDATE` in a query is a lock, not a DML.
-const DML = /\b(?<!\bFOR\s+)(insert|update|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(?:insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
+// (?<!FOR\s+): `FOR UPDATE` in a query is a lock, not a DML; nor is a closing `UPDATE TRACKING|VIEWSTAT` clause.
+const DML = /\b(?<!\bFOR\s+)(insert|update(?!\s+(?:tracking|viewstat)\s*[\],])|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(?:insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
 // The object an inline query reads: the first FROM once every parenthesised subquery is blanked.
 const outerFrom = (q) => { let s = q; for (let p; p !== s;) { p = s; s = s.replace(/\([^()]*\)/g, ' '); } return (s.match(/\bFROM\s+(\w+)/i) || [])[1]; };
 // The last type name in a declared type: List<X>, Map<Id, X> and X[] all give X.
