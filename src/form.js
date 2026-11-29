@@ -674,7 +674,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   await armToasts(page);
   // An inline edit blocks in a popover by its footer, outside the panel, whose links name the fields (measured).
   // Both can show for one Save, so each use takes the first; the block reads and closes them in turn.
-  const kinds = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })].map((d) => d.first());
+  const copies = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })];
+  const kinds = copies.map((d) => d.first());
   const snag = kinds[0].or(kinds[1]).first();
   // A save another tab or user overtook: Salesforce asks which values to keep, in a dialog with a Save of its own.
   const conflict = page.getByRole('dialog', { name: 'Choose values to keep' });
@@ -784,17 +785,20 @@ async function save(f, { timeout = 30_000 } = {}) {
   }
 
   const [labels, pageErrors] = [[], []];
-  // Each dialog kind is read and closed once, whichever shows next (one can show only once the other closes); one drawn
-  // again on Close stays, and errorDialogLeft says so.
+  // Each dialog kind is read and closed once, every copy shown at that moment, whichever kind shows next (one can show
+  // only once the other closes); one drawn again on Close stays, and errorDialogLeft says so.
   const done = new Set();
-  const next = async () => { for (const k of kinds) if (!done.has(k) && (await k.isVisible())) return k; return null; };
-  for (let kind; (kind = await next());) {
-    done.add(kind);
-    labels.push(...(await kind.getByRole('link').allInnerTexts()));
-    pageErrors.push(...(await kind.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
-    const shown = await kind.elementHandle(); // pinned: a dialog drawn again is a new element
-    await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click();
-    await shown.waitForElementState('hidden');
+  const next = async () => { for (const [i, k] of kinds.entries()) if (!done.has(i) && (await k.isVisible())) return i; return null; };
+  for (let i; (i = await next()) !== null;) {
+    done.add(i);
+    const [all, kind] = [copies[i], kinds[i]];
+    labels.push(...(await all.getByRole('link').allInnerTexts()));
+    pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
+    for (let n = await all.count(); n > 0; n -= 1) {
+      const shown = await kind.elementHandle(); // pinned: a dialog drawn again is a new element
+      await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click();
+      await shown.waitForElementState('hidden');
+    }
   }
   const left = await snag.isVisible();
   const fieldErrors = [];
