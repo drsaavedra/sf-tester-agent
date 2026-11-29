@@ -208,7 +208,7 @@ function diff(mapped, tests, labels = new Map()) {
     const i = id(k);
     if (keys.get(i)?.size > 1 && ran.has(i)) { if (!said.has(i)) ambiguous.push([...keys.get(i)]); said.add(i); } else if (!ran.has(i)) didNot.push(k);
   }
-  return { didNot, ...(ambiguous.length && { ambiguous }), unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
+  return { didNot, ambiguous, unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
 }
 
 module.exports = { parseLog, zip, xmlObj, soapPost, VALIDATE, validate, line, diff };

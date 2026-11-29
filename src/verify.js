@@ -1583,7 +1583,7 @@ async function main(a, { log = console.log, warn = console.error, git, sf, api =
       const d = ranlog.diff(mapped, ran, labels);
       // A cut log hides what ran after the cut, so "could run, did not" is then a list to check, not a finding.
       const cut = ran.some((t) => t.partial) || results.some((r) => r.logCut) ? ' (a log was cut, so what it lost may have run)' : '';
-      log(`cascade diff: the map named ${mapped.length}; could run, did not: ${d.didNot.join(', ') || 'none'}${d.didNot.length ? cut : ''}${d.ambiguous ? `; ran, the log cannot say which (one label): ${d.ambiguous.map((g) => g.join(' or ')).join(', ')}` : ''}; ran, not on the map: ${d.unmapped.join(', ') || 'none'}`);
+      log(`cascade diff: the map named ${mapped.length}; could run, did not: ${d.didNot.join(', ') || 'none'}${d.didNot.length ? cut : ''}${d.ambiguous.length ? `; ran, the log cannot say which (one label): ${d.ambiguous.map((g) => g.join(' or ')).join(', ')}` : ''}; ran, not on the map: ${d.unmapped.join(', ') || 'none'}`);
     } else log(`cascade diff: not run, no case has a log to compare with the map's ${mapped.length}`);
   }
   const n = (st) => results.filter((r) => r.status === st).length;

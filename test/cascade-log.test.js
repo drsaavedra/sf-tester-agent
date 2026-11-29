@@ -658,12 +658,12 @@ const T = (x) => ({ triggers: [], flows: [], rules: [], classes: [], ...x });
 test('the diff names what the map said could run and did not, and what ran that the map never named', () => {
   const mapped = ['objects/S4Map_Item__c/validationRules/S4Map_Qty_Not_Negative', 'triggers/S4Map_ItemTrigger', 'flows/S4Map_Item_Flow', 'triggers/S4Map_Other'];
   const ran = [T({ flows: ['S4Map Item Flow'], triggers: [{ name: 'S4Map_ItemTrigger', object: 'X', event: 'BeforeInsert' }], rules: [{ name: 'S4Map_Qty_Not_Negative', result: 'PASS' }, { name: 'SfUi_Count_Not_Negative', result: 'PASS' }] })];
-  assert.deepEqual(diff(mapped, ran), { didNot: ['triggers/S4Map_Other'], unmapped: ['rule SfUi_Count_Not_Negative'] });
+  assert.deepEqual(diff(mapped, ran), { didNot: ['triggers/S4Map_Other'], ambiguous: [], unmapped: ['rule SfUi_Count_Not_Negative'] });
 });
 
 test('the diff reads across cases: a flow that ran in either case counts, and nothing mapped and nothing ran is empty', () => {
-  assert.deepEqual(diff(['flows/A_Flow'], [T(), T({ flows: ['A Flow'] })]), { didNot: [], unmapped: [] });
-  assert.deepEqual(diff([], [T()]), { didNot: [], unmapped: [] });
+  assert.deepEqual(diff(['flows/A_Flow'], [T(), T({ flows: ['A Flow'] })]), { didNot: [], ambiguous: [], unmapped: [] });
+  assert.deepEqual(diff([], [T()]), { didNot: [], ambiguous: [], unmapped: [] });
   assert.deepEqual(diff(['flows/A_Flow'], [T()]).didNot, ['flows/A_Flow']);
 });
 
@@ -680,9 +680,9 @@ test('two mapped flows that share a label are not both counted as ran when one r
   // A flow off the map with a mapped flow's label (its label given): the run is the group's, not the mapped flow's.
   const offMap = new Map([['flows/Sync_A', 'Sync'], ['flows/Sync_B', 'Sync']]);
   assert.deepEqual(diff(['flows/Sync_A'], [T({ flows: ['Sync'] })], offMap), { didNot: [], ambiguous: [['flows/Sync_A', 'flows/Sync_B']], unmapped: [] });
-  assert.deepEqual(diff(['flows/Sync_A'], [T({ flows: ['Sync'] })], new Map([['flows/Sync_A', 'Sync']])), { didNot: [], unmapped: [] }, 'control: no twin, it ran');
+  assert.deepEqual(diff(['flows/Sync_A'], [T({ flows: ['Sync'] })], new Map([['flows/Sync_A', 'Sync']])), { didNot: [], ambiguous: [], unmapped: [] }, 'control: no twin, it ran');
   // A key listed twice is not a shared label.
-  assert.deepEqual(diff(['flows/Other', 'flows/Other'], [T({ flows: ['Other Flow'] })], labels), { didNot: [], unmapped: [] });
+  assert.deepEqual(diff(['flows/Other', 'flows/Other'], [T({ flows: ['Other Flow'] })], labels), { didNot: [], ambiguous: [], unmapped: [] });
 });
 
 test('--cascade with --since prints the diff against the static map, and without it says the map is needed', async (t) => {
