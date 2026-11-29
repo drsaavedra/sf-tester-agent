@@ -1023,6 +1023,24 @@ test('a create checks the new record against the fields the form set, no org', {
   assert.deepEqual([blocked.outcome, paths], ['blocked', []]);
 });
 
+// No org: a create that set no field still names each sf_fill label that matched no field, with nothing read back.
+test('a create lists the fill labels that matched no field, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const NEW = '00T000000000003AAA';
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<div role="dialog"><button onclick="history.pushState({}, '', '/lightning/r/Task/${NEW}/view'); this.parentNode.remove()">Save</button></div>` }));
+  const paths = [];
+  t.mock.method(api, 'call', async (s, path) => { paths.push(path); return null; });
+  const save = async (unmatched) => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Task/home');
+    return form.save({ scope: page.getByRole('dialog'), s: { page }, model: { fields: [], objectApiName: 'Task' }, recordId: null, ...(unmatched && { unmatched }) });
+  };
+  const unmatched = [{ label: 'Notes', why: 'sf_fill typed into "Notes", which names no editable field of the form' }];
+  const r = await save(unmatched);
+  assert.deepEqual([r.outcome, r.recordId, r.values && r.values.notChecked, paths], ['saved', NEW, unmatched, []]);
+  assert.equal((await save()).values, undefined, 'control: nothing set and nothing filled is not compared');
+});
+
 // No org, the org's M1: /ui-api/records gives Task.Who's displayValue as null (measured on sfui-s4-map), so a lookup
 // picked by name is checked by the id its option carried; another record stored is still CREATE_UNCONFIRMED.
 test('a create checks a lookup picked by name by the id of the option picked, no org', { timeout: 60_000 }, async (t) => {

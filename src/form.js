@@ -693,7 +693,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   // A create is checked as an edit is, once its id is known: each field set, a lookup by id and a "" clear too.
   const createdAs = async (recordId, extra) => {
     const after = Object.keys(held).length ? await read((signal) => valuesAfter({ ...f, recordId }, signal)) : undefined;
-    const values = after ? valueCheck(held, { fields: {} }, after, f.unmatched) : undefined;
+    // With no field held there is nothing to read, but an sf_fill label that matched no field is still named.
+    const values = after || (after === undefined && f.unmatched && f.unmatched.length) ? valueCheck(held, { fields: {} }, after || { fields: {} }, f.unmatched) : undefined;
     const why = after === null ? 'its values could not be read back' : values && failing(values);
     if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, values, unread, toasts: raised(page) });
     return { outcome: 'saved', recordId, ...extra, toasts: raised(page), fieldErrors: [], pageErrors: [], ...(values && { values }) };
