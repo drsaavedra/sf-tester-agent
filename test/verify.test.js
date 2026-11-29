@@ -3464,3 +3464,8 @@ test('a classless classAccess check and a record check still cover by type', asy
   const typed = await coverPlan(t, [rec('r', [foreign])], [`${foreign}.field-meta.xml`]);
   assert.ok(typed.includes(`${foreign} r`), typed.join('\n'));
 });
+
+test('sameName: a missing name matches nothing, no org', () => {
+  for (const [a, b] of [[undefined, undefined], [null, null], [undefined, 'Size__c'], ['Size__c', null]]) assert.equal(verify.sameName('ns', a, b), false, `${a} and ${b}`);
+  assert.equal(verify.sameName('ns', 'ns__Size__c', 'size__c'), true, 'control: the namespace stripped and the case ignored');
+});

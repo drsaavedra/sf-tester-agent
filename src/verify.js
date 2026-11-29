@@ -71,7 +71,7 @@ function itemOf(file, proj) {
 }
 // An item key's type: its first folder, or a rule or field under objects/.
 // Two names are one with the project namespace stripped and the case ignored; a missing name matches nothing.
-const sameName = (ns, a, b, o) => ownName(ns, a ?? '', o).toLowerCase() === ownName(ns, b ?? '', o).toLowerCase();
+const sameName = (ns, a, b, o) => (a == null || b == null ? false : ownName(ns, a, o).toLowerCase() === ownName(ns, b, o).toLowerCase());
 const keyType = (key) => { const [type, , sub] = key.split('/'); return type === 'objects' ? (sub === 'validationRules' || sub === 'fields' ? sub : 'objects') : type; };
 
 // A whole number past 2^53 is rounded by JSON.parse before Apex sees it.
@@ -1600,4 +1600,4 @@ async function main(a, { log = console.log, warn = console.error, git, sf, api =
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, USAGE };
+module.exports = { visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, USAGE };
