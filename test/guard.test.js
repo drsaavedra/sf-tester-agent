@@ -259,6 +259,22 @@ test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', ()
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// The folder is swapped for a link to the key after its parent's readdir called it a folder, as a race would.
+test('sf_verify_checks refuses a folder swapped mid-walk for a link into the key, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-swap-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'swapped'), { recursive: true });
+    const pre = path.join(root, 'swap.js');
+    fs.writeFileSync(pre, `const fs = require('fs'); const r = fs.readdirSync; let done = false; fs.readdirSync = (d, o) => { const out = r(d, o); if (!done && String(d) === ${JSON.stringify(path.join(root, 'force-app'))}) { done = true; const s = ${JSON.stringify(path.join(root, 'force-app', 'swapped'))}; fs.rmSync(s, { recursive: true }); fs.symlinkSync(${JSON.stringify(bench)}, s); } return out; };`);
+    const run = (swap) => spawnSync('node', [...(swap ? ['-r', pre] : []), GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run(false).status, 0, 'control: the same root with nothing swapped');
+    const r = run(true);
+    assert.ok(fs.lstatSync(path.join(root, 'force-app', 'swapped')).isSymbolicLink(), 'control: the swap ran');
+    assert.equal(r.status, 2, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a route step that uploads is judged like the upload itself', () => {
   const route = (paths, tool = 'sf_upload_file') => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool, args: { paths } }] });
   const t = 'mcp__sf-tester__sf_run_route';

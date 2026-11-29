@@ -90,12 +90,13 @@ function judgeChecks({ checksFile, project }) {
     // verify reads a link under the root as a file, so a link into the key is refused like the key itself.
     // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
     // A folder gone mid-walk (ENOENT) is skipped; one swapped for a file (ENOTDIR) or a looping link (ELOOP) refuses.
-    // ponytail: one swapped for a link to a folder is walked through, not judged as a link; lstat each folder to close it.
+    // Each folder is lstat'd before its readdir, so one swapped for a link is judged as a link, not walked through.
     if (walked.has(r)) continue; // r: two start paths can reach one root, one through a link
     walked.add(r);
     const list = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
-    const links = (d) => list(d).flatMap((e) => (e.isSymbolicLink() ? [path.join(d, e.name)]
-      : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? links(path.join(d, e.name)) : []));
+    const swapped = (p) => absent(() => fs.lstatSync(p).isSymbolicLink(), false);
+    const links = (d) => list(d).flatMap((e) => { const p = path.join(d, e.name); return e.isSymbolicLink() ? [p]
+      : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? (swapped(p) ? [p] : links(p)) : []; });
     for (const l of links(root)) if (inKey(real(l))) deny(`checks in ${root}, which links into the bench key at ${l}`);
   }
 }
