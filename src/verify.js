@@ -65,6 +65,8 @@ function itemOf(file, proj) {
   // A class's source and its meta file are one item, and a file in an LWC bundle is the bundle.
   let key = rel.replace(/\.[^./]+-meta\.xml$/, '').replace(/^(classes\/.+)\.cls$/, '$1');
   if (key.startsWith('lwc/')) key = key.split('/').slice(0, 2).join('/');
+  // A flow or trigger in a subfolder is still one by its name, as the cascade keys it (API names are unique).
+  if (/^(flows|triggers)\/.+\//.test(key)) key = `${key.split('/')[0]}/${key.split('/').pop()}`;
   // A loose file under lwc/ (jsconfig.json) is not a bundle.
   if (key.startsWith('lwc/') && rel.split('/').length < 3) return { key, file, type: 'lwcFile', rel };
   return { key, file, type: keyType(key), rel };
@@ -158,7 +160,7 @@ function badChecks(file, proj = null) {
       // Matched to what the check runs: a check that names a flow but does not cover it would leave that flow's change UNCOVERED.
       if (!c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
       // A flow verify hands off (a screen flow) runs no case, so its check needs none, left out or []; cases it gives are still checked.
-      if ((c.cases == null || (Array.isArray(c.cases) && !c.cases.length)) && proj && ((x) => x != null && flowPlan(x).hand)(branchFile(proj, `flows/${c.flow}.flow-meta.xml`))) return;
+      if ((c.cases == null || (Array.isArray(c.cases) && !c.cases.length)) && proj && ((x) => x != null && flowPlan(x).hand)(flowXml(proj, c.flow))) return;
       const shape = caseShape(c.cases, 2, 'needs two or more cases, each with a name and expect');
       if (shape) return fail(shape);
       // Unlike apex, a flow's input keys are variable or field names, and __ is the generator's.
@@ -179,7 +181,7 @@ function badChecks(file, proj = null) {
         if ((k.record != null || 'record' in k.expect) && (k.record == null || typeof c.object !== 'string' || !FIELD.test(c.object))) return fail(`case "${k.name}": record and expect.record go together, and the check names the object`);
       }
       // A record-triggered flow makes its own record from input, so a case cannot hand it one; with the project, that shows at load time and in --plan.
-      const xml = proj && c.cases.some((k) => k.record != null) ? branchFile(proj, `flows/${c.flow}.flow-meta.xml`) : null;
+      const xml = proj && c.cases.some((k) => k.record != null) ? flowXml(proj, c.flow) : null;
       if (xml != null && flowPlan(xml).shape === 'record') return fail(`flows/${c.flow} saves its own record: give input and expect.returns, not record`);
       // The control arm: cases that expect different things, one a throws or a non-null value. It cannot tell a flow that never fires from an echoed input or a field default.
       const sorted = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
@@ -362,7 +364,7 @@ function flowPlan(xml) {
 // Measured on a scratch org (finding-2026-11-10-flow-probe): Apex runs a flow with system access, so the persona limits the DML, not the flow;
 // and a validate tests a changed flow only when the branch says Active.
 function flowCheck(c, proj, items) {
-  const xml = branchFile(proj, `flows/${c.flow}.flow-meta.xml`);
+  const xml = flowXml(proj, c.flow);
   if (xml == null) return { status: 'error', error: `no flows/${c.flow}.flow-meta.xml in the project, so verify cannot tell what kind of flow it is` };
   const p = flowPlan(xml);
   if (p.error) return { status: 'error', error: p.error };
@@ -707,16 +709,19 @@ const branchFile = (proj, rel) => { const f = resolveCI(proj, rel); return f ? f
 const branchField = (proj, object, field) => branchFile(proj, `objects/${object}/fields/${field}.field-meta.xml`);
 // Every file under a folder, as paths relative to it.
 const walk = (base, rel = '') => fs.readdirSync(path.join(base, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(base, path.join(rel, e.name)) : [path.join(rel, e.name)]));
-// A class file by name anywhere under a package's classes folder: the exact name wins over a differently cased one.
-const classFile = (proj, name, ext) => {
+// A file by name anywhere under a package's folder (classes, flows): the exact name wins over a differently cased one.
+const nestedFile = (proj, folder, name, ext) => {
   for (const d of proj.dirs) for (const pre of rootsOf(proj, d)) {
-    const base = path.join(proj.root, pre, 'classes');
+    const base = path.join(proj.root, pre, folder);
     const all = fs.existsSync(base) ? walk(base).map((f) => [f, path.basename(f)]) : [];
     const hit = all.find(([, b]) => b === `${name}${ext}`) ?? all.find(([, b]) => b.toLowerCase() === `${name}${ext}`.toLowerCase());
     if (hit) return path.join(base, hit[0]);
   }
   return null;
 };
+const classFile = (proj, name, ext) => nestedFile(proj, 'classes', name, ext);
+// A flow's XML by name in flows/ or a subfolder of it, as the cascade scan finds it.
+const flowXml = (proj, name) => { const f = nestedFile(proj, 'flows', name, '.flow-meta.xml'); return f ? fs.readFileSync(f, 'utf8') : null; };
 const branchDir = (proj, rel) => resolveCI(proj, rel) !== null;
 // The branch's changed classes, and the @IsTest classes whose source names one.
 // ponytail: reads every class on the branch per run; index the names once if a repo's classes folder gets slow.
