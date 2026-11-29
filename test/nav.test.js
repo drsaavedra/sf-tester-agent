@@ -388,6 +388,18 @@ test('search gives up on a covered Search button by its deadline, no org', async
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
 
+// DK12, no org: only a click that times out is tried again. Two matching Search buttons are a strict-mode error,
+// rethrown at once, not swallowed until the box loop gives up with "the header search box did not open".
+test('search rethrows a click on two Search buttons at once, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
+    <input id="q" placeholder="Search..." hidden><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 3_000 }),
+    (e) => !e.code && /strict mode violation/.test(e.message));
+});
+
 // DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
 // times out the fill; a box that hides on input leaves the press nothing to press in.
 const typingPage = (box) => `<!doctype html><html><body><header><button aria-label="Search">x</button></header>${box}<main></main></body></html>`;
