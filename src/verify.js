@@ -123,6 +123,9 @@ function badChecks(file, proj = null) {
     if (odd) return fail(`${odd}: a class in covers must end in a plain API name`);
     const off = c.covers.filter((k) => !COVERS[c.kind].includes(keyType(k)));
     if (off.length) return fail(`a ${c.kind} check cannot cover ${off.join(', ')}; it covers ${COVERS[c.kind].join(', ')}`);
+    // A key with an empty part, or that stops at its type folder, names no item, so it would cover nothing.
+    const unnamed = c.covers.find((k) => { const s = k.split('/'); return !s.every(Boolean) || s.length < (s[0] === 'objects' ? 4 : 2); });
+    if (unnamed != null) return fail(`${unnamed}: a cover key must end in the name of an item`);
     if (c.kind === 'classAccess') {
       if (c.class != null && (typeof c.class !== 'string' || !FIELD.test(c.class))) return fail('class must be a plain API name');
       if (typeof c.expect?.access !== 'boolean') return fail('expect.access must be true or false');

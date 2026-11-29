@@ -122,6 +122,19 @@ test('BAD_CHECK for a cover key of a type the kind cannot test', () => {
   assert.deepEqual(verify.badChecks({ checks: [rec('a', [RULE, F_X]), page('p', [LAYOUT, 'flexipages/F', F_X, 'permissionsets/S']), klass('k', { covers: ['classes/C', 'permissionsets/S', 'lwc/b'] })] }), [], 'each allowed type passes');
 });
 
+test('BAD_CHECK for a cover key with no name, of every type, no org', () => {
+  const flow = (covers) => ({ id: 'f', kind: 'flow', requirement: 'req f', covers, persona: { profile: 'Standard Platform User', permissionSets: [] }, flow: 'F' });
+  const cases = [
+    [page('p', ['layouts/']), 'layouts/'], [page('p', ['flexipages/']), 'flexipages/'], [page('p', ['permissionsets/']), 'permissionsets/'],
+    [page('p', ['permissionsets']), 'permissionsets'], [page('p', ['objects/SfUiTyped__c/fields/']), 'objects/SfUiTyped__c/fields/'],
+    [page('p', ['objects/SfUiTyped__c/fields']), 'objects/SfUiTyped__c/fields'], [page('p', ['objects//fields/Size__c']), 'objects//fields/Size__c'],
+    [rec('a', ['objects/SfUiProbe__c/validationRules/']), 'objects/SfUiProbe__c/validationRules/'],
+    [klass('k', { covers: ['classes/SfUiProbeController', 'lwc/'] }), 'lwc/'], [flow(['flows/']), 'flows/'],
+  ];
+  for (const [c, key] of cases) assert.deepEqual(verify.badChecks({ checks: [c] }), [`${c.id}: ${key}: a cover key must end in the name of an item`], key);
+  assert.deepEqual(verify.badChecks({ checks: [page('p', [LAYOUT, 'flexipages/F', 'permissionsets/S', 'objects/SfUiTyped__c/fields/Size__c'])] }), [], 'control: named keys');
+});
+
 test('usage: no check file, no org, a bad ref and a production org all exit 2', async (t) => {
   const { file } = project(t, [rec('a', [RULE])]);
   assert.equal((await run(['verify', '--org', 'o'])).code, 2);
@@ -3394,10 +3407,11 @@ test('a classAccess check naming its class covers that class, not another or a b
   assert.ok(ns.includes('classes/SfUiProbeController k'), ns.join('\n'));
 });
 
-test('a cover key with no item name is read as nothing, not a crash', async (t) => {
+test('a cover key with no item name is BAD_CHECK, not a crash', async (t) => {
   const p = project(t, [page('p', ['objects/SfUiTyped__c/fields']), klass('k', { covers: ['classes/SfUiProbeController', 'permissionsets'] })]);
   const r = await run(['verify', '--checks', p.file, '--plan']);
-  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.code, 2, r.out.join('\n'));
+  assert.deepEqual(r.out.join('\n').split('\n').filter((l) => l.startsWith('BAD_CHECK')), ['BAD_CHECK p: objects/SfUiTyped__c/fields: a cover key must end in the name of an item', 'BAD_CHECK k: permissionsets: a cover key must end in the name of an item']);
 });
 
 test('a classAccess check naming its class still covers a bundle whose Apex imports are all that class', async (t) => {
