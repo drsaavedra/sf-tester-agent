@@ -73,7 +73,7 @@ const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));
 // The flow's own <label>: the one at the indent of a root child (status, apiVersion, processType), whatever that indent is.
 const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|processType|status)>/m) || [])[1]; return i && (xml.match(new RegExp(`^${i}<label>([^<]*)</label>`, 'm')) || [])[1]; };
 // Every active trigger and record-triggered flow on the branch, read once: each as its object (lower case), item key and flow label;
-// labels: every active flow of any type (a subflow too), by item key and label, for the cascade diff's shared-label groups.
+// labels: every active flow a save's test log can hold (a subflow too; no screen or scheduled flow), by item key and label.
 function onSaveScan(proj) {
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
@@ -89,7 +89,7 @@ function onSaveScan(proj) {
     const name = path.basename(f, '.flow-meta.xml');
     if (!/<status>Active<\/status>/.test(xml)) continue;
     const it = { key: `flows/${name}`, label: unxml(rootLabel(xml) ?? name) };
-    labels.push(it);
+    if (!/<processType>Flow<\/processType>/.test(xml) && !/<triggerType>Scheduled/.test(start)) labels.push(it);
     if (obj && /<triggerType>Record/.test(start)) flows.push({ obj: obj.toLowerCase(), ...it });
   }
   return { triggers, flows, labels };

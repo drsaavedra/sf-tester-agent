@@ -751,6 +751,9 @@ test('--cascade with --since groups an off-map autolaunched flow that shares a m
   assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>')), `cascade diff: the map named 1; could run, did not: none; ran, the log cannot say which (one label): flows/Thing_Save or flows/Sub_Probe${tail}`);
   // Control: a draft subflow cannot run, so the mapped flow alone ran.
   assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>', 'Draft')), `cascade diff: the map named 1; could run, did not: none${tail}`);
+  // A screen flow or a scheduled flow cannot run in a save's test log either.
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>').replace('AutoLaunchedFlow', 'Flow')), `cascade diff: the map named 1; could run, did not: none${tail}`, 'screen flow');
+  assert.equal(await diffOf(flow('<start><schedule><frequency>Daily</frequency></schedule><triggerType>Scheduled</triggerType></start>')), `cascade diff: the map named 1; could run, did not: none${tail}`, 'scheduled flow');
 });
 
 test('under --only the map starts only from what a selected check covers, and says what it left out', async (t) => {
