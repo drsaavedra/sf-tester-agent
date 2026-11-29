@@ -548,6 +548,32 @@ test('a 4xx is not retried: the same query would be refused again', async (t) =>
   assert.equal(content(), 1, 'a content query too');
 });
 
+test('liveSets makes no retry after its deadline, no org', async (t) => {
+  liveOrg(t);
+  const withProfile = { profile: 'P', permissionSets: ['SfUi_Probe_Read'], permissionSetHashes: { SfUi_Probe_Read: 'h', [validity.PROFILE]: 'p' } };
+  const setsOnly = { ...withProfile, permissionSetHashes: { SfUi_Probe_Read: 'h' } };
+  // Each read liveSets makes: the profile's set and its grants, the saved sets by name and their grants.
+  for (const [persona, read] of [[withProfile, 'FROM PermissionSet WHERE IsOwnedByProfile'], [withProfile, 'FROM ObjectPermissions'], [setsOnly, 'FROM PermissionSet WHERE (Name IN'], [setsOnly, 'FROM ObjectPermissions']]) {
+    const real = api.call;
+    let asked = 0;
+    t.mock.method(api, 'call', async (s, path) => {
+      if (decodeURIComponent(path).includes(read)) { asked++; throw httpError(503); }
+      return real(s, path);
+    });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const checked = validity.check({}, { persona }, 20);
+    await flush();
+    assert.equal(asked, 1, `${read}: the first read failed and its retry sleeps`);
+    t.mock.timers.tick(20);
+    assert.match((await checked).unchecked.join(), /did not answer the check in 0.02 s/, read);
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(asked, 1, `${read}: the retry woke past the check's deadline and did not query`);
+    t.mock.timers.reset();
+    t.mock.method(api, 'call', real);
+  }
+});
+
 test('a retry that wakes after the persona read gave up is not made', async (t) => {
   let flows = 0;
   personaOrg(t, (q) => {

@@ -257,7 +257,7 @@ async function check(s, saved, limit = LIMIT_MS) {
   const stale = [];
   const unchecked = [];
   const flexiPage = saved.page?.flexiPageHash && saved.page.flexiPage; // a hash with no name is nothing to look up
-  const read = await within(Promise.all([saved.app && appMeta(s, saved.app.name), flexiPage && metadata(s, 'FlexiPage', flexiPage), saved.persona && liveSets(s, saved.persona, unchecked)]), limit);
+  const read = await within(Promise.all([saved.app && appMeta(s, saved.app.name), flexiPage && metadata(s, 'FlexiPage', flexiPage), saved.persona && liveSets(s, saved.persona, unchecked, Date.now() + limit)]), limit);
   if (!read) return { state: 'unknown', unchecked: [`the org did not answer the check in ${limit / 1000} s`] };
   const [app, flexi, sets] = read;
   if (saved.app && !app) stale.push(`app ${saved.app.name} is gone`);
@@ -293,19 +293,19 @@ async function guarded(s, raw) {
 
 // Each saved set's hash in the org now, and the profile's, null for one the org no longer has; one saved with no hash is
 // listed unchecked.
-async function liveSets(s, persona, unchecked) {
+async function liveSets(s, persona, unchecked, deadline) {
   const saved = persona.permissionSetHashes || {};
-  const profile = saved[PROFILE] ? await profileSet(s, persona.profile, unchecked) : {};
+  const profile = saved[PROFILE] ? await profileSet(s, persona.profile, unchecked, deadline) : {};
   if (persona.permissionSetHashes && !saved[PROFILE]) unchecked.push(`persona profile ${persona.profile}, saved with no hash`); // hashed before the profile was
   const wanted = persona.permissionSets.filter((n) => saved[n] || !unchecked.push(`persona permission set ${n}, saved with no hash`));
   if (!wanted.length) return profile;
   // Asked by the name without its namespace, and matched on the whole name: a set or a group, as permName names them.
   const bare = inIds(wanted.map((n) => n.split('__').pop().replace(/'/g, '')));
-  const rows = await queryPaged(s)(`SELECT Id, Name, NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix FROM PermissionSet WHERE (Name IN (${bare}) OR PermissionSetGroup.DeveloperName IN (${bare})) AND IsOwnedByProfile = false AND Type != 'Session'`);
+  const rows = await queryPaged(s, deadline)(`SELECT Id, Name, NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix FROM PermissionSet WHERE (Name IN (${bare}) OR PermissionSetGroup.DeveloperName IN (${bare})) AND IsOwnedByProfile = false AND Type != 'Session'`);
   const ids = idsByName(rows, (r) => permName({ PermissionSet: r, PermissionSetGroup: r.PermissionSetGroup }));
   // A set and a group of one name cannot be told apart from the name, so the saved hash may be of either alone or of both.
   const held = (n) => (ids[n].length > 1 ? [ids[n], ...ids[n].map((id) => [id])] : [ids[n]]);
-  const now = await permSetHashes(s, Object.fromEntries(wanted.filter((n) => ids[n]).flatMap((n) => held(n).map((v, i) => [`${n}\0${i}`, v]))));
+  const now = await permSetHashes(s, Object.fromEntries(wanted.filter((n) => ids[n]).flatMap((n) => held(n).map((v, i) => [`${n}\0${i}`, v]))), deadline);
   return { ...profile, ...Object.fromEntries(wanted.map((n) => {
     if (!ids[n]) return [n, null];
     const hashes = held(n).map((v, i) => now[`${n}\0${i}`]);
@@ -317,10 +317,10 @@ async function liveSets(s, persona, unchecked) {
 
 // The profile's own set hashed as personaOf hashes it, null for a profile the org no longer has; a failed hash is left
 // out and listed unchecked, as a permission set's is.
-async function profileSet(s, profile, unchecked) {
-  const rows = await queryPaged(s)(`SELECT Id FROM PermissionSet WHERE IsOwnedByProfile = true AND Profile.Name = '${profile.replace(/[\\']/g, '\\$&')}'`);
+async function profileSet(s, profile, unchecked, deadline) {
+  const rows = await queryPaged(s, deadline)(`SELECT Id FROM PermissionSet WHERE IsOwnedByProfile = true AND Profile.Name = '${profile.replace(/[\\']/g, '\\$&')}'`);
   if (!rows.length) return { [PROFILE]: null };
-  const now = await permSetHashes(s, { [PROFILE]: rows.map((r) => r.Id) });
+  const now = await permSetHashes(s, { [PROFILE]: rows.map((r) => r.Id) }, deadline);
   if (PROFILE in now) return { [PROFILE]: now[PROFILE] };
   unchecked.push(`persona profile ${profile}, a name lookup failed`);
   return {};
