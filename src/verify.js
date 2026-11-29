@@ -65,8 +65,8 @@ function itemOf(file, proj) {
   // A class's source and its meta file are one item, and a file in an LWC bundle is the bundle.
   let key = rel.replace(/\.[^./]+-meta\.xml$/, '').replace(/^(classes\/.+)\.cls$/, '$1');
   if (key.startsWith('lwc/')) key = key.split('/').slice(0, 2).join('/');
-  // A flow or trigger in a subfolder is still one by its name, as the cascade keys it (API names are unique).
-  if (/^(flows|triggers)\/.+\//.test(key)) key = `${key.split('/')[0]}/${key.split('/').pop()}`;
+  // A flow in a subfolder is still one by its name, as the cascade keys it (API names are unique).
+  if (/^flows\/.+\//.test(key)) key = `flows/${key.split('/').pop()}`;
   // A loose file under lwc/ (jsconfig.json) is not a bundle.
   if (key.startsWith('lwc/') && rel.split('/').length < 3) return { key, file, type: 'lwcFile', rel };
   return { key, file, type: keyType(key), rel };
