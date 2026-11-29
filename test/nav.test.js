@@ -331,6 +331,35 @@ test('search gives a wait that starts near its deadline the 100 ms floor, no org
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
+// DK8, no org: search's clock stands still until Enter, then jumps past the deadline. The results page opens and draws
+// 80 ms later, inside a floor grant: the call must end at its next wait, not wait on through them on the floor.
+test('search ends at its next wait once its deadline is spent, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search">x</button></header><input id="q" placeholder="Search..."><main></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const term = q.value;
+        window.spendDeadline();
+        setTimeout(() => {
+          location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term }));
+          setTimeout(() => { document.querySelector('main').innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>'; }, 80);
+        }, 80);
+      };
+    </script></body></html>` }));
+  // The binding's call reaches Node before the navigation 80 ms later, so the wait for the results page or the one
+  // after it sees the spent deadline.
+  await page.exposeFunction('spendDeadline', () => t.mock.timers.setTime(1_001));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  t.mock.timers.enable({ apis: ['Date'], now: 0 }); // Playwright times its own waits on performance.now
+  const start = performance.now();
+  await assert.rejects(nav.search({ page }, 'BREAK spent', { timeout: 1_000 }),
+    (e) => e.code === 'SEARCH_FAILED' && /ran past its 1000 ms deadline/.test(e.message));
+  const took = Math.round(performance.now() - start);
+  assert.ok(took < 5_000, `took ${took} ms`);
+});
+
 // No org: a results page whose old row refuses the mark. The call then waits as from an unmarked page, and its
 // SEARCH_FAILED names the failed mark.
 test('a search whose mark fails names that on its SEARCH_FAILED, no org', async (t) => {

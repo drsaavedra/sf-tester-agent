@@ -242,9 +242,12 @@ async function openTab(s, tab, { timeout = 60_000 } = {}) {
 // One deadline for the whole call (D9): MCP SDK clients give up at 60 s, Claude Code's stdio default is 1e8 ms.
 async function search(s, text, { timeout = 60_000 } = {}) {
   const end = Date.now() + timeout;
+  let notMarked; // set below, once the page is read; failed() puts it on every SEARCH_FAILED
+  const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
   // A floor, as lwc.locate has: 1 ms is under one protocol round trip
   // (no-org test "search gives a wait that starts near its deadline the 100 ms floor" in test/nav.test.js).
-  const left = () => Math.max(100, end - Date.now());
+  // A spent deadline ends the call, so the floor is granted at most once (DK8).
+  const left = () => { const ms = end - Date.now(); if (ms < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return Math.max(100, ms); };
   await requireEnglish(s);
   const box = s.page.locator('input[placeholder="Search..."]').locator('visible=true');
   const button = s.page.getByRole('button', { name: /^Search(: .*)?$/ });
@@ -271,10 +274,9 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const id = `search-${crypto.randomUUID()}`;
   const marked = main.locator(`[data-sf-tester-old="${id}"]`);
   // Why a results page went unmarked goes on a SEARCH_FAILED, since the call then waits as from another page (D10).
-  let notMarked = again && !(await shown.count()) && 'no result row or no-match text before Enter';
+  notMarked = again && !(await shown.count()) && 'no result row or no-match text before Enter';
   const old = again && !notMarked && await shown.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
     .then(() => true, (e) => { notMarked = `the mark failed: ${e.message.split('\n')[0]}`; return false; });
-  const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
   // A box that takes no typing in time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
   const typed = (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(`the header search box did not take "${text}": ${e.message.split('\n')[0]}`); };
   try {
