@@ -64,7 +64,8 @@ const rootsOf = (proj, d) => {
 };
 // Every existing folder of this name under the package directories' metadata roots.
 const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((p) => path.join(proj.root, p, name)).filter((p) => fs.existsSync(p));
-const files = (proj, name, ext) => folders(proj, name).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(ext)).map((f) => path.join(d, f)));
+// Recursive: a trigger or flow may sit in a subfolder of triggers/ or flows/.
+const files = (proj, name, ext) => folders(proj, name).flatMap((d) => fs.readdirSync(d, { recursive: true }).filter((f) => f.endsWith(ext)).map((f) => path.join(d, f)));
 const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));
 // The flow's own <label>: the one at the indent of a root child (status, apiVersion, processType), whatever that indent is.
 const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|processType|status)>/m) || [])[1]; return i && (xml.match(new RegExp(`^${i}<label>([^<]*)</label>`, 'm')) || [])[1]; };
