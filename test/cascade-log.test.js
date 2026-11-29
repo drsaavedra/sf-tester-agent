@@ -657,6 +657,15 @@ test('two mapped flows that share a label are each named when neither ran', () =
   assert.deepEqual(diff(['flows/Acct_Update_A', 'flows/Acct_Update_B'], [T()], labels).didNot, ['flows/Acct_Update_A', 'flows/Acct_Update_B']);
 });
 
+test('two mapped flows that share a label are not both counted as ran when one ran, no org', () => {
+  const labels = new Map([['flows/Acct_Update_A', 'Account Update'], ['flows/Acct_Update_B', 'account_update'], ['flows/Other', 'Other Flow']]);
+  const mapped = ['triggers/T', 'flows/Acct_Update_A', 'flows/Other', 'flows/Acct_Update_B', 'flows/Acct_Update_A'];
+  assert.deepEqual(diff(mapped, [T({ flows: ['Account Update', 'Other Flow'] })], labels),
+    { didNot: ['triggers/T', 'one of flows/Acct_Update_A, flows/Acct_Update_B ran'], unmapped: [] });
+  // A key listed twice is not a shared label.
+  assert.deepEqual(diff(['flows/Other', 'flows/Other'], [T({ flows: ['Other Flow'] })], labels), { didNot: [], unmapped: [] });
+});
+
 test('--cascade with --since prints the diff against the static map, and without it says the map is needed', async (t) => {
   const D = 'force-app/main/default/';
   const apex = { id: 'save', kind: 'apex', requirement: 'r', covers: ['classes/C'], persona: { profile: 'System Administrator', permissionSets: [] }, act: 'return C.go() != null;',

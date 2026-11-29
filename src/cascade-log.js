@@ -194,9 +194,17 @@ function diff(mapped, tests, labels = new Map()) {
     for (const x of t.rules) ran.set(`rule:${x.name}`, `rule ${x.name}`);
   }
   const id = (k) => (k.startsWith('flows/') ? `flow:${flat(labels.get(k) ?? k.slice(6))}` : k.startsWith('triggers/') ? k : /\/validationRules\/(.+)$/.test(k) ? `rule:${k.match(/\/validationRules\/(.+)$/)[1]}` : k);
-  // Per mapped key, not per id: two flows can share a label.
   const want = new Set(mapped.map(id));
-  return { didNot: mapped.filter((k) => !ran.has(id(k))), unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
+  // Flows that share a label share an id; when it ran the log cannot say which, so neither counts as ran.
+  const keys = new Map();
+  for (const k of mapped) if (k.startsWith('flows/')) keys.set(id(k), new Set([...(keys.get(id(k)) || []), k]));
+  const didNot = [];
+  const said = new Set();
+  for (const k of mapped) {
+    const i = id(k);
+    if (keys.get(i)?.size > 1 && ran.has(i)) { if (!said.has(i)) didNot.push(`one of ${[...keys.get(i)].join(', ')} ran`); said.add(i); } else if (!ran.has(i)) didNot.push(k);
+  }
+  return { didNot, unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
 }
 
 module.exports = { parseLog, zip, xmlObj, soapPost, VALIDATE, validate, line, diff };
