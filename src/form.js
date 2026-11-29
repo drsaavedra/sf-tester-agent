@@ -408,9 +408,11 @@ async function pick(f, field, input, value, v, read, timeout, object) {
 // A dropdown can close before the click (once, an Account's Rating): it is opened once more, then it is TIMEOUT.
 async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   await input.click();
-  // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls.
+  // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls,
+  // or is itself the element the combobox controls.
   const controls = await input.getAttribute('aria-controls');
-  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox'));
+  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox'))
+    .or(f.s.page.locator(`[id="${controls}"][role=listbox]`));
   const option = listbox.getByRole('option', { name: String(value), exact: true });
   const stuck = (why, visible) => new SfUiError('TIMEOUT', `the ${field.label} option "${value}" took no click: ${why}`, { apiName: field.apiName, value, visible });
   let seen = false; // shown once: a later list without it is no proof that the value is missing

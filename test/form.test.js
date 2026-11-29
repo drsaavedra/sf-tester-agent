@@ -483,6 +483,21 @@ test('a picklist whose dropdown closes before the click is opened once more, no 
   assert.equal(await opened(), '1');
 });
 
+// No org: a combobox whose aria-controls names the unnamed listbox itself, outside the dialog, not a popup holding it.
+test('a picklist whose aria-controls is the listbox itself reads VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist', editable: true }] } };
+  const html = `<div role="dialog"><button role="combobox" aria-label="Rating" aria-controls="lb" onclick="document.getElementById('lb').hidden = false">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden><div role="option" onclick="document.querySelector('[role=combobox]').textContent = 'Hot'; this.parentNode.hidden = true">Hot</div><div role="option">Warm</div></div>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html);
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Hot,Warm');
+  await page.setContent(html);
+  await form.setFields(f, { Rating: 'Hot' }, fast); // control: the same listbox sets a value it offers
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+});
+
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
 test('a lookup with two records of the asked name is AMBIGUOUS, not the first, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
