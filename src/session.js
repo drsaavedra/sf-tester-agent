@@ -185,7 +185,11 @@ async function loginAsEnabled(s, { signal } = {}) {
 // Browsers from one alias share one Salesforce session, so the others may fail their next record open.
 // deadline bounds the policy read, which has no timeout of its own (undici waits 300 s).
 async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
-  if (!(await loginAsEnabled(s, { signal: AbortSignal.timeout(wait.left(deadline)) })).loginAs) {
+  // A policy read cut at the deadline is coded, so sf_login_as does not call it a locator timeout.
+  const policy = await loginAsEnabled(s, { signal: AbortSignal.timeout(wait.left(deadline)) }).catch((e) => {
+    throw e.name === 'TimeoutError' ? new SfUiError('API_ERROR', 'the Login As policy read (readMetadata SecuritySettings) did not answer by the deadline', { phase: 'policy' }) : e;
+  });
+  if (!policy.loginAs) {
     throw new SfUiError('LOGIN_AS_DISABLED', 'tick "Administrators Can Log in as Any User" in Setup > Login Access Policies');
   }
   const back = encodeURIComponent('/lightning/page/home');

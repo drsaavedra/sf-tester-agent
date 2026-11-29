@@ -383,7 +383,7 @@ test('loginAs passes its deadline to the policy read, no org', { timeout: 20_000
   try {
     const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
     const t0 = Date.now();
-    await assert.rejects(session.loginAs(s, '005000000000001AAA', { deadline: Date.now() + 500 }), { name: 'TimeoutError' });
+    await assert.rejects(session.loginAs(s, '005000000000001AAA', { deadline: Date.now() + 500 }), (e) => e.code === 'API_ERROR' && /Login As policy read/.test(e.message));
     assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
   } finally { srv.closeAllConnections(); srv.close(); }
 });
