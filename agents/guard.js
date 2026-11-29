@@ -79,6 +79,7 @@ function judgeChecks({ checksFile, project }) {
   // root that holds the key is refused, as a search over it is.
   // verify walks up from the path as given and the guard's target() resolves links, so both walks are judged.
   const from = checksFile !== undefined ? checksFile : path.join(String(project), 'sfdx-project.json');
+  const walked = new Set();
   for (const start of [path.resolve(cwd, String(from)), target(from)]) {
     let root = path.dirname(start);
     while (!fs.existsSync(path.join(root, 'sfdx-project.json')) && path.dirname(root) !== root) root = path.dirname(root);
@@ -88,7 +89,10 @@ function judgeChecks({ checksFile, project }) {
     if (keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
     // verify reads a link under the root as a file, so a link into the key is refused like the key itself.
     // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
-    const links = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isSymbolicLink() ? [path.join(d, e.name)]
+    // A folder gone mid-walk is skipped like a dead link; one root is walked once.
+    if (walked.has(root)) continue;
+    walked.add(root);
+    const links = (d) => absent(() => fs.readdirSync(d, { withFileTypes: true }), []).flatMap((e) => (e.isSymbolicLink() ? [path.join(d, e.name)]
       : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? links(path.join(d, e.name)) : []));
     for (const l of links(root)) if (inKey(real(l))) deny(`checks in ${root}, which links into the bench key at ${l}`);
   }

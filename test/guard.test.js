@@ -243,6 +243,21 @@ test('sf_verify_checks may not work in a project root that links into the key, n
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// A folder deleted while the guard walks the root (readdir ENOENT) is skipped, as the guard skips a dead link.
+test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-gone-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'vanishing'), { recursive: true });
+    const pre = path.join(root, 'vanish.js'); // readdir of that folder throws as if it was just deleted
+    fs.writeFileSync(pre, `const fs = require('fs'); const r = fs.readdirSync; fs.readdirSync = (d, o) => { if (String(d).endsWith('vanishing')) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return r(d, o); };`);
+    const run = (preload) => spawnSync('node', [...(preload ? ['-r', pre] : []), GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run(false).status, 0, 'control: the same root with nothing vanishing');
+    const r = run(true);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a route step that uploads is judged like the upload itself', () => {
   const route = (paths, tool = 'sf_upload_file') => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool, args: { paths } }] });
   const t = 'mcp__sf-tester__sf_run_route';
