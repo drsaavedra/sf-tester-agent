@@ -182,8 +182,9 @@ async function loginAsEnabled(s, { signal } = {}) {
 
 // Admin session becomes the target user for the whole browser context, then proves it.
 // Browsers from one alias share one Salesforce session, so the others may fail their next record open.
-async function loginAs(s, userId) {
-  if (!(await loginAsEnabled(s)).loginAs) {
+// deadline bounds the policy read, which has no timeout of its own (undici waits 300 s).
+async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
+  if (!(await loginAsEnabled(s, { signal: AbortSignal.timeout(wait.left(deadline)) })).loginAs) {
     throw new SfUiError('LOGIN_AS_DISABLED', 'tick "Administrators Can Log in as Any User" in Setup > Login Access Policies');
   }
   const back = encodeURIComponent('/lightning/page/home');

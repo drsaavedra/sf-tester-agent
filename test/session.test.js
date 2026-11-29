@@ -355,3 +355,15 @@ test('loginAsEnabled ends at the signal it is given', { timeout: 20_000 }, async
     await assert.rejects(session.loginAsEnabled(s, { signal: AbortSignal.timeout(500) }), { name: 'TimeoutError' });
   } finally { srv.closeAllConnections(); srv.close(); }
 });
+
+// The same never-answering Metadata API: loginAs hands its deadline to the policy read, so it ends there.
+test('loginAs passes its deadline to the policy read, no org', { timeout: 20_000 }, async () => {
+  const srv = http.createServer(() => {});
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
+    const t0 = Date.now();
+    await assert.rejects(session.loginAs(s, '005000000000001AAA', { deadline: Date.now() + 500 }), { name: 'TimeoutError' });
+    assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
