@@ -293,7 +293,7 @@ test('start has one deadline: a page that never loads ends START_TIMEOUT within 
   try {
     const origin = `http://127.0.0.1:${srv.address().port}`;
     const t0 = Date.now();
-    await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
+    await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && /did not reach Lightning/.test(e.message) && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
     assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
   } finally { srv.closeAllConnections(); srv.close(); }
 });
@@ -312,7 +312,7 @@ test('a hung identity read in start ends START_TIMEOUT at the deadline, no org',
   });
   const got = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 25_000 })
     .then((s) => session.end(s).then(() => 'started after the deadline'), (e) => e);
-  assert.deepEqual([got.code, /the page's user was not read/.test(got.message)], ['START_TIMEOUT', true], String(got.message ?? got));
+  assert.deepEqual([got.code, /the page's user was not read/.test(got.message), /did not reach Lightning/.test(got.message)], ['START_TIMEOUT', true, false], String(got.message ?? got));
 });
 
 // No org: Playwright's headed launch error on a host with no display is NO_DISPLAY; a headless one is not retyped.
