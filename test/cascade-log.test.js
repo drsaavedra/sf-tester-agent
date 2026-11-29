@@ -719,6 +719,23 @@ test('--cascade with --since prints the diff against the static map, and without
   assert.match(g5.out.find((l) => l.startsWith('cascade diff:')), /\(a log was cut, so what it lost may have run\);/, g5.out.join('\n'));
 });
 
+test('--cascade with --since names a mapped flow and its off-map twin as one label, not as ran, no org', async (t) => {
+  const D = 'force-app/main/default/';
+  const apex = { id: 'save', kind: 'apex', requirement: 'r', covers: ['classes/C'], persona: { profile: 'System Administrator', permissionSets: [] }, act: 'return C.go() != null;',
+    cases: [{ name: 'ok', expect: { returns: true } }, { name: 'bad', expect: { throws: 'x' } }] };
+  const flow = (o) => `<Flow>\n    <apiVersion>66.0</apiVersion>\n    <label>S4Cas Probe Flow</label>\n    <start><object>${o}</object><triggerType>RecordAfterSave</triggerType></start>\n    <status>Active</status>\n</Flow>\n`;
+  // Other_Save is on an object no changed class saves, so only verify's record-triggered label feed can see it.
+  const files = {
+    [`${D}classes/C.cls`]: 'public class C { @AuraEnabled public static Id go() { insert new Thing__c(); return null; } }',
+    [`${D}classes/C.cls-meta.xml`]: '<x/>',
+    [`${D}flows/Thing_Save.flow-meta.xml`]: flow('Thing__c'),
+    [`${D}flows/Other_Save.flow-meta.xml`]: flow('Other__c') };
+  const r = rig(t, { checks: [apex], files });
+  const got = await r.go(['verify', '--org', 'o', '--checks', r.checks, '--cascade', '--since', 'main']);
+  assert.ok(!got.out.some((l) => l.includes('> flows/Other_Save')), 'control: the twin is off the map');
+  assert.equal(got.out.find((l) => l.startsWith('cascade diff:')), 'cascade diff: the map named 1; could run, did not: none; ran, the log cannot say which (one label): flows/Thing_Save or flows/Other_Save; ran, not on the map: trigger S4Cas_ProbeTrigger, rule SfUi_Count_Not_Negative, rule SfUi_Due_Not_Before_2000', got.out.join('\n'));
+});
+
 test('under --only the map starts only from what a selected check covers, and says what it left out', async (t) => {
   const D = 'force-app/main/default/';
   const check = (id, cls) => ({ id, kind: 'apex', requirement: 'r', covers: [`classes/${cls}`], persona: { profile: 'System Administrator', permissionSets: [] }, act: `return ${cls}.go() != null;`,
