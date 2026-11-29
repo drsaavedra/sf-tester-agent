@@ -483,8 +483,8 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
       if (i < Math.min(n, 10) && r) seenOnce.add(index); // a stop at a painted copy; a lost read or an unread 11th is none
       return i >= n;
     }
-    // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A read past the
-    // time left, a gone match or one lost to a navigation is skipped; a poll that read none keeps the last covers, or marks it unread.
+    // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A copy past the
+    // time left, or one whose read came back empty (gone, lost, timed out), cuts the poll: it keeps the last covers, or is unread.
     let list = [];
     let cut = false; // copies left unread (the deadline, or a read that timed out): the covers so far do not speak for them
     let clipped = false;
