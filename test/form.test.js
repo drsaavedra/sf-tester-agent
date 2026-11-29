@@ -1128,6 +1128,27 @@ test('a save an Aura dialog blocks is outcome blocked with its field errors, no 
   assert.equal((await form.save(f)).outcome, 'saved', 'the stale banner is not a block once the dialog closes');
 });
 
+// No org, lane-11 C6: one Save can show the "We hit a snag." dialog and the inline "Record Form Error Dialog" together;
+// the save is blocked with both dialogs' errors and closes each, not a strict-mode error on the two matches.
+test('a save with both error dialogs shown is blocked, not a strict-mode error, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const close = (label) => `<button title="${label}" onclick="this.parentNode.remove()">${label}</button>`;
+  const snagged = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}<ul><li><a href="#">Status</a></li><li>Something went wrong.</li></ul></div>`;
+  const pop = `<div role="dialog" aria-label="Record Form Error Dialog">${close('Close')}<ul><li><a href="#">Subject</a></li></ul></div>`;
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(snagged + pop).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t0 = Date.now();
+  const r = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors], ['blocked', ['Status', 'Subject'], ['Something went wrong.']]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'both error dialogs are closed');
+});
+
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and
 // closes the dialog late; it is saved, not blocked. A Save clicked within 1 s of a block is dropped (measured), so a
 // block is handed back after that settle and an at-once corrected save still lands.

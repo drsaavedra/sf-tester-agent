@@ -660,7 +660,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   const { page } = f.s;
   await armToasts(page);
   // An inline edit blocks in a popover by its footer, outside the panel, whose links name the fields (measured).
-  const snag = page.getByRole('dialog', { name: 'We hit a snag.' }).or(page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true }));
+  // Both can show for one Save, so each use takes the first; the block reads and closes them in turn.
+  const snag = page.getByRole('dialog', { name: 'We hit a snag.' }).or(page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })).first();
   // A save another tab or user overtook: Salesforce asks which values to keep, in a dialog with a Save of its own.
   const conflict = page.getByRole('dialog', { name: 'Choose values to keep' });
   // An Aura dialog (a Task's) blocks in place: this banner, and an alert under each failing field.
@@ -767,10 +768,14 @@ async function save(f, { timeout = 30_000 } = {}) {
     return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
 
-  const labels = await snag.getByRole('link').allInnerTexts();
-  const pageErrors = (await snag.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim());
-  await snag.getByRole('button', { name: 'Close error dialog' }).or(snag.getByRole('button', { name: 'Close', exact: true })).click();
-  await snag.waitFor({ state: 'hidden' });
+  const [labels, pageErrors] = [[], []];
+  while (await snag.isVisible()) {
+    labels.push(...(await snag.getByRole('link').allInnerTexts()));
+    pageErrors.push(...(await snag.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
+    const shown = await snag.elementHandle(); // pinned: once it closes, snag names the next one
+    await snag.getByRole('button', { name: 'Close error dialog' }).or(snag.getByRole('button', { name: 'Close', exact: true })).click();
+    await shown.waitForElementState('hidden');
+  }
   const fieldErrors = [];
   for (const label of labels.map((l) => l.trim())) {
     const field = f.model.fields.find((x) => x.label === label);
