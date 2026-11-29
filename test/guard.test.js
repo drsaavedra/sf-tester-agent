@@ -259,6 +259,22 @@ test('sf_verify_checks refuses a dead link into a key path not made yet, no org'
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// A link removed between the walk and the read of its target (readlink ENOENT) is skipped, as a folder gone mid-walk is.
+test('sf_verify_checks allows a root whose link vanishes before its target is read, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-unlinked-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app'), { recursive: true });
+    fs.symlinkSync(path.join(REPO, 'test', 'fixture'), path.join(root, 'force-app', 'safe'));
+    const pre = path.join(root, 'pre.js');
+    fs.writeFileSync(pre, "const fs = require('fs'); const r = fs.readlinkSync; fs.readlinkSync = (p, o) => { if (String(p).endsWith('safe')) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return r(p, o); };");
+    const run = (args) => spawnSync('node', [...args, GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run([]).status, 0, 'control: the same root with the link in place');
+    const r = run(['-r', pre]);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // A folder deleted while the guard walks the root (readdir ENOENT) is skipped, as the guard skips a dead link.
 test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-gone-'));
