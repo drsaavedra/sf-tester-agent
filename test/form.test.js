@@ -1715,6 +1715,23 @@ test('setFields refuses a picklist, lookup, multi-select, datetime or time the b
   await refused({ Alarm__c: '09:15' }, '9:16 AM');
 });
 
+// No org: "Beta;Beta" moves Beta once; a second move would wait on an option that has left Available.
+test('setFields on a multi-select given a value twice sets it once, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  page.setDefaultTimeout(2_000);
+  await page.setContent(`<main><div role="group" aria-label="Tags">
+    <div role="listbox" aria-label="Available"><div role="option" onclick="window.sel=this">Beta</div><div role="option" onclick="window.sel=this">Gamma</div></div>
+    <div role="listbox" aria-label="Chosen"></div>
+    <button onclick="document.querySelector('[aria-label=Chosen]').append(window.sel);document.body.dataset.moves=(+document.body.dataset.moves||0)+1">Move selection to Chosen</button>
+    <button>Move selection to Available</button></div></main>`);
+  const fields = [{ apiName: 'Tags__c', label: 'Tags', dataType: 'MultiPicklist', editable: true }];
+  const f = { s: { page }, scope: page.locator('main'), model: { fields } };
+  await form.setFields(f, { Tags__c: 'Beta;Beta' });
+  assert.deepEqual(await page.getByRole('listbox', { name: 'Chosen' }).getByRole('option').allInnerTexts(), ['Beta']);
+  assert.equal(await page.evaluate(() => document.body.dataset.moves), '1');
+});
+
 // No org: a Rich Text Area is a contenteditable textbox, so setFields reads it back as sf_fill does, not as an input.
 test('setFields reads a rich text area back as its text, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');

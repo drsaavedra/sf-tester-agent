@@ -429,7 +429,7 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
 
 // Moves options between the two listboxes until Chosen holds exactly the given "A;B", checking every value first.
 async function setMulti(f, field, group, value) {
-  const want = String(value ?? '').split(';').map((v) => v.trim()).filter(Boolean);
+  const want = [...new Set(String(value ?? '').split(';').map((v) => v.trim()).filter(Boolean))]; // "a;a" moves a once
   const list = (name) => group.getByRole('listbox', { name, exact: true });
   const names = async (name) => (await list(name).getByRole('option').allInnerTexts()).map((t) => t.trim());
   const move = async (from, to, name) => {
