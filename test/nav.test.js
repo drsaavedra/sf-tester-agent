@@ -305,6 +305,32 @@ test('search keeps one deadline across its waits, no org', async (t) => {
   assert.ok(Date.now() - start < 2_700, `took ${Date.now() - start} ms on a 2000 ms timeout`);
 });
 
+// DK9, no org: search's clock stands still, so its waits get the whole timeout until Enter. Then 1 ms is left and the
+// results page opens 50 ms later: the floor lets the wait for it see it; without the floor it ends SEARCH_FAILED.
+test('search gives a wait that starts near its deadline the 100 ms floor, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search">x</button></header><input id="q" placeholder="Search..."><main></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const term = q.value;
+        window.nearDeadline();
+        setTimeout(() => {
+          location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term }));
+          document.querySelector('main').innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>';
+        }, 50);
+      };
+    </script></body></html>` }));
+  // waitForURL waits on navigation events, not on polls 20 and 50 ms apart, so it sees the page within the floor.
+  await page.exposeFunction('nearDeadline', () => t.mock.timers.setTime(29_999));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  t.mock.timers.enable({ apis: ['Date'], now: 0 }); // Playwright times its own waits on performance.now
+  page.once('framenavigated', () => t.mock.timers.setTime(0)); // only the wait for the results page runs on the floor
+  const main = await nav.search({ page }, 'BREAK floor', { timeout: 30_000 });
+  assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
+});
+
 // No org: a results page whose old row refuses the mark. The call then waits as from an unmarked page, and its
 // SEARCH_FAILED names the failed mark.
 test('a search whose mark fails names that on its SEARCH_FAILED, no org', async (t) => {
