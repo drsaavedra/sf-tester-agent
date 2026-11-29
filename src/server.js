@@ -553,7 +553,7 @@ tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each 
   },
   async ({ action, session, ...args }) => list.run(need(), action, args)); // session is the wrapper's, not the action's
 
-tool('sf_search', 'Global search from the header box, as a user types it. Returns the results page snapshot once it shows a result row or its no-match text (SEARCH_FAILED when it shows neither within 60 s, the box takes no typing, or the results page never opens; ACTION_NOT_AVAILABLE when the header box does not open in about 20 s: a tool or page fault, never a missing permission, and evidence.header 0 means the page has no #oneHeader). The box keeps the first 100 characters of a longer term, and that is what is searched. A new record can take a minute to be searchable.',
+tool('sf_search', 'Global search from the header box, as a user types it. Returns the results page snapshot once it shows a result row or its no-match text (SEARCH_FAILED when it shows neither within 60 s, the box takes no typing, or the results page never opens; ACTION_NOT_AVAILABLE when the header box does not open in about 20 s: a tool or page fault, never a missing permission, and evidence.header 0 means the page has no #oneHeader; two Search buttons inside the header end at once in an uncoded strict-mode error, also a page fault). The box keeps the first 100 characters of a longer term, and that is what is searched. A new record can take a minute to be searchable.',
   { text: z.string() },
   async ({ text }) => { const main = await lib.nav.search(need(), text); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
 
