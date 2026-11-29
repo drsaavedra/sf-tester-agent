@@ -98,7 +98,9 @@ function judgeChecks({ checksFile, project }) {
     const swapped = (p) => absent(() => fs.lstatSync(p).isSymbolicLink(), false);
     const links = (d) => list(d).flatMap((e) => { const p = path.join(d, e.name); return e.isSymbolicLink() ? [p]
       : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? (swapped(p) ? [p] : links(p)) : []; });
-    for (const l of links(root)) if (inKey(real(l))) deny(`checks in ${root}, which links into the bench key at ${l}`);
+    // A dead link is judged where it points too, as real() of a missing path is its own folder; one gone mid-walk is skipped.
+    const to = (l) => absent(() => real(path.resolve(real(path.dirname(l)), fs.readlinkSync(l))), null);
+    for (const l of links(root)) if (inKey(real(l)) || (to(l) !== null && inKey(to(l)))) deny(`checks in ${root}, which links into the bench key at ${l}`);
   }
 }
 // A route's verify step is judged like the call: absolute paths only, as the guard cannot see the server's folder.

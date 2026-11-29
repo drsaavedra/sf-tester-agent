@@ -243,6 +243,22 @@ test('sf_verify_checks may not work in a project root that links into the key, n
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// A dead link is judged by where it points: the defect state is made later, and verify would then read through it.
+test('sf_verify_checks refuses a dead link into a key path not made yet, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-dead-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'classes'), { recursive: true });
+    const checksFile = path.join(root, 'checks.json');
+    assert.equal(fs.existsSync(`${bench}-defect-state`), false, 'control: the defect state does not exist yet');
+    fs.symlinkSync(path.join(tmp, 'nowhere', 'x.cls'), path.join(root, 'force-app', 'classes', 'Gone.cls'));
+    allowed(t, { org: 'o', checksFile }); // control: a dead link outside the key
+    fs.symlinkSync(path.relative(path.join(root, 'force-app', 'classes'), `${bench}-defect-state/answers.json`), path.join(root, 'force-app', 'classes', 'A.cls'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a dead relative link into the defect state');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // A folder deleted while the guard walks the root (readdir ENOENT) is skipped, as the guard skips a dead link.
 test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-gone-'));
