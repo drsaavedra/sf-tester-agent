@@ -780,7 +780,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   }
 
   const [labels, pageErrors] = [[], []];
-  while (await snag.isVisible()) {
+  // Two passes, one per dialog kind: a dialog drawn again on Close is read once more, not until a click times out.
+  for (let pass = 0; pass < 2 && (await snag.isVisible()); pass++) {
     labels.push(...(await snag.getByRole('link').allInnerTexts()));
     pageErrors.push(...(await snag.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
     const shown = await snag.elementHandle(); // pinned: once it closes, snag names the next one
@@ -788,7 +789,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     await shown.waitForElementState('hidden');
   }
   const fieldErrors = [];
-  for (const label of labels.map((l) => l.trim())) {
+  for (const label of new Set(labels.map((l) => l.trim()))) { // both dialogs can name one field
     const field = f.model.fields.find((x) => x.label === label);
     // Hidden assistive text (a copy of the label, key help) is not the message; a dual listbox's error has no describedby.
     const message = field ? await locate(f, field).evaluate((el) => {
@@ -803,7 +804,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     fieldErrors.push({ apiName: field ? field.apiName : undefined, label, message });
   }
   if (f.footer) await page.waitForTimeout(1_000); // an inline Save within about 1 s of its block is dropped (measured)
-  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors };
+  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors: [...new Set(pageErrors)] };
 }
 
 // The user the form runs as: the Login As target, else the token's.

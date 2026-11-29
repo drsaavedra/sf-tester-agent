@@ -1229,6 +1229,30 @@ test('a save with both error dialogs shown is blocked, not a strict-mode error, 
   assert.equal(await page.getByRole('dialog').count(), 0, 'both error dialogs are closed');
 });
 
+// No org: both error dialogs name one field and one message, and a dialog drawn again on Close: each is read once.
+test('a save reads each error once and stops on a dialog drawn again, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const items = '<ul><li><a href="#">Status</a></li><li>Something went wrong.</li></ul>';
+  const close = (label, again) => `<button title="${label}" onclick="${again ? 'this.parentNode.replaceWith(this.parentNode.cloneNode(true))' : 'this.parentNode.remove()'}">${label}</button>`;
+  const twice = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}${items}</div><div role="dialog" aria-label="Record Form Error Dialog">${close('Close')}${items}</div>`;
+  const again = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog', true)}${items}</div>`;
+  const body = (html) => `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(html).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  for (const [html, open] of [[twice, 0], [again, 1]]) {
+    await page.unrouteAll();
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: body(html) }));
+    await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+    const t0 = Date.now();
+    const r = await form.save(f, { timeout: 10_000 });
+    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+    assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors], ['blocked', ['Status'], ['Something went wrong.']]);
+    assert.equal(await page.getByRole('dialog').count(), open, 'a dialog drawn again on each Close stays');
+  }
+});
+
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and
 // closes the dialog late; it is saved, not blocked. A Save clicked within 1 s of a block is dropped (measured), so a
 // block is handed back after that settle and an at-once corrected save still lands.
