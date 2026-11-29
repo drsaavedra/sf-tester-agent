@@ -273,9 +273,11 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const old = again && !notMarked && await shown.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
     .then(() => true, (e) => { notMarked = `the mark failed: ${e.message.split('\n')[0]}`; return false; });
   const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
+  // A box that takes no typing in time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
+  const typed = (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(`the header search box did not take "${text}": ${e.message.split('\n')[0]}`); };
   try {
-    await box.first().fill(String(text), { timeout: left() });
-    await box.first().press('Enter', { timeout: left() });
+    await box.first().fill(String(text), { timeout: left() }).catch(typed);
+    await box.first().press('Enter', { timeout: left() }).catch(typed);
     // A search from a results page redraws it in place (F-flow-20): the marked old results leaving is the redraw (R10).
     // Measured on new terms sharing a record, standard and console app: the mark left 35-208 ms after it was set (D2).
     if (old) await marked.waitFor({ state: 'detached', timeout: left() }).catch(() => {

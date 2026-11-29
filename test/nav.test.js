@@ -333,6 +333,29 @@ test('search gives up on a covered Search button by its deadline, no org', async
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
 
+// DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
+// times out the fill; a box that hides on input leaves the press nothing to press in.
+const typingPage = (box) => `<!doctype html><html><body><header><button aria-label="Search">x</button></header>${box}<main></main></body></html>`;
+for (const [name, box] of [
+  ['search ends SEARCH_FAILED when the box takes no typing, no org', '<input placeholder="Search..." readonly>'],
+  ['search ends SEARCH_FAILED when Enter cannot be pressed in the box, no org', '<input placeholder="Search..." oninput="this.hidden = true">'],
+]) {
+  test(name, async (t) => {
+    const page = await localPage(t);
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: typingPage(box) }));
+    await page.goto('https://x.lightning.force.com/lightning/page/home');
+    await assert.rejects(nav.search({ page }, 'BREAK no typing', { timeout: 1_000 }),
+      (e) => e.code === 'SEARCH_FAILED' && /did not take "BREAK no typing"/.test(e.message));
+  });
+}
+
+test('search rethrows a typing error that is not a timeout, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: typingPage('<input type="checkbox" placeholder="Search...">') }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page }, 'BREAK checkbox', { timeout: 5_000 }), (e) => !e.code && e.name !== 'TimeoutError');
+});
+
 // No org: only the exact heading "No matching records" settles an empty page. A longer heading that holds the words
 // (one section of a page whose rows come 500 ms later) does not, so the rows are waited for.
 test('search does not settle on a heading that only holds "No matching records", no org', async (t) => {

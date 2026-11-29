@@ -737,7 +737,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
 | `SAVE_UNCONFIRMED` | 6 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
-| `SEARCH_FAILED` | 3 | `nav.js` | searching for "{text}" did not open the results page |
+| `SEARCH_FAILED` | 4 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
 | `SELECTION_MISMATCH` | 2 | `list.js` | the status line counts {x.selected} selected, not {n} |
 | `SESSION_REPLACED` | 1 | `server.js` | another sf_start or sf_end on {id} ran while this one started, so this browser was closed |
