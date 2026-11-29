@@ -249,12 +249,13 @@ test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', ()
   try {
     fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
     fs.mkdirSync(path.join(root, 'force-app', 'vanishing'), { recursive: true });
-    const pre = path.join(root, 'vanish.js'); // readdir of that folder throws as if it was just deleted
-    fs.writeFileSync(pre, `const fs = require('fs'); const r = fs.readdirSync; fs.readdirSync = (d, o) => { if (String(d).endsWith('vanishing')) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return r(d, o); };`);
-    const run = (preload) => spawnSync('node', [...(preload ? ['-r', pre] : []), GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
-    assert.equal(run(false).status, 0, 'control: the same root with nothing vanishing');
-    const r = run(true);
+    // readdir of that folder throws as if it was just deleted (ENOENT), or swapped for a file (ENOTDIR)
+    const pre = (code) => { const f = path.join(root, `${code}.js`); fs.writeFileSync(f, `const fs = require('fs'); const r = fs.readdirSync; fs.readdirSync = (d, o) => { if (String(d).endsWith('vanishing')) throw Object.assign(new Error('${code}: gone'), { code: '${code}' }); return r(d, o); };`); return f; };
+    const run = (code) => spawnSync('node', [...(code ? ['-r', pre(code)] : []), GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run(null).status, 0, 'control: the same root with nothing vanishing');
+    const r = run('ENOENT');
     assert.equal(r.status, 0, r.stderr);
+    assert.equal(run('ENOTDIR').status, 2, 'a folder swapped for a file mid-walk is not judged, so it refuses');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

@@ -89,10 +89,11 @@ function judgeChecks({ checksFile, project }) {
     if (keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
     // verify reads a link under the root as a file, so a link into the key is refused like the key itself.
     // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
-    // A folder gone mid-walk is skipped like a dead link; one root is walked once.
+    // A folder gone mid-walk (ENOENT) is skipped; one swapped for a file or a link (ENOTDIR, ELOOP) still refuses.
     if (walked.has(root)) continue;
     walked.add(root);
-    const links = (d) => absent(() => fs.readdirSync(d, { withFileTypes: true }), []).flatMap((e) => (e.isSymbolicLink() ? [path.join(d, e.name)]
+    const list = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+    const links = (d) => list(d).flatMap((e) => (e.isSymbolicLink() ? [path.join(d, e.name)]
       : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? links(path.join(d, e.name)) : []));
     for (const l of links(root)) if (inKey(real(l))) deny(`checks in ${root}, which links into the bench key at ${l}`);
   }
