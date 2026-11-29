@@ -66,6 +66,15 @@ test('a dead link under classes/ is no class file, and a link to a file still is
   const proj = { root: dir, dirs: ['force-app'] };
   assert.equal(verify.classFile(proj, 'Dead', '.cls'), null);
   assert.equal(verify.classFile(proj, 'Linked', '.cls'), path.join(dir, D, 'classes/Linked.cls'), 'control: a link to a file is kept');
+  // A link into a folder this user cannot search is skipped, so it does not break every other lookup in the folder.
+  fs.mkdirSync(path.join(dir, 'locked'));
+  fs.writeFileSync(path.join(dir, 'locked', 'x.cls'), 'x');
+  fs.symlinkSync(path.join(dir, 'locked', 'x.cls'), path.join(dir, D, 'classes/Locked.cls'));
+  fs.chmodSync(path.join(dir, 'locked'), 0o000);
+  try {
+    assert.equal(verify.classFile(proj, 'Real', '.cls'), path.join(dir, D, 'classes/Real.cls'));
+    assert.equal(verify.classFile(proj, 'Locked', '.cls'), null);
+  } finally { fs.chmodSync(path.join(dir, 'locked'), 0o755); }
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
