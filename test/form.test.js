@@ -498,6 +498,20 @@ test('a picklist whose aria-controls is the listbox itself reads VALUE_NOT_FOUND
   assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
 });
 
+// No org: a dependent picklist whose controller allows nothing opens a listbox with no option, so it has no size.
+test('an open picklist with no option reads VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  const html = (shown) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" aria-expanded="false" onclick="${shown ? "document.getElementById('lb').hidden = false; this.setAttribute('aria-expanded', 'true')" : ''}">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden></div>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html(true));
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && Array.isArray(e.evidence.options) && e.evidence.options.length === 0);
+  await page.setContent(html(false)); // control: a press that opens nothing is still TIMEOUT
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'TIMEOUT');
+});
+
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
 test('a lookup with two records of the asked name is AMBIGUOUS, not the first, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');

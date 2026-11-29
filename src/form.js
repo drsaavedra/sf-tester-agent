@@ -416,6 +416,8 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   const option = listbox.getByRole('option', { name: String(value), exact: true });
   const stuck = (why, visible) => new SfUiError('TIMEOUT', `the ${field.label} option "${value}" took no click: ${why}`, { apiName: field.apiName, value, visible });
   let seen = false; // shown once: a later list without it is no proof that the value is missing
+  // A shown listbox with no option (a dependent picklist its controller empties) has no size, so isVisible is false.
+  const empty = async () => (await listbox.count()) > 0 && listbox.first().evaluate((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
   for (const last of [false, true]) {
     let shown = false; // still shown after a click that did not land: clicked again, since a press would close it
     if (await option.waitFor({ timeout }).then(() => true, () => false)) {
@@ -424,7 +426,7 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
       if (!failed) return;
       if (failed.name !== 'TimeoutError') throw failed;
       shown = await option.isVisible();
-    } else if (!seen && (await listbox.first().isVisible())) { // only an open list proves that the value is missing
+    } else if (!seen && ((await listbox.first().isVisible()) || (await empty()))) { // only an open list proves that the value is missing
       const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
       throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options });
     }
