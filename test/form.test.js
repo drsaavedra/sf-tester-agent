@@ -510,9 +510,9 @@ test('an open picklist with no option reads VALUE_NOT_FOUND, no org', { timeout:
   await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && Array.isArray(e.evidence.options) && e.evidence.options.length === 0);
   await page.setContent(html(false)); // control: a press that opens nothing is still TIMEOUT
   await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'TIMEOUT');
-  // A listbox whose read fails (gone between the count and the read) is no open list: TIMEOUT, not a raw error.
-  await page.setContent(`${html(false)}<script>Element.prototype.checkVisibility = () => { throw new Error('gone'); };</script>`);
-  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'TIMEOUT');
+  // A read that fails for another reason than the 1 s bound is thrown, not read as a closed list (TIMEOUT).
+  await page.setContent(`${html(false)}<script>Element.prototype.checkVisibility = () => { throw new Error('boom'); };</script>`);
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => /boom/.test(e.message) && e.code !== 'TIMEOUT');
 });
 
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
