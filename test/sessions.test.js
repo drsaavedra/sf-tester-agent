@@ -931,7 +931,7 @@ test('a failed cleanup of a dead session is logged, no org', async (t) => {
 test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT, no org', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'slowlogin' }, 10_000);
-  assert.deepEqual([r.isError, r.body.code], [true, 'START_TIMEOUT']);
+  assert.deepEqual([r.isError, r.body.code, /did not reach Lightning/.test(r.body.message)], [true, 'START_TIMEOUT', false], r.body.message);
   assert.equal((await call('sf_start', { org: 'x' }, 10_000)).isError, false, 'control: a policy read in time starts');
 });
 

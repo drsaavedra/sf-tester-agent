@@ -449,8 +449,8 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
         : await lib.session.byDeadline(appNow(entry.s), deadline, "the page's app").catch((e) => { throw e.name === 'TimeoutError' ? lib.session.startTimeout(e, lib.session.START_MS) : e; });
       sw.mark('app');
       // The same deadline: a hung org answer is START_TIMEOUT, as it is inside start().
-      const policy = await lib.session.loginAsEnabled(entry.s, { signal: AbortSignal.timeout(lib.session.left(deadline)) })
-        .catch((e) => { throw e.name === 'TimeoutError' ? lib.session.startTimeout(e, lib.session.START_MS) : e; });
+      const policy = await lib.session.loginAsEnabled(entry.s, { signal: AbortSignal.timeout(lib.session.left(deadline)) }) // after Lightning loaded
+        .catch((e) => { throw e.name === 'TimeoutError' ? lib.session.startTimeout(Object.assign(e, { read: true }), lib.session.START_MS) : e; });
       sw.mark('policy');
       // Another sf_start or sf_end on this id, or the idle close, ran during the launch: this browser has no owner.
       if (sessions.get(id) !== entry) throw new lib.SfUiError('SESSION_REPLACED', `another sf_start or sf_end on ${id} ran while this one started, so this browser was closed`, { session: id });
