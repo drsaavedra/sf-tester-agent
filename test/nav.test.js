@@ -384,7 +384,7 @@ test('search gives up on a covered Search button by its deadline, no org', async
     <div style="position:fixed;inset:0;z-index:9"></div></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   const started = Date.now();
-  await assert.rejects(nav.search({ page }, 'BREAK covered', { timeout: 3_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE');
+  await assert.rejects(nav.search({ page }, 'BREAK covered', { timeout: 3_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === 1);
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
 
@@ -429,6 +429,21 @@ test('search with no #oneHeader says the header was not found, no org', async (t
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   await assert.rejects(nav.search({ page }, 'BREAK no header', { timeout: 2_000 }),
     (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === 0);
+});
+
+// No org: a header count that fails (the page closing at the deadline) leaves header null, never a raw error.
+test('search keeps ACTION_NOT_AVAILABLE when the header count fails, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button></header>
+    <input id="q" placeholder="Search..." hidden><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const real = page.locator('#oneHeader');
+  const closing = { getByRole: (...a) => real.getByRole(...a), count: () => Promise.reject(new Error('Target page, context or browser has been closed')) };
+  const proxy = new Proxy(page, { get: (p, k) => k === 'locator' ? (sel, ...a) => (sel === '#oneHeader' ? closing : p.locator(sel, ...a))
+    : (typeof p[k] === 'function' ? p[k].bind(p) : p[k]) });
+  await assert.rejects(nav.search({ page: proxy }, 'BREAK closing', { timeout: 2_000 }),
+    (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.header === null);
 });
 
 // DK7, no org: a fill or press that runs out of time is a failed search, not a bare LOCATOR_TIMEOUT. A readonly box
