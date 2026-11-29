@@ -261,12 +261,8 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const main = s.page.getByRole('main');
   // main shows before its results: wait for a result row or the no-match text (F-flow-19).
   // A natural-language term with no rows prints only the heading "No matching records" (step 68).
-  // The no-match line names the term, trimmed and between quote marks (DC4); quotes and apostrophe straight or curly.
-  const term = String(text).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const ready = (noMatch) => main.getByRole('rowheader').or(main.getByText(noMatch))
     .or(main.getByRole('heading', { name: 'No matching records', exact: true })).first();
-  const q = '["\'\u2018\u2019\u201c\u201d]';
-  const settled = ready(new RegExp(`didn.t find any matches for ${q}${term}${q}`));
   const again = isSearch(new URL(before));
   // On a results page the old rows already match ready: mark them, and wait for the redraw to drop them (R10).
   // The old no-match line names the old term, so any no-match line marks. The mark's value is this call's own (D1).
@@ -279,8 +275,10 @@ async function search(s, text, { timeout = 60_000 } = {}) {
     .then(() => true, (e) => { notMarked = `the mark failed: ${e.message.split('\n')[0]}`; return false; });
   // A box that takes no typing in time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
   const typed = (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(`the header search box did not take "${text}": ${e.message.split('\n')[0]}`); };
+  let held = String(text); // what the box holds: an org's box keeps 100 characters (maxlength), and the page echoes that
   try {
     await box.first().fill(String(text), { timeout: left() }).catch(typed);
+    held = await box.first().inputValue({ timeout: left() }).catch(typed);
     await box.first().press('Enter', { timeout: left() }).catch(typed);
     // A search from a results page redraws it in place (F-flow-20): the marked old results leaving is the redraw (R10).
     // Measured on new terms sharing a record, standard and console app: the mark left 35-208 ms after it was set (D2).
@@ -293,11 +291,15 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   }
   // Only unmarked does it wait for "We searched for", which a natural-language results page never prints.
   if (!old) await (again
-    ? main.getByText(`We searched for "${text}"`).first().waitFor({ timeout: left() })
+    ? main.getByText(`We searched for "${held}"`).first().waitFor({ timeout: left() })
     : s.page.waitForURL((u) => u.href !== before && isSearch(u), { timeout: left() })
   ).catch(() => {
     throw failed(`searching for "${text}" did not open the results page`);
   });
+  // The no-match line names the term, trimmed and between quote marks (DC4); quotes and apostrophe straight or curly.
+  const term = held.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const q = '["\'\u2018\u2019\u201c\u201d]';
+  const settled = ready(new RegExp(`didn.t find any matches for ${q}${term}${q}`));
   await settled.waitFor({ timeout: left() }).catch(() => {
     throw failed(`the results page for "${text}" never showed a result row or "no matches"`);
   });

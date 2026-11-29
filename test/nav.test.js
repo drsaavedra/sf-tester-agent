@@ -474,6 +474,32 @@ test('search settles only on the find any matches line for its own term, no org'
   assert.equal(await near.getByRole('rowheader').count(), 1, 'settled on the line for "Acme Corp"');
 });
 
+// No org: a box with a maxlength keeps the start of a long term, and the page echoes what the box holds
+// (an org's box keeps 100 characters, probe 2026-11-29), from home and from an unmarked results page.
+for (const [name, start] of [
+  ['search settles on the no-match line for the part of a long term the box holds, no org', 'lightning/page/home'],
+  ['search waits for "We searched for" the part of a long term the box holds, no org',
+    `one/one.app#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`],
+]) {
+  test(name, async (t) => {
+    const page = await localPage(t);
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+      <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+      <input id="q" placeholder="Search..." maxlength="12" hidden><main></main>
+      <script>
+        q.onkeydown = (e) => {
+          if (e.key !== 'Enter') return;
+          location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term: q.value }));
+          document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p>'
+            + '<p>We didn\\'t find any matches for "' + q.value.trim() + '".</p>';
+        };
+      </script></body></html>` }));
+    await page.goto(`https://x.lightning.force.com/${start}`);
+    const main = await nav.search({ page }, 'BREAK long, longer than the box', { timeout: 3_000 });
+    assert.equal(await main.getByText('find any matches for "BREAK long,"').count(), 1);
+  });
+}
+
 // DC4, no org: the find any matches line of an earlier term still marks the old page, so a natural-language redraw,
 // which prints no "We searched for", is waited for by the mark leaving.
 test('a search from a find any matches page for another term marks it, no org', async (t) => {
