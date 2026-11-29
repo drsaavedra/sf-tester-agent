@@ -248,10 +248,14 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   // The 100 ms floor of wait.floored; a spent deadline ends the call, so its waits after the box opens overrun by one floor at most (DK8).
   const left = () => { if (end - Date.now() < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return floored(end); };
   await requireEnglish(s);
-  const box = s.page.locator('input[placeholder="Search..."]').locator('visible=true');
-  const button = s.page.getByRole('button', { name: /^Search(: .*)?$/ });
+  // The open box sits in the search dialog, not #oneHeader: scoped there so a page's own "Search..." input is never typed in.
+  const box = s.page.locator('.forceSearchAssistantDialog').locator('input[placeholder="Search..."]').locator('visible=true');
+  // Scoped to the header (D4): a page's own button named "Search" made two matches, a strict-mode error.
+  const header = s.page.locator('#oneHeader');
+  const button = header.getByRole('button', { name: /^Search(: .*)?$/ });
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
-    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url() });
+    // header: how many #oneHeader the page has, so a 0 names the D4 scope as the cause.
+    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count() });
     // A button not there yet, or covered, times out: the loop tries again. Any other error, two buttons say, is rethrown (DK12).
     // floored, not left: the check above ends a spent deadline, so a box that never opens is never SEARCH_FAILED.
     await button.click({ timeout: Math.min(1_000, floored(end)) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
