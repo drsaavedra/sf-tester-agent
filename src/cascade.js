@@ -65,8 +65,8 @@ const rootsOf = (proj, d) => {
 // Every existing folder of this name under the package directories' metadata roots.
 const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((p) => path.join(proj.root, p, name)).filter((p) => fs.existsSync(p));
 // Recursive: a trigger or flow may sit in a subfolder of triggers/ or flows/. A linked folder is not walked (readdir's
-// recursive option walks one, so a link back up listed each file again); a link to a file is kept, a dead one skipped.
-const linkedFile = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+// recursive option walks one, so a link back up listed each file again); a link to a file is kept, a dead or looping one skipped.
+const linkedFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return false; throw e; } };
 const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? under(p) : e.isFile() || (e.isSymbolicLink() && linkedFile(p)) ? [p] : []; });
 const files = (proj, name, ext) => folders(proj, name).flatMap((d) => under(d).filter((f) => f.endsWith(ext)));
 const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));

@@ -38,5 +38,6 @@ test('onSave lists a flow once when a link under flows/ points back up, and keep
   fs.symlinkSync('..', path.join(flows, 'up'));
   fs.symlinkSync('F.flow-meta.xml', path.join(flows, 'G.flow-meta.xml')); // a link to a file is a flow of its own
   fs.symlinkSync('gone.flow-meta.xml', path.join(flows, 'Dead.flow-meta.xml'));
+  fs.symlinkSync('Loop.flow-meta.xml', path.join(flows, 'Loop.flow-meta.xml')); // a link to itself (ELOOP)
   assert.deepEqual(onSave({ root, dirs: ['force-app'], namespace: null }, 'Foo__c', resolveCI), ['flows/F', 'flows/G']);
 });
