@@ -135,7 +135,8 @@ function ledger(org, root = path.join(os.homedir(), '.sf-tester', 'replay-made')
 // The org's records over admin REST with the sf CLI's auth; already gone (a route deleted it) counts as deleted, as GONE.
 const GONE = Symbol('already gone');
 // It connects as verify does, so an org that cannot be read is an API_ERROR marked connect, which the CLI exits 2 on.
-// An org that never answers ends at the start budget, not undici's 300 s; the abort also ends the connect's own fetches.
+// An org that never answers ends at the start budget, not undici's 300 s; the abort also ends the version and
+// Organization queries, but not the auth read (fromAlias takes no signal), which can still hold the process open.
 async function admin(org, connect = (o, signal) => require('./verify').defaultConnect(o, api, signal), budget = TIMEOUT_MS.sf_start) {
   const ac = new AbortController();
   let timer;
