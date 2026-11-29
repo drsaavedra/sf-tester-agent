@@ -7,6 +7,7 @@ const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
 const { requireEnglish } = require('./session');
+const { floored } = require('./wait');
 
 // The live host and how it was found: placed on the FlexiPage, or rendered inside another component (foundBy).
 async function locate(s, recordId, lwcApiName, { flexiPageApiName, timeout = 30_000 } = {}) {
@@ -22,11 +23,11 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, timeout = 30_
   const end = Date.now() + timeout; // one budget for both waits and the Tooling call between them
   // Ask Tooling only for a host that has not painted in 2 s: most paint by then. A Tooling error goes in the evidence, not the throw.
   const shown = await host.waitFor({ state: 'visible', timeout: Math.min(timeout, 2_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
-  const aura = shown ? false : await isAura(s, place.componentName, AbortSignal.timeout(Math.max(100, end - Date.now()))).catch((e) => e);
+  const aura = shown ? false : await isAura(s, place.componentName, AbortSignal.timeout(floored(end))).catch((e) => e);
   if (aura === true) {
     throw new SfUiError('BAD_ARGS', `${lwcApiName} is an Aura component: it renders no host to scope by its name, so aim at it without lwcApiName (role and name on the page)`, { reason: 'auraComponent', page, place });
   }
-  await host.waitFor({ state: 'visible', timeout: Math.max(100, end - Date.now()) }).catch((e) => {
+  await host.waitFor({ state: 'visible', timeout: floored(end) }).catch((e) => {
     if (e.name !== 'TimeoutError') throw e; // a closed page is not a hidden component
     throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but did not render${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
   });

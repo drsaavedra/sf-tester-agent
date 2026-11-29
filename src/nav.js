@@ -6,6 +6,7 @@ const { requireEnglish, nameWins, fold, distinct } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
+const { floored } = require('./wait');
 
 // A tool argument that goes into a page URL is one path segment: a slash or a ? would open another page.
 const segment = (...values) => { for (const v of values) if (v !== undefined && !/^\w+$/.test(v)) throw new SfUiError('BAD_ARGS', `not an id or an API name: ${v}`, { value: v }); };
@@ -242,13 +243,18 @@ async function openTab(s, tab, { timeout = 60_000 } = {}) {
 // One deadline for the whole call (D9): MCP SDK clients give up at 60 s, Claude Code's stdio default is 1e8 ms.
 async function search(s, text, { timeout = 60_000 } = {}) {
   const end = Date.now() + timeout;
-  const left = () => Math.max(100, end - Date.now()); // a floor, as lwc.locate has: 1 ms is under one protocol round trip
+  let notMarked; // set below, once the page is read; failed() puts it on every SEARCH_FAILED
+  const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
+  // The 100 ms floor of wait.floored; a spent deadline ends the call, so its waits after the box opens overrun by one floor at most (DK8).
+  const left = () => { if (end - Date.now() < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return floored(end); };
   await requireEnglish(s);
   const box = s.page.locator('input[placeholder="Search..."]').locator('visible=true');
   const button = s.page.getByRole('button', { name: /^Search(: .*)?$/ });
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
     if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url() });
-    await button.click({ timeout: Math.min(1_000, left()) }).catch(() => {}); // a button not there yet, or covered: the loop tries again
+    // A button not there yet, or covered, times out: the loop tries again. Any other error, two buttons say, is rethrown (DK12).
+    // floored, not left: the check above ends a spent deadline, so a box that never opens is never SEARCH_FAILED.
+    await button.click({ timeout: Math.min(1_000, floored(end)) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
   const isSearch = (u) => Buffer.from(u.hash.slice(1), 'base64').toString().includes('forceSearch');
@@ -256,40 +262,46 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const main = s.page.getByRole('main');
   // main shows before its results: wait for a result row or the no-match text (F-flow-19).
   // A natural-language term with no rows prints only the heading "No matching records" (step 68).
-  const settled = main.getByRole('rowheader').or(main.getByText(/find any matches/))
+  const ready = (noMatch) => main.getByRole('rowheader').or(main.getByText(noMatch))
     .or(main.getByRole('heading', { name: 'No matching records', exact: true })).first();
   const again = isSearch(new URL(before));
-  // On a results page the old rows already match settled: mark them, and wait for the redraw to drop them (R10).
-  // The mark's value is this call's own: form.js marks Aura errors with the same attribute, empty (D1).
+  // On a results page the old rows already match ready: mark them, and wait for the redraw to drop them (R10).
+  // The old no-match line names the old term, so any no-match line marks. The mark's value is this call's own (D1).
+  const shown = ready(/didn.t find any matches for /);
   const id = `search-${crypto.randomUUID()}`;
   const marked = main.locator(`[data-sf-tester-old="${id}"]`);
   // Why a results page went unmarked goes on a SEARCH_FAILED, since the call then waits as from another page (D10).
-  let notMarked = again && !(await settled.count()) && 'no result row or no-match text before Enter';
-  const old = again && !notMarked && await settled.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
+  notMarked = again && !(await shown.count()) && 'no result row or no-match text before Enter';
+  const old = again && !notMarked && await shown.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
     .then(() => true, (e) => { notMarked = `the mark failed: ${e.message.split('\n')[0]}`; return false; });
-  const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
+  // A wait that runs out of time is a failed search (DK7); any other error, a closed page say, is rethrown as is.
+  const timedOut = (message) => (e) => { if (e.name !== 'TimeoutError') throw e; throw failed(message(e)); };
+  const typed = timedOut((e) => `the header search box did not take "${text}": ${e.message.split('\n')[0]}`);
+  let held; // what the box holds: an org's box keeps 100 characters (maxlength), and the page echoes that
   try {
-    await box.first().fill(String(text), { timeout: left() });
-    await box.first().press('Enter', { timeout: left() });
+    const max = Number(await box.first().getAttribute('maxlength', { timeout: left() }).catch(typed));
+    held = max > 0 ? String(text).slice(0, max) : String(text);
+    await box.first().fill(String(text), { timeout: left() }).catch(typed);
+    await box.first().press('Enter', { timeout: left() }).catch(typed);
     // A search from a results page redraws it in place (F-flow-20): the marked old results leaving is the redraw (R10).
     // Measured on new terms sharing a record, standard and console app: the mark left 35-208 ms after it was set (D2).
-    if (old) await marked.waitFor({ state: 'detached', timeout: left() }).catch(() => {
-      throw failed(`the results page for "${text}" was not redrawn: the old results are still on it`);
-    });
+    if (old) await marked.waitFor({ state: 'detached', timeout: left() })
+      .catch(timedOut(() => `the results page for "${text}" was not redrawn: the old results are still on it`));
   } finally {
     // A throw leaves the old results on the page: unmark them. A failed unmark means the page, and the mark, are gone.
     if (old) await marked.evaluateAll((els) => els.forEach((e) => e.removeAttribute('data-sf-tester-old'))).catch(() => {});
   }
   // Only unmarked does it wait for "We searched for", which a natural-language results page never prints.
   if (!old) await (again
-    ? main.getByText(`We searched for "${text}"`).first().waitFor({ timeout: left() })
+    ? main.getByText(`We searched for "${held}"`).first().waitFor({ timeout: left() })
     : s.page.waitForURL((u) => u.href !== before && isSearch(u), { timeout: left() })
-  ).catch(() => {
-    throw failed(`searching for "${text}" did not open the results page`);
-  });
-  await settled.waitFor({ timeout: left() }).catch(() => {
-    throw failed(`the results page for "${text}" never showed a result row or "no matches"`);
-  });
+  ).catch(timedOut(() => `searching for "${text}" did not open the results page`));
+  // The no-match line names the term, trimmed and between quote marks (DC4); quotes and apostrophe straight or curly.
+  const term = held.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const q = '["\'\u2018\u2019\u201c\u201d]';
+  const settled = ready(new RegExp(`didn.t find any matches for ${q}${term}${q}`));
+  await settled.waitFor({ timeout: left() })
+    .catch(timedOut(() => `the results page for "${text}" never showed a result row or "no matches"`));
   return main;
 }
 
