@@ -354,6 +354,55 @@ test('search does not settle on a heading that only holds "No matching records",
   assert.equal(await main.getByRole('rowheader').count(), 1, 'returned before the rows drew');
 });
 
+// DC4, no org: only the line `didn't find any matches for "<term>"`, term trimmed, settles a no-match page. A section
+// text that holds "find any matches" (rows 500 ms later) does not, nor the line for a longer term ("Acme Corp" for
+// Acme); a curly apostrophe and quotes, and spaces, do.
+test('search settles only on the find any matches line for its own term, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <input id="q" placeholder="Search..." hidden><main></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const main = document.querySelector('main');
+        location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' }));
+        if (q.value.includes('none')) { main.innerHTML = '<p>We didn\\u2019t find any matches for \\u201c' + q.value.trim() + '\\u201d.</p>'; return; }
+        main.innerHTML = q.value.trim() === 'Acme' ? '<p>We didn\\u2019t find any matches for \\u201cAcme Corp\\u201d.</p>'
+          : '<p>We didn\\'t find any matches in Contacts</p>';
+        setTimeout(() => { main.innerHTML += '<table><tr><th role=rowheader>hit</th></tr></table>'; }, 500);
+      };
+    </script></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const main = await nav.search({ page }, 'BREAK sections', { timeout: 5_000 });
+  assert.equal(await main.getByRole('rowheader').count(), 1, 'returned before the rows drew');
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const none = await nav.search({ page }, '  BREAK (none)  ', { timeout: 5_000 });
+  assert.equal(await none.getByRole('rowheader').count(), 0, 'control: the no-match line for the term settles');
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const near = await nav.search({ page }, 'Acme', { timeout: 5_000 });
+  assert.equal(await near.getByRole('rowheader').count(), 1, 'settled on the line for "Acme Corp"');
+});
+
+// DC4, no org: the find any matches line of an earlier term still marks the old page, so a natural-language redraw,
+// which prints no "We searched for", is waited for by the mark leaving.
+test('a search from a find any matches page for another term marks it, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
+    <input id="q" placeholder="Search..." hidden><main><p>We didn't find any matches for "old".</p></main>
+    <script>
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const main = document.querySelector('main');
+        setTimeout(() => { main.innerHTML = '<table><tr><th role=rowheader>hit</th></tr></table>'; }, 100);
+      };
+    </script></body></html>` }));
+  await page.goto(`https://x.lightning.force.com/one/one.app#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`);
+  const main = await nav.search({ page }, 'my accounts', { timeout: 3_000 });
+  assert.equal(await main.getByRole('rowheader').count(), 1);
+});
+
 // Step 75 (D10, R10 b), no org: a results page with nothing on it before Enter cannot be marked; the SEARCH_FAILED says why.
 test('a search from an unmarked results page names why on its SEARCH_FAILED, no org', async (t) => {
   const page = await localPage(t);

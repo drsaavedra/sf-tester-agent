@@ -256,16 +256,21 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const main = s.page.getByRole('main');
   // main shows before its results: wait for a result row or the no-match text (F-flow-19).
   // A natural-language term with no rows prints only the heading "No matching records" (step 68).
-  const settled = main.getByRole('rowheader').or(main.getByText(/find any matches/))
+  // The no-match line names the term, trimmed and between quote marks (DC4); quotes and apostrophe straight or curly.
+  const term = String(text).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const ready = (noMatch) => main.getByRole('rowheader').or(main.getByText(noMatch))
     .or(main.getByRole('heading', { name: 'No matching records', exact: true })).first();
+  const q = '["\'\u2018\u2019\u201c\u201d]';
+  const settled = ready(new RegExp(`didn.t find any matches for ${q}${term}${q}`));
   const again = isSearch(new URL(before));
-  // On a results page the old rows already match settled: mark them, and wait for the redraw to drop them (R10).
-  // The mark's value is this call's own: form.js marks Aura errors with the same attribute, empty (D1).
+  // On a results page the old rows already match ready: mark them, and wait for the redraw to drop them (R10).
+  // The old no-match line names the old term, so any no-match line marks. The mark's value is this call's own (D1).
+  const shown = ready(/didn.t find any matches for /);
   const id = `search-${crypto.randomUUID()}`;
   const marked = main.locator(`[data-sf-tester-old="${id}"]`);
   // Why a results page went unmarked goes on a SEARCH_FAILED, since the call then waits as from another page (D10).
-  let notMarked = again && !(await settled.count()) && 'no result row or no-match text before Enter';
-  const old = again && !notMarked && await settled.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
+  let notMarked = again && !(await shown.count()) && 'no result row or no-match text before Enter';
+  const old = again && !notMarked && await shown.evaluate((e, v) => e.setAttribute('data-sf-tester-old', v), id)
     .then(() => true, (e) => { notMarked = `the mark failed: ${e.message.split('\n')[0]}`; return false; });
   const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
   try {
