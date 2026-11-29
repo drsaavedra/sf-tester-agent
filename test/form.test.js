@@ -1242,7 +1242,9 @@ test('a save reads each error once and stops on a dialog drawn again, no org', {
   t.mock.method(api, 'call', async () => ({ fields: {} }));
   const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
   const pop = '<div role="dialog" aria-label="Record Form Error Dialog"><button title="Close" onclick="this.parentNode.remove()">Close</button><ul><li><a href="#">Subject</a></li></ul></div>';
-  for (const [html, open, fields] of [[twice, 0, ['Status']], [again, 1, ['Status']], [again + pop, 1, ['Status', 'Subject']]]) {
+  // The snag dialog shows only once the Record Form Error Dialog closes: it is still read.
+  const late = `<div role="dialog" aria-label="Record Form Error Dialog"><button title="Close" onclick="this.parentNode.remove(); document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(`<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}${items}</div>`).replace(/"/g, "'")})">Close</button><ul><li><a href="#">Subject</a></li></ul></div>`;
+  for (const [html, open, fields] of [[twice, 0, ['Status']], [again, 1, ['Status']], [again + pop, 1, ['Status', 'Subject']], [late, 0, ['Subject', 'Status']]]) {
     await page.unrouteAll();
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: body(html) }));
     await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
