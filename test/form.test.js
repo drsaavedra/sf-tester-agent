@@ -2443,3 +2443,16 @@ test('an Aura lookup switch that never shows is VALUE_NOT_SET, and a closed page
   await page.close();
   await assert.rejects(set, (e) => e.code !== 'VALUE_NOT_SET' && /closed/.test(e.message));
 });
+
+// No org: a modal over the form, and the form closes during the 5 s cover wait: FORM_CLOSED, not FORM_COVERED with no form.
+test('a form that closes while a dialog covers it is FORM_CLOSED, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const html = (closes) => `<div id="form"><button>Cancel</button></div><div role="dialog" aria-modal="true" aria-label="New Account" style="width:200px;height:100px">x</div>
+    ${closes ? "<script>setTimeout(() => document.getElementById('form').remove(), 500)</script>" : ''}`;
+  const f = { scope: page.locator('#form'), s: { page }, recordId: '001000000000001AAA', mark: 'm' };
+  await page.setContent(html(true));
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED');
+  await page.setContent(html(false)); // control: the form stays under the dialog
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('New Account'));
+});

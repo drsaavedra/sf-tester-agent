@@ -196,6 +196,7 @@ const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) :
   || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), [`[data-sf-tester-form="${f.mark}"]`, !!has]);
 
 async function covered(f) {
+  if (!(await isOpen(f))) throw gone(f); // the form closed during the wait: no dialog is over it
   const dialogs = await others(f).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); }); // as free: a navigation
   throw new SfUiError('FORM_COVERED', `the form for ${f.recordId || 'the new record'} is under the dialog ${dialogs.map((d) => `"${d}"`).join(', ')}: finish or close that dialog first`, { recordId: f.recordId, dialogs });
 }
