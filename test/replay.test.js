@@ -1371,6 +1371,32 @@ test('the replay\'s own check reads an org error as unknown, so the route runs',
   assert.equal((await check({ persona: { profile: 'P' } })).state, 'unknown', 'a validity this version cannot read is no crash');
 });
 
+test('admin gives up on an org that never answers at the start budget, no org', { timeout: 20_000 }, async (t) => {
+  const verify = require('../src/verify');
+  const until = async (ok) => { for (const end = Date.now() + 5000; !ok() && Date.now() < end;) await new Promise((r) => setTimeout(r, 20)); };
+  // A server that takes both connect requests and never answers: the signal must end both, aborted only once both arrived.
+  let seen = 0, closed = 0;
+  const server = require('node:http').createServer((q) => { seen++; q.on('close', () => closed++); }).listen(0);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await new Promise((r) => server.once('listening', r));
+  t.mock.method(require('../src/session'), 'fromAlias', async () => ({ instanceUrl: `http://127.0.0.1:${server.address().port}`, accessToken: 't' }));
+  const ac = new AbortController();
+  const pending = verify.defaultConnect('x', require('../src/api'), ac.signal);
+  await until(() => seen === 2);
+  ac.abort(new Error('stop'));
+  await assert.rejects(pending);
+  await until(() => closed === 2);
+  assert.deepEqual([seen, closed], [2, 2], 'both connect fetches are aborted, not left open');
+  // admin's own connect gets its signal, and the budget aborts it.
+  let got;
+  t.mock.method(verify, 'defaultConnect', (o, a, signal) => { got = signal; return new Promise(() => {}); });
+  const ends = (e) => e.code === 'API_ERROR' && e.evidence.phase === 'connect' && /did not answer within 0\.2 s/.test(e.message);
+  await assert.rejects(replay.admin('x', undefined, 200), ends);
+  assert.equal(got?.aborted, true, 'the budget aborts the signal admin hands its connect');
+  // A connect that ignores the signal still ends at the budget; it answers late only so a broken race fails, not hangs.
+  await assert.rejects(replay.admin('x', () => new Promise((_, no) => setTimeout(() => no(new Error('late')), 1000)), 200), ends);
+});
+
 test('--baseline keeps a route\'s persona', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   const file = path.join(dir, 'c.json');

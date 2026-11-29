@@ -1385,10 +1385,10 @@ function accessChecks(c, proj, all = []) {
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
 const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible };
 
-async function defaultConnect(org, api) {
+async function defaultConnect(org, api, signal) {
   const session = require('./session');
   const s = { ...(await session.fromAlias(org)), apiVersion: api.PINNED_VERSION };
-  const [version, res] = await Promise.all([session.latestVersion(s), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin' })]);
+  const [version, res] = await Promise.all([session.latestVersion(s, signal), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin', signal })]);
   const o = res?.records?.[0];
   if (!o) throw new SfUiError('API_ERROR', 'the Organization query returned no row', { body: res });
   s.orgApiVersion = version;
