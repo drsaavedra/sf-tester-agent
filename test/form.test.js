@@ -1077,6 +1077,36 @@ test('a create checks an LWC lookup picked by name by its option\'s data-value i
   assert.deepEqual([r.outcome, r.recordId, r.values.checked], ['saved', NEW, ['ParentId']], 'control: the record holds the option\'s id');
 });
 
+// No org: an id-shaped value the API has no record for is typed and picked as a name, so a create that stores another
+// record names it as picked by name, not as a record id given.
+test('an id-shaped name picked by name is not described as an id, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const [NEW, NAME, PARIS, LYON] = ['001000000000002AAA', 'AcmeCorporation', '001C100000XVXrEIAX', '001C100000XZ8PWIA1'];
+  const body = `<div role="dialog"><input role="combobox" aria-label="Parent Account"><div role="listbox" aria-label="Parent Account"><div role="group" aria-label="Search Results">
+    <div role="option" data-value="${PARIS}"><div>${NAME}</div><div>Account | Paris</div></div></div></div>
+    <button onclick="history.pushState({}, '', '/lightning/r/Account/${NEW}/view'); this.parentNode.remove()">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  let rec;
+  t.mock.method(api, 'call', async (s, path) => {
+    if (path.includes('object-info')) return { fields: { ParentId: { relationshipName: 'Parent', referenceToInfos: [{ apiName: 'Account', nameFields: ['Name'] }] } } };
+    if (path.startsWith(`/ui-api/records/${NAME}`)) throw new SfUiError('API_ERROR', 'answered 404', { status: 404, errorCode: 'NOT_FOUND' });
+    return rec;
+  });
+  const row = (id) => ({ fields: { SystemModstamp: { value: 'x' }, LastModifiedById: { value: '005' }, ParentId: { value: id }, Parent: { displayValue: NAME } } });
+  const create = async () => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
+    const f = { scope: page.getByRole('dialog'), s: { page }, model: { objectApiName: 'Account', fields: [{ apiName: 'ParentId', label: 'Parent Account', dataType: 'Reference', editable: true }] } };
+    await form.setFields(f, { ParentId: NAME });
+    return form.save(f);
+  };
+  rec = row(LYON);
+  await assert.rejects(create(), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.values.mismatched[0].stored === LYON
+    && /does not hold the record picked by name for ParentId$/.test(e.message));
+  rec = row(PARIS);
+  assert.equal((await create()).outcome, 'saved', 'control: the record holds the option\'s id');
+});
+
 // No org: a Task dialog's picklist is an Aura <a role=combobox> named "Priority Normal" (label plus value, measured on
 // sfui-s4-map) whose unnamed listbox sits in a popup outside the dialog; Assigned To shows a pill. None of them is missing.
 test('an Aura picklist is found, set and read back, and a lookup pill is not missing, no org', { timeout: 60_000 }, async (t) => {

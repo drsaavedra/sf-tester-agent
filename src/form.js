@@ -380,7 +380,7 @@ async function pick(f, field, input, value, v, read, timeout, object) {
     const twins = names.flatMap((n, j) => (n === name ? [row(j)] : []));
     if (twins.length > 1) throw new SfUiError('AMBIGUOUS', byName ? `${twins.length} ${field.label} options are named "${name}" and none carries an id, so record ${value} cannot be told apart` : `${twins.length} ${field.label} records are named "${value}"; pass the record id`, { apiName: field.apiName, value, options: twins });
     const i = names.indexOf(name);
-    if (i >= 0) { if (await options.nth(i).click({ timeout: 2_000 }).then(() => true, () => false)) return { name, byName, aura: isAura, id: ids[i] }; clickFailed = true; }
+    if (i >= 0) { if (await options.nth(i).click({ timeout: 2_000 }).then(() => true, () => false)) return { name, byName, aura: isAura, id: ids[i], ...(!id && { typed: true }) }; clickFailed = true; }
   }
   const listed = id ? ids.some(hasId) || (!ids.some(Boolean) && names.includes(name)) : names.includes(name);
   const changing = unsettled && listed;
@@ -567,8 +567,9 @@ async function setFields(f, values, { objects = {}, picklist } = {}) {
       const [got, isRich] = await boxValue(input); // a Rich Text Area is a contenteditable, not an input
       landed(field, value, String(value), got, (rich = isRich));
     }
-    // What save checks the stored value against, while the form still shows what it shows now.
-    (f.set ||= {})[apiName] = { value, kind: field.dataType, rich, shown: ((await shownIn(f, field)) || [])[0], ...(confirm && { confirm }), ...(picked && picked.id && { id: picked.id }) };
+    // What save checks the stored value against, while the form still shows what it shows now. byName: the value was
+    // typed as a name, an id-shaped one the API has no record for too, so save never calls it a record id given.
+    (f.set ||= {})[apiName] = { value, kind: field.dataType, rich, shown: ((await shownIn(f, field)) || [])[0], ...(confirm && { confirm }), ...(picked && picked.id && { id: picked.id }), ...(picked && picked.typed && { byName: true }) };
   }
 }
 
@@ -683,7 +684,7 @@ async function save(f, { timeout = 30_000 } = {}) {
   const confirms = Object.keys(f.set || {}).filter((k) => f.set[k].confirm);
   const unprovedOf = (values) => confirms.filter((k) => !values.checked.includes(k) && !values.notChecked.some((x) => x.apiName === k && x.why === HELD));
   const blank = (k) => f.set[k].value == null || f.set[k].value === '';
-  const what = (k) => (f.set[k].kind !== 'Reference' ? `the value the form held for ${k}` : blank(k) ? `an empty ${k}` : nav.isId(String(f.set[k].value)) ? `the record id given for ${k}` : `the record picked by name for ${k}`);
+  const what = (k) => (f.set[k].kind !== 'Reference' ? `the value the form held for ${k}` : blank(k) ? `an empty ${k}` : !f.set[k].byName && nav.isId(String(f.set[k].value)) ? `the record id given for ${k}` : `the record picked by name for ${k}`);
   // One rule for a create and a save that stays: a field it does not hold, else a confirm field not compared; null: proved.
   const failing = (values) => {
     const [wrong, unproved] = [values.mismatched.map((m) => m.apiName), unprovedOf(values)];
