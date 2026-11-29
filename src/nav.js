@@ -245,7 +245,7 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const end = Date.now() + timeout;
   let notMarked; // set below, once the page is read; failed() puts it on every SEARCH_FAILED
   const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
-  // The 100 ms floor of wait.floored; a spent deadline ends the call, so the call overruns by one floor at most (DK8).
+  // The 100 ms floor of wait.floored; a spent deadline ends the call, so its waits after the box opens overrun by one floor at most (DK8).
   const left = () => { if (end - Date.now() < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return floored(end); };
   await requireEnglish(s);
   const box = s.page.locator('input[placeholder="Search..."]').locator('visible=true');
