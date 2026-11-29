@@ -95,7 +95,7 @@ async function listLoaded(s, what, timeout, gridName, listViews) {
   if (shown !== 'Split View' || await emptySplit(main).isVisible()) return main;
   // "No record selected" renders before the pane, or an empty list's text (SF UI App, measured): wait for either, else
   // the caller's snapshot holds no rows (main as before).
-  const pane = splitPane(s.page);
+  const pane = splitPane(s.page).filter({ visible: true }).first();
   return pane.or(emptySplit(main)).filter({ visible: true }).first().waitFor({ timeout: Math.min(timeout, 10_000) }).then(async () => ((await pane.isVisible()) ? pane : main),
     () => Object.assign(main, { warning: 'the list shows as Split View but its list pane did not render: the snapshot is the main area, not rows' }));
 }
