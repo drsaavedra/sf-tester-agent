@@ -1288,6 +1288,15 @@ test('a save reads every copy of one error dialog kind shown at once, no org', {
   const r = await form.save(f, { timeout: 10_000 });
   assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors, !!r.errorDialogLeft], ['blocked', ['Status', 'Subject'], ['Something went wrong.', 'Another error.'], false]);
   assert.equal(await page.getByRole('dialog').count(), 0, 'both copies are closed');
+  // One Close that takes both copies: the second pass finds none and the save is handed back, not a 30 s wait.
+  await page.unrouteAll();
+  const both = body.replace(/this\.parentNode\.remove\(\)/g, "document.querySelectorAll('[role=dialog]').forEach((d) => d.remove())");
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: both }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t0 = Date.now();
+  const r2 = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  assert.deepEqual([r2.outcome, r2.fieldErrors.map((e) => e.label), !!r2.errorDialogLeft], ['blocked', ['Status', 'Subject'], false]);
 });
 
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and

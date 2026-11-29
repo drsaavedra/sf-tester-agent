@@ -794,7 +794,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     const [all, kind] = [copies[i], kinds[i]];
     labels.push(...(await all.getByRole('link').allInnerTexts()));
     pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
-    for (let n = await all.count(); n > 0; n -= 1) {
+    for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
       const shown = await kind.elementHandle(); // pinned: a dialog drawn again is a new element
       await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click();
       await shown.waitForElementState('hidden');
