@@ -786,7 +786,7 @@ async function save(f, { timeout = 30_000 } = {}) {
 
   const [labels, pageErrors] = [[], []];
   // Each dialog kind is read and closed once, every copy shown at that moment, whichever kind shows next (one can show
-  // only once the other closes); one drawn again on Close stays, and errorDialogLeft says so.
+  // only once the other closes); one drawn again on Close, or not hidden 5 s after it, stays, and errorDialogLeft says so.
   const done = new Set();
   const next = async () => { for (const [i, k] of kinds.entries()) if (!done.has(i) && (await k.isVisible())) return i; return null; };
   for (let i; (i = await next()) !== null;) {
