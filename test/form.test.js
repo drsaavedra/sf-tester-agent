@@ -2308,7 +2308,10 @@ test('an inline edit ended is closed under a later dialog, no org', { timeout: 6
   assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`);
   // F-cascade-19: it closed with edit mode, and the dialog with a Save on screen is a form cancel did not close.
   await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED' && e.evidence.dialogs.length === 1);
-  await page.evaluate(() => document.querySelector('[role=dialog]').remove());
+  // A modal Save dialog beside it does not hide it: cancel names every form on screen, not only the modal one.
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true">Log a Call<button>Save</button></div>'));
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED' && e.evidence.dialogs.length === 2);
+  await page.evaluate(() => document.querySelectorAll('[role=dialog]').forEach((d) => d.remove()));
   await form.cancel(f); // control: nothing on screen, nothing to clear
 });
 
