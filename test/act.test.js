@@ -1119,6 +1119,12 @@ test('every act error keeps a RegExp name as text in its evidence, no org', { ti
   await assert.rejects(act.click(page, { name: /veiled/i, timeout: 2_000 }), named('CLICK_MISSED', /veiled/i));
   await page.setContent('<span role="img" aria-label="Info icon">i</span>');
   await assert.rejects(act.hover(page, { role: 'img', name: /info/i, focus: true, timeout: 2_000 }), named('NOT_FOCUSABLE', /info/i));
+  await page.setContent('<button>Export</button>');
+  await assert.rejects(act.click(page, { name: /export/i, download: true, timeout: 1_000 }), named('NO_DOWNLOAD', /export/i));
+  await page.setContent('<label>Size<select><option>Small</option></select></label>');
+  await assert.rejects(act.fill(page, { name: /size/i, role: 'combobox', value: 'Large', timeout: 2_000 }), named('VALUE_NOT_FOUND', /size/i));
+  await page.setContent('<label>Code<input maxlength="2"></label>');
+  await assert.rejects(act.fill(page, { name: /code/i, value: 'ABC', timeout: 2_000 }), named('VALUE_NOT_SET', /code/i));
 });
 
 // No org: a white span painted over a status line. The text is in the DOM and visible to Playwright, but a user sees

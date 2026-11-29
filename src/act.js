@@ -286,7 +286,7 @@ function downloadFrom(page, timeout) {
 
 // The file a click started downloading, saved under the system temp folder: its name, path and size.
 async function savedDownload(d, { name, text }) {
-  if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name, text });
+  if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
   const fs = require('node:fs');
   const path = require('node:path');
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-download-')), d.suggestedFilename());
@@ -364,12 +364,13 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope, name, { timeout }))) throw e;
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
+  const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
   // A native select (an Aura dialog, a Visualforce page) takes an option by its label, not typing.
   const kind = await box.evaluate((e) => (e.localName === 'select' ? 'select' : e.type), null, { timeout });
   if (kind === 'select') {
     // Read off the element: a locator query finds no option in a select a Lightning component renders (F-flow-3).
     const options = await box.evaluate((e) => [...e.options].map((o) => o.label), null, { timeout });
-    if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name, value, options });
+    if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
   } else {
     // A searchable combobox (record picker, lookup) lists its matches only once pressed, as a user does before typing.
@@ -377,8 +378,8 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     await replaceText(box, String(value ?? ''), { timeout });
   }
   const [got, rich] = await boxValue(box);
-  readBack(String(value ?? ''), got, { rich, label: name ?? role, name, value });
-  if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name, value, timeout });
+  readBack(String(value ?? ''), got, { rich, label: name ?? role, name: asText, value });
+  if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name: asText, value, timeout });
 }
 
 // A Lightning date, time or number box parses its text only once focus leaves it, then may drop it with the text
