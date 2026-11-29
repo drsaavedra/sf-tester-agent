@@ -1242,6 +1242,19 @@ test('a banner with no error and a dialog that never closes is unconfirmed at th
   await assert.rejects(form.save(f, { timeout: 6_000 }), (e) => e.code === 'SAVE_UNCONFIRMED' && /did not close within 6000 ms/.test(e.message));
   assert.ok(Date.now() - t0 < 12_000, `took ${Date.now() - t0} ms`);
 });
+// No org, G4-3: a Save that sends the page elsewhere, onto a dialog that neither closes nor blocks, ends coded at the
+// bound, not in the race's raw TimeoutError.
+test('a save whose page leaves without a sign is coded, not a raw timeout, no org', { timeout: 60_000 }, async (t) => {
+  const { page, f } = await blockedPage(t);
+  await page.evaluate(() => { window.next = () => { location.href = '/lightning/o/Task/home'; }; });
+  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'SAVE_UNCONFIRMED' && /within 4000 ms/.test(e.message) && /Task\/home/.test(e.evidence.url));
+});
+// No org, G4-3: the same bound reached under a modal the Save opened names that modal, not an unconfirmed save.
+test('a save that opens a covering dialog without a sign is FORM_COVERED, no org', { timeout: 60_000 }, async (t) => {
+  const { page, f } = await blockedPage(t);
+  await page.evaluate(() => { window.next = () => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" aria-label="Pick a thing">x</div>'); });
+  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('Pick a thing'));
+});
 // No org, the gate's L-1 (G13A): a field error that renders after the 3 s read is read once more at the bound, so the
 // save is blocked with it, not unconfirmed.
 test('a block whose field error renders late is blocked at the bound, no org', { timeout: 60_000 }, async (t) => {

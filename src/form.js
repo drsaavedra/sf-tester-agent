@@ -696,7 +696,12 @@ async function save(f, { timeout = 30_000 } = {}) {
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
   await press(f, 'Save');
   const clicked = Date.now();
-  await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout })]);
+  // None of the four by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
+  await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout })]).catch(async (e) => {
+    if (e.name !== 'TimeoutError') throw e;
+    await stillOpen(f);
+    throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
+  });
   if (await conflict.isVisible()) {
     return { outcome: 'conflict', snapshot: (await conflict.ariaSnapshot()).slice(0, 3000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
