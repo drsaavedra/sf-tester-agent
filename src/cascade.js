@@ -221,4 +221,4 @@ function crossCheck(edges, rows, cut = false) {
   return out;
 }
 
-module.exports = { cascade, scan, onSave, crossCheck, mcdRows, stripCode, rootsOf };
+module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf };

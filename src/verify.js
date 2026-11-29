@@ -12,7 +12,7 @@ const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
 const { scanGates } = require('./gate');
-const { cascade, crossCheck, mcdRows, stripCode, rootsOf } = require('./cascade');
+const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf } = require('./cascade');
 const ranlog = require('./cascade-log');
 
 const SUITE = 'sf-tester verify';
@@ -1491,6 +1491,8 @@ async function main(a, { log = console.log, warn = console.error, git, sf, api =
     for (const l of map.lines) log(l);
     mapped = [...new Set(map.lines.map((l) => /^cascade .* > ((?:flows|triggers|objects)\/[^ :]+): /.exec(l)?.[1]).filter(Boolean))];
     labels = new Map(map.edges.filter((e) => e[0] === 'Flow').map((e) => [`flows/${e[4]}`, e[1]]));
+    // Every active record-triggered flow's label, so a flow off the map that shares one is seen.
+    for (const fl of onSaveScan(proj).flows) if (!labels.has(fl.key)) labels.set(fl.key, fl.label);
     // With an org, the dependency table is read once and compared; a failed read is a note, not a failure.
     if (s && map.edges.length) {
       try {

@@ -186,7 +186,7 @@ function line(t) {
 }
 
 // The static map against what ran. mapped: the item keys the map named (flows/X, triggers/X, objects/O/validationRules/R);
-// tests: the parsed cases; labels: flows/X to the label the log names it by. Names compare without case, spaces or underscores.
+// tests: the parsed cases; labels: flows/X to the label the log names it by, every flow on the branch. Names compare without case, spaces or underscores.
 const flat = (n) => n.replace(/[\s_]/g, '').toLowerCase();
 function diff(mapped, tests, labels = new Map()) {
   const ran = new Map();
@@ -197,9 +197,10 @@ function diff(mapped, tests, labels = new Map()) {
   }
   const id = (k) => (k.startsWith('flows/') ? `flow:${flat(labels.get(k) ?? k.slice(6))}` : k.startsWith('triggers/') ? k : /\/validationRules\/(.+)$/.test(k) ? `rule:${k.match(/\/validationRules\/(.+)$/)[1]}` : k);
   const want = new Set(mapped.map(id));
-  // Flows that share a label share an id; when it ran the log cannot say which, so neither counts as ran.
+  // Flows that share a label share an id; when it ran the log cannot say which, so neither counts as ran. labels may
+  // name flows off the map too: a twin off the map makes the run the group's.
   const keys = new Map();
-  for (const k of mapped) if (k.startsWith('flows/')) keys.set(id(k), new Set([...(keys.get(id(k)) || []), k]));
+  for (const k of new Set([...mapped, ...labels.keys()])) if (k.startsWith('flows/')) keys.set(id(k), new Set([...(keys.get(id(k)) || []), k]));
   const didNot = [];
   const ambiguous = []; // groups the log names by one label: one of each ran, which one is unknown
   const said = new Set();
