@@ -447,6 +447,18 @@ test('search tries again when two Search buttons settle to one, no org', async (
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
+// No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again
+// until the box loop ends ACTION_NOT_AVAILABLE.
+test('search rethrows any other click error on the Search button, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const failing = headerButton(page, { click: () => async () => { throw new Error('BREAK click failed'); } });
+  await assert.rejects(nav.search({ page: failing }, 'BREAK other error', { timeout: 3_000 }), (e) => e.message === 'BREAK click failed');
+});
+
 // D4, no org: a page's own button named exactly "Search" sits outside #oneHeader. The header button alone is pressed,
 // so the search opens the box and returns its results, not a strict-mode error.
 test('search ignores a Search button outside the header, no org', async (t) => {
