@@ -53,7 +53,7 @@ function reaching(before = {}, after = {}) {
 }
 
 // The steps whose handler calls each tool module: its tools, or with a dot the scopeOf argument that reaches it.
-// ponytail: not the files that require it, or a call every step makes (nav.isId); the end-of-goal replay finds those.
+// ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the end-of-goal replay finds those.
 const TOOLS = {
   'src/access.js': ['sf_verify_checks'],
   'src/action.js': ['sf_launch_action'],

@@ -427,8 +427,10 @@ is measured from where it branched, and a renamed file counts under both names.
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
   project outside `force-app`, or a fixture file no route names select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
-  routes with a step that file is for, under `tools`: a step of its tool, or for `lwc.js`, `modal.js` and `layer.js` any step aimed at
-  a component (`lwcApiName`), a modal (`inModal`) or an iframe (`frame`). A route that reaches the file another way (through a file that requires it) is not selected: the full replay finds that.
+  routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
+  (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
+  the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
+  call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests select nothing.
 
