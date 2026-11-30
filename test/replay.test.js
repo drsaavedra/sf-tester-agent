@@ -774,8 +774,8 @@ test('a hung auth read after a connect API_ERROR does not hold the replay proces
   t.after(() => { hang.closeAllConnections(); hang.close(); });
   const pre = path.join(path.dirname(file), 'hang.js');
   fs.writeFileSync(pre, `require('node:os').homedir = () => ${JSON.stringify(path.dirname(file))};
-const { SfUiError } = require(${JSON.stringify(require.resolve('..'))});
-require(${JSON.stringify(require.resolve('../src/verify'))}).defaultConnect = () => {
+const { SfUiError } = require(${JSON.stringify(path.join(__dirname, '..'))});
+require(${JSON.stringify(path.join(__dirname, '..', 'src', 'verify'))}).defaultConnect = () => {
   fetch('http://127.0.0.1:${hang.address().port}/').catch(() => {});
   return Promise.reject(new SfUiError('API_ERROR', 'x did not answer'));
 };`);
