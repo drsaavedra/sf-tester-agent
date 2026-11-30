@@ -12,7 +12,7 @@ const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
 const { scanGates } = require('./gate');
-const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile } = require('./cascade');
+const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, NOT_WALKED } = require('./cascade');
 const ranlog = require('./cascade-log');
 
 const SUITE = 'sf-tester verify';
@@ -707,8 +707,9 @@ function resolveCI(proj, rel, all = false) {
 }
 const branchFile = (proj, rel) => { const f = resolveCI(proj, rel); return f ? fs.readFileSync(f, 'utf8') : null; };
 const branchField = (proj, object, field) => branchFile(proj, `objects/${object}/fields/${field}.field-meta.xml`);
-// Every file under a folder, as paths relative to it; a link to a file is kept, a dead, looping or folder link skipped, as the cascade walks.
-const walk = (base, rel = '') => fs.readdirSync(path.join(base, rel), { withFileTypes: true }).flatMap((e) => { const r = path.join(rel, e.name); return e.isDirectory() ? walk(base, r) : e.isFile() || (e.isSymbolicLink() && linkedFile(path.join(base, r))) ? [r] : []; });
+// Every file under a folder, as paths relative to it; a link to a file is kept, a dead, looping or folder link skipped,
+// and .git and node_modules not walked, as the cascade walks.
+const walk = (base, rel = '') => fs.readdirSync(path.join(base, rel), { withFileTypes: true }).flatMap((e) => { const r = path.join(rel, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : walk(base, r)) : e.isFile() || (e.isSymbolicLink() && linkedFile(path.join(base, r))) ? [r] : []; });
 // A file by name anywhere under a package's folder (classes, flows): the exact name wins over a differently cased one.
 const nestedFile = (proj, folder, name, ext) => {
   for (const d of proj.dirs) for (const pre of rootsOf(proj, d)) {

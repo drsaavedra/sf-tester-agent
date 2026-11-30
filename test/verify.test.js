@@ -3498,3 +3498,12 @@ test('sameName: a missing name matches nothing, no org', () => {
   for (const [a, b] of [[undefined, undefined], [null, null], [undefined, 'Size__c'], ['Size__c', null]]) assert.equal(verify.sameName('ns', a, b), false, `${a} and ${b}`);
   assert.equal(verify.sameName('ns', 'ns__Size__c', 'size__c'), true, 'control: the namespace stripped and the case ignored');
 });
+
+test('a .git or node_modules folder under a metadata folder is not walked, no org', (t) => {
+  const { dir } = project(t, []);
+  touch(dir, [`${D}classes/sub/Kept.cls`, `${D}classes/node_modules/Dep.cls`, `${D}classes/.git/Git.cls`]);
+  const proj = { root: dir, dirs: ['force-app'] };
+  assert.equal(verify.classFile(proj, 'Kept', '.cls'), path.join(dir, D, 'classes/sub/Kept.cls'), 'control: a normal subfolder is walked');
+  assert.equal(verify.classFile(proj, 'Dep', '.cls'), null);
+  assert.equal(verify.classFile(proj, 'Git', '.cls'), null);
+});

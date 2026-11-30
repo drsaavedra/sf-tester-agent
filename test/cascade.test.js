@@ -390,3 +390,10 @@ test('a class the branch deletes starts no map, so it prints no "not in this pro
   fs.rmSync(path.join(dir, D, 'classes/S4Map_Controller.cls'));
   assert.deepEqual((await plan(dir, changed)).cascade, []);
 });
+
+test('a .git or node_modules folder under a metadata folder is not walked, no org', (t) => {
+  const trig = (n) => `trigger ${n} on Account (before insert) {}`;
+  const proj = mini(t, { 'triggers/sub/Kept.trigger': trig('Kept'), 'triggers/node_modules/Dep.trigger': trig('Dep'), 'triggers/.git/Git.trigger': trig('Git') });
+  const keys = require('../src/cascade').onSaveScan(proj).triggers.map((x) => x.key).sort();
+  assert.deepEqual(keys, ['triggers/Kept']);
+});
