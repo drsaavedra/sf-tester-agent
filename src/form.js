@@ -728,6 +728,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   if (await conflict.isVisible()) {
     return { outcome: 'conflict', snapshot: (await conflict.ariaSnapshot()).slice(0, 3000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
+  // A duplicate alert aria-hides the New modal (measured, L2): its role scope reads hidden while it shows under the alert.
+  if (!(await f.scope.count()) && !(await snag.isVisible()) && (await isOpen(f))) await covered(f);
   // The banner stays up after an earlier block, so blocked needs an error to show; with none the dialog gets the save's
   // own bound to close, as a slow save's does.
   const closed = (ms) => f.scope.first().waitFor({ state: 'hidden', timeout: ms }).then(() => true, () => false);

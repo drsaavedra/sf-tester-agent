@@ -1034,6 +1034,30 @@ test('a create-save that lands on no record page is CREATE_UNCONFIRMED, no org',
   await assert.rejects(form.save(f), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.url === 'about:blank');
 });
 
+// No org, known-limit L2 (sfui-pool-1): a duplicate alert aria-hides the New modal, so its role scope reads hidden while
+// it still shows under the alert: FORM_COVERED in seconds, not CREATE_UNCONFIRMED at 15 s. Control: a modal that closes.
+test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Account', recordTypeInfos: {} }));
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [] }));
+  const open = async (onSave) => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
+    await page.evaluate((js) => document.querySelector('button').addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" id="edit" aria-label="New Account"><button id="save">Save</button></div>');
+      document.getElementById('save').addEventListener('click', new Function(js));
+    }), onSave);
+    return form.createRecord({ page }, 'Account', { timeout: 3_000 });
+  };
+  const alert = "document.getElementById('edit').setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" aria-modal=\"true\" aria-label=\"Similar Records Exist\" style=\"position:fixed;inset:0;background:#fff\">View Duplicates</div>')";
+  const t0 = Date.now();
+  await assert.rejects(form.save(await open(alert), { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join('|') === 'Similar Records Exist');
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  await assert.rejects(form.save(await open("document.getElementById('edit').remove()"), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' }); // control
+});
+
 // No org, the gate's H1: a create left open by CREATE_UNCONFIRMED never drives a later dialog with a Save (the activity
 // composer on an Account), and a create never names the page's own record as the one it made.
 test('a create form belongs to its dialog and never returns the shown record, no org', { timeout: 90_000 }, async (t) => {
