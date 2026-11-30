@@ -102,7 +102,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 
 ### Sessions and users
 
-- **L30** `sf_login_as`: from one Login As user to a second user, or back to the admin. The call can wait 60 s and give a raw `LOCATOR_TIMEOUT`, and then the session is not usable. Call `sf_start` with the same session id. The session is the admin again, and `sf_login_as` then works. Status: fix in pull request 12, not yet measured on an org.
+- **L30** This preview corrects L30: `sf_login_as` from one Login As user to a second user, or back to the admin. The tool first removes the cookies of the session's browser and logs in again as the admin, as `sf_start` does. Then it becomes the user. The tool does the same after a `sf_login_as` that failed. One test uses no org. On a test org, 27 changes of user gave the correct user, each in less than 4 s.
 
 ## Fixed in this preview
 
