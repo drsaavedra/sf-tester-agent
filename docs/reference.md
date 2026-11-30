@@ -294,7 +294,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - **`verify --cascade`** shows what ran, from a real debug log. It is the one mode that deploys: a validate writes no
   ApexLog (measured), so it deploys the generated test class and the branch's changed rules, fields and classes to the org,
   runs the test with `sf apex run test`, and prints a `RAN` line under each `record` and `apex` result: the flows,
-  triggers, validation rules (with PASS or FAIL) and classes that ran in that case, or that none did. It runs on a scratch org only:
+  triggers, validation rules (with PASS or FAIL) and classes that ran in that case, or that none did. Its own test class is not in
+  that list. When the project has no `namespace`, `verify` reads the org's `NamespacePrefix` to find that class in the log
+  (`<prefix>.SfTesterVerifyTest`); when that read fails, it uses no prefix. It runs on a scratch org only:
   it exits 2 unless `sf org list` reports the org `isScratch: true`, and with `--plan` or `--matrix`. It sets a trace flag on the
   org user the test runs as (a persona is built inside the test, so a flag cannot name it; the log follows the persona's
   `runAs`), and exits 2 before anything deploys if that user already has a `USER_DEBUG` flag, which it never deletes. In a `finally` it deletes its trace
@@ -344,6 +346,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - The last line counts: `changed N, covered M, uncovered K, ran A, passed B, failed C`.
 - Scratch orgs and sandboxes only: `verify` refuses a production org. It also exits 2 when an `apex` check would run on
   an org below API 67.0, where `System.runAs` enforces neither object permissions nor FLS.
+- `verify` and its cascade map read each project file at its real path. When that path is in the benchmark's answer key
+  (the key list in `bench/paths.js`, which `agents/guard.js` also uses), `verify` exits 2 and names the file. The check
+  occurs at each read, so `verify` also refuses a link that changes after the guard ran. It reads the check file and
+  `sfdx-project.json` directly.
 - Limits: the layout assignment is read from the org, so a branch that changes a profile's layout assignments is
   checked against the old one. A page check reads the persona's profile, permission sets and permission set groups for
   field read access, but not record type visibility or muting sets. A file the branch adds but has not committed or staged is not in the diff.
@@ -687,7 +693,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
-| `FIELD_NOT_EDITABLE` | 1 | `form.js` | {apiName} is read-only for this user |
+| `FIELD_NOT_EDITABLE` | 2 | `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
 | `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
@@ -768,6 +774,30 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `WRONG_USER` | 1 | `session.js` | page runs as {actual}, expected {userId} |
 
 An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw Playwright timeout, or as `UNEXPECTED`.
+
+Some codes have cases that their message in the table does not show:
+
+- `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
+  reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
+  when `sf_start` started to open the app. `APP_NOT_OPENED` is for an app that did not open in its own 60 s, and for
+  `sf_login_as`.
+- `sf_save` after a block: the close of the error dialogs stops at the save timeout, counted from the Save click. A
+  block that shows late gets one more close step of 5 s, or of the timeout when it is shorter. Thus a blocked save ends
+  at about the timeout plus 5 s, not at two times the timeout.
+- `FORM_COVERED` from `sf_save` on a create: a duplicate rule alert opened over the New dialog. Lightning sets
+  `aria-hidden` on the New dialog when the alert opens. When the tool finds the dialog hidden but its form still shows,
+  `sf_save` waits up to 2 s for a dialog to open over the form. An alert that opens later than that gives
+  `CREATE_UNCONFIRMED`.
+- `FIELD_NOT_EDITABLE` from `sf_set_fields`: a picklist box that is disabled (`disabled` or `aria-disabled`), for
+  example a dependent picklist whose controlling field is empty. The tool gives the error immediately, with `disabled: true` in its
+  evidence, and `controllerName` when the field has a controlling field.
+- `VALUE_NOT_FOUND` from `sf_set_fields` on a picklist: before the error, the tool presses Escape and waits up to 1 s
+  for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
+  list shows only after the wait is clicked on the next pass, so it does not give `VALUE_NOT_FOUND`.
+- `TIMEOUT` from `sf_set_fields` on a picklist: when an open list has not loaded its options, the tool waits for it
+  again. Then it gives `TIMEOUT` ("its options were still loading after two waits"), not `VALUE_NOT_FOUND`. The tool
+  takes `aria-busy="true"` on the list or its box, or a spinner that shows in the list, as a list that loads its
+  options. UNVERIFIED: no org measurement shows which of these markers Lightning uses.
 
 `sf_scenario` `end` does not throw when it cannot save a route. It returns `saved: false` with a `reason`:
 

@@ -47,8 +47,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 
 ### Forms and fields
 
-- **L1** `sf_set_fields`: a dependent picklist while its controlling field is empty. The call waits 30 s and gives a raw `LOCATOR_TIMEOUT`. The answer does not say which fields were set. Set the controlling field first.
-- **L2** `sf_save`: a duplicate rule alert opens when you press Save. The tool answers `CREATE_UNCONFIRMED: the New dialog closed but no new record page opened`, but the New dialog is open and no record was made. Read the alert with `sf_modal`, close it with `sf_click` and `inModal`, then call `sf_save` again.
+- **L1** `sf_set_fields`: a dependent picklist while its controlling field is empty. The call waits 30 s and gives a raw `LOCATOR_TIMEOUT`. The answer does not say which fields were set. Set the controlling field first. Status: fix built in `c39634e`, not yet measured on an org.
+- **L2** `sf_save`: a duplicate rule alert opens when you press Save. The tool answers `CREATE_UNCONFIRMED: the New dialog closed but no new record page opened`, but the New dialog is open and no record was made. Read the alert with `sf_modal`, close it with `sf_click` and `inModal`, then call `sf_save` again. Status: fix built in `0fab501` and `35181a8`, not yet measured on an org.
 - **L3** `sf_set_fields`: a dialog opens over the form during one call. The call waits 30 s and gives a raw `LOCATOR_TIMEOUT`, and a field can stay partly set. Close the dialog and do the call again.
 - **L4** `sf_save`: there is no argument for Save & New. After a click on that button, `sf_set_fields` and `sf_save` answer `FORM_CLOSED` while the second New form shows. `sf_fill` and `sf_click` with `inModal` get to the second form, but they do not read the saved record back.
 - **L5** `sf_create_record`: the user cannot see the object. The tool gives a raw `API_ERROR` with `403 INSUFFICIENT_ACCESS`. Read it as "this user cannot see the object".
@@ -102,7 +102,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 
 ### Sessions and users
 
-- **L30** `sf_login_as`: from one Login As user to a second user, or back to the admin. The call can wait 60 s and give a raw `LOCATOR_TIMEOUT`, and then the session is not usable. Call `sf_start` with the same session id. The session is the admin again, and `sf_login_as` then works.
+- **L30** `sf_login_as`: from one Login As user to a second user, or back to the admin. The call can wait 60 s and give a raw `LOCATOR_TIMEOUT`, and then the session is not usable. Call `sf_start` with the same session id. The session is the admin again, and `sf_login_as` then works. Status: fix built in `57580ce`, not yet measured on an org.
 
 ## Fixed in this preview
 
