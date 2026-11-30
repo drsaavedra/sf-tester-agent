@@ -38,6 +38,35 @@ test('a login drops the last user\'s key-prefix map, whether or not it proves th
   assert.equal(s.loggedInAs, '005new');
 });
 
+// No org: a Login As over an active one stays on the Classic home (L30), so the active one ends by its own link first.
+test('loginAs ends the active Login As first, no org', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
+  const visited = [];
+  let as = '005probe';
+  const links = [{ text: 'Setup', href: '/lightning/setup' }, { text: 'Log out as Probe Platform', href: '/secur/logout_as?x=1' }];
+  const page = {
+    url: () => 'https://x.lightning.example/lightning/page/home',
+    goto: async (u) => { visited.push(u); },
+    waitForURL: async () => {}, waitForFunction: async () => {},
+    evaluate: async () => as,
+    locator: (sel, { hasText }) => ({ first: () => ({ getAttribute: async () => links.find((l) => hasText.test(l.text))?.href ?? null }) }),
+  };
+  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', tokenUserId: '005admin', page };
+  await session.loginAs(s, '005probe'); // control: a first Login As visits only servlet.su
+  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/servlet/servlet.su']);
+  visited.length = 0; as = '005other';
+  await session.loginAs(s, '005other');
+  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/secur/logout_as', '/servlet/servlet.su'], 'the logout-as link, then the new Login As');
+  assert.equal(visited[0], 'https://x.lightning.example/secur/logout_as?x=1');
+  visited.length = 0; as = '005admin';
+  await session.loginAs(s, '005admin'); // back to the admin: ending the Login As is the whole move
+  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/secur/logout_as', '/lightning/page/home']);
+  assert.equal(s.loggedInAs, '005admin');
+  visited.length = 0; as = '005probe';
+  await session.loginAs(s, '005probe'); // as the admin again, no Login As is active to end
+  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/servlet/servlet.su'], 'the admin has nothing to log out of');
+});
+
 const userId = async ({ instanceUrl, accessToken }) =>
   (await (await fetch(`${instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${accessToken}` } })).json()).user_id;
 

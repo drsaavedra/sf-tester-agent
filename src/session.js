@@ -182,6 +182,14 @@ async function loginAsEnabled(s, { signal } = {}) {
   return { loginAs: flag('enableAdminLoginAsAnyUser'), forceRelogin: flag('forceRelogin') };
 }
 
+// The absolute URL of the page's "Log out as <user>" link, or null when the page shows none within 5 s.
+async function logoutAsHref(page) {
+  try {
+    const href = await page.locator('a', { hasText: /Log out as/i }).first().getAttribute('href', { timeout: 5_000 });
+    return href ? new URL(href, page.url()).href : null;
+  } catch { return null; }
+}
+
 // Admin session becomes the target user for the whole browser context, then proves it.
 // Browsers from one alias share one Salesforce session, so the others may fail their next record open.
 // deadline bounds the policy read, which has no timeout of its own (undici waits 300 s).
@@ -194,9 +202,14 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
     throw new SfUiError('LOGIN_AS_DISABLED', 'tick "Administrators Can Log in as Any User" in Setup > Login Access Policies');
   }
   const back = encodeURIComponent('/lightning/page/home');
+  const owner = (id) => String(id).slice(0, 15) === String(s.tokenUserId).slice(0, 15);
+  // A Login As over an active one stays on the Classic home (L30): end it first by the page's own "Log out as" link.
+  const out = s.loggedInAs && !owner(s.loggedInAs) ? await logoutAsHref(s.page) : null;
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
-  await s.page.goto(`${s.instanceUrl}/servlet/servlet.su?oid=${s.orgId}&suorgadminid=${userId}&retURL=${back}&targetURL=${back}`);
+  if (out) await s.page.goto(out);
+  const next = out && owner(userId) ? '/lightning/page/home' : `/servlet/servlet.su?oid=${s.orgId}&suorgadminid=${userId}&retURL=${back}&targetURL=${back}`;
+  await s.page.goto(`${s.instanceUrl}${next}`);
   await wait.lightning(s.page);
   await assertIs(s, userId);
   s.loggedInAs = userId; // sf_start makes a new session, so this ends with it
