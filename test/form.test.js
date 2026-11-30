@@ -533,6 +533,30 @@ test('a picklist listbox gone between its count and its read is TIMEOUT, not a r
   assert.equal(removed, 1, 'control: the listbox was counted, then removed before its read');
 });
 
+// No org, known limit L1: a dependent picklist whose controller is empty is disabled, so the press waited 30 s and threw raw.
+test('a disabled dependent picklist is FIELD_NOT_EDITABLE at once, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true, controllerName: 'Main__c' }] } };
+  const html = (off) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" ${off}
+    onclick="document.getElementById('lb').hidden = false">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden><div role="option" onclick="document.querySelector('[role=combobox]').textContent = 'Hot'; this.parentNode.hidden = true">Hot</div></div>`;
+  for (const off of ['disabled', 'aria-disabled="true"']) { // LWC's button, Aura's <a>
+    await page.setContent(html(off));
+    const t0 = Date.now();
+    await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true && e.evidence.apiName === 'Sub__c', off);
+    assert.ok(Date.now() - t0 < 2_000, `${off}: answered in ${Date.now() - t0} ms`);
+  }
+  // An enabled box under a cover takes no press: the first press is bounded by the option wait too, not 30 s.
+  await page.setContent(`${html('')}<div style="position:fixed;inset:0;z-index:9"></div>`);
+  const t1 = Date.now();
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }));
+  assert.ok(Date.now() - t1 < 5_000, `covered: answered in ${Date.now() - t1} ms`);
+  await page.setContent(html('')); // control: an enabled one still sets
+  await form.setFields(f, { Sub__c: 'Hot' });
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+});
+
 // No org, PR gate #9: a dependent picklist whose options load slower than the option wait is loading, not empty.
 // Which marker Lightning shows is unverified, so a busy listbox or combobox and a spinner in the listbox all count.
 test('a dependent picklist still loading its options is not VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {

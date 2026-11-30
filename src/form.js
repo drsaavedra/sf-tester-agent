@@ -408,7 +408,9 @@ async function pick(f, field, input, value, v, read, timeout, object) {
 // A dependent picklist offers only what its controller allows, so a missing option is reported, not waited on.
 // A dropdown can close before the click (once, an Account's Rating): it is opened once more, then it is TIMEOUT.
 async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
-  await input.click();
+  // A disabled box (a dependent picklist with its controller empty) takes no value: coded at once, not a 30 s raw wait.
+  if (await input.isDisabled({ timeout })) throw new SfUiError('FIELD_NOT_EDITABLE', `${field.apiName} is disabled on the form${field.controllerName ? `: set its controller ${field.controllerName} first` : ''}`, { apiName: field.apiName, value, disabled: true, ...(field.controllerName && { controllerName: field.controllerName }) });
+  await input.click({ timeout });
   // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls,
   // or is itself the element the combobox controls.
   const controls = await input.getAttribute('aria-controls');
