@@ -223,7 +223,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, c
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
-      return { covered: out, checked, drawn, stopped, clipped };
+      return { covered: out, checked, drawn, stopped, clipped, ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
