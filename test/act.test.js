@@ -1607,6 +1607,16 @@ test('a gone wait does not count a lost read as seeing the text, no org', { time
   assert.equal(r.neverSeen, true);
 });
 
+// No org: a copy removed between the count and its read has no drawn text, so it is no sighting either.
+test('a gone wait does not count a copy removed mid-read as seeing the text, no org', { timeout: 30_000 }, async () => {
+  let reads = 0;
+  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
+    nth: () => ({ evaluate: async () => (reads++ === 0 ? { covered: [], checked: 0, drawn: false, clipped: false } : { covered: [], checked: 0, drawn: true, clipped: true }) }) }) }) };
+  const r = await act.waitFor(scope, { text: 'x', gone: true, timeout: 1_500 });
+  assert.ok(reads > 1, `reads ${reads}`); // control: the removed copy was read first, collapsed ones after
+  assert.equal(r.neverSeen, true);
+});
+
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

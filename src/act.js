@@ -479,7 +479,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
       covers.delete(index);
       let [i, r] = [0, null];
       while (i < Math.min(n, 10) && collapsed((r = await readCopy(shown, i, false)))) i++;
-      if (i < Math.min(n, 10) && r) seenOnce.add(index); // a stop at a painted copy; a lost read or an unread 11th is none
+      if (i < Math.min(n, 10) && r?.drawn) seenOnce.add(index); // a stop at a painted copy; a lost read, a copy removed mid-read or an unread 11th is none
       return i >= n;
     }
     // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A read past the
