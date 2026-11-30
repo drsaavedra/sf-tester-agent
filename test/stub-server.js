@@ -134,12 +134,13 @@ lib.session.openApp = async (s, name) => {
 // Tabs: openTab runs for real against a page where only SfUi_Vf exists; the page's url shows which name it navigated to.
 const realOpenTab = lib.nav.openTab;
 lib.nav.openTab = (s, tab, opts) => {
+  if (process.env.STUB_PUSHSTATE) s.page.emit?.('framenavigated', s.page.mainFrame?.()); // Lightning rewrites the URL in place: no page load
   const main = { or: () => ({ first: () => ({ waitFor: async () => {} }) }), ariaSnapshot: async () => 'tab main' };
   let at;
   const page = {
     url: () => at,
     evaluate: async () => null,
-    goto: async (u) => { at = u; s.page.url = () => u; s.page.emit?.('framenavigated', s.page.mainFrame?.()); }, // a reload of the same URL is heard too
+    goto: async (u) => { at = u; s.page.url = () => u; s.page.emit?.('framenavigated', s.page.mainFrame?.()); s.page.emit?.('domcontentloaded', s.page); }, // a reload of the same URL is heard too
     getByRole: (role) => (role === 'main' ? main : { waitFor: async () => {}, isVisible: async () => !at.endsWith('/lightning/n/SfUi_Vf') }),
   };
   return realOpenTab({ ...s, origin: '', page }, tab, opts);

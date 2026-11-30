@@ -421,6 +421,14 @@ test('an entry step that throws on the start URL still counts as opened, no org'
   assert.deepEqual([refused.body.evidence.code, refused.body.evidence.stale], ['BAD_ARGS', undefined], 'control: an entry step refused before it navigated opened nothing');
 });
 
+// A same-document URL change (pushState back to the start URL) during an entry step that throws loads no page.
+test('a same-document URL change during an entry step that throws is not opened, no org', async (t) => {
+  const call = await serve(t, { STUB_PUSHSTATE: '1' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: '..' } }], validity: { page: { object: 'Stub__c', formHash: 'then' } } }, 10_000);
+  assert.deepEqual([r.body.evidence.code, r.body.evidence.stale, r.body.evidence.unread], ['BAD_ARGS', undefined, ['page: the route opened no page']], JSON.stringify(r.body));
+});
+
 // No org: with no session open there is no page, so a route run past its pre-run check opened none.
 test('sf_run_route with no session reads no page', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);

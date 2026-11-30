@@ -939,11 +939,12 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       }));
       // A page that changed can empty an earlier step's value, so this red says so too.
       if (gap) throw new lib.SfUiError('BAD_ARGS', `step ${i} ${name}: step ${gap.n} returned no value for ${gap.ref}`, { step: i, tool: name, ref: gap.ref, done, ...(await failure()) });
-      // An entry step that reloads the start URL and then throws still opened a page: hear the main frame navigate.
+      // An entry step that reloads the start URL and then throws still opened a page: hear a page load. Not
+      // framenavigated, which a same-document URL change (pushState) fires too, with no page loaded.
       const page = state.s?.page;
       let navigated = false;
-      const heard = (f) => { if (f === page.mainFrame()) navigated = true; };
-      page?.on?.('framenavigated', heard);
+      const heard = () => { navigated = true; };
+      page?.on?.('domcontentloaded', heard);
       try {
         last = await run(args, name === 'sf_verify_checks' ? { ...extra, led } : extra);
       } catch (e) {
@@ -954,7 +955,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
         stepMs.push(Math.round(performance.now() - began)); // the failed step's time is the last entry
         throw new lib.SfUiError('ROUTE_STEP_FAILED', `step ${i} ${name}: ${error.split('\n')[0]}`, { failedAt: i, tool: name, code, error, evidence: e.evidence, done, ...(await failure()) });
       } finally {
-        page?.off?.('framenavigated', heard);
+        page?.off?.('domcontentloaded', heard);
       }
       const url = state.s?.page.url();
       opened ||= isEntry({ tool: name, args }) || url !== start || reuses(name, args, url);
