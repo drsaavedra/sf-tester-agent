@@ -417,6 +417,30 @@ test('search ends AMBIGUOUS on two Search buttons at once, no org', async (t) =>
   assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started} ms, not at once`);
 });
 
+// No org: the header settles to one Search button between the failed click and the count. The click is tried
+// again, not rethrown as Playwright's raw strict-mode error. The count is where the header settles, so it is held.
+test('search tries again when two Search buttons settle to one, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button><button aria-label="Search: BREAK old">y</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
+    <script>
+      q.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p><table><tr><th role=rowheader>hit</th></tr></table>';
+        location.hash = btoa(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop', term: q.value }));
+      });
+    </script></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
+  const settle = async () => { await page.evaluate(() => document.querySelector('[aria-label="Search: BREAK old"]').remove()); return 1; };
+  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' ? settle : bind(o, k)) });
+  const header = (l) => new Proxy(l, { get: (o, k) => (k === 'getByRole' ? (...a) => button(o.getByRole(...a)) : bind(o, k)) });
+  const wrapped = new Proxy(page, { get: (o, k) => (k === 'locator' ? (sel) => (sel === '#oneHeader' ? header(o.locator(sel)) : o.locator(sel)) : bind(o, k)) });
+  const main = await nav.search({ page: wrapped }, 'BREAK settles', { timeout: 8_000 });
+  assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
+});
+
 // D4, no org: a page's own button named exactly "Search" sits outside #oneHeader. The header button alone is pressed,
 // so the search opens the box and returns its results, not a strict-mode error.
 test('search ignores a Search button outside the header, no org', async (t) => {

@@ -262,7 +262,7 @@ async function search(s, text, { timeout = 60_000 } = {}) {
       if (e.name === 'TimeoutError') return;
       const n = await button.count();
       if (n > 1) throw new SfUiError('AMBIGUOUS', `the header shows ${n} Search buttons, so the press would be a guess`, { url: s.page.url(), controls: await controlsOf(button) });
-      throw e;
+      if (!/strict mode violation/.test(e.message)) throw e; // two buttons that settled to one by the count: try again
     });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
