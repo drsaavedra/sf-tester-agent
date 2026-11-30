@@ -403,7 +403,7 @@ test('search gives up on a covered Search button by its deadline, no org', async
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
 
-// No org: only a click that times out is tried again. Two matching Search buttons end at once in AMBIGUOUS naming
+// No org: a click that times out, or two buttons that settle to one, is tried again. Two Search buttons end at once in AMBIGUOUS naming
 // each, as a form's two same-named buttons do, not in the box loop's "did not open" or Playwright's raw error.
 test('search ends AMBIGUOUS on two Search buttons at once, no org', async (t) => {
   const page = await localPage(t);
