@@ -561,7 +561,7 @@ test('a disabled dependent picklist is FIELD_NOT_EDITABLE in 0.5 s, no org', { t
   assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
   // Enabled in time but still under a cover (the controller's dropdown closing): the first click's TIMEOUT, not disabled.
   await page.setContent(`${html('disabled')}<div style="position:fixed;inset:0;z-index:9"></div><script>setTimeout(() => document.querySelector('[role=combobox]').disabled = false, 200)</script>`);
-  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT');
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT' && /box took no click/.test(e.message));
 });
 
 // No org, PR gate #9: a dependent picklist whose options load slower than the option wait is loading, not empty.
