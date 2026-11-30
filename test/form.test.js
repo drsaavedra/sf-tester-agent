@@ -423,67 +423,53 @@ test('a footer press with two matches ends AMBIGUOUS naming the buttons, no org'
   await page.setContent(`<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button></div></article>`);
   await form.cancel(f); // control: one Cancel presses and the form closes
 });
-// The footer of `page` with its Cancel button's count replaced by `count`, to hold the footer at one moment.
-const heldFooter = (page, count) => {
+// The footer of `page` with its Cancel button's methods replaced: `over` maps a method name to a function given the
+// real method, to hold the footer at one moment or to count presses.
+const heldFooter = (page, over) => {
   const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
-  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' ? count : bind(o, k)) });
+  const button = (l) => new Proxy(l, { get: (o, k) => (k in over ? over[k](bind(o, k)) : bind(o, k)) });
   const footer = new Proxy(page.locator('#footer'), { get: (o, k) => (k === 'getByRole' ? (...a) => button(o.getByRole(...a)) : bind(o, k)) });
   return { scope: page.locator('#panel'), footer, s: { page }, recordId: '001000000000001AAA' };
 };
 const TWO_CANCELS = `<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button><button title="Cancel edit">Cancel</button></div></article>`;
+const pressCounter = () => { const c = { n: 0 }; c.click = (click) => (...a) => { c.n += 1; return click(...a); }; return c; };
 
-// No org: a footer with two Cancel buttons at the click and one by the count has settled, so the one is pressed, as
-// sf_search does in the header, not Playwright's raw strict-mode error. The count is held where the footer settles.
-test('a footer press retries once when two matches settle to one, no org', { timeout: 30_000 }, async (t) => {
+// No org: a redraw that shows two Cancel buttons for 400 ms (the Fable review measured this ending AMBIGUOUS in
+// 25 ms) is pressed again a second later, finds one, and presses it: two presses.
+test('a footer press looks again when a redraw shows two for a moment, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
-  await page.setContent(TWO_CANCELS);
-  await form.cancel(heldFooter(page, async () => { await page.evaluate(() => document.querySelector('[title="Cancel edit"]')?.remove()); return 1; }));
+  await page.setContent(`${TWO_CANCELS}<script>setTimeout(() => document.querySelector('[title="Cancel edit"]').remove(), 400)</script>`);
+  const presses = pressCounter();
+  await form.cancel(heldFooter(page, { click: presses.click }));
   assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
+  assert.equal(presses.n, 2);
 });
 
-// No org: a footer that shows two Cancel buttons at both presses and one at each count is pressed once more, then
-// ends AMBIGUOUS with the last click's error, not Playwright's raw error and not a third press.
-test('a footer that keeps showing two buttons ends AMBIGUOUS after one retry, no org', { timeout: 30_000 }, async (t) => {
+// No org: two Cancel buttons at both presses that count one end AMBIGUOUS with the click's lastClick naming each,
+// since controls would name the one left; no third press. The count is held where the footer settles.
+test('a footer that shows two buttons at both presses ends AMBIGUOUS, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   await page.setContent(TWO_CANCELS);
-  let counts = 0;
-  await assert.rejects(form.cancel(heldFooter(page, async () => { counts += 1; return 1; })),
-    (e) => e.code === 'AMBIGUOUS' && e.evidence.button === 'Cancel' && /strict mode violation/.test(e.evidence.lastClick) && /Cancel edit/.test(e.evidence.lastClick));
-  assert.equal(counts, 2, 'one press, one retry');
+  const presses = pressCounter();
+  await assert.rejects(form.cancel(heldFooter(page, { click: presses.click, count: () => async () => 1 })),
+    (e) => e.code === 'AMBIGUOUS' && e.evidence.button === 'Cancel' && !e.evidence.controls && /Cancel edit/.test(e.evidence.lastClick));
+  assert.equal(presses.n, 2, 'one press, one look again');
   assert.equal(await page.locator('#panel').isHidden(), false, 'neither was pressed');
 });
 
-// No org: a footer whose redraw keeps two Cancel buttons for 600 ms is pressed again a second later, once it shows
-// one, not at once into the same two-button state and a false AMBIGUOUS.
-test('a footer press waits a second before its retry, no org', { timeout: 30_000 }, async (t) => {
+// No org: a footer that loses both Cancel buttons during the second look finds none at the second press:
+// ACTION_NOT_AVAILABLE, the same as a footer with no Cancel, after two presses, not a raw error or a third press.
+test('a footer press whose second look finds no button is ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
-  await page.setContent(`${TWO_CANCELS}<script>setTimeout(() => document.querySelector('[title="Cancel edit"]').remove(), 600)</script>`);
-  await form.cancel(heldFooter(page, async () => 1));
-  assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
+  await page.setContent(`${TWO_CANCELS}<script>setTimeout(() => document.querySelectorAll('#footer button').forEach((b) => b.remove()), 400)</script>`);
+  const presses = pressCounter();
+  await assert.rejects(form.cancel(heldFooter(page, { click: presses.click })), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.button === 'Cancel');
+  assert.equal(presses.n, 2);
 });
 
-// No org: a footer that shows two Cancel buttons at the click and then loses both is pressed once more, and that
-// press finds none: ACTION_NOT_AVAILABLE, the same as a footer with no Cancel, not a raw error or a third press.
-test('a footer press whose retry finds no button is ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
-  const { localPage } = require('./helpers');
-  const page = await localPage(t);
-  await page.setContent(TWO_CANCELS);
-  const gone = async () => { await page.evaluate(() => document.querySelectorAll('#footer button').forEach((b) => b.remove())); return 0; };
-  await assert.rejects(form.cancel(heldFooter(page, gone)), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.button === 'Cancel');
-});
-
-// No org: a footer mid-redraw counts none of the two buttons it showed at the click. It is pressed once more, as the
-// header search does, not ended with Playwright's raw strict-mode error.
-test('a footer press retries when two matches count none, no org', { timeout: 30_000 }, async (t) => {
-  const { localPage } = require('./helpers');
-  const page = await localPage(t);
-  await page.setContent(TWO_CANCELS);
-  await form.cancel(heldFooter(page, async () => { await page.evaluate(() => document.querySelector('[title="Cancel edit"]')?.remove()); return 0; }));
-  assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
-});
 test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

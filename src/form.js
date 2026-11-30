@@ -858,15 +858,14 @@ const press = async (f, name, again = true) => {
   await f.s.page.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a.blur) a.blur(); }).catch(() => {}); // a page gone is read by the click below
   return button.click({ timeout: 5_000 }).catch(async (e) => {
     await stillOpen(f);
-    const n = await button.count(); // two matches is Playwright's strict-mode error: AMBIGUOUS, naming each (F23)
+    // Two matches is Playwright's strict-mode error. A redraw can show two for a moment, so the press looks again a
+    // second later, once, as sf_search does; two at both presses end AMBIGUOUS naming each (F23).
+    const two = /strict mode violation/.test(e.message);
+    if (two && again) { await f.s.page.waitForTimeout(1_000); return press(f, name, false); }
+    const n = await button.count();
     if (n > 1) throw new SfUiError('AMBIGUOUS', `the form shows ${n} ${name} buttons, so the press would be a guess`, { recordId: f.recordId, button: name, controls: await controlsOf(button) });
-    // Two at the click and one or none by the count: the footer settled or is redrawing, so press it once more. Unlike
-    // sf_search's header loop (every second for 20 s), a press retries once: a Save must not wait out a redraw loop.
-    if (n <= 1 && /strict mode violation/.test(e.message)) {
-      if (again) { await f.s.page.waitForTimeout(1_000); return press(f, name, false); } // a second for a redraw to end
-      // Two at both presses: still a guess, so AMBIGUOUS. lastClick is the click that saw them, as on sf_search's error.
-      throw new SfUiError('AMBIGUOUS', `the form showed more than one ${name} button at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: lastClickOf(e) });
-    }
+    // Two at both presses that count fewer: controls would name the one left, so lastClick names the two the click met.
+    if (two) throw new SfUiError('AMBIGUOUS', `the form showed more than one ${name} button at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: lastClickOf(e) });
     if (e.name !== 'TimeoutError') throw e;
     if (!n) throw new SfUiError('ACTION_NOT_AVAILABLE', `the form shows no ${name} button`, { recordId: f.recordId, button: name });
     const disabled = await button.first().isDisabled({ timeout: 1_000 }).catch(() => null);
