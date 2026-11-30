@@ -13,9 +13,12 @@ const path = require('node:path');
 const { session } = require('..');
 const { auth, env, skip, localPage } = require('./helpers');
 
+// A stub page that shows no "Log out as" link: loginAs reads one before a Login As over another.
+const NO_LINK = { url: () => 'https://x.lightning.example/lightning/page/home', locator: () => ({ first: () => ({ getAttribute: async () => null }) }) };
+
 test('a login marks the session once it has proved the user, and a failed one clears the last', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
-  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005someoneelse' };
+  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005someoneelse', ...NO_LINK };
   const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', loggedInAs: '005earlier', page };
   await assert.rejects(session.loginAs(s, '005new'), /WRONG_USER/);
   assert.equal(s.loggedInAs, 'unknown', 'not the alias user, and not the last one');
@@ -27,7 +30,7 @@ test('a login marks the session once it has proved the user, and a failed one cl
 // No org: the key-prefix map discover reads record ids by is the last user's object list, so a new user gets none.
 test('a login drops the last user\'s key-prefix map, whether or not it proves the user', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
-  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
+  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new', ...NO_LINK };
   const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page, keyPrefixes: { a01: 'Admin_Only__c' } };
   await session.loginAs(s, '005new');
   assert.equal(s.keyPrefixes, undefined);
