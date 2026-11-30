@@ -52,6 +52,30 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
+// The route steps each tool module runs, read from the handlers in server.js: a change to the file replays the routes
+// with one of these steps, beside the smoke slice. test/select.test.js fails on a src file in neither list.
+// ponytail: direct callers only, so a module that requires the file is not followed; the end-of-goal replay covers it.
+const TOOLS = {
+  'src/access.js': ['sf_verify_checks'],
+  'src/action.js': ['sf_launch_action'],
+  'src/api.js': ['sf_api'],
+  'src/apex.js': ['sf_apex'],
+  'src/assert.js': ['sf_assert_field'],
+  'src/deploy.js': ['sf_verify_live'],
+  'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
+  'src/files.js': ['sf_upload_file'],
+  'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],
+  'src/layer.js': ['sf_on_top', 'sf_measure', 'sf_lwc_read'],
+  'src/list.js': ['sf_list', 'sf_open_related_list'],
+  'src/lwc.js': ['sf_lwc_read'],
+  'src/modal.js': ['sf_modal', 'sf_launch_action', 'sf_lwc_read'],
+  'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_page_snapshot'],
+  'src/watch.js': ['sf_watch'],
+};
+// Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
+const WIDE = ['act', 'anchors', 'cascade', 'cascade-log', 'checks', 'cli', 'combinations', 'errors', 'gate', 'improvements', 'index', 'iso', 'navmap', 'page',
+  'replay', 'rule', 'select', 'server', 'session', 'tool-limits', 'validity', 'verify', 'wait', 'xml'].map((m) => `src/${m}.js`);
+
 // The first tested route of each container, in catalogue order: one route through every kind of page.
 function smoke(entries) {
   const first = new Map();
@@ -75,6 +99,8 @@ function select(files, before, after, labels = {}, packages = []) {
   const catalogue = { reason: 'catalogue', ids: now.filter((e) => edited.includes(e.id) || needing.has(e.id)).map((e) => e.id), from: [...edited, ...changed.map((k) => `placeholder ${k}`)] };
   const fixture = { reason: 'fixture', ids: [], from: [] };
   const wide = { reason: 'smoke', ids: [], from: [] };
+  const tools = { reason: 'tools', ids: [], from: [] };
+  const stepping = new Set();
   const text = new Map(now.map((e) => [e.id, `${e.task} ${JSON.stringify(e.route)}`]));
   const hits = new Set();
   for (const f of files) {
@@ -119,6 +145,7 @@ function select(files, before, after, labels = {}, packages = []) {
       || f.startsWith('.github/workflows/') || f.startsWith('test/fixture/')) {
       // The CI steps and the fixture project (sfdx-project.json, config) run before any route.
       wide.from.push(f);
+      if (TOOLS[f]) { TOOLS[f].forEach((t) => stepping.add(t)); tools.from.push(f); }
     } else if (/(^|\/)(sfdx-project\.json|\.forceignore)$/.test(f)) {
       // A project file decides what deploys (a package added or removed, a path ignored): smoke, as the fixture's do.
       wide.from.push(`${f} (project)`);
@@ -129,8 +156,9 @@ function select(files, before, after, labels = {}, packages = []) {
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  const all = new Set([catalogue, fixture, wide].flatMap((r) => r.ids));
-  return { reasons: [catalogue, fixture, wide], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
+  tools.ids = now.filter((e) => e.route.some((s) => stepping.has(s.tool))).map((e) => e.id);
+  const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
+  return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }
 
-module.exports = { select, names, rootOf, smoke, FIXTURE };
+module.exports = { select, names, rootOf, smoke, FIXTURE, TOOLS, WIDE };
