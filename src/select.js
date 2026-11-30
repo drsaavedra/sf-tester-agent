@@ -52,10 +52,8 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The route steps each tool module runs, read from the handlers in server.js and its scopeOf: a tool, or with a dot an
-// argument that sends any step through the file (.inModal). A change to the file replays the routes with such a step,
-// beside the smoke slice. test/select.test.js fails on a src file in neither list.
-// ponytail: direct callers only, so a module that requires the file is not followed; the end-of-goal replay covers it.
+// The steps whose handler calls each tool module: its tools, or with a dot the scopeOf argument that reaches it.
+// ponytail: not the files that require it, or a call every step makes (nav.isId); the end-of-goal replay finds those.
 const TOOLS = {
   'src/access.js': ['sf_verify_checks'],
   'src/action.js': ['sf_launch_action'],
