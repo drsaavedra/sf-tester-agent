@@ -860,8 +860,9 @@ const press = async (f, name, again = true) => {
     await stillOpen(f);
     const n = await button.count(); // two matches is Playwright's strict-mode error: AMBIGUOUS, naming each (F23)
     if (n > 1) throw new SfUiError('AMBIGUOUS', `the form shows ${n} ${name} buttons, so the press would be a guess`, { recordId: f.recordId, button: name, controls: await controlsOf(button) });
-    // Two at the click and one by the count: the footer settled, so press it once more, as sf_search does in the header.
-    if (again && n === 1 && /strict mode violation/.test(e.message)) return press(f, name, false);
+    // Two at the click and one or none by the count: the footer settled or is redrawing, so press it once more, as
+    // sf_search does in the header.
+    if (again && n <= 1 && /strict mode violation/.test(e.message)) return press(f, name, false);
     if (e.name !== 'TimeoutError') throw e;
     if (!n) throw new SfUiError('ACTION_NOT_AVAILABLE', `the form shows no ${name} button`, { recordId: f.recordId, button: name });
     const disabled = await button.first().isDisabled({ timeout: 1_000 }).catch(() => null);
