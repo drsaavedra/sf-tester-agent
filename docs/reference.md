@@ -672,7 +672,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 7 | `action.js`, `form.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 10 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 11 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 7 | `api.js`, `errors.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 1 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |

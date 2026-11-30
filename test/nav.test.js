@@ -403,16 +403,18 @@ test('search gives up on a covered Search button by its deadline, no org', async
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
 
-// DK12, no org: only a click that times out is tried again. Two matching Search buttons are a strict-mode error,
-// rethrown at once, not swallowed until the box loop gives up with "the header search box did not open".
-test('search rethrows a click on two Search buttons at once, no org', async (t) => {
+// No org: only a click that times out is tried again. Two matching Search buttons end at once in AMBIGUOUS naming
+// each, as a form's two same-named buttons do, not in the box loop's "did not open" or Playwright's raw error.
+test('search ends AMBIGUOUS on two Search buttons at once, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
-  await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 3_000 }),
-    (e) => !e.code && /strict mode violation/.test(e.message));
+  const started = Date.now();
+  await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 3_000 }), (e) => e.code === 'AMBIGUOUS'
+    && e.evidence.controls.map((c) => c.label).join('|') === 'Search|Search: BREAK old');
+  assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started} ms, not at once`);
 });
 
 // D4, no org: a page's own button named exactly "Search" sits outside #oneHeader. The header button alone is pressed,

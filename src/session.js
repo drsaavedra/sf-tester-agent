@@ -203,6 +203,12 @@ async function apps(s) {
 
 const fold = (x) => String(x ?? '').toLowerCase();
 const distinct = (list, key) => list.filter((x, i) => list.findIndex((y) => fold(y[key]) === fold(x[key])) === i); // a repeated entry once, its first
+// Each match's label and the components (host tags) it sits in, for an AMBIGUOUS that names the controls.
+const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
+  const hosts = [];
+  for (let r = n.getRootNode(); r.host && hosts.length < 3; r = r.host.getRootNode()) hosts.push(r.host.localName);
+  return { label: (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120), hosts };
+}));
 
 // The name-wins warning: hit, plus the other entries (by name, not reference, each once) whose label is the typed value.
 function nameWins(hit, byLabel, typed, kind, key) {
@@ -297,4 +303,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };

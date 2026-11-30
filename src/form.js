@@ -8,7 +8,7 @@ const api = require('./api');
 const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
-const { requireEnglish } = require('./session');
+const { requireEnglish, controlsOf } = require('./session');
 const { sameValue, multiSet } = require('./assert');
 const { dateOk, instantOf } = require('./iso');
 const A = require('./anchors');
@@ -21,12 +21,6 @@ const ROLE = { Picklist: 'combobox', ComboBox: 'combobox', Reference: 'combobox'
 // listboxes; a required group's name is prefixed "required".
 const GROUP = ['DateTime', 'MultiPicklist'];
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Each match's label and the components (host tags) it sits in, for an AMBIGUOUS that names the controls.
-const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
-  const hosts = [];
-  for (let r = n.getRootNode(); r.host && hosts.length < 3; r = r.host.getRootNode()) hosts.push(r.host.localName);
-  return { label: (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120), hosts };
-}));
 // An Aura picklist (a Task's Status) is an <a role=combobox> named by its label and its value: "Priority Normal".
 // ponytail: a second Aura picklist whose label starts with this one's and a space matches too.
 const groupOf = (f, label) => f.scope.getByRole('group', { name: new RegExp(`^(required)?${esc(label)}$`) });

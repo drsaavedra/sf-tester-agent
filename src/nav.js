@@ -2,7 +2,7 @@
 
 // Navigation by URL; each function returns only once the page shows its loaded or its error state.
 const { SfUiError } = require('./errors');
-const { requireEnglish, nameWins, fold, distinct } = require('./session');
+const { requireEnglish, nameWins, fold, distinct, controlsOf } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
@@ -256,9 +256,14 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
     // header: how many #oneHeader the page has, so a 0 names the D4 scope as the cause.
     if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count() });
-    // A button not there yet, or covered, times out: the loop tries again. Any other error, two buttons say, is rethrown (DK12).
-    // floored, not left: the check above ends a spent deadline, so a box that never opens is never SEARCH_FAILED.
-    await button.click({ timeout: Math.min(1_000, floored(end)) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    // A button not there yet, or covered, times out: the loop tries again. Two buttons end AMBIGUOUS naming each, as a
+    // form's two same-named buttons do; any other error is rethrown. floored, not left: a spent deadline ends above.
+    await button.click({ timeout: Math.min(1_000, floored(end)) }).catch(async (e) => {
+      if (e.name === 'TimeoutError') return;
+      const n = await button.count();
+      if (n > 1) throw new SfUiError('AMBIGUOUS', `the header shows ${n} Search buttons, so the press would be a guess`, { url: s.page.url(), controls: await controlsOf(button) });
+      throw e;
+    });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
   const isSearch = (u) => Buffer.from(u.hash.slice(1), 'base64').toString().includes('forceSearch');
