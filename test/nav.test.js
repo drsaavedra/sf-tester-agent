@@ -412,9 +412,10 @@ test('search ends AMBIGUOUS on two Search buttons at once, no org', async (t) =>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   const started = Date.now();
-  await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 3_000 }), (e) => e.code === 'AMBIGUOUS'
+  await assert.rejects(nav.search({ page }, 'BREAK two buttons', { timeout: 30_000 }), (e) => e.code === 'AMBIGUOUS'
     && e.evidence.controls.map((c) => c.label).join('|') === 'Search|Search: BREAK old');
-  assert.ok(Date.now() - started < 2_000, `took ${Date.now() - started} ms, not at once`);
+  // 5 s: well under the box loop's 20 s, which a swallowed error would wait out, with room for a loaded runner.
+  assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms, not at once`);
 });
 
 // No org: the header settles to one Search button between the failed click and the count. The click is tried
