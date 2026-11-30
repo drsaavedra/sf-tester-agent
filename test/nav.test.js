@@ -447,6 +447,18 @@ test('search tries again when two Search buttons settle to one, no org', async (
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
+// No org: a header that draws two Search buttons at every click and one at every count is retried until the box
+// loop ends. Its ACTION_NOT_AVAILABLE carries the last strict-mode click, so the cause is not "did not open" alone.
+test('search names a header that keeps settling to one button, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  await assert.rejects(nav.search({ page: headerButton(page, { count: () => async () => 1 }) }, 'BREAK flicker', { timeout: 3_000 }),
+    (e) => e.code === 'ACTION_NOT_AVAILABLE' && /strict mode violation/.test(e.evidence.lastClick));
+});
+
 // No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again
 // until the box loop ends ACTION_NOT_AVAILABLE.
 test('search rethrows any other click error on the Search button, no org', async (t) => {

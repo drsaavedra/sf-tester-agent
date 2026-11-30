@@ -253,9 +253,10 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   // Scoped to the header (D4): a page's own button named "Search" made two matches, a strict-mode error.
   const header = s.page.locator('#oneHeader');
   const button = header.getByRole('button', { name: /^Search(: .*)?$/ });
+  let lastClick; // the last two-button click that settled to one, so a header that keeps doing it is named
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
     // header: how many #oneHeader the page has, so a 0 names the D4 scope as the cause.
-    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count() });
+    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count(), ...(lastClick && { lastClick }) });
     // A button not there yet, or covered, times out, and two that settle to one by the count: the loop tries again. Two
     // buttons end AMBIGUOUS naming each, as a form's do; any other error is rethrown. floored: a spent deadline ends above.
     await button.click({ timeout: Math.min(1_000, floored(end)) }).catch(async (e) => {
@@ -263,6 +264,7 @@ async function search(s, text, { timeout = 60_000 } = {}) {
       const n = await button.count();
       if (n > 1) throw new SfUiError('AMBIGUOUS', `the header shows ${n} Search buttons, so the press would be a guess`, { url: s.page.url(), controls: await controlsOf(button) });
       if (!/strict mode violation/.test(e.message)) throw e; // two buttons that settled to one by the count: try again
+      lastClick = e.message.split('\n')[0];
     });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
