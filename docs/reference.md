@@ -555,7 +555,7 @@ that out first, so a pull request that affects none never waits for the org. The
 so it runs by hand, on `main`. A weekly run is planned and is off in this preview. Its replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
 of `force-app` and adds a version to every flow, and Salesforce stops at 50 per flow, so a run deploys only when the
-fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, on every push, and a run on
+fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, and a run on
 `main` when `main` gained such a commit in the last 8 days by its commit date. At 50 the deploy fails until you delete the flow's Obsolete versions through the
 Tooling API. Between deploys the org can differ from `main`, for example after an abandoned or reverted fixture change
 or while a fixture pull request is open; to reset it, run step 1 below from `main`. The deploy adds and updates the fixture but never deletes, so metadata removed from
