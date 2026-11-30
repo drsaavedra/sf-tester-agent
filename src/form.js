@@ -860,11 +860,11 @@ const press = async (f, name, again = true) => {
     await stillOpen(f);
     const n = await button.count(); // two matches is Playwright's strict-mode error: AMBIGUOUS, naming each (F23)
     if (n > 1) throw new SfUiError('AMBIGUOUS', `the form shows ${n} ${name} buttons, so the press would be a guess`, { recordId: f.recordId, button: name, controls: await controlsOf(button) });
-    // Two at the click and one or none by the count: the footer settled or is redrawing, so press it once more, as
-    // sf_search does in the header.
+    // Two at the click and one or none by the count: the footer settled or is redrawing, so press it once more. Unlike
+    // sf_search's header loop (every second for 20 s), a press retries once: a Save must not wait out a redraw loop.
     if (n <= 1 && /strict mode violation/.test(e.message)) {
       if (again) { await f.s.page.waitForTimeout(1_000); return press(f, name, false); } // a second for a redraw to end
-      // Two at both presses: still a guess, so AMBIGUOUS, with the click that saw two, as sf_search's lastClick.
+      // Two at both presses: still a guess, so AMBIGUOUS. lastClick is the click that saw them, as on sf_search's error.
       throw new SfUiError('AMBIGUOUS', `the form showed two ${name} buttons at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: e.message.split('\n')[0] });
     }
     if (e.name !== 'TimeoutError') throw e;
