@@ -427,20 +427,22 @@ is measured from where it branched, and a renamed file counts under both names.
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
   project outside `force-app`, or a fixture file no route names select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects every
-  route with a step that file runs, under `tools`. Only the tools the file runs itself count, not a file that requires it. A file under
-  every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
+  route with a step that file runs, under `tools`: a step of its tool, or for `lwc.js` and `modal.js` any step aimed at
+  a component (`lwcApiName`) or a modal (`inModal`). Only what the file runs itself counts, not a file that requires it.
+  A file under every route (`act.js`, `layer.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests select nothing.
 
 The fixture rules read this repo's `test/fixture` paths; in your own repo, a change under `src/` or to
-`package.json` still selects the smoke slice. It prints why before it replays:
+`package.json` still selects the smoke slice, and a file of yours with a mapped name (`src/api.js`, `src/form.js`)
+also selects your routes with those steps: more routes than it needs, never fewer. It prints why before it replays:
 
 ```
 since 923b26b~1 (merge base 6d9e921), 9 files changed
   catalogue 2: mass-action@list-view, convert-lead@lead-header
   fixture 0
-  smoke 26: .github/workflows/validation.yml, src/cli.js, src/replay.js, src/select.js
+  smoke 36: .github/workflows/validation.yml, src/cli.js, src/replay.js, src/select.js
   tools 0
-total 28
+total 38
 ```
 
 When nothing is selected it prints `no route affected by <ref>`, writes an empty `--junit` report and exits 0. When
