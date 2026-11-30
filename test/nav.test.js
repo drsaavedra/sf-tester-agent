@@ -456,7 +456,7 @@ test('search names a header that keeps settling to one button, no org', async (t
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
   await assert.rejects(nav.search({ page: headerButton(page, { count: () => async () => 1 }) }, 'BREAK flicker', { timeout: 3_000 }),
-    (e) => e.code === 'ACTION_NOT_AVAILABLE' && /strict mode violation/.test(e.evidence.lastClick));
+    (e) => e.code === 'ACTION_NOT_AVAILABLE' && /strict mode violation/.test(e.evidence.lastClick) && /Search: BREAK old/.test(e.evidence.lastClick));
 });
 
 // No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again

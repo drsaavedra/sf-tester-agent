@@ -450,7 +450,7 @@ test('a footer that keeps showing two buttons ends AMBIGUOUS after one retry, no
   await page.setContent(TWO_CANCELS);
   let counts = 0;
   await assert.rejects(form.cancel(heldFooter(page, async () => { counts += 1; return 1; })),
-    (e) => e.code === 'AMBIGUOUS' && e.evidence.button === 'Cancel' && /strict mode violation/.test(e.evidence.lastClick));
+    (e) => e.code === 'AMBIGUOUS' && e.evidence.button === 'Cancel' && /strict mode violation/.test(e.evidence.lastClick) && /Cancel edit/.test(e.evidence.lastClick));
   assert.equal(counts, 2, 'one press, one retry');
   assert.equal(await page.locator('#panel').isHidden(), false, 'neither was pressed');
 });

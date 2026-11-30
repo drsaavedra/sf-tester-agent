@@ -8,7 +8,7 @@ const api = require('./api');
 const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
-const { requireEnglish, controlsOf } = require('./session');
+const { requireEnglish, controlsOf, lastClickOf } = require('./session');
 const { sameValue, multiSet } = require('./assert');
 const { dateOk, instantOf } = require('./iso');
 const A = require('./anchors');
@@ -865,7 +865,7 @@ const press = async (f, name, again = true) => {
     if (n <= 1 && /strict mode violation/.test(e.message)) {
       if (again) { await f.s.page.waitForTimeout(1_000); return press(f, name, false); } // a second for a redraw to end
       // Two at both presses: still a guess, so AMBIGUOUS. lastClick is the click that saw them, as on sf_search's error.
-      throw new SfUiError('AMBIGUOUS', `the form showed more than one ${name} button at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: e.message.split('\n')[0] });
+      throw new SfUiError('AMBIGUOUS', `the form showed more than one ${name} button at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: lastClickOf(e) });
     }
     if (e.name !== 'TimeoutError') throw e;
     if (!n) throw new SfUiError('ACTION_NOT_AVAILABLE', `the form shows no ${name} button`, { recordId: f.recordId, button: name });

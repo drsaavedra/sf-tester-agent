@@ -2,7 +2,7 @@
 
 // Navigation by URL; each function returns only once the page shows its loaded or its error state.
 const { SfUiError } = require('./errors');
-const { requireEnglish, nameWins, fold, distinct, controlsOf } = require('./session');
+const { requireEnglish, nameWins, fold, distinct, controlsOf, lastClickOf } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
@@ -264,7 +264,7 @@ async function search(s, text, { timeout = 60_000 } = {}) {
       const n = await button.count();
       if (n > 1) throw new SfUiError('AMBIGUOUS', `the header shows ${n} Search buttons, so the press would be a guess`, { url: s.page.url(), controls: await controlsOf(button) });
       if (!/strict mode violation/.test(e.message)) throw e; // two buttons that settled to one by the count: try again
-      lastClick = e.message.split('\n')[0];
+      lastClick = lastClickOf(e);
     });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
