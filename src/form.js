@@ -195,9 +195,9 @@ const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) :
   || (e.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ')
   || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), [`[data-sf-tester-form="${f.mark}"]`, !!has]);
 
-async function covered(f) {
+async function covered(f, read) { // read: the dialogs a caller already read, so one gone since is still named
   if (!(await isOpen(f))) throw gone(f); // the form closed during the wait: no dialog is over it
-  const dialogs = await others(f).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); }); // as free: a navigation
+  const dialogs = read ?? await others(f).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); }); // as free: a navigation
   throw new SfUiError('FORM_COVERED', `the form for ${f.recordId || 'the new record'} is under the dialog ${dialogs.map((d) => `"${d}"`).join(', ')}: finish or close that dialog first`, { recordId: f.recordId, dialogs });
 }
 
@@ -748,7 +748,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   if (!(await f.scope.count()) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
     await page.getByRole('dialog').first().waitFor({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
-    if ((await isOpen(f)) && (await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; })).length) await covered(f);
+    const over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    if (over.length && (await isOpen(f))) await covered(f, over);
   }
   // The banner stays up after an earlier block, so blocked needs an error to show; with none the dialog gets the save's
   // own bound to close, as a slow save's does.
