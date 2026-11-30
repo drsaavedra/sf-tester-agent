@@ -812,9 +812,10 @@ The tests read `SF_TESTER_ORG`, `SF_TESTER_USER` and `SF_TESTER_REPLAY_ONLY`: se
 a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of the fixture's platform user (from
 `test/fixture/config/platform-user-def.json`), not the org's admin: the tests log in as it and expect its limits.
 
-Before you open a pull request that changes `src/` (other than `src/combinations.json`), replay every tested route
-on that scratch org. The pull request's CI replays only the smoke slice and the routes with a step the changed tool file runs, so a change that breaks
-any other route is found first by the next full run on `main`.
+Before you close a goal whose pull requests changed `src/` (other than `src/combinations.json`), replay every tested
+route on that scratch org, once, at the goal's final commit. A pull request does not wait for it: its CI replays the
+smoke slice and the routes with a step the changed tool file is for, so a change that breaks any other route is found
+by that replay.
 
 1. Once for the org: do steps 1, 2, 4 and 6 of "This repo's validation org", then open the `SF_TESTER_USER` record
    once as the admin (the second half of step 5; the user already exists).
