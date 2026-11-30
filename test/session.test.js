@@ -41,15 +41,16 @@ test('a login drops the last user\'s key-prefix map, whether or not it proves th
 // No org: a Login As over an active one stays on the Classic home (L30), so the active one ends by its own link first.
 test('loginAs ends the active Login As first, no org', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
-  const visited = [];
+  const [visited, bounds] = [[], []];
   let as = '005probe';
+  let broken = null; // a link read that fails other than by timeout (a closed page)
   const links = [{ text: 'Setup', href: '/lightning/setup' }, { text: 'Log out as Probe Platform', href: '/secur/logout_as?x=1' }];
   const page = {
     url: () => 'https://x.lightning.example/lightning/page/home',
-    goto: async (u) => { visited.push(u); },
+    goto: async (u, o) => { visited.push(u); bounds.push(o?.timeout); },
     waitForURL: async () => {}, waitForFunction: async () => {},
     evaluate: async () => as,
-    locator: (sel, { hasText }) => ({ first: () => ({ getAttribute: async () => links.find((l) => hasText.test(l.text))?.href ?? null }) }),
+    locator: (sel, { hasText }) => ({ first: () => ({ getAttribute: async () => { if (broken) throw broken; return links.find((l) => hasText.test(l.text))?.href ?? null; } }) }),
   };
   const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', tokenUserId: '005admin', page };
   await session.loginAs(s, '005probe'); // control: a first Login As visits only servlet.su
@@ -65,6 +66,9 @@ test('loginAs ends the active Login As first, no org', async (t) => {
   visited.length = 0; as = '005probe';
   await session.loginAs(s, '005probe'); // as the admin again, no Login As is active to end
   assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/servlet/servlet.su'], 'the admin has nothing to log out of');
+  assert.ok(bounds.length === 6 && bounds.every((b) => b > 0 && b <= 60_000), `every goto is bounded by the deadline: ${bounds}`);
+  broken = Object.assign(new Error('Target page, context or browser has been closed'), { name: 'Error' }); as = '005other';
+  await assert.rejects(session.loginAs(s, '005other'), /has been closed/, 'a closed page is thrown, not read as no Login As');
 });
 
 const userId = async ({ instanceUrl, accessToken }) =>

@@ -182,12 +182,12 @@ async function loginAsEnabled(s, { signal } = {}) {
   return { loginAs: flag('enableAdminLoginAsAnyUser'), forceRelogin: flag('forceRelogin') };
 }
 
-// The absolute URL of the page's "Log out as <user>" link, or null when the page shows none within 5 s.
+// The absolute URL of the page's "Log out as <user>" link, or null when the page shows none within 5 s; any other
+// error (a closed page) is thrown.
 async function logoutAsHref(page) {
-  try {
-    const href = await page.locator('a', { hasText: /Log out as/i }).first().getAttribute('href', { timeout: 5_000 });
-    return href ? new URL(href, page.url()).href : null;
-  } catch { return null; }
+  const href = await page.locator('a', { hasText: /Log out as/i }).first().getAttribute('href', { timeout: 5_000 })
+    .catch((e) => { if (e.name === 'TimeoutError') return null; throw e; });
+  return href ? new URL(href, page.url()).href : null;
 }
 
 // Admin session becomes the target user for the whole browser context, then proves it.
@@ -207,9 +207,9 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
   const out = s.loggedInAs && !owner(s.loggedInAs) ? await logoutAsHref(s.page) : null;
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
-  if (out) await s.page.goto(out);
+  if (out) await s.page.goto(out, { timeout: wait.left(deadline) });
   const next = out && owner(userId) ? '/lightning/page/home' : `/servlet/servlet.su?oid=${s.orgId}&suorgadminid=${userId}&retURL=${back}&targetURL=${back}`;
-  await s.page.goto(`${s.instanceUrl}${next}`);
+  await s.page.goto(`${s.instanceUrl}${next}`, { timeout: wait.left(deadline) });
   await wait.lightning(s.page);
   await assertIs(s, userId);
   s.loggedInAs = userId; // sf_start makes a new session, so this ends with it
