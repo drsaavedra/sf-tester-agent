@@ -156,11 +156,12 @@ test('a tool module also selects the routes with a step it runs, and every src f
   assert.deepEqual(by(out).tools, ['c@list'], 'the route with an sf_open_list step');
   assert.deepEqual(by(out).smoke, ['a@rec', 'c@list', 'd@app'], 'beside the smoke slice');
   assert.deepEqual(by(run(['src/cli.js'])).tools, [], 'control: a wide file selects no route by its steps');
+  assert.deepEqual(by(run(['src/lwc.js'])).tools, ['a@rec'], 'a step aimed at a component runs lwc.js, whatever its tool');
   const { TOOLS, WIDE } = require('../src/select');
   const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
   assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());
   const known = Object.values(require('../src/tool-limits').CLASSES).flat();
-  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t)), [], 'every mapped tool exists');
+  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !t.startsWith('.') && !known.includes(t)), [], 'every mapped tool exists');
 });
 
 test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {
