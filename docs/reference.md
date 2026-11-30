@@ -552,7 +552,7 @@ jobs:
 The `replay-routes` job in `.github/workflows/validation.yml` replays the fixture routes on a Developer Edition
 org. A pull request replays only the routes it affects, with `--since` its base branch. A separate plan job works
 that out first, so a pull request that affects none never waits for the org. The full suite takes about 40 minutes,
-so it runs on `main` and by hand. A weekly run is planned and is off in this preview. Its replay step passes `--app`
+so it runs by hand, on `main`. A weekly run is planned and is off in this preview. Its replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
 of `force-app` and adds a version to every flow, and Salesforce stops at 50 per flow, so a run deploys only when the
 fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, on every push, and a run on
@@ -815,7 +815,7 @@ a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of 
 Before you close a goal whose pull requests changed `src/` (other than `src/combinations.json`), replay every tested
 route on that scratch org, once, at the goal's final commit. A pull request does not wait for it: its CI replays the
 smoke slice and the routes with a step the changed tool file is for, so a change that breaks any other route is found
-by that replay.
+by the full replay at the goal's close.
 
 1. Once for the org: do steps 1, 2, 4 and 6 of "This repo's validation org", then open the `SF_TESTER_USER` record
    once as the admin (the second half of step 5; the user already exists).
@@ -827,5 +827,5 @@ by that replay.
    ```
 
    It skips only the routes marked `sideEffects` and takes about 20 minutes on a scratch org.
-3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Open the pull request only
-   when every route passes.
+3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Close the goal only when
+   every route passes.
