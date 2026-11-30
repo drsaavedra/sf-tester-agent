@@ -412,29 +412,30 @@ const headerButton = (page, over) => {
   return new Proxy(page, { get: (o, k) => (k === 'locator' ? (sel) => (sel === '#oneHeader' ? header(o.locator(sel)) : o.locator(sel)) : bind(o, k)) });
 };
 
-// No org: a click that times out, or two buttons that settle to one, is tried again. Two Search buttons end at once in AMBIGUOUS naming
-// each, as a form's two same-named buttons do, not in the box loop's "did not open" or Playwright's raw error.
-test('search ends AMBIGUOUS on two Search buttons at once, no org', async (t) => {
+// No org: two Search buttons at two clicks a second apart end AMBIGUOUS naming each, as a form's two do, not in the
+// box loop's "did not open" or Playwright's raw error. Two clicks, counted, not a wall clock a loaded runner can fail.
+test('search ends AMBIGUOUS on two Search buttons at a second look, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
-  let clicks = 0; // at once is one click: a count, not a wall clock, so a loaded runner cannot fail it
+  let clicks = 0;
   const counted = headerButton(page, { click: (click) => (...a) => { clicks += 1; return click(...a); } });
   await assert.rejects(nav.search({ page: counted }, 'BREAK two buttons', { timeout: 30_000 }), (e) => e.code === 'AMBIGUOUS'
     && e.evidence.controls.map((c) => c.label).join('|') === 'Search|Search: BREAK old');
-  assert.equal(clicks, 1);
+  assert.equal(clicks, 2);
 });
 
-// No org: the header settles to one Search button between the failed click and the count. The click is tried
-// again, not rethrown as Playwright's raw strict-mode error. The count is where the header settles, so it is held.
-test('search tries again when two Search buttons settle to one, no org', async (t) => {
+// No org: a header redraw that shows two Search buttons for 400 ms (the Fable review measured this ending AMBIGUOUS
+// in 25 ms) is looked at again a second later, finds one, and searches.
+test('search looks again when a redraw shows two Search buttons for a moment, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button><button aria-label="Search: BREAK old">y</button></header>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
+      setTimeout(() => document.querySelector('[aria-label="Search: BREAK old"]').remove(), 400);
       q.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
         document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p><table><tr><th role=rowheader>hit</th></tr></table>';
@@ -442,21 +443,20 @@ test('search tries again when two Search buttons settle to one, no org', async (
       });
     </script></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
-  const settle = async () => { await page.evaluate(() => document.querySelector('[aria-label="Search: BREAK old"]')?.remove()); return 1; };
-  const main = await nav.search({ page: headerButton(page, { count: () => settle }) }, 'BREAK settles', { timeout: 8_000 });
+  const main = await nav.search({ page }, 'BREAK redraw', { timeout: 8_000 });
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
-// No org: a header that draws two Search buttons at every click and one at every count is retried until the box
-// loop ends. Its ACTION_NOT_AVAILABLE carries the last strict-mode click, so the cause is not "did not open" alone.
-test('search names a header that keeps settling to one button, no org', async (t) => {
+// No org: two Search buttons at both clicks that count one end AMBIGUOUS with the click's lastClick naming each,
+// since controls would name the one left. The count is held where the header settles.
+test('search names two clicks that each met two Search buttons, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
-  await assert.rejects(nav.search({ page: headerButton(page, { count: () => async () => 1 }) }, 'BREAK flicker', { timeout: 3_000 }),
-    (e) => e.code === 'ACTION_NOT_AVAILABLE' && /strict mode violation/.test(e.evidence.lastClick) && /Search: BREAK old/.test(e.evidence.lastClick));
+  await assert.rejects(nav.search({ page: headerButton(page, { count: () => async () => 1 }) }, 'BREAK flicker', { timeout: 8_000 }),
+    (e) => e.code === 'AMBIGUOUS' && !e.evidence.controls && /Search: BREAK old/.test(e.evidence.lastClick));
 });
 
 // No org: Lightning buttons carry long SLDS class lists, so lastClick names each clashing button by its short
