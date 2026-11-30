@@ -483,6 +483,9 @@ test('lastClick tells same-name buttons apart and marks more than 10, no org', a
   };
   const three = await clash(3);
   for (const id of ['1:0', '2:0', '3:0']) assert.ok(three.includes(`data-aura-rendered-by="${id}"`), `${id} not in ${three}`);
+  await page.setContent('<div id="footer"><button>Go aka 0</button><button>Go aka 0</button></div>'); // " aka " in a name
+  const aka = session.lastClickOf(await page.locator('#footer').getByRole('button').click({ timeout: 500 }).catch((x) => x));
+  assert.doesNotMatch(aka, /<\/button> aka/, aka);
   const twelve = await clash(12);
   assert.equal((twelve.match(/ \d+\) /g) || []).length, 10, twelve);
   assert.match(twelve, / \.\.\.$/);

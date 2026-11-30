@@ -213,9 +213,10 @@ const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
 // SLDS button's HTML runs to hundreds of characters), for lastClick evidence. Playwright lists 10, then "...".
 const lastClickOf = (e) => {
   const [head, ...rest] = String(e.message).split('\n');
-  const items = rest.map((l) => l.match(/^\s*(\d+)\) (.*?)(?: aka (.+))?$/)).filter(Boolean)
+  // The locator starts at the first " aka " that a getBy/locator call follows: a name can hold " aka " itself.
+  const items = rest.map((l) => l.match(/^\s*(\d+)\) (.*?) aka ((?:getBy|locator\(|frameLocator|internal:).*)$/)).filter(Boolean)
     // A locator that is a position only (same-name buttons: .first(), .nth(1)) keeps the start of the button's HTML too.
-    .map(([, i, html, aka]) => `${i}) ${aka || html.slice(0, 200)}${/\.(first|last)\(\)$|\.nth\(\d+\)$/.test(aka) ? ` ${html.slice(0, 120)}` : ''}`);
+    .map(([, i, html, aka]) => `${i}) ${aka.slice(0, 200)}${/\.(first|last)\(\)$|\.nth\(\d+\)$/.test(aka) ? ` ${html.slice(0, 120)}` : ''}`);
   return [head.trim(), ...items, ...(rest.some((l) => l.trim() === '...') ? ['...'] : [])].join(' ');
 };
 
