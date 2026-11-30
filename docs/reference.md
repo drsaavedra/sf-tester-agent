@@ -797,11 +797,11 @@ Some codes have cases that their message in the table does not show:
   `sf_save` waits up to 2 s for a dialog to open over the form. An alert that opens later than that gives
   `CREATE_UNCONFIRMED`.
 - `FIELD_NOT_EDITABLE` from `sf_set_fields`: a picklist box that is disabled (`disabled` or `aria-disabled`), for
-  example a dependent picklist whose controlling field is empty. The tool gives the error in 0.5 s or less, with `disabled: true` in
+  example a dependent picklist whose controlling field is empty. The tool gives the error after about 0.5 s, with `disabled: true` in
   its evidence, and `controllerName` when the field has a controlling field. The tool waits up to 0.5 s for the box to
   become enabled, because a dependent picklist becomes enabled a short time after its controlling field is set in the same call.
 - `VALUE_NOT_FOUND` from `sf_set_fields` on a picklist: before the error, if the box shows the list as open
-  (`aria-expanded="true"`), the tool presses Escape and waits up to 1 s for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
+  (`aria-expanded="true"`, or, on a box with no `aria-expanded`, a list that shows), the tool presses Escape and waits up to 1 s for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
   list shows only after the wait is clicked on the next pass, so it does not give `VALUE_NOT_FOUND`.
 - `TIMEOUT` from `sf_set_fields` on a picklist: when an open list has not loaded its options, the tool waits for it
   again. Then it gives `TIMEOUT` ("its options were still loading after two waits"), not `VALUE_NOT_FOUND`. The tool
