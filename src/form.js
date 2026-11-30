@@ -420,22 +420,27 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   // A shown listbox with no option (a dependent picklist its controller empties) has no size, so isVisible is false.
   // A listbox gone between the count and the read is no open list (the default timeout would wait 30 s on it); any
   // other error (a page gone, a script error) is thrown.
-  const empty = async () => (await listbox.count()) > 0 && listbox.first().evaluate((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }), null, { timeout: 1_000 })
-    .catch((e) => { if (e.name === 'TimeoutError') return false; throw e; });
+  const quick = (p) => p.catch((e) => { if (e.name === 'TimeoutError') return false; throw e; });
+  const empty = async () => (await listbox.count()) > 0 && quick(listbox.first().evaluate((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }), null, { timeout: 1_000 }));
+  // Options still loading (a slow controller fetch) are no proof of an empty list. Lightning's marker is unverified, so
+  // a busy listbox or combobox and a spinner in the listbox all count (PR gate #9).
+  const loading = async () => (await quick(input.getAttribute('aria-busy', { timeout: 1_000 }))) === 'true'
+    || quick(listbox.first().evaluate((el) => el.getAttribute('aria-busy') === 'true' || !!el.querySelector('lightning-spinner, .slds-spinner'), null, { timeout: 1_000 }));
   for (const last of [false, true]) {
     let shown = false; // still shown after a click that did not land: clicked again, since a press would close it
+    let busy = false; // open and loading: waited on again, not pressed, since a press would close it
     if (await option.waitFor({ timeout }).then(() => true, () => false)) {
       seen = true;
       const failed = await option.click({ timeout }).then(() => null, (e) => e);
       if (!failed) return;
       if (failed.name !== 'TimeoutError') throw failed;
       shown = await option.isVisible();
-    } else if (!seen && ((await listbox.first().isVisible()) || (await empty()))) { // only an open list proves that the value is missing
+    } else if (!seen && ((await listbox.first().isVisible()) || (await empty())) && !(busy = await loading())) { // only an open list proves that the value is missing
       const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
       throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options });
     }
-    if (last) throw stuck(shown ? 'it stayed shown, and two clicks did not land' : 'the dropdown closed or did not show it, twice', shown);
-    if (!shown) await input.click({ timeout }).catch((e) => { throw e.name === 'TimeoutError' ? stuck('the dropdown closed, and its box took no press to open it again', false) : e; });
+    if (last) throw stuck(busy ? 'its options were still loading after two waits' : shown ? 'it stayed shown, and two clicks did not land' : 'the dropdown closed or did not show it, twice', shown);
+    if (!shown && !busy) await input.click({ timeout }).catch((e) => { throw e.name === 'TimeoutError' ? stuck('the dropdown closed, and its box took no press to open it again', false) : e; });
   }
 }
 

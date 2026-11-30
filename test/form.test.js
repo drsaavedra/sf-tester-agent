@@ -533,6 +533,32 @@ test('a picklist listbox gone between its count and its read is TIMEOUT, not a r
   assert.equal(removed, 1, 'control: the listbox was counted, then removed before its read');
 });
 
+// No org, PR gate #9: a dependent picklist whose options load slower than the option wait is loading, not empty.
+// Which marker Lightning shows is unverified, so a busy listbox or combobox and a spinner in the listbox all count.
+test('a dependent picklist still loading its options is not VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  // The box toggles the list, so a second press would close it; `after` ms later the options load and the markers go.
+  const html = ({ list = '', box = '', inner = '', after = 0 } = {}) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" ${box}
+    onclick="document.body.dataset.pressed = +(document.body.dataset.pressed || 0) + 1; const l = document.getElementById('lb'); l.hidden = !l.hidden">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" ${list} hidden>${inner}</div>
+    <script>if (${after}) setTimeout(() => { const l = document.getElementById('lb'); l.removeAttribute('aria-busy'); document.querySelector('[role=combobox]').removeAttribute('aria-busy');
+      l.innerHTML = '<div role="option" onclick="document.querySelector(\\'[role=combobox]\\').textContent = \\'Hot\\'; this.parentNode.hidden = true">Hot</div>'; }, ${after});</script>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  const loading = (e) => e.code === 'TIMEOUT' && /still loading/.test(e.message);
+  for (const shape of [{ list: 'aria-busy="true"' }, { box: 'aria-busy="true"' }, { inner: '<div class="slds-spinner" role="status">Loading</div>' }, { inner: '<lightning-spinner>Loading</lightning-spinner>' }]) {
+    await page.setContent(html(shape));
+    await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), loading, JSON.stringify(shape));
+  }
+  await page.setContent(html({ list: 'aria-busy="true"', after: 1_500 })); // loads after the first wait: set, the box not pressed again
+  await form.setFields(f, { Sub__c: 'Hot' }, fast);
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1');
+  await page.setContent(html()); // control: an empty list with no marker is still VALUE_NOT_FOUND
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0);
+});
+
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
 test('a lookup with two records of the asked name is AMBIGUOUS, not the first, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
