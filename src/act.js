@@ -490,7 +490,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && Date.now() >= end) { cut = true; break; } // the first copy is always read; no later one past the deadline
       const r = await readCopy(shown, i, true);
-      if (!r) { missed = true; continue; }
+      if (!r || r.detached) { missed = true; continue; } // lost, or removed before the read
       if (collapsed(r)) { clipped = true; continue; } // not shown
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); return true; }
       list = list.concat(r.covered);
