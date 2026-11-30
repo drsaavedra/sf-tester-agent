@@ -480,7 +480,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
       covers.delete(index);
       let [i, r] = [0, null];
       while (i < Math.min(n, 10) && collapsed((r = await readCopy(shown, i, false)))) i++;
-      if (i < Math.min(n, 10) && r) seenOnce.add(index); // a stop at a painted copy; a lost read or an unread 11th is none
+      if (i < Math.min(n, 10) && r && !r.detached) seenOnce.add(index); // a stop at an uncollapsed copy; a lost read, a copy removed mid-read or an unread 11th is none
       return i >= n;
     }
     // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A copy past the
@@ -491,7 +491,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && Date.now() >= end) { cut = true; break; } // the first copy is always read; no later one past the deadline
       const r = await readCopy(shown, i, true);
-      if (!r) { cut = true; continue; } // its cover is unread, as a copy past the deadline is
+      if (!r || r.detached) { cut = true; continue; } // lost, timed out or removed before the read: unread, as past the deadline
       if (collapsed(r)) { clipped = true; continue; } // not shown
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); return true; }
       list = list.concat(r.covered);

@@ -702,3 +702,13 @@ test('a fixed box is clipped by a backdrop-filter or content-visibility auto anc
   assert.deepEqual(await read('Skipped'), [0.5, true], 'content-visibility auto');
   assert.deepEqual(await read('Free'), [1, false], 'control: a plain overflow box does not clip a fixed child');
 });
+
+// No org: a cover read says when its element left the page before the read, so a wait does not take the empty read as text.
+test('a cover read of a removed element says detached, and one still on the page does not, no org', async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<main><p>Row</p><p>Row</p></main>');
+  const [gone, kept] = [await page.locator('p').nth(0).elementHandle(), await page.locator('p').nth(1).elementHandle()];
+  await page.evaluate(() => document.querySelector('p').remove());
+  assert.equal((await gone.evaluate(layer.read, { covered: true })).detached, true);
+  assert.equal((await kept.evaluate(layer.read, { covered: true })).detached, undefined); // control
+});

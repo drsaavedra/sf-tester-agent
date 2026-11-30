@@ -70,7 +70,7 @@ test('a changed placeholder selects the routes whose needs reach it, directly or
     { ...NOW.combinations[2], needs: ['other'] }, NOW.combinations[3]] });
   const edited = { ...PH, probeId: { create: { ...PH.probeId.create, fields: { Name: '{{probeName}}', Count__c: 2 } } } };
   const out = run(['src/combinations.json'], cat(PH), cat(edited));
-  assert.deepEqual(by(out), { catalogue: ['a@rec', 'b@rec'], fixture: [], smoke: [] }, 'b needs label, whose template uses probeName, made with probeId');
+  assert.deepEqual(by(out), { catalogue: ['a@rec', 'b@rec'], fixture: [], smoke: [], tools: [] }, 'b needs label, whose template uses probeName, made with probeId');
   assert.deepEqual(out.reasons[0].from, ['placeholder probeId']);
   assert.deepEqual(run(['src/combinations.json'], cat(PH), cat({ ...PH, other: 'now a description' })).ids, ['c@list']);
   assert.deepEqual(run(['src/combinations.json'], cat(PH), cat(PH)).ids, [], 'control: the same placeholders select nothing');
@@ -78,7 +78,7 @@ test('a changed placeholder selects the routes whose needs reach it, directly or
 
 test('an LWC file selects the routes that name its bundle', () => {
   const out = run([fx('lwc/sfUiInputs/sfUiInputs.html'), fx('lwc/sfUiInputs/format.js')]);
-  assert.deepEqual(by(out), { catalogue: [], fixture: ['a@rec'], smoke: [] });
+  assert.deepEqual(by(out), { catalogue: [], fixture: ['a@rec'], smoke: [], tools: [] });
   assert.deepEqual(out.reasons[1].from, ['sfUiInputs']);
 });
 
@@ -90,7 +90,7 @@ test('a quick action selects the routes that name it unqualified when none names
 test('a flow selects the routes that name it, and one no route names takes the smoke slice', () => {
   assert.deepEqual(run([fx('flows/SfUi_Inputs_Flow.flow-meta.xml')]).ids, ['b@rec']);
   const none = run([fx('flows/SfUi_Page_Flow.flow-meta.xml')]);
-  assert.deepEqual(by(none), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'] });
+  assert.deepEqual(by(none), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'], tools: [] });
   assert.match(none.reasons[2].from[0], /SfUi_Page_Flow.flow-meta.xml \(no route names SfUi_Page_Flow\)$/);
 });
 
@@ -100,11 +100,11 @@ test('a list view selects the routes that name it, else its object; a data-shape
   assert.deepEqual(run([fx('objects/SfUiProbe__c/listViews/Kanban_Probes.listView-meta.xml')], MORE, MORE).ids, ['c@list'], 'the child wins over the object');
   assert.deepEqual(run([fx('objects/SfUiProbe__c/listViews/Other.listView-meta.xml')], MORE, MORE).ids, ['c@list', 'f@rec'], 'no route names it: the object');
   assert.deepEqual(by(run([fx('objects/SfUiDyn__c/fields/Probe__c.field-meta.xml')], MORE, MORE)).fixture, [], 'a whole name only: Probe__c is not SfUiProbe__c');
-  assert.deepEqual(by(run([fx('objects/SfUiDyn__c/fields/Count__c.field-meta.xml')])), { catalogue: [], fixture: ['d@app'], smoke: SMOKE }, 'the field, and the smoke slice');
+  assert.deepEqual(by(run([fx('objects/SfUiDyn__c/fields/Count__c.field-meta.xml')])), { catalogue: [], fixture: ['d@app'], smoke: SMOKE, tools: [] }, 'the field, and the smoke slice');
   const DOT = { combinations: [...NOW.combinations, entry('g@rec', 'record page', 'Read the grade', [{ tool: 'sf_api', args: { path: '/ui-api/records/x?fields=SfUiTyped__c.Grade__c' } }]), entry('h@rec', 'record page', 'Open a typed record', [{ tool: 'sf_create_record', args: { objectApiName: 'SfUiTyped__c' } }])], candidates: [] };
   assert.deepEqual(by(run([fx('objects/SfUiTyped__c/fields/Grade__c.field-meta.xml')], DOT, DOT)).fixture, ['g@rec'], 'a field after its object and a dot');
   const done = run([fx('objects/SfUiProbe__c/fields/Done__c.field-meta.xml')]);
-  assert.deepEqual(by(done), { catalogue: [], fixture: [], smoke: SMOKE }, 'a field no route names: the smoke slice, not every route on the object');
+  assert.deepEqual(by(done), { catalogue: [], fixture: [], smoke: SMOKE, tools: [] }, 'a field no route names: the smoke slice, not every route on the object');
   assert.match(done.reasons[2].from[0], /Done__c.field-meta.xml \(data shape\)$/);
   for (const f of ['objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative.validationRule-meta.xml', 'objects/SfUiTyped__c/recordTypes/Alpha_Type.recordType-meta.xml']) assert.deepEqual(by(run([fx(f)])).smoke, SMOKE, f);
 });
@@ -136,7 +136,7 @@ test('an app file selects the routes that open or name it by label, and the smok
 test('a permission set or profile takes the smoke slice, even one a route names', () => {
   const NAMED = { combinations: [...NOW.combinations, entry('f@app', 'app page', 'As SfUi_Probe')], candidates: [] };
   const out = run([fx('permissionsets/SfUi_Probe.permissionset-meta.xml')], NAMED, NAMED);
-  assert.deepEqual(by(out), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'] });
+  assert.deepEqual(by(out), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'], tools: [] });
   assert.deepEqual(run([fx('profiles/StandardAul.profile-meta.xml')]).ids, ['a@rec', 'c@list', 'd@app']);
 });
 
@@ -149,6 +149,27 @@ test('tool code takes the smoke slice: the first tested route of each container,
   assert.deepEqual(slice, run(['src/replay.js'], real, real).ids, 'stable');
   assert.equal(slice[0], tested[0].id);
   assert.deepEqual(new Set(slice.map((id) => tested.find((e) => e.id === id).container)).size, slice.length, 'one per container');
+});
+
+test('a tool module also selects the routes with a step it runs, and every src file is mapped or wide', () => {
+  const out = run(['src/nav.js']);
+  assert.deepEqual(by(out).tools, ['c@list'], 'the route with an sf_open_list step');
+  assert.deepEqual(by(out).smoke, ['a@rec', 'c@list', 'd@app'], 'beside the smoke slice');
+  assert.deepEqual(by(run(['src/cli.js'])).tools, [], 'control: a wide file selects no route by its steps');
+  assert.deepEqual(by(run(['src/lwc.js'])).tools, ['a@rec'], 'a step aimed at a component runs lwc.js, whatever its tool');
+  const step = (inModal) => entry(`m${inModal}@rec`, 'record page', 'Press OK', [{ tool: 'sf_click', args: { inModal } }]);
+  const MODAL = { combinations: [...NOW.combinations, step(true), step(false)], candidates: [] };
+  assert.deepEqual(by(run(['src/modal.js'], MODAL, MODAL)).tools, ['mtrue@rec'], 'a step in a modal, and not one that says inModal false');
+  const FRAME = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Read the report', [{ tool: 'sf_wait', args: { frame: 'iframe' } }])], candidates: [] };
+  assert.deepEqual(by(run(['src/layer.js'], FRAME, FRAME)).tools, ['f@rec'], 'a step inside an iframe runs layer.js');
+  const { TOOLS, WIDE } = require('../src/select');
+  const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
+  assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());
+  const known = Object.values(require('../src/tool-limits').CLASSES).flat();
+  const params = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/);
+  assert.ok(params, 'server.js declares const scopeOf = async (s, { ... })');
+  const scope = params[1].split(',').map((k) => `.${k.trim()}`);
+  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads');
 });
 
 test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {
@@ -180,7 +201,7 @@ test('a user\'s metadata under main/default selects the routes that name it, as 
   }
   assert.deepEqual(user('lwc/sfUiInputs/sfUiInputs.html').fixture, ['a@rec']);
   assert.deepEqual(by(select(['Force-App/Main/Default/lwc/sfUiInputs/x.js', 'main/default/flows/SfUi_Inputs_Flow.flow-meta.xml'], NOW, NOW, {}, ['force-app', '.'])).fixture, ['a@rec', 'b@rec'], 'case and a top package');
-  assert.deepEqual(by(select(['force-app/lwc/sfUiInputs/x.js'], NOW, NOW, {}, pkgs)), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'] }, 'outside main/default: the (metadata) catch-all');
+  assert.deepEqual(by(select(['force-app/lwc/sfUiInputs/x.js'], NOW, NOW, {}, pkgs)), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'], tools: [] }, 'outside main/default: the (metadata) catch-all');
 });
 
 // A project's sfdx-project.json or .forceignore changes what deploys, a removed package directory included.

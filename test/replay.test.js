@@ -1187,7 +1187,7 @@ test('--since replays only the routes the diff affects; none affected exits 0, a
   };
   const planned = await run(['--plan', '--since', 'origin/main'], ['src/combinations.json', 'README.md']);
   assert.equal(planned.code, 0);
-  assert.deepEqual(planned.out.slice(1), ['since origin/main (merge base abc1234), 2 files changed', '  catalogue 1: b@x', '  fixture 0', '  smoke 0', 'total 1']);
+  assert.deepEqual(planned.out.slice(1), ['since origin/main (merge base abc1234), 2 files changed', '  catalogue 1: b@x', '  fixture 0', '  smoke 0', '  tools 0', 'total 1']);
   assert.deepEqual(log, [], '--plan needs no --org, makes no record and calls no tool');
   const replayed = await run(['--org', 'x', '--since', 'origin/main'], ['src/combinations.json']);
   assert.equal(replayed.code, 0);
@@ -1198,7 +1198,7 @@ test('--since replays only the routes the diff affects; none affected exits 0, a
   assert.deepEqual([docs.code, docs.out.at(-1)], [0, 'no route affected by origin/main']);
   assert.deepEqual((await run(['--plan', '--since', 'origin/main'], ['README.md'], now)).out.slice(-2), ['no route affected by origin/main', 'total 0'], 'a plan always ends in its total');
   const fresh = await run(['--plan', '--since', 'origin/main', '--only', '^[bcd]@'], ['src/combinations.json'], null);
-  assert.deepEqual(fresh.out.slice(-3), ['  smoke 0', '--only ^[bcd]@ keeps 3 of 4', 'total 2 (1 sideEffects skipped)'], 'no catalogue at the base: every entry is new');
+  assert.deepEqual(fresh.out.slice(-3), ['  tools 0', '--only ^[bcd]@ keeps 3 of 4', 'total 2 (1 sideEffects skipped)'], 'no catalogue at the base: every entry is new');
   assert.equal((await run(['--org', 'x', '--since', 'origin/main', '--only', '^a@'], ['src/combinations.json'])).code, 2, 'the intersection is empty');
   const emptied = await run(['--plan', '--since', 'origin/main', '--only', '^a@'], ['src/combinations.json']);
   assert.deepEqual([emptied.code, emptied.out.at(-1)], [2, 'no route ran: check the catalogue and --only'], 'and --plan says the same');
