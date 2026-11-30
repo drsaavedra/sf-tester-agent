@@ -788,7 +788,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   // Each dialog kind is read and closed once, every copy shown at that moment, whichever kind shows next (one can show
   // only once the other closes); one drawn again on Close, or not hidden 5 s after it, stays, and errorDialogLeft says so.
   const done = new Set();
-  const until = Date.now() + timeout; // from the block seen, so slow reads before it or a late block do not spend it
+  // Ends at timeout from the click, so the save stays near its bound; a late block still gets one close step after it.
+  const until = Math.max(Date.now() + Math.min(5_000, timeout), clicked + timeout);
   const next = async () => { for (const [i, k] of kinds.entries()) if (!done.has(i) && (await k.isVisible())) return i; return null; };
   for (let i; (i = await next()) !== null;) {
     done.add(i);
