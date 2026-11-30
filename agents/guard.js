@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { benchRoot, beside, real, within } = require('../bench/paths');
+const { absent, inKey: inKeyOf, keyList, real, within } = require('../bench/paths');
 
 const deny = (why) => {
   console.error(`sf-tester guard: ${why} is refused. The bench answer key is not for testers; read or search a folder that does not hold it, such as src or test/fixture.`);
@@ -49,26 +49,10 @@ const checkouts = [repo, cwd];
 if ((search || checkFile || verifySteps.length) && fs.existsSync(path.join(repo, '.git'))) { // a copy with no .git has no worktrees
   try { checkouts.push(...execFileSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', timeout: 5000 }).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9))); } catch (e) { deny(`${tool} (no worktree list: ${e.message.split('\n')[0]})`); }
 }
-const isKey = (d) => path.basename(d) === 'bench' && fs.existsSync(path.join(d, 'defects.json'));
-// This config and every ~/.claude* one: a main session resumed under another config keeps a copy of its transcript there.
-// ponytail: a config dir outside the home folder or not named .claude* is not seen; add it here if one is used.
-const home = os.homedir();
-// A path that resolves to no folder (a dead link, a loop, a link through a file, no home folder) holds no transcript and
-// is skipped; any other error, such as EACCES, refuses.
-const absent = (read, empty) => { try { return read(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return empty; throw e; } };
-const isDir = (d) => absent(() => fs.statSync(d).isDirectory(), false);
-const configs = [...new Set([process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'),
-  ...absent(() => fs.readdirSync(home), []).filter((d) => d.startsWith('.claude')).map((d) => path.join(home, d)).filter(isDir)].map((c) => real(path.resolve(c))))];
-const keys = [benchRoot(), beside('defect-state'), ...configs.flatMap((c) => [path.join(c, 'file-history'), path.join(c, 'history.jsonl')]),
-  ...checkouts.filter((c) => isKey(path.join(c, 'bench'))).flatMap((c) => [path.join(c, 'bench'), path.join(c, 'test', 'bench.test.js')])].map((k) => real(path.resolve(k)));
-// Session transcripts record what the main session read; a tester's saved tool results beside them stay readable.
-const projects = configs.map((c) => real(path.join(c, 'projects')));
-const inKey = (p) => {
-  if (keys.some((k) => within(p, k)) || (projects.some((d) => within(p, d)) && p.endsWith('.jsonl'))) return true;
-  if (path.basename(p) === 'bench.test.js' && isKey(path.join(path.dirname(p), '..', 'bench'))) return true;
-  for (let d = p; path.dirname(d) !== d; d = path.dirname(d)) if (isKey(d)) return true;
-  return false;
-};
+// The key list and inKey live in bench/paths.js, so src/verify.js can judge a path at read time too.
+const key = keyList(checkouts);
+const { keys, projects } = key;
+const inKey = (p) => inKeyOf(p, key);
 
 // Follows every link in absolute, unnormalised p, dead ones too, where real() stops at the nearest existing folder.
 // A missing part is taken as a folder made later; a chain past 40 hops (a loop) refuses.
