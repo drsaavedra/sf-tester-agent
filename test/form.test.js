@@ -595,9 +595,11 @@ test('VALUE_NOT_FOUND leaves the dropdown closed, no org', { timeout: 60_000 }, 
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist', editable: true }] } };
-  const html = (esc) => `<div role="dialog"><button role="combobox" aria-label="Rating" aria-controls="lb" onclick="document.getElementById('lb').hidden = false"
-    onkeydown="if (${esc} && event.key === 'Escape') document.getElementById('lb').hidden = true">--None--</button><button>Save</button></div>
-    <div id="lb" role="listbox" hidden><div role="option">Hot</div><div role="option">Warm</div></div>`;
+  // The box says open by aria-expanded, as Lightning's do (LWC and Aura, sfui-pool-1).
+  const html = (esc, options = '<div role="option">Hot</div><div role="option">Warm</div>') => `<div role="dialog"><button role="combobox" aria-label="Rating" aria-controls="lb" aria-expanded="false"
+    onclick="document.getElementById('lb').hidden = false; this.setAttribute('aria-expanded', 'true')"
+    onkeydown="if (${esc} && event.key === 'Escape') { document.getElementById('lb').hidden = true; this.setAttribute('aria-expanded', 'false') }">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden>${options}</div>`;
   const fast = { picklist: { timeout: 1_000 } };
   await page.setContent(html(true));
   await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Hot,Warm' && !e.evidence.dropdownOpen);
@@ -606,6 +608,9 @@ test('VALUE_NOT_FOUND leaves the dropdown closed, no org', { timeout: 60_000 }, 
   const t0 = Date.now();
   await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.dropdownOpen === true);
   assert.ok(Date.now() - t0 < 5_000, `answered in ${Date.now() - t0} ms`);
+  // An empty list (a dependent its controller empties) has no size, so a hidden wait passed at once: still said open (gate C7).
+  await page.setContent(html(false, ''));
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0 && e.evidence.dropdownOpen === true);
 });
 
 // No org, org check (e): the option drew after the wait ran out, so VALUE_NOT_FOUND listed the asked value.

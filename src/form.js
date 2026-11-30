@@ -447,8 +447,11 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
       const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
       seen = drawn = options.includes(String(value));
       if (!drawn) {
-        // Closed before the throw, so the next set does not wait on it; a list that stays open is said, not hidden.
-        const closed = await input.press('Escape', { timeout: 1_000 }).then(() => listbox.first().waitFor({ state: 'hidden', timeout: 1_000 })).then(() => true, () => false);
+        // Closed by Escape before the throw, so the next set does not wait on it (on sfui-pool-1 Escape closed only the list,
+        // LWC and Aura); one that stays open is said. aria-expanded says open, as an empty list has no size (gate C7).
+        const open = async () => { const v = await quick(input.getAttribute('aria-expanded', { timeout: 1_000 })); return v === 'true' || (v !== 'false' && ((await listbox.first().isVisible()) || !!(await empty()))); };
+        const shut = async () => { for (const end = Date.now() + 1_000; await open(); await f.s.page.waitForTimeout(100)) if (Date.now() > end) return false; return true; };
+        const closed = !(await open()) || (await input.press('Escape', { timeout: 1_000 }).then(shut, () => false));
         throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options, ...(!closed && { dropdownOpen: true }) });
       }
     }
