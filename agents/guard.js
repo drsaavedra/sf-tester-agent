@@ -69,6 +69,22 @@ const inKey = (p) => {
   return false;
 };
 
+// Follows every link in absolute, unnormalised p, dead ones too, where real() stops at the nearest existing folder.
+// A missing part is taken as a folder made later; a chain past 40 hops (a loop) refuses.
+const resolve = (p) => {
+  const parts = p.split(path.sep).filter(Boolean);
+  let done = path.parse(p).root, hops = 0;
+  while (parts.length) {
+    const next = path.join(done, parts.shift()); // done holds no link, so join's .. is its real parent
+    const link = absent(() => fs.lstatSync(next).isSymbolicLink() ? fs.readlinkSync(next) : '', '');
+    if (!link) { done = next; continue; }
+    if (++hops > 40) deny(`a chain of more than 40 links at ${p}`);
+    if (path.isAbsolute(link)) done = path.parse(link).root;
+    parts.unshift(...link.split(path.sep).filter(Boolean));
+  }
+  return real(done);
+};
+
 // verify reads the check file and the project at or above it, and inline checks are written into the project: each an
 // absolute path, judged like a Read. src/access.js holds the full argument rules; this keeps only what reaches the key.
 function judgeChecks({ checksFile, project }) {
@@ -98,9 +114,9 @@ function judgeChecks({ checksFile, project }) {
     const swapped = (p) => absent(() => fs.lstatSync(p).isSymbolicLink(), false);
     const links = (d) => list(d).flatMap((e) => { const p = path.join(d, e.name); return e.isSymbolicLink() ? [p]
       : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? (swapped(p) ? [p] : links(p)) : []; });
-    // A dead link is judged where it points too, as real() of a missing path is its own folder; one gone mid-walk is skipped.
+    // A dead link is judged where its whole chain points (resolve), as real() of a missing path is its own folder; one gone mid-walk is skipped.
     // Only ENOENT is skipped, as list() skips it; a link's target is read once, so the verdict and the check agree.
-    const to = (l) => { try { return real(path.resolve(real(path.dirname(l)), fs.readlinkSync(l))); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+    const to = (l) => { try { const t = fs.readlinkSync(l); return resolve(path.isAbsolute(t) ? t : real(path.dirname(l)) + path.sep + t); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
     for (const l of links(root)) { const t = to(l); if (inKey(real(l)) || (t !== null && inKey(t))) deny(`checks in ${root}, which links into the bench key at ${l}`); }
   }
 }

@@ -259,6 +259,38 @@ test('sf_verify_checks refuses a dead link into a key path not made yet, no org'
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// One readlink hop is not enough: a second dead link, or a dead folder in the target path, still reaches the key later.
+test('sf_verify_checks refuses a chain of dead links into the key, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-chain-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-hops-')); // the middle links, outside the root the guard walks
+  const classes = path.join(root, 'force-app', 'classes');
+  const checksFile = path.join(root, 'checks.json');
+  const one = (shape) => { // a fresh A.cls for each shape
+    fs.rmSync(path.join(classes, 'A.cls'), { force: true });
+    fs.symlinkSync(shape, path.join(classes, 'A.cls'));
+  };
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(classes, { recursive: true });
+    fs.symlinkSync(path.join(out, 'nowhere', 'y.cls'), path.join(out, 'c'));
+    one(path.join(out, 'c'));
+    allowed(t, { org: 'o', checksFile }); // control: a chain that ends outside the key
+    fs.symlinkSync(`${bench}-defect-state/answers.json`, path.join(out, 'b'));
+    one(path.join(out, 'b'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a dead link to a dead link into the defect state');
+    fs.symlinkSync(`${bench}-defect-state`, path.join(out, 'd'));
+    one(path.join(out, 'd', 'answers.json'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a dead link through a dead folder link into the defect state');
+    one(`${out}/later/../d/answers.json`);
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a .. past a folder not made yet, to the dead folder link');
+    fs.symlinkSync(path.join(out, 'loop2'), path.join(out, 'loop1'));
+    fs.symlinkSync(path.join(out, 'loop1'), path.join(out, 'loop2'));
+    one(path.join(out, 'loop1'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a chain that never ends hits the hop cap');
+  } finally { for (const d of [root, out]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 // A link removed between the walk and the read of its target (readlink ENOENT) is skipped, as a folder gone mid-walk is.
 test('sf_verify_checks allows a root whose link vanishes before its target is read, no org', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-unlinked-'));
