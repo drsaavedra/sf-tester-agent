@@ -108,7 +108,15 @@ const isProduction = (org) => !org.IsSandbox && !org.TrialExpirationDate && org.
 // One deadline for sf_start's launch, login and app open, under CI replay's 180 s sf_start ceiling.
 const START_MS = 150_000;
 
-const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `the browser did not reach Lightning in time: ${e.message.split('\n')[0]}`, { deadlineMs: ms });
+// A read that takes no timeout of its own ends at the deadline, as a TimeoutError naming what was not read.
+const byDeadline = (p, deadline, what) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Object.assign(new Error(`${what} was not read by the deadline`), { name: 'TimeoutError', read: true })), wait.left(deadline)); })]).finally(() => clearTimeout(t)); };
+
+// A late read (byDeadline, or an error marked read, as sf_start's policy read) comes after Lightning loaded, so it is
+// not called a page that never got there.
+const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_start ran out of time after Lightning loaded' : 'the browser did not reach Lightning in time'}: ${e.message.split('\n')[0]}`, { ...e.evidence, deadlineMs: ms }); // a coded cut keeps its evidence (the app, the url it landed on)
+
+// The token's own login to the Lightning home. server.js redacts sid= from every result, so a goto error is safe.
+const frontdoor = ({ instanceUrl, accessToken }) => `${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`;
 
 async function start({ instanceUrl, accessToken }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
   const budget = deadline - Date.now(); // what this start was given, for START_TIMEOUT's evidence
@@ -143,10 +151,10 @@ async function start({ instanceUrl, accessToken }, { headless = true, channel = 
     s.apiVersion = await latestVersion(s, signal);
     const [org] = (await bearer(s, `/services/data/v${s.apiVersion}/query?q=${encodeURIComponent(ORG_QUERY)}`, signal)).records;
     s.production = isProduction(org);
-    await page.goto(`${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`, { timeout: wait.left(deadline, 60_000) });
+    await page.goto(frontdoor(s), { timeout: wait.left(deadline, 60_000) });
     await wait.lightning(page, { timeout: wait.left(deadline, 60_000) });
     s.origin = new URL(page.url()).origin;
-    await assertIs(s, s.tokenUserId);
+    await byDeadline(assertIs(s, s.tokenUserId), deadline, "the page's user");
     return s;
   } catch (e) {
     await end({ browser }); // any failure after the launch closes it; past the updater's wake, within 5 s
@@ -179,15 +187,31 @@ async function loginAsEnabled(s, { signal } = {}) {
 
 // Admin session becomes the target user for the whole browser context, then proves it.
 // Browsers from one alias share one Salesforce session, so the others may fail their next record open.
-async function loginAs(s, userId) {
-  if (!(await loginAsEnabled(s)).loginAs) {
+// deadline bounds the policy read, which has no timeout of its own (undici waits 300 s).
+async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
+  // A policy read cut at the deadline is coded, so sf_login_as does not call it a locator timeout.
+  const policy = await loginAsEnabled(s, { signal: AbortSignal.timeout(wait.left(deadline)) }).catch((e) => {
+    throw e.name === 'TimeoutError' ? new SfUiError('API_ERROR', 'the Login As policy read (readMetadata SecuritySettings) did not answer by the deadline', { phase: 'policy' }) : e;
+  });
+  if (!policy.loginAs) {
     throw new SfUiError('LOGIN_AS_DISABLED', 'tick "Administrators Can Log in as Any User" in Setup > Login Access Policies');
   }
   const back = encodeURIComponent('/lightning/page/home');
+  const owner = (id) => String(id).slice(0, 15) === String(s.tokenUserId).slice(0, 15);
+  // A Login As over an active one hangs on servlet.su, and "Log out as" ends the token's session too (L30): an empty
+  // cookie jar plus frontdoor makes the page the token owner again, as sf_start does (20 of 20 on an org; no clear: 11 of 12).
+  const reset = s.loggedInAs && !owner(s.loggedInAs);
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
-  await s.page.goto(`${s.instanceUrl}/servlet/servlet.su?oid=${s.orgId}&suorgadminid=${userId}&retURL=${back}&targetURL=${back}`);
-  await wait.lightning(s.page);
+  if (reset) {
+    await s.context.clearCookies();
+    await s.page.goto(frontdoor(s), { timeout: wait.left(deadline) });
+    await wait.lightning(s.page, { timeout: wait.left(deadline) });
+  }
+  if (!(reset && owner(userId))) {
+    await s.page.goto(`${s.instanceUrl}/servlet/servlet.su?oid=${s.orgId}&suorgadminid=${userId}&retURL=${back}&targetURL=${back}`, { timeout: wait.left(deadline) });
+    await wait.lightning(s.page, { timeout: wait.left(deadline) });
+  }
   await assertIs(s, userId);
   s.loggedInAs = userId; // sf_start makes a new session, so this ends with it
   return s;
@@ -261,9 +285,11 @@ async function currentApp(s, list) {
 
 // Opens an app in this browser by its URL, leaving the user's last-used app in the org as it was; kept as s.app.
 async function openApp(s, name, { timeout = 60_000 } = {}) {
-  const list = await apps(s);
+  const end = Date.now() + timeout; // the app list, goto and the wait share the caller's timeout
+  const list = await byDeadline(apps(s), end, 'the app list').catch((e) => {
+    throw e.name === 'TimeoutError' ? new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: ${e.message}`, { app: name }) : e;
+  });
   const { id, warning } = pickApp(list, name);
-  const end = Date.now() + timeout; // goto and the wait share the caller's timeout
   const notOpened = async () => {
     const seen = await s.page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : null)).catch(() => null);
     return new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: the page shows app ${seen || 'none'} at ${s.page.url()}`, { app: name, id, appContextId: seen, url: s.page.url() });
@@ -315,4 +341,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, lastClickOf, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, lastClickOf, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };

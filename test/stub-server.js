@@ -2,6 +2,7 @@
 
 // Preloaded into server.js (node -r) for tests that need no org or Chrome: a fake launch, and a locate whose
 // component "slow" answers only after "fast" has been read, so the two calls overlap in a known order.
+const EventEmitter = require('node:events');
 const lib = require('..');
 
 // The session's token, and a Playwright timeout whose call log carries it as frontdoor's sid=; alias "leak" starts so.
@@ -29,7 +30,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
-  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias === 'closed' ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: { isClosed: () => alias === 'shut', url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } } };
+  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias === 'closed' ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias === 'shut', url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
 let reads = 0;
@@ -121,10 +122,12 @@ const APPS = [{ label: 'SF UI App', developerName: 'SfUi_App', id: '06m1', conso
 lib.session.apps = async (s) => { if (s.noApp) throw new Error('UI API down'); return APPS; };
 lib.session.currentApp = async (s) => {
   if (s.noApp) throw new Error('UI API down');
+  if (s.alias === 'hungapp') return new Promise((ok) => { setTimeout(ok, 15_000, { label: 'Late', developerName: 'Late', id: '06mL' }).unref(); }); // an app read that answers after any test deadline
   return s.pageApp || { label: 'Sales', developerName: 'LightningSales', id: '06m0' };
 };
 lib.session.openApp = async (s, name) => {
   if (name === 'crash') throw new Error('stub: not an SfUiError');
+  if (name === 'Unloaded') throw new lib.SfUiError('APP_NOT_OPENED', `${name} did not open: the app list was not read by the deadline`, { app: name }); // a cut, as at openApp's timeout
   const { console: _, ...app } = lib.session.pickApp(s.user === '005noapps' ? [] : APPS, name);
   s.app = s.pageApp = app;
   return app.developerName === 'SfUi_Console' ? { ...app, warning: 'stub warning' } : app; // as openApp returns a name that is also a label
@@ -132,12 +135,13 @@ lib.session.openApp = async (s, name) => {
 // Tabs: openTab runs for real against a page where only SfUi_Vf exists; the page's url shows which name it navigated to.
 const realOpenTab = lib.nav.openTab;
 lib.nav.openTab = (s, tab, opts) => {
+  if (process.env.STUB_PUSHSTATE) s.page.emit?.('framenavigated', s.page.mainFrame?.()); // Lightning rewrites the URL in place: no page load
   const main = { or: () => ({ first: () => ({ waitFor: async () => {} }) }), ariaSnapshot: async () => 'tab main' };
   let at;
   const page = {
     url: () => at,
     evaluate: async () => null,
-    goto: async (u) => { at = u; s.page.url = () => u; },
+    goto: async (u) => { at = u; s.page.url = () => u; s.page.emit?.('framenavigated', s.page.mainFrame?.()); s.page.emit?.('domcontentloaded', s.page); }, // a reload of the same URL is heard too
     getByRole: (role) => (role === 'main' ? main : { waitFor: async () => {}, isVisible: async () => !at.endsWith('/lightning/n/SfUi_Vf') }),
   };
   return realOpenTab({ ...s, origin: '', page }, tab, opts);

@@ -62,7 +62,7 @@ const sameInstant = (type, stored, want) => !!ISO[type] && typeof stored === 'st
 // The page groups a number's digits (12,345) and adds a Percent's sign (25%); the UI API gives neither a display value.
 // ponytail: en-style separators only; a comma-decimal locale's page text reads as no number and stays red.
 // A multi-select value in one order: its ;-separated items trimmed and sorted, so picklist order does not count.
-const multiSet = (v) => String(v ?? '').split(';').map((x) => x.trim()).filter(Boolean).sort().join(';');
+const multiSet = (v) => [...new Set(String(v ?? '').split(';').map((x) => x.trim()).filter(Boolean))].sort().join(';');
 const NUMERIC = ['Double', 'Int', 'Long', 'Percent'];
 const num = (type, v) => (NUMERIC.includes(type) && new RegExp(`^-?(\\d{1,3}(,\\d{3})+|\\d+)(\\.\\d+)?${type === 'Percent' ? '%?' : ''}$`).test(v)
   ? Number(v.replace(/[,%]/g, '')) : NaN);

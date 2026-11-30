@@ -1107,6 +1107,26 @@ test('a click whose target moved before the release is TARGET_MOVED; one that la
   await assert.rejects(act.click(page, { name: 'Go', timeout: 2_000 }), (e) => e.code === 'CLICK_MISSED' && e.evidence.disabled === true && /disabled/.test(e.message) && !/layer/.test(e.message));
 });
 
+// No org: the server sends evidence through JSON.stringify, where a RegExp name becomes {}, as NOT_FOUND already avoids.
+test('every act error keeps a RegExp name as text in its evidence, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const named = (code, name) => (e) => e.code === code && JSON.parse(JSON.stringify(e.evidence)).name === String(name);
+  await page.setContent(`<input aria-label="Code" onblur="document.getElementById('err').style.display = 'none'">
+    <div id="err" style="height:18px">Use three capital letters</div><button>Check code</button>`);
+  await page.getByRole('textbox', { name: 'Code' }).focus();
+  await assert.rejects(act.click(page, { name: /check code/i, timeout: 2_000 }), named('TARGET_MOVED', /check code/i));
+  await page.setContent(`<button onmousedown="document.body.insertAdjacentHTML('beforeend', '<div style=&quot;position:fixed;inset:0&quot;></div>')">Veiled</button>`);
+  await assert.rejects(act.click(page, { name: /veiled/i, timeout: 2_000 }), named('CLICK_MISSED', /veiled/i));
+  await page.setContent('<span role="img" aria-label="Info icon">i</span>');
+  await assert.rejects(act.hover(page, { role: 'img', name: /info/i, focus: true, timeout: 2_000 }), named('NOT_FOCUSABLE', /info/i));
+  await page.setContent('<button>Export</button>');
+  await assert.rejects(act.click(page, { name: /export/i, download: true, timeout: 1_000 }), named('NO_DOWNLOAD', /export/i));
+  await page.setContent('<label>Size<select><option>Small</option></select></label>');
+  await assert.rejects(act.fill(page, { name: /size/i, role: 'combobox', value: 'Large', timeout: 2_000 }), named('VALUE_NOT_FOUND', /size/i));
+  await page.setContent('<label>Code<input maxlength="2"></label>');
+  await assert.rejects(act.fill(page, { name: /code/i, value: 'ABC', timeout: 2_000 }), named('VALUE_NOT_SET', /code/i));
+});
+
 // No org: a white span painted over a status line. The text is in the DOM and visible to Playwright, but a user sees
 // nothing, so waitFor must not call it shown.
 test('waitFor does not take covered text as shown, no org', { timeout: 60_000 }, async (t) => {
@@ -1258,6 +1278,24 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
   await t.test('control: text that is absent is TIMEOUT, not TEXT_COVERED', async () => {
     await assert.rejects(act.waitFor((await page(covered)).locator('body'), { text: 'never there', timeout: 500 }), { code: 'TIMEOUT' });
   });
+});
+
+// No org: copy 0's cover read times out on every poll and copy 1 reads covered; copy 0 may be the shown one.
+test('a copy whose cover read timed out is cut, not covered by the others, no org', { timeout: 30_000 }, async (t) => {
+  const p = await localPage(t);
+  const one = '<p style="position:relative;margin:0">Size chosen: Large<span style="position:absolute;inset:0;background:#fff"></span></p>';
+  await p.setContent(`<main>${one.repeat(2)}</main>`);
+  const proto = Object.getPrototypeOf(p.locator('body'));
+  const real = proto.evaluate;
+  let timedOut = 0;
+  t.mock.method(proto, 'evaluate', function slow(fn, arg, ...rest) {
+    if (arg?.covered && / >> nth=0$/.test(this._selector)) { timedOut += 1; return Promise.reject(Object.assign(new Error('read timed out'), { name: 'TimeoutError' })); }
+    return real.call(this, fn, arg, ...rest);
+  });
+  const r = await act.waitFor(p.locator('body'), { text: 'Size chosen: Large', timeout: 500 }).then((x) => x, (x) => x);
+  assert.ok(timedOut >= 1, `${timedOut} timed-out reads`);
+  assert.equal(r?.code, undefined, `threw ${r?.code}`);
+  assert.equal(r.coverUnchecked, true);
 });
 
 // No org: a snapshot lists covered text after the cut, and a page with nothing covered is byte for byte as before.

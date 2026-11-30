@@ -82,3 +82,22 @@ test('lwcOnPage takes the one shown copy of a component placed twice, AMBIGUOUS 
   t.mock.method(api, 'call', async () => placed('c_sfUiProbe'));
   assert.equal((await discover.lwcOnPage({}, 'Probe_Page', 'sfUiProbe')).identifier, 'c_sfUiProbe'); // control: placed once
 });
+
+// No org: of several record types and none chosen, the New form is the user's default type's (defaultRecordTypeMapping),
+// not the master layout; one type alone is still taken.
+test('formModel on Create with several record types models the default one, no org', { timeout: 30_000 }, async (t) => {
+  const api = require('../src/api');
+  const rt = (id, extra) => ({ recordTypeId: id, name: id, available: true, master: false, ...extra });
+  let infos;
+  const layouts = [];
+  t.mock.method(api, 'call', async (s, path) => {
+    if (path.startsWith('/ui-api/object-info/')) return { recordTypeInfos: infos, fields: {} };
+    layouts.push(path);
+    return { id: 'L', sections: [] };
+  });
+  infos = { M: rt('012000000000000AAA', { master: true }), A: rt('012A'), B: rt('012B', { defaultRecordTypeMapping: true }) };
+  assert.equal((await discover.formModel({}, null, { mode: 'Create', objectApiName: 'Probe__c' })).recordTypeId, '012B');
+  assert.match(layouts.pop(), /&recordTypeId=012B$/);
+  infos = { M: rt('012000000000000AAA', { master: true, defaultRecordTypeMapping: true }), A: rt('012A') };
+  assert.equal((await discover.formModel({}, null, { mode: 'Create', objectApiName: 'Probe__c' })).recordTypeId, '012A', 'control: one type alone');
+});

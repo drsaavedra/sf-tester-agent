@@ -266,12 +266,12 @@ async function click(scope, { name, role = 'button', text, row, column, nth, dow
   }).catch(() => null);
   if (after && !after.clicked && (after.box.x !== before.x || after.box.y !== before.y)) {
     const dy = Math.round(after.box.y - before.y);
-    throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name, text, before, after: after.box });
+    throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name: name instanceof RegExp ? String(name) : name, text, before, after: after.box });
   }
   // It did not move, but the release missed it: the press disabled it, or opened a layer over it.
   if (after && !after.clicked && !after.released) {
     const why = after.disabled ? 'it was disabled by then (a handler the press ran, such as a blur, disabled it)' : after.over ? `a layer the press opened over it (${after.over.tag})` : 'nothing over it now names the cause';
-    throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
+    throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
   const opened = after && (await openedBy(el, target.page()));
@@ -286,7 +286,7 @@ function downloadFrom(page, timeout) {
 
 // The file a click started downloading, saved under the system temp folder: its name, path and size.
 async function savedDownload(d, { name, text }) {
-  if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name, text });
+  if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
   const fs = require('node:fs');
   const path = require('node:path');
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-download-')), d.suggestedFilename());
@@ -322,7 +322,7 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
     // :focus-within reads the real tree, so it holds under synthetic shadow too. A label standing in for a hidden input
     // passes focus to its control, so the control is what must hold it.
     const landed = await target.evaluate((el) => ((el.localName === 'label' && el.control) || el).matches(':focus-within') || (document.activeElement || document.body).localName);
-    if (landed !== true) throw new SfUiError('NOT_FOCUSABLE', `the element took no focus (focus is on ${landed}); aim at the button or link that holds it`, { role, name, text, focusedTag: landed });
+    if (landed !== true) throw new SfUiError('NOT_FOCUSABLE', `the element took no focus (focus is on ${landed}); aim at the button or link that holds it`, { role, name: name instanceof RegExp ? String(name) : name, text, focusedTag: landed });
     await target.page().keyboard.press('Shift'); // keyboard modality, so a :focus-visible ring draws after a click
   }
   return { [AT]: { hovered: new Date().toISOString() } };
@@ -364,12 +364,13 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope, name, { timeout }))) throw e;
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
+  const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
   // A native select (an Aura dialog, a Visualforce page) takes an option by its label, not typing.
   const kind = await box.evaluate((e) => (e.localName === 'select' ? 'select' : e.type), null, { timeout });
   if (kind === 'select') {
     // Read off the element: a locator query finds no option in a select a Lightning component renders (F-flow-3).
     const options = await box.evaluate((e) => [...e.options].map((o) => o.label), null, { timeout });
-    if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name, value, options });
+    if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
   } else {
     // A searchable combobox (record picker, lookup) lists its matches only once pressed, as a user does before typing.
@@ -377,8 +378,8 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     await replaceText(box, String(value ?? ''), { timeout });
   }
   const [got, rich] = await boxValue(box);
-  readBack(String(value ?? ''), got, { rich, label: name ?? role, name, value });
-  if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name, value, timeout });
+  readBack(String(value ?? ''), got, { rich, label: name ?? role, name: asText, value });
+  if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name: asText, value, timeout });
 }
 
 // A Lightning date, time or number box parses its text only once focus leaves it, then may drop it with the text
@@ -482,22 +483,22 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
       if (i < Math.min(n, 10) && r && !r.detached) seenOnce.add(index); // a stop at an uncollapsed copy; a lost read, a copy removed mid-read or an unread 11th is none
       return i >= n;
     }
-    // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A read past the
-    // time left, a gone match or one lost to a navigation is skipped; a poll that read none keeps the last covers, or marks it unread.
+    // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A copy past the
+    // time left, or one whose read came back empty (gone, lost, timed out), cuts the poll: it keeps the last covers, or is unread.
     let list = [];
-    let cut = false; // copies left unread at the deadline: the covers so far do not speak for them
-    let [clipped, missed] = [false, false]; // missed: a read lost its race, so a clipped copy does not speak for it
+    let cut = false; // copies left unread (the deadline, or a read that timed out): the covers so far do not speak for them
+    let clipped = false;
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && Date.now() >= end) { cut = true; break; } // the first copy is always read; no later one past the deadline
       const r = await readCopy(shown, i, true);
-      if (!r || r.detached) { missed = true; continue; } // lost, or removed before the read
+      if (!r || r.detached) { cut = true; continue; } // lost, timed out or removed before the read: unread, as past the deadline
       if (collapsed(r)) { clipped = true; continue; } // not shown
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); return true; }
       list = list.concat(r.covered);
     }
     if (cut) { if (!covers.has(index)) unread.add(index); } // an earlier complete poll's covers stand
     else if (list.length) covers.set(index, list);
-    else if (clipped && !missed) covers.delete(index);
+    else if (clipped) covers.delete(index);
     else if (!covers.has(index)) unread.add(index);
     return false;
   };
@@ -537,4 +538,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { near, click, hover, press, fill, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

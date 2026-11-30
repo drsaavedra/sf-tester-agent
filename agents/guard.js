@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { benchRoot, beside, real, within } = require('../bench/paths');
+const { absent, inKey: inKeyOf, keyList, real, within } = require('../bench/paths');
 
 const deny = (why) => {
   console.error(`sf-tester guard: ${why} is refused. The bench answer key is not for testers; read or search a folder that does not hold it, such as src or test/fixture.`);
@@ -17,7 +17,8 @@ const deny = (why) => {
 process.on('uncaughtException', (e) => deny(`this call (guard error: ${e.message})`));
 
 const { tool_name: tool, tool_input: args = {}, cwd = process.cwd() } = JSON.parse(fs.readFileSync(0, 'utf8'));
-const target = (p) => real(path.resolve(cwd, p.replace(/^~(?=$|[\\/])/, os.homedir()))); // a path that is no text throws: a deny
+// A dead link is judged where its whole chain ends (resolve, below), as it is read through once its target is made.
+const target = (p) => resolve(path.resolve(cwd, p.replace(/^~(?=$|[\\/])/, os.homedir()))); // a path that is no text throws: a deny
 const name = tool.split('__').pop(); // mcp__<server>__<tool>
 
 // A tester tests the org in a browser: a web page only, never a file:, view-source: or other local scheme.
@@ -48,25 +49,25 @@ const checkouts = [repo, cwd];
 if ((search || checkFile || verifySteps.length) && fs.existsSync(path.join(repo, '.git'))) { // a copy with no .git has no worktrees
   try { checkouts.push(...execFileSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', timeout: 5000 }).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9))); } catch (e) { deny(`${tool} (no worktree list: ${e.message.split('\n')[0]})`); }
 }
-const isKey = (d) => path.basename(d) === 'bench' && fs.existsSync(path.join(d, 'defects.json'));
-// This config and every ~/.claude* one: a main session resumed under another config keeps a copy of its transcript there.
-// ponytail: a config dir outside the home folder or not named .claude* is not seen; add it here if one is used.
-const home = os.homedir();
-// A path that resolves to no folder (a dead link, a loop, a link through a file, no home folder) holds no transcript and
-// is skipped; any other error, such as EACCES, refuses.
-const absent = (read, empty) => { try { return read(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return empty; throw e; } };
-const isDir = (d) => absent(() => fs.statSync(d).isDirectory(), false);
-const configs = [...new Set([process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'),
-  ...absent(() => fs.readdirSync(home), []).filter((d) => d.startsWith('.claude')).map((d) => path.join(home, d)).filter(isDir)].map((c) => real(path.resolve(c))))];
-const keys = [benchRoot(), beside('defect-state'), ...configs.flatMap((c) => [path.join(c, 'file-history'), path.join(c, 'history.jsonl')]),
-  ...checkouts.filter((c) => isKey(path.join(c, 'bench'))).flatMap((c) => [path.join(c, 'bench'), path.join(c, 'test', 'bench.test.js')])].map((k) => real(path.resolve(k)));
-// Session transcripts record what the main session read; a tester's saved tool results beside them stay readable.
-const projects = configs.map((c) => real(path.join(c, 'projects')));
-const inKey = (p) => {
-  if (keys.some((k) => within(p, k)) || (projects.some((d) => within(p, d)) && p.endsWith('.jsonl'))) return true;
-  if (path.basename(p) === 'bench.test.js' && isKey(path.join(path.dirname(p), '..', 'bench'))) return true;
-  for (let d = p; path.dirname(d) !== d; d = path.dirname(d)) if (isKey(d)) return true;
-  return false;
+// The key list and inKey live in bench/paths.js, so src/verify.js can judge a path at read time too.
+const key = keyList(checkouts);
+const { keys, projects } = key;
+const inKey = (p) => inKeyOf(p, key);
+
+// Follows every link in absolute, unnormalised p, dead ones too, where real() stops at the nearest existing folder.
+// A missing part is taken as a folder made later; a chain past 40 hops (a loop) refuses.
+const resolve = (p) => {
+  const parts = p.split(path.sep).filter(Boolean);
+  let done = path.parse(p).root, hops = 0;
+  while (parts.length) {
+    const next = path.join(done, parts.shift()); // done holds no link, so join's .. is its real parent
+    const link = absent(() => fs.lstatSync(next).isSymbolicLink() ? fs.readlinkSync(next) : '', '');
+    if (!link) { done = next; continue; }
+    if (++hops > 40) deny(`a chain of more than 40 links at ${p}`);
+    if (path.isAbsolute(link)) done = path.parse(link).root;
+    parts.unshift(...link.split(path.sep).filter(Boolean));
+  }
+  return real(done);
 };
 
 // verify reads the check file and the project at or above it, and inline checks are written into the project: each an
@@ -79,12 +80,34 @@ function judgeChecks({ checksFile, project }) {
   // root that holds the key is refused, as a search over it is.
   // verify walks up from the path as given and the guard's target() resolves links, so both walks are judged.
   const from = checksFile !== undefined ? checksFile : path.join(String(project), 'sfdx-project.json');
+  const walked = new Set();
   for (const start of [path.resolve(cwd, String(from)), target(from)]) {
     let root = path.dirname(start);
     while (!fs.existsSync(path.join(root, 'sfdx-project.json')) && path.dirname(root) !== root) root = path.dirname(root);
     // With no sfdx-project.json at or above it, verify stops before reading anything.
     const r = real(root);
-    if (fs.existsSync(path.join(root, 'sfdx-project.json')) && keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
+    if (!fs.existsSync(path.join(root, 'sfdx-project.json'))) continue;
+    if (keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
+    // verify reads every package path (joined to the root, as src/verify.js does, then through links), and the walk below
+    // covers only the root. An unreadable file, or a list or path of the wrong type, throws: a deny (uncaughtException above).
+    const pkgs = JSON.parse(fs.readFileSync(path.join(root, 'sfdx-project.json'), 'utf8')).packageDirectories ?? [];
+    if (pkgs.some((d) => !within(resolve(path.join(root, d.path.replace(/\\/g, '/'))), r))) deny(`checks in ${root}, whose packageDirectories leave it`);
+    // verify reads a link under the root as a file, so a link into the key is refused like the key itself.
+    // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
+    // A folder gone mid-walk (ENOENT) is skipped; one swapped for a file (ENOTDIR) or a looping link (ELOOP) refuses.
+    // Each folder is lstat'd before its readdir, so one swapped for a link is judged as a link, not walked through.
+    // A swap between that lstat and the readdir, or after the guard returns, is refused where verify reads (readIn, src/cascade.js).
+    // ponytail: the window left is the microseconds between readIn's realpath and its read.
+    if (walked.has(r)) continue; // r: two start paths can reach one root, one through a link
+    walked.add(r);
+    const list = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+    const swapped = (p) => absent(() => fs.lstatSync(p).isSymbolicLink(), false);
+    const links = (d) => list(d).flatMap((e) => { const p = path.join(d, e.name); return e.isSymbolicLink() ? [p]
+      : e.isDirectory() && !['.git', 'node_modules'].includes(e.name) ? (swapped(p) ? [p] : links(p)) : []; });
+    // A dead link is judged where its whole chain points (resolve), as real() of a missing path is its own folder; one gone mid-walk is skipped.
+    // Only ENOENT is skipped, as list() skips it; a link's target is read once, so the verdict and the check agree.
+    const to = (l) => { try { const t = fs.readlinkSync(l); return resolve(path.isAbsolute(t) ? t : real(path.dirname(l)) + path.sep + t); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+    for (const l of links(root)) { const t = to(l); if (inKey(real(l)) || (t !== null && inKey(t))) deny(`checks in ${root}, which links into the bench key at ${l}`); }
   }
 }
 // A route's verify step is judged like the call: absolute paths only, as the guard cannot see the server's folder.

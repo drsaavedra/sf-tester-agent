@@ -53,6 +53,58 @@ test('an item key is the path inside its package directory, less main/default an
   assert.equal(verify.itemOf(`${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, proj).type, 'objects');
 });
 
+test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
+  const proj = { dirs: ['force-app'] };
+  for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
+});
+
+test('a dead link under classes/ is no class file, and a link to a file still is, no org', (t) => {
+  const { dir } = project(t, []);
+  touch(dir, [`${D}classes/Real.cls`]);
+  fs.symlinkSync(path.join(dir, 'gone.cls'), path.join(dir, D, 'classes/Dead.cls'));
+  fs.symlinkSync(path.join(dir, D, 'classes/Real.cls'), path.join(dir, D, 'classes/Linked.cls'));
+  const proj = { root: dir, dirs: ['force-app'] };
+  assert.equal(verify.classFile(proj, 'Dead', '.cls'), null);
+  assert.equal(verify.classFile(proj, 'Linked', '.cls'), path.join(dir, D, 'classes/Linked.cls'), 'control: a link to a file is kept');
+});
+
+// A temp bench key folder set as SF_TESTER_BENCH for one test.
+const benchKey = (t) => {
+  const key = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-key-'));
+  const was = process.env.SF_TESTER_BENCH;
+  process.env.SF_TESTER_BENCH = key;
+  t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  return key;
+};
+// A branch file moved into the key and linked back, after any guard walk, so only the read sees it.
+const intoKey = (key, file) => { fs.renameSync(file, path.join(key, 'answer.xml')); fs.symlinkSync(path.join(key, 'answer.xml'), file); };
+// Refused as bad usage: exit 2, a line naming the linked file, and no ERROR line for the check.
+const refused = (r, file) => {
+  assert.equal(r.code, 2, r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.includes(file) && l.includes('bench key')), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+};
+
+test('a project file that resolves into the bench key at read time is refused, no org', (t) => {
+  const key = benchKey(t);
+  const { dir } = project(t, []);
+  const imp = "import go from '@salesforce/apex/Ctl.go';";
+  fs.writeFileSync(path.join(key, 'answers.js'), imp);
+  touch(dir, [`${D}lwc/ok/ok.js`, `${D}lwc/b/b.html`]);
+  fs.writeFileSync(path.join(dir, D, 'lwc/ok/ok.js'), imp);
+  // Made after any guard walk: the link into the key is seen only when verify reads it.
+  fs.symlinkSync(path.join(key, 'answers.js'), path.join(dir, D, 'lwc/b/b.js'));
+  const proj = { root: dir, dirs: ['force-app'] };
+  assert.deepEqual(verify.apexImports(proj, 'lwc/ok'), ['Ctl'], 'control: a file outside the key is read');
+  assert.throws(() => verify.apexImports(proj, 'lwc/b'), (e) => e instanceof verify.Usage && e.message.includes(path.join(dir, D, 'lwc/b/b.js')) && /bench key/.test(e.message) && !e.message.includes('answers.js'), 'the key file is not named');
+
+  // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
+  const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
+  assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
+  // The visible, page and class catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 6);
+});
+
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['classes/SfUiProbeController.cls', 'classes/SfUiProbeController.cls-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'classes/SfUiProbeController', f);
@@ -122,6 +174,19 @@ test('BAD_CHECK for a cover key of a type the kind cannot test', () => {
   assert.deepEqual(verify.badChecks({ checks: [rec('a', [RULE, F_X]), page('p', [LAYOUT, 'flexipages/F', F_X, 'permissionsets/S']), klass('k', { covers: ['classes/C', 'permissionsets/S', 'lwc/b'] })] }), [], 'each allowed type passes');
 });
 
+test('BAD_CHECK for a cover key with no name, of every type, no org', () => {
+  const flow = (covers) => ({ id: 'f', kind: 'flow', requirement: 'req f', covers, persona: { profile: 'Standard Platform User', permissionSets: [] }, flow: 'F' });
+  const cases = [
+    [page('p', ['layouts/']), 'layouts/'], [page('p', ['flexipages/']), 'flexipages/'], [page('p', ['permissionsets/']), 'permissionsets/'],
+    [page('p', ['permissionsets']), 'permissionsets'], [page('p', ['objects/SfUiTyped__c/fields/']), 'objects/SfUiTyped__c/fields/'],
+    [page('p', ['objects/SfUiTyped__c/fields']), 'objects/SfUiTyped__c/fields'], [page('p', ['objects//fields/Size__c']), 'objects//fields/Size__c'],
+    [rec('a', ['objects/SfUiProbe__c/validationRules/']), 'objects/SfUiProbe__c/validationRules/'],
+    [klass('k', { covers: ['classes/SfUiProbeController', 'lwc/'] }), 'lwc/'], [flow(['flows/']), 'flows/'],
+  ];
+  for (const [c, key] of cases) assert.deepEqual(verify.badChecks({ checks: [c] }), [`${c.id}: ${key}: a cover key must end in the name of an item`], key);
+  assert.deepEqual(verify.badChecks({ checks: [page('p', [LAYOUT, 'flexipages/F', 'permissionsets/S', 'objects/SfUiTyped__c/fields/Size__c'])] }), [], 'control: named keys');
+});
+
 test('usage: no check file, no org, a bad ref and a production org all exit 2', async (t) => {
   const { file } = project(t, [rec('a', [RULE])]);
   assert.equal((await run(['verify', '--org', 'o'])).code, 2);
@@ -165,7 +230,7 @@ test('defaultConnect takes the last version /services/data/ lists, keeps the pin
   const s = await verify.defaultConnect('o', api);
   assert.deepEqual([s.orgApiVersion, s.apiVersion, s.production, s.username], ['68.0', '60.0', false, 'u@o']);
   assert.equal(typeof s.serverSkewMs, 'number', 'the skew the version read measures stays on s');
-  assert.deepEqual(asked.sort(), ['https://x/services/data/', 'query at 60.0']);
+  assert.deepEqual(asked.sort(), ['https://x/services/data/', 'query at 60.0', 'query at 60.0'], 'the version, the Organization row and its namespace');
 });
 
 test('through defaultConnect, an org answering /services/data/ with no JSON exits 2 and deploys nothing', async (t) => {
@@ -186,6 +251,32 @@ test('defaultConnect is an API_ERROR, not a TypeError, when the Organization que
   for (const answer of [null, { records: [] }]) {
     await assert.rejects(verify.defaultConnect('o', { PINNED_VERSION: '60.0', call: async () => answer }), { code: 'API_ERROR' }, JSON.stringify(answer));
   }
+});
+
+// The org's own test class as a namespaced org logs it: acme.SfTesterVerifyTest.c0_0 and its constructor.
+const NSLOG = [fs.readFileSync(path.join(__dirname, 'cascade-samples', 'trigger-rule-flow.log'), 'utf8').replaceAll('S4Cas_ProbeTest.fires', 'SfTesterVerifyTest.c0_0'), fs.readFileSync(path.join(__dirname, 'cascade-samples', 'control.log'), 'utf8').replaceAll('S4Cas_ProbeTest.control', 'SfTesterVerifyTest.c0_1')].join('\n').replaceAll('S4Cas_ProbeTest', 'SfTesterVerifyTest').replaceAll('|SfTesterVerifyTest.', '|acme.SfTesterVerifyTest.');
+test('a project with no namespace on a namespaced org drops its own test class, no org', async (t) => {
+  const session = require('../src/session');
+  t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't' }));
+  t.mock.method(session, 'latestVersion', async () => '68.0');
+  const withLog = JSON.parse(REPORT);
+  withLog.result.debugLog = NSLOG;
+  const ran = async (prefix) => {
+    const { file } = project(t, [rec('count-rule', [RULE])]);
+    const api = { PINNED_VERSION: '60.0', call: async (s, p) => {
+      if (!decodeURIComponent(p).includes('NamespacePrefix')) return { records: [{ IsSandbox: true }] };
+      if (prefix instanceof Error) throw prefix;
+      return { records: [{ NamespacePrefix: prefix }] };
+    } };
+    const r = await run(['verify', '--org', 'o', '--checks', file], { connect: undefined, api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : JSON.stringify(withLog)) });
+    return r.out[r.out.findIndex((l) => l.startsWith('PASS count-rule rejects')) + 1] ?? r.out.join('\n');
+  };
+  const own = /class [^;]*\bacme\.SfTesterVerifyTest\b/;
+  assert.doesNotMatch(await ran('acme'), own, 'the org\'s namespace drops its own test class');
+  assert.match(await ran('acme'), /^ {2}RAN .*class S4Cas_Tally$/, 'the class it called still shows');
+  // Control: an org with no namespace, or a read that fails, keeps it, as step 8 does.
+  assert.match(await ran(null), own);
+  assert.match(await ran(new Error('INVALID_FIELD')), own, 'a failed read leaves ns null and verify runs');
 });
 
 test('latestVersion is an API_ERROR, not a TypeError, when /services/data/ lists no version', async (t) => {
@@ -482,6 +573,15 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
   assert.equal(weak.code, 1);
   assert.match(weak.out[0], /^FAIL size Size__c required is false, the requirement says true \(layout SF UI Typed Layout from branch file: Edit; readable from org; field required false from org\)/);
   assert.equal(weak.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 1, passed 0, failed 1');
+});
+
+test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = benchKey(t);
+  const p = pageProject(t, LAYOUT_XML('Required'));
+  assert.equal((await go(p, org({ md: ORG_MD('Edit') }))).code, 0, 'control: the check runs with no link into the key');
+  const layout = path.join(p.dir, D, 'layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml');
+  intoKey(key, layout);
+  refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
 });
 
 test('pageRequired picks the record type row, else the default row, and escapes every value in a query', async (t) => {
@@ -1457,6 +1557,18 @@ test('classAccess: a class in neither the org nor the branch is an ERROR; a miss
   assert.match((await goc(p, org({}))).out[0], /^PASS c SfUiProbeController \(branch permission set SfUi_Probe; class API 67.0 from branch\)/);
 });
 
+test('a classAccess check whose branch class meta file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [klass('c')]);
+  put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController {}');
+  put(p, 'classes/SfUiProbeController.cls-meta.xml', '<ApexClass><apiVersion>67.0</apiVersion></ApexClass>');
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CLS('SfUiProbeController'));
+  assert.equal((await goc(p, org({}))).code, 0, 'control: the check runs with no link into the key');
+  const meta = path.join(p.dir, D, 'classes/SfUiProbeController.cls-meta.xml');
+  intoKey(key, meta);
+  refused(await goc(p, org({})), meta);
+});
+
 test('classAccess walks the classes folder once per file kind for a class with no own prefix', async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'classes/Other.cls', 'public class Other {}');
@@ -2430,6 +2542,17 @@ test('componentVisible: the component and its tab rule decide, and a granted cus
   assert.match(c.out[0], /c:sfUiMore is hidden, the requirement says shown/);
 });
 
+test('a componentVisible check whose branch FlexiPage resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [vis('v')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  assert.equal((await gov(p)).code, 0, 'control: the check runs with no link into the key');
+  const flexi = path.join(p.dir, D, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml');
+  intoKey(key, flexi);
+  refused(await gov(p), flexi);
+});
+
 test('componentVisible: a set without the custom permission hides the component, and enabled false is no grant', async (t) => {
   for (const set of ['<PermissionSet><label>x</label></PermissionSet>', SET_CP('SfUi_See_More', false)]) {
     const p = project(t, [vis('n')]);
@@ -3262,7 +3385,9 @@ test('--since: the Apex imports of a bundle are read once per run, however many 
   fs.writeFileSync(helper, 'export const x = 1;');
   let scans = 0;
   const real = fs.readFileSync;
-  const spy = t.mock.method(fs, 'readFileSync', (f, ...rest) => { if (path.resolve(String(f)) === helper) scans++; return real(f, ...rest); });
+  // verify reads at the real path (readIn), which on macOS is under /private.
+  const at = fs.realpathSync.native(helper);
+  const spy = t.mock.method(fs, 'readFileSync', (f, ...rest) => { if (path.resolve(String(f)) === at) scans++; return real(f, ...rest); });
   const r = await gov(p, undefined, ['--since', 'main'], { git: gitOf([`${D}lwc/sfUiMore/sfUiMore.html`]) });
   spy.mock.restore();
   assert.match(r.out.at(-1), /^changed 1, covered 1, uncovered 0, ran 6/, r.out.join('\n'));
@@ -3394,10 +3519,11 @@ test('a classAccess check naming its class covers that class, not another or a b
   assert.ok(ns.includes('classes/SfUiProbeController k'), ns.join('\n'));
 });
 
-test('a cover key with no item name is read as nothing, not a crash', async (t) => {
+test('a cover key with no item name is BAD_CHECK, not a crash', async (t) => {
   const p = project(t, [page('p', ['objects/SfUiTyped__c/fields']), klass('k', { covers: ['classes/SfUiProbeController', 'permissionsets'] })]);
   const r = await run(['verify', '--checks', p.file, '--plan']);
-  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.code, 2, r.out.join('\n'));
+  assert.deepEqual(r.out.join('\n').split('\n').filter((l) => l.startsWith('BAD_CHECK')), ['BAD_CHECK p: objects/SfUiTyped__c/fields: a cover key must end in the name of an item', 'BAD_CHECK k: permissionsets: a cover key must end in the name of an item']);
 });
 
 test('a classAccess check naming its class still covers a bundle whose Apex imports are all that class', async (t) => {
@@ -3463,4 +3589,18 @@ test('a classless classAccess check and a record check still cover by type', asy
   const foreign = 'objects/Elsewhere__c/fields/X__c';
   const typed = await coverPlan(t, [rec('r', [foreign])], [`${foreign}.field-meta.xml`]);
   assert.ok(typed.includes(`${foreign} r`), typed.join('\n'));
+});
+
+test('sameName: a missing name matches nothing, no org', () => {
+  for (const [a, b] of [[undefined, undefined], [null, null], [undefined, 'Size__c'], ['Size__c', null]]) assert.equal(verify.sameName('ns', a, b), false, `${a} and ${b}`);
+  assert.equal(verify.sameName('ns', 'ns__Size__c', 'size__c'), true, 'control: the namespace stripped and the case ignored');
+});
+
+test('a .git or node_modules folder under a metadata folder is not walked, no org', (t) => {
+  const { dir } = project(t, []);
+  touch(dir, [`${D}classes/sub/Kept.cls`, `${D}classes/node_modules/Dep.cls`, `${D}classes/.git/Git.cls`]);
+  const proj = { root: dir, dirs: ['force-app'] };
+  assert.equal(verify.classFile(proj, 'Kept', '.cls'), path.join(dir, D, 'classes/sub/Kept.cls'), 'control: a normal subfolder is walked');
+  assert.equal(verify.classFile(proj, 'Dep', '.cls'), null);
+  assert.equal(verify.classFile(proj, 'Git', '.cls'), null);
 });

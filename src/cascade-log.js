@@ -16,7 +16,9 @@ const LIMIT = 1048576;
 
 // Each test (a 01p code unit of self) with the triggers, flows, rules and classes that ran in it, self left out.
 // A test is partial without its own EXECUTION_FINISHED or with a cut mark inside it, never for a cut elsewhere.
-function parseLog(text, self) {
+// Self is left out by its whole name, bare or in the project's namespace ns: another namespace's class of that name ran.
+function parseLog(text, self, ns = null) {
+  const own = new Set([self, ns && `${ns}.${self}`].filter(Boolean).map((n) => n.toLowerCase()));
   const tests = {};
   let cur = null;
   let depth = 0;
@@ -44,7 +46,7 @@ function parseLog(text, self) {
     else if ((ev === 'VALIDATION_PASS' || ev === 'VALIDATION_FAIL') && rule) { once(cur.rules, { name: rule.name, result: ev.slice(11) }); rule = null; }
     else if (ev === 'METHOD_ENTRY' && f[1]?.startsWith('01p')) {
       const klass = f[2].replace(/\.[^.(]+\(.*$/, '');
-      if (klass.split('.').pop() !== self) once(cur.classes, klass);
+      if (!own.has(klass.toLowerCase())) once(cur.classes, klass);
     }
   }
   return { tests, truncated: Object.values(tests).some((t) => t.partial) || sawCut || Buffer.byteLength(text) >= LIMIT };
@@ -184,7 +186,7 @@ function line(t) {
 }
 
 // The static map against what ran. mapped: the item keys the map named (flows/X, triggers/X, objects/O/validationRules/R);
-// tests: the parsed cases; labels: flows/X to the label the log names it by. Names compare without case, spaces or underscores.
+// tests: the parsed cases; labels: flows/X to the label the log names it by, for the mapped flows and every active flow a save can run (a subflow too; no screen or scheduled flow). Names compare without case, spaces or underscores.
 const flat = (n) => n.replace(/[\s_]/g, '').toLowerCase();
 function diff(mapped, tests, labels = new Map()) {
   const ran = new Map();
@@ -194,9 +196,19 @@ function diff(mapped, tests, labels = new Map()) {
     for (const x of t.rules) ran.set(`rule:${x.name}`, `rule ${x.name}`);
   }
   const id = (k) => (k.startsWith('flows/') ? `flow:${flat(labels.get(k) ?? k.slice(6))}` : k.startsWith('triggers/') ? k : /\/validationRules\/(.+)$/.test(k) ? `rule:${k.match(/\/validationRules\/(.+)$/)[1]}` : k);
-  // Per mapped key, not per id: two flows can share a label.
   const want = new Set(mapped.map(id));
-  return { didNot: mapped.filter((k) => !ran.has(id(k))), unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
+  // Flows that share a label share an id; when it ran the log cannot say which, so neither counts as ran. labels may
+  // name flows off the map too: a twin off the map makes the run the group's.
+  const keys = new Map();
+  for (const k of new Set([...mapped, ...labels.keys()])) if (k.startsWith('flows/')) keys.set(id(k), new Set([...(keys.get(id(k)) || []), k]));
+  const didNot = [];
+  const ambiguous = []; // groups the log names by one label: one of each ran, which one is unknown
+  const said = new Set();
+  for (const k of mapped) {
+    const i = id(k);
+    if (keys.get(i)?.size > 1 && ran.has(i)) { if (!said.has(i)) ambiguous.push([...keys.get(i)]); said.add(i); } else if (!ran.has(i)) didNot.push(k);
+  }
+  return { didNot, ambiguous, unmapped: [...ran].filter(([i]) => !want.has(i)).map(([, l]) => l) };
 }
 
 module.exports = { parseLog, zip, xmlObj, soapPost, VALIDATE, validate, line, diff };

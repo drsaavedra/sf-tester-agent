@@ -36,9 +36,16 @@ test('a queueable run inside a test is not a test of its own: what it fires stay
 
 test('in a namespaced org a test method keys without its namespace, and the test class is still left out', () => {
   const log = sample('trigger-rule-flow.log').replaceAll('|S4Cas_ProbeTest.', '|ns.S4Cas_ProbeTest.');
-  const t = parseLog(log, 'S4Cas_ProbeTest').tests['S4Cas_ProbeTest.fires'];
+  const t = parseLog(log, 'S4Cas_ProbeTest', 'ns').tests['S4Cas_ProbeTest.fires'];
   assert.deepEqual(t?.flows, ['S4Cas Probe Flow']);
   assert.deepEqual(t.classes, ['S4Cas_Tally']);
+});
+
+test('a class of another namespace named like the test class still counts as ran, no org', () => {
+  const log = sample('trigger-rule-flow.log').replace('|S4Cas_Tally.count(', '|other.S4Cas_ProbeTest.count(');
+  // The project's own namespace is ns: other.S4Cas_ProbeTest is someone else's class, the bare one is still self.
+  assert.deepEqual(parseLog(log, 'S4Cas_ProbeTest', 'ns').tests['S4Cas_ProbeTest.fires'].classes, ['S4Cas_Tally', 'other.S4Cas_ProbeTest']);
+  assert.deepEqual(parseLog(log, 'S4Cas_ProbeTest').tests['S4Cas_ProbeTest.fires'].classes, ['S4Cas_Tally', 'other.S4Cas_ProbeTest']);
 });
 
 test('a flow, trigger or rule that fires on two DMLs is listed once', () => {
@@ -182,6 +189,14 @@ test('--cascade is one check-only validate over SOAP, debug header on the deploy
   assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally');
   assert.equal(got.out[i + 2], 'PASS count-rule accepts');
   assert.equal(got.out[i + 3], '  RAN no trigger, flow, rule or class ran');
+});
+
+test('--cascade in a namespaced project leaves its own namespaced test class out of RAN, no org', async (t) => {
+  const r = rig(t, { log: LOG.replaceAll('|SfTesterVerifyTest.', '|ns.SfTesterVerifyTest.') });
+  fs.writeFileSync(path.join(path.dirname(r.checks), 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+  const got = await r.go();
+  const i = got.out.findIndex((l) => l === 'PASS count-rule rejects');
+  assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally', got.out.join('\n'));
 });
 
 test('the zip sent holds the converted payload, readable by a zip reader', async (t) => {
@@ -643,18 +658,31 @@ const T = (x) => ({ triggers: [], flows: [], rules: [], classes: [], ...x });
 test('the diff names what the map said could run and did not, and what ran that the map never named', () => {
   const mapped = ['objects/S4Map_Item__c/validationRules/S4Map_Qty_Not_Negative', 'triggers/S4Map_ItemTrigger', 'flows/S4Map_Item_Flow', 'triggers/S4Map_Other'];
   const ran = [T({ flows: ['S4Map Item Flow'], triggers: [{ name: 'S4Map_ItemTrigger', object: 'X', event: 'BeforeInsert' }], rules: [{ name: 'S4Map_Qty_Not_Negative', result: 'PASS' }, { name: 'SfUi_Count_Not_Negative', result: 'PASS' }] })];
-  assert.deepEqual(diff(mapped, ran), { didNot: ['triggers/S4Map_Other'], unmapped: ['rule SfUi_Count_Not_Negative'] });
+  assert.deepEqual(diff(mapped, ran), { didNot: ['triggers/S4Map_Other'], ambiguous: [], unmapped: ['rule SfUi_Count_Not_Negative'] });
 });
 
 test('the diff reads across cases: a flow that ran in either case counts, and nothing mapped and nothing ran is empty', () => {
-  assert.deepEqual(diff(['flows/A_Flow'], [T(), T({ flows: ['A Flow'] })]), { didNot: [], unmapped: [] });
-  assert.deepEqual(diff([], [T()]), { didNot: [], unmapped: [] });
+  assert.deepEqual(diff(['flows/A_Flow'], [T(), T({ flows: ['A Flow'] })]), { didNot: [], ambiguous: [], unmapped: [] });
+  assert.deepEqual(diff([], [T()]), { didNot: [], ambiguous: [], unmapped: [] });
   assert.deepEqual(diff(['flows/A_Flow'], [T()]).didNot, ['flows/A_Flow']);
 });
 
 test('two mapped flows that share a label are each named when neither ran', () => {
   const labels = new Map([['flows/Acct_Update_A', 'Account Update'], ['flows/Acct_Update_B', 'Account Update']]);
   assert.deepEqual(diff(['flows/Acct_Update_A', 'flows/Acct_Update_B'], [T()], labels).didNot, ['flows/Acct_Update_A', 'flows/Acct_Update_B']);
+});
+
+test('two mapped flows that share a label are not both counted as ran when one ran, no org', () => {
+  const labels = new Map([['flows/Acct_Update_A', 'Account Update'], ['flows/Acct_Update_B', 'account_update'], ['flows/Other', 'Other Flow']]);
+  const mapped = ['triggers/T', 'flows/Acct_Update_A', 'flows/Other', 'flows/Acct_Update_B', 'flows/Acct_Update_A'];
+  assert.deepEqual(diff(mapped, [T({ flows: ['Account Update', 'Other Flow'] })], labels),
+    { didNot: ['triggers/T'], ambiguous: [['flows/Acct_Update_A', 'flows/Acct_Update_B']], unmapped: [] });
+  // A flow off the map with a mapped flow's label (its label given): the run is the group's, not the mapped flow's.
+  const offMap = new Map([['flows/Sync_A', 'Sync'], ['flows/Sync_B', 'Sync']]);
+  assert.deepEqual(diff(['flows/Sync_A'], [T({ flows: ['Sync'] })], offMap), { didNot: [], ambiguous: [['flows/Sync_A', 'flows/Sync_B']], unmapped: [] });
+  assert.deepEqual(diff(['flows/Sync_A'], [T({ flows: ['Sync'] })], new Map([['flows/Sync_A', 'Sync']])), { didNot: [], ambiguous: [], unmapped: [] }, 'control: no twin, it ran');
+  // A key listed twice is not a shared label.
+  assert.deepEqual(diff(['flows/Other', 'flows/Other'], [T({ flows: ['Other Flow'] })], labels), { didNot: [], ambiguous: [], unmapped: [] });
 });
 
 test('--cascade with --since prints the diff against the static map, and without it says the map is needed', async (t) => {
@@ -689,6 +717,44 @@ test('--cascade with --since prints the diff against the static map, and without
   const g5 = await between.go(['verify', '--org', 'o', '--checks', between.checks, '--cascade', '--since', 'main']);
   assert.ok(!g5.out.some((l) => l.includes('(PARTIAL')), g5.out.join('\n'));
   assert.match(g5.out.find((l) => l.startsWith('cascade diff:')), /\(a log was cut, so what it lost may have run\);/, g5.out.join('\n'));
+});
+
+test('--cascade with --since names a mapped flow and its off-map twin as one label, not as ran, no org', async (t) => {
+  const D = 'force-app/main/default/';
+  const apex = { id: 'save', kind: 'apex', requirement: 'r', covers: ['classes/C'], persona: { profile: 'System Administrator', permissionSets: [] }, act: 'return C.go() != null;',
+    cases: [{ name: 'ok', expect: { returns: true } }, { name: 'bad', expect: { throws: 'x' } }] };
+  const flow = (o) => `<Flow>\n    <apiVersion>66.0</apiVersion>\n    <label>S4Cas Probe Flow</label>\n    <start><object>${o}</object><triggerType>RecordAfterSave</triggerType></start>\n    <status>Active</status>\n</Flow>\n`;
+  // Other_Save is on an object no changed class saves, so only verify's record-triggered label feed can see it.
+  const files = {
+    [`${D}classes/C.cls`]: 'public class C { @AuraEnabled public static Id go() { insert new Thing__c(); return null; } }',
+    [`${D}classes/C.cls-meta.xml`]: '<x/>',
+    [`${D}flows/Thing_Save.flow-meta.xml`]: flow('Thing__c'),
+    [`${D}flows/Other_Save.flow-meta.xml`]: flow('Other__c') };
+  const r = rig(t, { checks: [apex], files });
+  const got = await r.go(['verify', '--org', 'o', '--checks', r.checks, '--cascade', '--since', 'main']);
+  assert.ok(!got.out.some((l) => l.includes('> flows/Other_Save')), 'control: the twin is off the map');
+  assert.equal(got.out.find((l) => l.startsWith('cascade diff:')), 'cascade diff: the map named 1; could run, did not: none; ran, the log cannot say which (one label): flows/Thing_Save or flows/Other_Save; ran, not on the map: trigger S4Cas_ProbeTrigger, rule SfUi_Count_Not_Negative, rule SfUi_Due_Not_Before_2000', got.out.join('\n'));
+});
+
+test('--cascade with --since groups an off-map autolaunched flow that shares a mapped flow\'s label, no org', async (t) => {
+  const D = 'force-app/main/default/';
+  const apex = { id: 'save', kind: 'apex', requirement: 'r', covers: ['classes/C'], persona: { profile: 'System Administrator', permissionSets: [] }, act: 'return C.go() != null;',
+    cases: [{ name: 'ok', expect: { returns: true } }, { name: 'bad', expect: { throws: 'x' } }] };
+  const flow = (start, status = 'Active') => `<Flow>\n    <apiVersion>66.0</apiVersion>\n    <label>S4Cas Probe Flow</label>\n    <processType>AutoLaunchedFlow</processType>\n    ${start}\n    <status>${status}</status>\n</Flow>\n`;
+  const files = (sub) => ({
+    [`${D}classes/C.cls`]: 'public class C { @AuraEnabled public static Id go() { insert new Thing__c(); return null; } }',
+    [`${D}classes/C.cls-meta.xml`]: '<x/>',
+    [`${D}flows/Thing_Save.flow-meta.xml`]: flow('<start><object>Thing__c</object><triggerType>RecordAfterSave</triggerType></start>'),
+    [`${D}flows/Sub_Probe.flow-meta.xml`]: sub });
+  const diffOf = async (sub) => { const r = rig(t, { checks: [apex], files: files(sub) }); return (await r.go(['verify', '--org', 'o', '--checks', r.checks, '--cascade', '--since', 'main'])).out.find((l) => l.startsWith('cascade diff:')); };
+  const tail = '; ran, not on the map: trigger S4Cas_ProbeTrigger, rule SfUi_Count_Not_Negative, rule SfUi_Due_Not_Before_2000';
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>')), `cascade diff: the map named 1; could run, did not: none; ran, the log cannot say which (one label): flows/Thing_Save or flows/Sub_Probe${tail}`);
+  // Control: a draft subflow cannot run, so the mapped flow alone ran.
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>', 'Draft')), `cascade diff: the map named 1; could run, did not: none${tail}`);
+  // A screen flow or a scheduled flow cannot run in a save's test log either.
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>').replace('AutoLaunchedFlow', 'Flow')), `cascade diff: the map named 1; could run, did not: none${tail}`, 'screen flow');
+  assert.equal(await diffOf(flow('<start><schedule><frequency>Daily</frequency></schedule><triggerType>Scheduled</triggerType></start>')), `cascade diff: the map named 1; could run, did not: none${tail}`, 'scheduled flow');
+  assert.equal(await diffOf(flow('<start><locationX>50</locationX></start>').replace('AutoLaunchedFlow', 'FieldServiceMobile')), `cascade diff: the map named 1; could run, did not: none${tail}`, 'a field service flow');
 });
 
 test('under --only the map starts only from what a selected check covers, and says what it left out', async (t) => {

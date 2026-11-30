@@ -265,12 +265,19 @@ test('assert, no org: a multi-select matches as a set, in any order, via api, ui
   await page.setContent(item('Tags', 'Beta;Gamma') + item('Kinds', 'Gamma;Alpha'));
   const red = (f, v, via) => assert.rejects(lib.assert.fieldValue({ page }, 'a0x', f, v, { via }), { code: 'FIELD_VALUE_MISMATCH' });
   for (const via of ['api', 'ui', 'both']) {
-    for (const v of ['Gamma;Beta', 'Beta;Gamma']) await lib.assert.fieldValue({ page }, 'a0x', 'Tags__c', v, { via });
+    for (const v of ['Gamma;Beta', 'Beta;Gamma', 'Beta;Beta;Gamma']) await lib.assert.fieldValue({ page }, 'a0x', 'Tags__c', v, { via });
     for (const v of ['Alpha;Gamma', 'Gamma;Alpha']) await lib.assert.fieldValue({ page }, 'a0x', 'Kinds__c', v, { via });
     // Control: another set is still red, a subset and a superset included.
     for (const v of ['Gamma', 'Alpha;Beta', 'Alpha;Beta;Gamma']) await red('Tags__c', v, via);
     await red('Kinds__c', 'Alpha', via);
   }
+});
+
+// No org: a multi-select value given twice is the same set as the value once.
+test('multiSet counts a value twice as once, no org', () => {
+  assert.equal(lib.assert.multiSet('a;a'), lib.assert.multiSet('a'));
+  assert.equal(lib.assert.multiSet('b; a;b'), 'a;b');
+  assert.notEqual(lib.assert.multiSet('a;b'), lib.assert.multiSet('a')); // control
 });
 
 // No org: a field only a Dynamic Forms page places is not in the layout's View model; the page is still read.

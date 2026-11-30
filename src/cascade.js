@@ -5,12 +5,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { unxml } = require('./replay');
+const { Usage } = require('./errors');
+const { inKey } = require('../bench/paths');
 
 // Comments and string literals out in one left-to-right pass, so a // inside a string is not a comment.
 const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) => (m[0] === "'" ? "''" : ' '));
 const SKIP = new Set(['insert', 'update', 'upsert', 'delete', 'undelete', 'merge', 'return', 'new', 'else', 'throw', 'case', 'when', 'in', 'is']);
-// (?<!FOR\s+): `FOR UPDATE` in a query is a lock, not a DML.
-const DML = /\b(?<!\bFOR\s+)(insert|update|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(?:insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
+// (?<!FOR\s+): `FOR UPDATE` in a query is a lock, not a DML; nor is a closing `UPDATE TRACKING|VIEWSTAT` clause.
+const DML = /\b(?<!\bFOR\s+)(insert|update(?!\s+(?:tracking|viewstat)\s*[\],])|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(?:insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
 // The object an inline query reads: the first FROM once every parenthesised subquery is blanked.
 const outerFrom = (q) => { let s = q; for (let p; p !== s;) { p = s; s = s.replace(/\([^()]*\)/g, ' '); } return (s.match(/\bFROM\s+(\w+)/i) || [])[1]; };
 // The last type name in a declared type: List<X>, Map<Id, X> and X[] all give X.
@@ -64,27 +66,43 @@ const rootsOf = (proj, d) => {
 };
 // Every existing folder of this name under the package directories' metadata roots.
 const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((p) => path.join(proj.root, p, name)).filter((p) => fs.existsSync(p));
-const files = (proj, name, ext) => folders(proj, name).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith(ext)).map((f) => path.join(d, f)));
+// Recursive: a trigger or flow may sit in a subfolder of triggers/ or flows/. A linked folder is not walked (readdir's
+// recursive option walks one, so a link back up listed each file again); a link to a file is kept, a dead or looping one skipped.
+const linkedFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return false; throw e; } };
+// A file read at its real path; one in the bench key is bad usage, unnamed, as the guard refuses and names only the link.
+// ponytail: a swap between this realpath and the read is not seen; the guard's walk runs earlier, so this is the last check.
+const readIn = (f, enc) => { const r = fs.realpathSync.native(f); if (inKey(r)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); return fs.readFileSync(r, enc); };
+// .git and node_modules are not walked, as the guard's walk skips them.
+const NOT_WALKED = new Set(['.git', 'node_modules']);
+const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : under(p)) : e.isFile() || (e.isSymbolicLink() && linkedFile(p)) ? [p] : []; });
+const files = (proj, name, ext) => folders(proj, name).flatMap((d) => under(d).filter((f) => f.endsWith(ext)));
 const sortBy = (a) => a.sort((x, y) => x.localeCompare(y));
 // The flow's own <label>: the one at the indent of a root child (status, apiVersion, processType), whatever that indent is.
 const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|processType|status)>/m) || [])[1]; return i && (xml.match(new RegExp(`^${i}<label>([^<]*)</label>`, 'm')) || [])[1]; };
-// Every active trigger and record-triggered flow on the branch, read once: each as its object (lower case), item key and flow label.
+// Every active trigger and record-triggered flow on the branch, read once: each as its object (lower case), item key and flow label;
+// labels: every active flow a save's test log can hold (a subflow too; no screen or scheduled flow), by item key and label.
+// The flow types a save can start, so its test log can name them; a screen, survey or other UI flow cannot.
+const RUNS_IN_SAVE = new Set(['AutoLaunchedFlow', 'Workflow', 'InvocableProcess', 'CustomEvent']);
 function onSaveScan(proj) {
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
-    const obj = (stripCode(fs.readFileSync(f, 'utf8')).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
+    const obj = (stripCode(readIn(f, 'utf8')).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
     const meta = `${f}-meta.xml`;
-    if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(fs.readFileSync(meta, 'utf8')))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
+    if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(readIn(meta, 'utf8')))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
   }
-  const flows = [];
+  const [flows, labels] = [[], []];
   for (const f of files(proj, 'flows', '.flow-meta.xml')) {
-    const xml = fs.readFileSync(f, 'utf8');
+    const xml = readIn(f, 'utf8');
     const start = (xml.match(/<start>[\s\S]*?<\/start>/) || [''])[0];
     const obj = (start.match(/<object>([^<]*)<\/object>/) || [])[1];
     const name = path.basename(f, '.flow-meta.xml');
-    if (obj && /<status>Active<\/status>/.test(xml) && /<triggerType>Record/.test(start)) flows.push({ obj: obj.toLowerCase(), key: `flows/${name}`, label: unxml(rootLabel(xml) ?? name) });
+    if (!/<status>Active<\/status>/.test(xml)) continue;
+    const it = { key: `flows/${name}`, label: unxml(rootLabel(xml) ?? name) };
+    const type = (xml.match(/<processType>([^<]*)<\/processType>/) || [, 'AutoLaunchedFlow'])[1];
+    if (RUNS_IN_SAVE.has(type) && !/<triggerType>Scheduled/.test(start)) labels.push(it);
+    if (obj && /<triggerType>Record/.test(start)) flows.push({ obj: obj.toLowerCase(), ...it });
   }
-  return { triggers, flows };
+  return { triggers, flows, labels };
 }
 
 // An object's active validation rules, triggers and record-triggered flows on the branch, as item keys; resolveCI finds its folder
@@ -94,7 +112,7 @@ function onSave(proj, obj, resolveCI, labels, scan = onSaveScan(proj)) {
   for (const d of proj.dirs) {
     for (const dir of resolveCI({ ...proj, dirs: [d] }, `objects/${obj}/validationRules`, true)) {
       for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.validationRule-meta.xml'))) {
-        if (/<active>true<\/active>/.test(fs.readFileSync(path.join(dir, f), 'utf8'))) items.push(`objects/${path.basename(path.dirname(dir))}/validationRules/${f.replace('.validationRule-meta.xml', '')}`);
+        if (/<active>true<\/active>/.test(readIn(path.join(dir, f), 'utf8'))) items.push(`objects/${path.basename(path.dirname(dir))}/validationRules/${f.replace('.validationRule-meta.xml', '')}`);
       }
     }
   }
@@ -127,7 +145,7 @@ function cascade(proj, starts, h, coveredBy) {
   const found = new Map();
   const file = (name) => { const n = own(name); if (!found.has(n)) found.set(n, h.classFile(proj, n, '.cls')); return found.get(n); };
   const read = (name) => {
-    if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(fs.readFileSync(f, 'utf8'))); }
+    if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(readIn(f, 'utf8'))); }
     return seen.get(name);
   };
   const emit = (via, writes) => {
@@ -218,4 +236,4 @@ function crossCheck(edges, rows, cut = false) {
   return out;
 }
 
-module.exports = { cascade, scan, onSave, crossCheck, mcdRows, stripCode, rootsOf };
+module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED };

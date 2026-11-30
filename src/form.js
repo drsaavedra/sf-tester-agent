@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf } = require('./session');
@@ -56,7 +56,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   // Refused from object-info before any page: no create access, or a record type to choose that the caller did not name.
   const info = await api.call(s, `/ui-api/object-info/${objectApiName}`);
   if (!info.createable) throw new SfUiError('ACTION_NOT_AVAILABLE', `this user cannot create ${objectApiName}`, { objectApiName });
-  const types = Object.values(info.recordTypeInfos || {}).filter((r) => r.available && !r.master);
+  const types = discover.recordTypesOf(info);
   const names = types.map((r) => r.name);
   if (recordType != null && !names.includes(recordType)) throw new SfUiError('VALUE_NOT_FOUND', `${objectApiName} offers this user no record type "${recordType}"`, { objectApiName, recordType, recordTypes: names });
   // The picker of several types asks first; the caller names one, since New alone would stop at the picker.
@@ -162,7 +162,7 @@ async function formOf(s, recordId, model, open) {
 }
 
 // Navigation closes the edit dialog, so a form object can outlive it; say so instead of waiting on nothing.
-const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId} is no longer open`, { recordId: f.recordId });
+const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open`, { recordId: f.recordId });
 async function stillOpen(f) {
   if (!(await isOpen(f))) throw gone(f);
   await uncovered(f);
@@ -180,13 +180,18 @@ const free = async (f) => (await f.scope.count()) > 0 && !(await f.s.page.evalua
   return r.width > 0 && r.height > 0 && !d.closest('[aria-hidden="true"]') && !d.closest(`[data-sf-tester-form="${m}"]`) && !d.querySelector(`[data-sf-tester-form="${m}"]`);
 }), f.mark).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); })); // a navigation destroys the context
 
-// The names of the dialogs shown that are not the form's own; with has, only those holding it.
-const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) : f.s.page.getByRole('dialog')).evaluateAll((els, m) => els.filter((e) => !e.closest(m) && !e.querySelector(m)).map((e) => e.getAttribute('aria-label')
+// The names of the sized dialogs shown that are not the form's own; with has, every one holding it (cancel's forms),
+// else the modal ones if any (free's cover).
+const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) : f.s.page.getByRole('dialog')).evaluateAll((els, [m, all]) => els.filter((e) => {
+  const r = e.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && !e.closest(m) && !e.querySelector(m);
+}).filter((e, _, shown) => all || e.getAttribute('aria-modal') === 'true' || !shown.some((d) => d.getAttribute('aria-modal') === 'true')).map((e) => e.getAttribute('aria-label')
   || (e.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ')
-  || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), `[data-sf-tester-form="${f.mark}"]`);
+  || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), [`[data-sf-tester-form="${f.mark}"]`, !!has]);
 
-async function covered(f) {
-  const dialogs = await others(f); // the form's own dialog is no cover
+async function covered(f, read) { // read: the dialogs a caller just read with the form open, so it is not read again
+  if (!read && !(await isOpen(f))) throw gone(f); // the form closed during the wait: no dialog is over it
+  const dialogs = read ?? await others(f).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); }); // as free: a navigation
   throw new SfUiError('FORM_COVERED', `the form for ${f.recordId || 'the new record'} is under the dialog ${dialogs.map((d) => `"${d}"`).join(', ')}: finish or close that dialog first`, { recordId: f.recordId, dialogs });
 }
 
@@ -370,7 +375,7 @@ async function pick(f, field, input, value, v, read, timeout, object) {
     const twins = names.flatMap((n, j) => (n === name ? [row(j)] : []));
     if (twins.length > 1) throw new SfUiError('AMBIGUOUS', byName ? `${twins.length} ${field.label} options are named "${name}" and none carries an id, so record ${value} cannot be told apart` : `${twins.length} ${field.label} records are named "${value}"; pass the record id`, { apiName: field.apiName, value, options: twins });
     const i = names.indexOf(name);
-    if (i >= 0) { if (await options.nth(i).click({ timeout: 2_000 }).then(() => true, () => false)) return { name, byName, aura: isAura, id: ids[i] }; clickFailed = true; }
+    if (i >= 0) { if (await options.nth(i).click({ timeout: 2_000 }).then(() => true, () => false)) return { name, byName, aura: isAura, id: ids[i], ...(!id && { typed: true }) }; clickFailed = true; }
   }
   const listed = id ? ids.some(hasId) || (!ids.some(Boolean) && names.includes(name)) : names.includes(name);
   const changing = unsettled && listed;
@@ -397,33 +402,61 @@ async function pick(f, field, input, value, v, read, timeout, object) {
 // A dependent picklist offers only what its controller allows, so a missing option is reported, not waited on.
 // A dropdown can close before the click (once, an Account's Rating): it is opened once more, then it is TIMEOUT.
 async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
-  await input.click();
-  // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls.
+  // A disabled box (a dependent picklist with its controller empty) takes no value: coded within 0.5 s, not a 30 s raw
+  // wait. The 0.5 s is for a controller set just before in this call, whose dependent enables a moment later.
+  const enables = async () => { for (const end = Date.now() + 500; ; await f.s.page.waitForTimeout(50)) { if (!(await input.isDisabled({ timeout: Math.max(100, Math.min(timeout, end - Date.now())) }))) return true; if (Date.now() >= end) return false; } };
+  if ((await input.isDisabled({ timeout })) && !(await enables())) throw new SfUiError('FIELD_NOT_EDITABLE', `${field.apiName} is disabled on the form${field.controllerName ? `: set its controller ${field.controllerName} first` : ''}`, { apiName: field.apiName, value, disabled: true, ...(field.controllerName && { controllerName: field.controllerName }) });
+  await input.click({ timeout }).catch((e) => { // coded as the reopen click's is, not a raw LOCATOR_TIMEOUT
+    throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `the ${field.label} box took no click within ${timeout} ms: something over it, or still drawing`, { apiName: field.apiName, value }) : e;
+  });
+  // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls,
+  // or is itself the element the combobox controls.
   const controls = await input.getAttribute('aria-controls');
-  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox'));
+  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox'))
+    .or(f.s.page.locator(`[id="${controls}"][role=listbox]`));
   const option = listbox.getByRole('option', { name: String(value), exact: true });
   const stuck = (why, visible) => new SfUiError('TIMEOUT', `the ${field.label} option "${value}" took no click: ${why}`, { apiName: field.apiName, value, visible });
   let seen = false; // shown once: a later list without it is no proof that the value is missing
+  // A shown listbox with no option (a dependent picklist its controller empties) has no size, so isVisible is false.
+  // A listbox gone between the count and the read is no open list (the default timeout would wait 30 s on it); any
+  // other error (a page gone, a script error) is thrown.
+  const quick = (p) => p.catch((e) => { if (e.name === 'TimeoutError') return false; throw e; });
+  const empty = async () => (await listbox.count()) > 0 && quick(listbox.first().evaluate((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }), null, { timeout: 1_000 }));
+  // Options still loading (a slow controller fetch) are no proof of an empty list. Lightning's marker is unverified, so
+  // a busy listbox or combobox and a shown spinner in the listbox all count (PR gate #9); a hidden spinner does not.
+  const loading = async () => (await quick(input.getAttribute('aria-busy', { timeout: 1_000 }))) === 'true'
+    || quick(listbox.first().evaluate((el) => el.getAttribute('aria-busy') === 'true'
+      || [...el.querySelectorAll('lightning-spinner, .slds-spinner')].some((s) => s.checkVisibility({ visibilityProperty: true, opacityProperty: true })), null, { timeout: 1_000 }));
   for (const last of [false, true]) {
     let shown = false; // still shown after a click that did not land: clicked again, since a press would close it
+    let busy = false; // open and loading: waited on again, not pressed, since a press would close it
+    let drawn = false; // listed just after the wait ran out: clicked on the next pass, not pressed
     if (await option.waitFor({ timeout }).then(() => true, () => false)) {
       seen = true;
       const failed = await option.click({ timeout }).then(() => null, (e) => e);
       if (!failed) return;
       if (failed.name !== 'TimeoutError') throw failed;
       shown = await option.isVisible();
-    } else if (!seen && (await listbox.first().isVisible())) { // only an open list proves that the value is missing
+    } else if (!seen && ((await listbox.first().isVisible()) || (await empty())) && !(busy = await loading())) { // only an open list proves that the value is missing
       const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
-      throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options });
+      seen = drawn = options.includes(String(value));
+      if (!drawn) {
+        // Closed by Escape before the throw, so the next set does not wait on it (on sfui-pool-1 Escape closed only the list,
+        // LWC and Aura); one that stays open is said. aria-expanded says open, as an empty list has no size (gate C7).
+        const open = async () => { const v = await quick(input.getAttribute('aria-expanded', { timeout: 1_000 })); return v === 'true' || (v !== 'false' && ((await listbox.first().isVisible()) || !!(await empty()))); };
+        const shut = async () => { for (const end = Date.now() + 1_000; await open(); await f.s.page.waitForTimeout(100)) if (Date.now() > end) return false; return true; };
+        const closed = !(await open()) || (await input.press('Escape', { timeout: 1_000 }).then(shut, () => false));
+        throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options, ...(!closed && { dropdownOpen: true }) });
+      }
     }
-    if (last) throw stuck(shown ? 'it stayed shown, and two clicks did not land' : 'the dropdown closed or did not show it, twice', shown);
-    if (!shown) await input.click({ timeout }).catch((e) => { throw e.name === 'TimeoutError' ? stuck('the dropdown closed, and its box took no press to open it again', false) : e; });
+    if (last) throw stuck(busy ? 'its options were still loading after two waits' : shown ? 'it stayed shown, and two clicks did not land' : drawn ? 'it was listed only after each wait ran out' : 'the dropdown closed or did not show it, twice', shown);
+    if (!shown && !busy && !drawn) await input.click({ timeout }).catch((e) => { throw e.name === 'TimeoutError' ? stuck('the dropdown closed, and its box took no press to open it again', false) : e; });
   }
 }
 
 // Moves options between the two listboxes until Chosen holds exactly the given "A;B", checking every value first.
 async function setMulti(f, field, group, value) {
-  const want = String(value ?? '').split(';').map((v) => v.trim()).filter(Boolean);
+  const want = [...new Set(String(value ?? '').split(';').map((v) => v.trim()).filter(Boolean))]; // "a;a" moves a once
   const list = (name) => group.getByRole('listbox', { name, exact: true });
   const names = async (name) => (await list(name).getByRole('option').allInnerTexts()).map((t) => t.trim());
   const move = async (from, to, name) => {
@@ -557,8 +590,9 @@ async function setFields(f, values, { objects = {}, picklist } = {}) {
       const [got, isRich] = await boxValue(input); // a Rich Text Area is a contenteditable, not an input
       landed(field, value, String(value), got, (rich = isRich));
     }
-    // What save checks the stored value against, while the form still shows what it shows now.
-    (f.set ||= {})[apiName] = { value, kind: field.dataType, rich, shown: ((await shownIn(f, field)) || [])[0], ...(confirm && { confirm }), ...(picked && picked.id && { id: picked.id }) };
+    // What save checks the stored value against, while the form still shows what it shows now. typed: the value was
+    // typed as a name, an id-shaped one the API has no record for too, so save never calls it a record id given.
+    (f.set ||= {})[apiName] = { value, kind: field.dataType, rich, shown: ((await shownIn(f, field)) || [])[0], ...(confirm && { confirm }), ...(picked && picked.id && { id: picked.id }), ...(picked && picked.typed && { typed: true }) };
   }
 }
 
@@ -654,7 +688,10 @@ async function save(f, { timeout = 30_000 } = {}) {
   const { page } = f.s;
   await armToasts(page);
   // An inline edit blocks in a popover by its footer, outside the panel, whose links name the fields (measured).
-  const snag = page.getByRole('dialog', { name: 'We hit a snag.' }).or(page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true }));
+  // Both can show for one Save, so each wait takes the first copy; the block reads every copy of a kind and closes each.
+  const copies = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })];
+  const kinds = copies.map((d) => d.first());
+  const snag = kinds[0].or(kinds[1]).first();
   // A save another tab or user overtook: Salesforce asks which values to keep, in a dialog with a Save of its own.
   const conflict = page.getByRole('dialog', { name: 'Choose values to keep' });
   // An Aura dialog (a Task's) blocks in place: this banner, and an alert under each failing field.
@@ -672,7 +709,7 @@ async function save(f, { timeout = 30_000 } = {}) {
   const confirms = Object.keys(f.set || {}).filter((k) => f.set[k].confirm);
   const unprovedOf = (values) => confirms.filter((k) => !values.checked.includes(k) && !values.notChecked.some((x) => x.apiName === k && x.why === HELD));
   const blank = (k) => f.set[k].value == null || f.set[k].value === '';
-  const what = (k) => (f.set[k].kind !== 'Reference' ? `the value the form held for ${k}` : blank(k) ? `an empty ${k}` : nav.isId(String(f.set[k].value)) ? `the record id given for ${k}` : `the record picked by name for ${k}`);
+  const what = (k) => (f.set[k].kind !== 'Reference' ? `the value the form held for ${k}` : blank(k) ? `an empty ${k}` : !f.set[k].typed && nav.isId(String(f.set[k].value)) ? `the record id given for ${k}` : `the record picked by name for ${k}`);
   // One rule for a create and a save that stays: a field it does not hold, else a confirm field not compared; null: proved.
   const failing = (values) => {
     const [wrong, unproved] = [values.mismatched.map((m) => m.apiName), unprovedOf(values)];
@@ -681,7 +718,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   // A create is checked as an edit is, once its id is known: each field set, a lookup by id and a "" clear too.
   const createdAs = async (recordId, extra) => {
     const after = Object.keys(held).length ? await read((signal) => valuesAfter({ ...f, recordId }, signal)) : undefined;
-    const values = after ? valueCheck(held, { fields: {} }, after, f.unmatched) : undefined;
+    // With no field held there is nothing to read, but an sf_fill label that matched no field is still named.
+    const values = after || (after === undefined && f.unmatched && f.unmatched.length) ? valueCheck(held, { fields: {} }, after || { fields: {} }, f.unmatched) : undefined;
     const why = after === null ? 'its values could not be read back' : values && failing(values);
     if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, values, unread, toasts: raised(page) });
     return { outcome: 'saved', recordId, ...extra, toasts: raised(page), fieldErrors: [], pageErrors: [], ...(values && { values }) };
@@ -690,9 +728,22 @@ async function save(f, { timeout = 30_000 } = {}) {
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
   await press(f, 'Save');
   const clicked = Date.now();
-  await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout })]);
+  // None of the four by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
+  await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout })]).catch(async (e) => {
+    if (e.name !== 'TimeoutError') throw e;
+    await stillOpen(f);
+    throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
+  });
   if (await conflict.isVisible()) {
     return { outcome: 'conflict', snapshot: (await conflict.ariaSnapshot()).slice(0, 3000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
+  }
+  // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
+  // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it.
+  if (!(await f.scope.count()) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
+    await page.getByRole('dialog').first().waitFor({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
+    const over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    if (over.length && (await isOpen(f))) await covered(f, over);
   }
   // The banner stays up after an earlier block, so blocked needs an error to show; with none the dialog gets the save's
   // own bound to close, as a slow save's does.
@@ -756,12 +807,34 @@ async function save(f, { timeout = 30_000 } = {}) {
     return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
 
-  const labels = await snag.getByRole('link').allInnerTexts();
-  const pageErrors = (await snag.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim());
-  await snag.getByRole('button', { name: 'Close error dialog' }).or(snag.getByRole('button', { name: 'Close', exact: true })).click();
-  await snag.waitFor({ state: 'hidden' });
+  const [labels, pageErrors] = [[], []];
+  // Each dialog kind is read and closed once, every copy shown at that moment, whichever kind shows next (one can show
+  // only once the other closes); one drawn again on Close, or not hidden 5 s after it, stays, and errorDialogLeft says so.
+  const done = new Set();
+  // Ends at timeout from the click, so the save stays near its bound; a late block still gets one close step after it.
+  const until = Math.max(Date.now() + Math.min(5_000, timeout), clicked + timeout);
+  const next = async () => { for (const [i, k] of kinds.entries()) if (!done.has(i) && (await k.isVisible())) return i; return null; };
+  for (let i; (i = await next()) !== null;) {
+    done.add(i);
+    const [all, kind] = [copies[i], kinds[i]];
+    labels.push(...(await all.getByRole('link').allInnerTexts()));
+    pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
+    for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
+      // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
+      // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of the timeout counted from the Save click; a late block gets one.
+      const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
+      const step = () => Math.max(1, Math.min(5_000, until - Date.now()));
+      const shown = await kind.elementHandle({ timeout: step() }).catch(miss); // pinned: a dialog drawn again is a new element
+      if (!shown) break;
+      try {
+        await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: step() });
+        if ((await shown.waitForElementState('hidden', { timeout: step() }).then(() => true, miss)) === null) break;
+      } finally { await shown.dispose(); }
+    }
+  }
+  const left = await snag.isVisible();
   const fieldErrors = [];
-  for (const label of labels.map((l) => l.trim())) {
+  for (const label of new Set(labels.map((l) => l.trim()))) { // both dialogs can name one field
     const field = f.model.fields.find((x) => x.label === label);
     // Hidden assistive text (a copy of the label, key help) is not the message; a dual listbox's error has no describedby.
     const message = field ? await locate(f, field).evaluate((el) => {
@@ -776,7 +849,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     fieldErrors.push({ apiName: field ? field.apiName : undefined, label, message });
   }
   if (f.footer) await page.waitForTimeout(1_000); // an inline Save within about 1 s of its block is dropped (measured)
-  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors };
+  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors: [...new Set(pageErrors)], ...(left && { errorDialogLeft: true }) };
 }
 
 // The user the form runs as: the Login As target, else the token's.
@@ -855,7 +928,7 @@ function valueCheck(held, before, after, unmatched = []) {
 // mouseup, and the click is lost (measured, an inline Task Subject "").
 const press = async (f, name, again = true) => {
   const button = (f.footer || f.scope).getByRole('button', { name, exact: true });
-  await f.s.page.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a.blur) a.blur(); }).catch(() => {}); // a page gone is read by the click below
+  await f.s.page.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a.blur) a.blur(); }).catch((e) => { if (!lost(e)) throw e; }); // only a page gone (act.js lost) is left to the click below
   return button.click({ timeout: 5_000 }).catch(async (e) => {
     await stillOpen(f);
     // Two matches is Playwright's strict-mode error. A redraw can show two for a moment, so the press looks again a

@@ -211,7 +211,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   classes the check covers go into it, so the branch's code runs. Each covered class that the `act` names and that has an `@AuraEnabled` method also gets a
   generated `classAccess` check for the persona, unless a `classAccess` check that runs already expects access true for that class and persona; a slash in a check id or a case name is BAD_CHECK, as result ids use it. `input` takes plain values and dates, no lists or objects, and a number in
   `expect.returns` equals the returned number whatever its type or scale (`2` equals `2.0`). The generated class deploys at the org's latest API version, read when `verify` connects. From 67.0 Apex runs in user context by default, so plain DML and SOQL in an `act` enforce the persona's object permissions and FLS under `System.runAs`; at 66.0 they did not (measured on a scratch org: a persona without create inserted a record, and one without FLS read the field). Code the `act` calls runs at its own class's API version, as it does for the real user. The whole `act` runs as the persona, and sf-tester does not set data up for it: write any setup the persona must not be checked on in system mode yourself (`insert as system rec;`, `update as system rec;`, `[SELECT ... WITH SYSTEM_MODE]`), or a refused setup step reads as a failed requirement. Screen flows are not covered.
-- **`flow` checks** run a flow as a persona with no browser. Name the `flow` (an API name, and `covers` must hold `flows/<name>`; add
+- **`flow` checks** run a flow as a persona with no browser. Name the `flow` (an API name, and `covers` must hold `flows/<name>`, also for a flow in a subfolder of `flows/`; add
   `classes/<Invocable>` for an invocable it calls) and give cases: `input` and `expect` of `returns` or `throws`, as for `apex`.
   `verify` reads the flow's kind from its file on the branch and generates the Apex, so you write no `act`. An **autolaunched**
   flow is started with `Flow.Interview.createInterview(name, input).start()` (`createInterview(namespace, name, input)` when the project has a namespace), and `expect.returns` is an object of output
@@ -294,17 +294,19 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - **`verify --cascade`** shows what ran, from a real debug log. It is the one mode that deploys: a validate writes no
   ApexLog (measured), so it deploys the generated test class and the branch's changed rules, fields and classes to the org,
   runs the test with `sf apex run test`, and prints a `RAN` line under each `record` and `apex` result: the flows,
-  triggers, validation rules (with PASS or FAIL) and classes that ran in that case, or that none did. It runs on a scratch org only:
+  triggers, validation rules (with PASS or FAIL) and classes that ran in that case, or that none did. Its own test class is not in
+  that list. When the project has no `namespace`, `verify` reads the org's `NamespacePrefix` to find that class in the log
+  (`<prefix>.SfTesterVerifyTest`); when that read fails, it uses no prefix. It runs on a scratch org only:
   it exits 2 unless `sf org list` reports the org `isScratch: true`, and with `--plan` or `--matrix`. It sets a trace flag on the
   org user the test runs as (a persona is built inside the test, so a flag cannot name it; the log follows the persona's
   `runAs`), and exits 2 before anything deploys if that user already has a `USER_DEBUG` flag, which it never deletes. In a `finally` it deletes its trace
   flag, its debug level and the generated test class; the changed metadata it deployed stays, and so do the logs, which the org
   expires. A leftover it cannot delete is an ERROR line. A case whose log the platform cut, or whose log never reached its end, is
-  marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name); without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
+  marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
   `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
-  Any other cover key is `BAD_CHECK`. For three kinds of key the item must also be one the check reads, or it stays
+  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For three kinds of key the item must also be one the check reads, or it stays
   `UNCOVERED`: a `fields` key on a `pageRequired` check names that check's object and field, a `permissionsets` key is one
   of the persona's permission sets, and a `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not another class or a bundle with no Apex. Names
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
@@ -316,7 +318,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
-  (`classes/services/Foo`). `--plan` lists each changed item with the checks that cover it and runs nothing.
+  (`classes/services/Foo`). A flow or a trigger in a subfolder of `flows/` or `triggers/` is keyed by its name only (`flows/Foo`, `triggers/Foo`), because its API name is unique. A trigger's source and its meta file are one item. The cascade map also finds triggers and record-triggered flows in subfolders. It reads a link to a file, and it does not follow a link to a folder. The class and flow lookups of `verify` do the same, and they skip a dead link. `--plan` lists each changed item with the checks that cover it and runs nothing.
 - With `--since`, each changed LWC bundle or class also prints its cascade, one `cascade a > b > c` line per link: the Apex
   the bundle imports, the objects that Apex inserts, updates, upserts, deletes or merges, and each of those objects' active
   validation rules, triggers and record-triggered flows. The map reads branch source only, so `--plan` needs no org. An item
@@ -326,7 +328,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - What the map reads: a regex reader, not a parser. It reads the whole imported class, not only the method the bundle calls,
   so a write in a method the bundle never reaches still counts. It also reads the classes that class calls, one level deep,
   for their own writes. A variable name keeps every type it has anywhere in the class, so a name reused in two methods can
-  report a write that one of them does not make. Reads (`SELECT`) start nothing and are not listed.
+  report a write that one of them does not make. Reads (`SELECT`) start nothing and are not listed, and a closing `UPDATE TRACKING` or `UPDATE VIEWSTAT` clause of a query is not a DML.
 - Limits that print `NOTE cascade limit`: dynamic Apex (`Database.query`, `newSObject`, `Schema.getGlobalDescribe`); DML on a
   generic `SObject` or `Object`, or on a variable the reader cannot type; an imported class that is not in the project
   (managed or missing); a written object from a managed package, whose automation is not in this source; and a helper that
@@ -344,6 +346,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - The last line counts: `changed N, covered M, uncovered K, ran A, passed B, failed C`.
 - Scratch orgs and sandboxes only: `verify` refuses a production org. It also exits 2 when an `apex` check would run on
   an org below API 67.0, where `System.runAs` enforces neither object permissions nor FLS.
+- `verify` and its cascade map read each project file at its real path. When that path is in the benchmark's answer key
+  (the key list in `bench/paths.js`, which `agents/guard.js` also uses), `verify` exits 2 and names the file. The check
+  occurs at each read, so `verify` also refuses a link that changes after the guard ran. It reads the check file and
+  `sfdx-project.json` directly.
 - Limits: the layout assignment is read from the org, so a branch that changes a profile's layout assignments is
   checked against the old one. A page check reads the persona's profile, permission sets and permission set groups for
   field read access, but not record type visibility or muting sets. A file the branch adds but has not committed or staged is not in the diff.
@@ -682,8 +688,8 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
 | `AMBIGUOUS` | 12 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
-| `API_ERROR` | 7 | `api.js`, `errors.js`, `session.js`, `verify.js` | {path} answered {res.status} |
-| `APP_NOT_OPENED` | 1 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
+| `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
+| `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
 | `BAD_ARGS` | 46 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
@@ -691,16 +697,16 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
-| `CREATE_UNCONFIRMED` | 3 | `form.js` | record {recordId} was created, but {why} |
+| `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
-| `FIELD_NOT_EDITABLE` | 1 | `form.js` | {apiName} is read-only for this user |
+| `FIELD_NOT_EDITABLE` | 2 | `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
 | `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
-| `FORM_CLOSED` | 2 | `form.js` | the edit form for {f.recordId} is no longer open |
+| `FORM_CLOSED` | 2 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |
 | `INVALID_VALUE` | 7 | `api.js`, `form.js` | q holds a lone surrogate, which no URL can carry |
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
@@ -744,7 +750,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
-| `SAVE_UNCONFIRMED` | 6 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
+| `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
 | `SEARCH_FAILED` | 5 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
 | `SELECTION_MISMATCH` | 2 | `list.js` | the status line counts {x.selected} selected, not {n} |
@@ -759,7 +765,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
-| `TIMEOUT` | 7 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
+| `TIMEOUT` | 8 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
@@ -776,6 +782,33 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `WRONG_USER` | 1 | `session.js` | page runs as {actual}, expected {userId} |
 
 An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw Playwright timeout, or as `UNEXPECTED`.
+
+Some codes have cases that their message in the table does not show:
+
+- `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
+  reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
+  when `sf_start` started to open the app. `APP_NOT_OPENED` is for an app that did not open in its own 60 s, and for
+  `sf_login_as`.
+- `sf_save` after a block: the close of the error dialogs stops at the save timeout, counted from the Save click. A
+  block that shows late gets one more close step of 5 s, or of the timeout when it is shorter. Thus a blocked save ends
+  at about the timeout plus 5 s, not at two times the timeout.
+- `FORM_COVERED` from `sf_save` on a create: a duplicate rule alert opened over the New dialog. Lightning sets
+  `aria-hidden` on the New dialog when the alert opens. When the tool finds the dialog hidden but its form still shows,
+  `sf_save` waits up to 2 s for a dialog to open over the form. An alert that opens later than that gives
+  `CREATE_UNCONFIRMED`.
+- `FIELD_NOT_EDITABLE` from `sf_set_fields`: a picklist box that is disabled (`disabled` or `aria-disabled`), for
+  example a dependent picklist whose controlling field is empty. The tool gives the error after about 0.5 s, with `disabled: true` in
+  its evidence, and `controllerName` when the field has a controlling field. The tool waits up to 0.5 s for the box to
+  become enabled, because a dependent picklist becomes enabled a short time after its controlling field is set in the same call.
+- `VALUE_NOT_FOUND` from `sf_set_fields` on a picklist: before the error, if the box shows the list as open
+  (`aria-expanded="true"`, or, on a box with no `aria-expanded`, a list that shows), the tool presses Escape and waits up to 1 s for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
+  list shows only after the wait is clicked on the next pass, so it does not give `VALUE_NOT_FOUND`.
+- `TIMEOUT` from `sf_set_fields` on a picklist: when an open list has not loaded its options, the tool waits for it
+  again. Then it gives `TIMEOUT` ("its options were still loading after two waits"), not `VALUE_NOT_FOUND`. The tool
+  takes `aria-busy="true"` on the list or its box, or a spinner that shows in the list, as a list that loads its
+  options. UNVERIFIED: no org measurement shows which of these markers Lightning uses.
+- `TIMEOUT` from `sf_set_fields` on a picklist: the box takes no click in the call's timeout, because an item covers it
+  or it is not fully drawn. The message says "box took no click".
 
 `sf_scenario` `end` does not throw when it cannot save a route. It returns `saved: false` with a `reason`:
 

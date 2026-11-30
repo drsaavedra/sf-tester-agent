@@ -259,6 +259,12 @@ test('scan does not read FOR UPDATE in a query as an update', () => {
   assert.deepEqual(r.limits, []);
 });
 
+test('scan does not read UPDATE TRACKING or UPDATE VIEWSTAT as an update, no org', () => {
+  const r = scan('public class A { void f() { List<Account> a = [SELECT Id FROM Account UPDATE TRACKING]; List<Contact> c = [SELECT Id FROM Contact update  viewstat ]; List<Lead> l = [SELECT Id FROM Lead UPDATE VIEWSTAT, TRACKING]; Account tracking = new Account(); update tracking; } }');
+  assert.deepEqual([...r.writes], ['Account']);
+  assert.deepEqual(r.limits, []);
+});
+
 test('a changed @IsTest class is not a start: its test-data writes are not what a change sets off', async (t) => {
   const r = await plan(copy(t), [`${D}classes/SfUiProbeControllerTest.cls`]);
   assert.deepEqual(r.cascade, []);
@@ -383,4 +389,28 @@ test('a class the branch deletes starts no map, so it prints no "not in this pro
   assert.ok((await plan(dir, changed)).cascade.length > 0, 'control: the class present starts a map');
   fs.rmSync(path.join(dir, D, 'classes/S4Map_Controller.cls'));
   assert.deepEqual((await plan(dir, changed)).cascade, []);
+});
+
+test('a .git or node_modules folder under a metadata folder is not walked, no org', (t) => {
+  const trig = (n) => `trigger ${n} on Account (before insert) {}`;
+  const proj = mini(t, { 'triggers/sub/Kept.trigger': trig('Kept'), 'triggers/node_modules/Dep.trigger': trig('Dep'), 'triggers/.git/Git.trigger': trig('Git') });
+  const keys = require('../src/cascade').onSaveScan(proj).triggers.map((x) => x.key).sort();
+  assert.deepEqual(keys, ['triggers/Kept']);
+});
+
+test('a project file that resolves into the bench key at read time is refused, no org', async (t) => {
+  const key = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-key-'));
+  const was = process.env.SF_TESTER_BENCH;
+  process.env.SF_TESTER_BENCH = key;
+  t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  const dir = copy(t);
+  const changed = [`${D}classes/S4Map_Controller.cls`];
+  assert.equal((await plan(dir, changed)).code, 0, 'control: the plan runs with no link into the key');
+  // Made after any guard walk: the trigger the scan reads now resolves into the key.
+  const trig = path.join(dir, D, 'triggers/S4Map_ItemTrigger.trigger');
+  fs.renameSync(trig, path.join(key, 'answer.trigger'));
+  fs.symlinkSync(path.join(key, 'answer.trigger'), trig);
+  const { code, out } = await plan(dir, changed);
+  assert.equal(code, 2);
+  assert.ok(out.some((l) => l.includes(trig) && l.includes('bench key')), out.join('\n'));
 });
