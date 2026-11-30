@@ -427,15 +427,15 @@ test('search ends AMBIGUOUS on two Search buttons at a second look, no org', asy
   assert.equal(clicks, 2);
 });
 
-// No org: a header redraw that shows two Search buttons for 400 ms (the Fable review measured this ending AMBIGUOUS
-// in 25 ms) is looked at again a second later, finds one, and searches.
+// No org: a header redraw that shows two Search buttons for a moment (the Fable review measured 400 ms ending AMBIGUOUS
+// in 25 ms) is looked at again a second later, finds one, and searches. The redraw ends in search's own wait, not on
+// a page timer a loaded runner can outrun, so a retry without the wait meets two again.
 test('search looks again when a redraw shows two Search buttons for a moment, no org', async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button><button aria-label="Search: BREAK old">y</button></header>
     <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
     <script>
-      setTimeout(() => document.querySelector('[aria-label="Search: BREAK old"]').remove(), 400);
       q.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
         document.querySelector('main').innerHTML = '<p>We searched for "' + q.value + '".</p><table><tr><th role=rowheader>hit</th></tr></table>';
@@ -443,8 +443,14 @@ test('search looks again when a redraw shows two Search buttons for a moment, no
       });
     </script></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
-  const main = await nav.search({ page }, 'BREAK redraw', { timeout: 8_000 });
+  let clicks = 0;
+  const counted = headerButton(page, { click: (click) => (...a) => { clicks += 1; return click(...a); } });
+  const redraw = new Proxy(counted, { get: (o, k) => (k === 'waitForTimeout'
+    ? async (ms) => { if (clicks) await page.evaluate(() => document.querySelector('[aria-label="Search: BREAK old"]')?.remove()); return o.waitForTimeout(ms); }
+    : o[k]) });
+  const main = await nav.search({ page: redraw }, 'BREAK redraw', { timeout: 8_000 });
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
+  assert.equal(clicks, 2);
 });
 
 // No org: two Search buttons at both clicks that count one end AMBIGUOUS with the click's lastClick naming each,

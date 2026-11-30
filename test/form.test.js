@@ -433,15 +433,24 @@ const heldFooter = (page, over) => {
 };
 const TWO_CANCELS = `<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button><button title="Cancel edit">Cancel</button></div></article>`;
 const pressCounter = () => { const c = { n: 0 }; c.click = (click) => (...a) => { c.n += 1; return click(...a); }; return c; };
+// The held footer `f` with its page's waitForTimeout running `redraw` once a press has happened: the redraw ends in
+// the press's own wait, not on a page timer a loaded runner can outrun, so a retry without the wait meets two again.
+const redrawInWait = (f, presses, redraw) => {
+  const { page } = f.s;
+  f.s = { page: new Proxy(page, { get: (o, k) => (k === 'waitForTimeout'
+    ? async (ms) => { if (presses.n) await page.evaluate(redraw); return o.waitForTimeout(ms); }
+    : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) }) };
+  return f;
+};
 
-// No org: a redraw that shows two Cancel buttons for 400 ms (the Fable review measured this ending AMBIGUOUS in
+// No org: a redraw that shows two Cancel buttons for a moment (the Fable review measured 400 ms ending AMBIGUOUS in
 // 25 ms) is pressed again a second later, finds one, and presses it: two presses.
 test('a footer press looks again when a redraw shows two for a moment, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
-  await page.setContent(`${TWO_CANCELS}<script>setTimeout(() => document.querySelector('[title="Cancel edit"]').remove(), 400)</script>`);
+  await page.setContent(TWO_CANCELS);
   const presses = pressCounter();
-  await form.cancel(heldFooter(page, { click: presses.click }));
+  await form.cancel(redrawInWait(heldFooter(page, { click: presses.click }), presses, () => document.querySelector('[title="Cancel edit"]').remove()));
   assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
   assert.equal(presses.n, 2);
 });
@@ -464,9 +473,10 @@ test('a footer that shows two buttons at both presses ends AMBIGUOUS, no org', {
 test('a footer press whose second look finds no button is ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
-  await page.setContent(`${TWO_CANCELS}<script>setTimeout(() => document.querySelectorAll('#footer button').forEach((b) => b.remove()), 400)</script>`);
+  await page.setContent(TWO_CANCELS);
   const presses = pressCounter();
-  await assert.rejects(form.cancel(heldFooter(page, { click: presses.click })), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.button === 'Cancel');
+  const f = redrawInWait(heldFooter(page, { click: presses.click }), presses, () => document.querySelectorAll('#footer button').forEach((b) => b.remove()));
+  await assert.rejects(form.cancel(f), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.button === 'Cancel');
   assert.equal(presses.n, 2);
 });
 
