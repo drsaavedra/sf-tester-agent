@@ -412,7 +412,9 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   // wait. The 0.5 s is for a controller set just before in this call, whose dependent enables a moment later.
   const enables = () => input.click({ trial: true, timeout: 500 }).then(() => true, (e) => { if (e.name === 'TimeoutError') return false; throw e; });
   if ((await input.isDisabled({ timeout })) && !(await enables())) throw new SfUiError('FIELD_NOT_EDITABLE', `${field.apiName} is disabled on the form${field.controllerName ? `: set its controller ${field.controllerName} first` : ''}`, { apiName: field.apiName, value, disabled: true, ...(field.controllerName && { controllerName: field.controllerName }) });
-  await input.click({ timeout });
+  await input.click({ timeout }).catch((e) => { // coded as the reopen click's is, not a raw LOCATOR_TIMEOUT
+    throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `the ${field.label} box took no click within ${timeout} ms: something over it, or still drawing`, { apiName: field.apiName, value, visible: false }) : e;
+  });
   // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls,
   // or is itself the element the combobox controls.
   const controls = await input.getAttribute('aria-controls');
