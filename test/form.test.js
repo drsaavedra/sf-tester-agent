@@ -1247,6 +1247,24 @@ test('a save with both error dialogs shown is blocked, not a strict-mode error, 
   assert.equal(await page.getByRole('dialog').count(), 0, 'both error dialogs are closed');
 });
 
+// No org, D3: the Record Form Error Dialog drawn before the snag in the DOM: the snag is still read first, both listed.
+test('a save showing both error dialogs reads the snag first and lists both, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const close = (label) => `<button title="${label}" onclick="this.parentNode.remove()">${label}</button>`;
+  const pop = `<div role="dialog" aria-label="Record Form Error Dialog">${close('Close')}<ul><li><a href="#">Subject</a></li><li>Another error.</li></ul></div>`;
+  const snagged = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}<ul><li><a href="#">Status</a></li><li>Something went wrong.</li></ul></div>`;
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(pop + snagged).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const r = await form.save(f, { timeout: 10_000 });
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors], ['blocked', ['Status', 'Subject'], ['Something went wrong.', 'Another error.']]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'both error dialogs are closed');
+});
+
 // No org: both error dialogs name one field and one message, and a dialog drawn again on Close: each is read once.
 test('a save reads each error once and stops on a dialog drawn again, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
