@@ -472,6 +472,22 @@ test('lastClick names each of three long-attribute buttons, no org', async (t) =
   assert.doesNotMatch(named, /Call log/);
 });
 
+// No org: a footer press matches by exact name, so its buttons share a name and Playwright's locator tells them apart
+// by position alone. Each keeps the start of its HTML; past 10 matches Playwright stops, and lastClick ends "...".
+test('lastClick tells same-name buttons apart and marks more than 10, no org', async (t) => {
+  const page = await localPage(t);
+  const same = (n) => Array.from({ length: n }, (_, i) => `<button part="button" type="button" data-aura-rendered-by="${i + 1}:0" class="slds-button slds-button_neutral">Cancel</button>`).join('');
+  const clash = async (n) => {
+    await page.setContent(`<div id="footer">${same(n)}</div>`);
+    return session.lastClickOf(await page.locator('#footer').getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 500 }).catch((x) => x));
+  };
+  const three = await clash(3);
+  for (const id of ['1:0', '2:0', '3:0']) assert.ok(three.includes(`data-aura-rendered-by="${id}"`), `${id} not in ${three}`);
+  const twelve = await clash(12);
+  assert.equal((twelve.match(/ \d+\) /g) || []).length, 10, twelve);
+  assert.match(twelve, / \.\.\.$/);
+});
+
 // No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again
 // until the box loop ends ACTION_NOT_AVAILABLE.
 test('search rethrows any other click error on the Search button, no org', async (t) => {

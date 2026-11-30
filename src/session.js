@@ -214,7 +214,8 @@ const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
 const lastClickOf = (e) => {
   const [head, ...rest] = String(e.message).split('\n');
   const items = rest.map((l) => l.match(/^\s*(\d+)\) (.*?)(?: aka (.+))?$/)).filter(Boolean)
-    .map(([, i, html, aka]) => `${i}) ${aka || html.slice(0, 200)}`);
+    // A locator that is a position only (same-name buttons: .first(), .nth(1)) keeps the start of the button's HTML too.
+    .map(([, i, html, aka]) => `${i}) ${aka || html.slice(0, 200)}${/\.(first|last)\(\)$|\.nth\(\d+\)$/.test(aka) ? ` ${html.slice(0, 120)}` : ''}`);
   return [head.trim(), ...items, ...(rest.some((l) => l.trim() === '...') ? ['...'] : [])].join(' ');
 };
 
