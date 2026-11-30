@@ -534,7 +534,7 @@ test('a picklist listbox gone between its count and its read is TIMEOUT, not a r
 });
 
 // No org, known limit L1: a dependent picklist whose controller is empty is disabled, so the press waited 30 s and threw raw.
-test('a disabled dependent picklist is FIELD_NOT_EDITABLE at once, no org', { timeout: 60_000 }, async (t) => {
+test('a disabled dependent picklist is FIELD_NOT_EDITABLE in 0.5 s, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true, controllerName: 'Main__c' }] } };

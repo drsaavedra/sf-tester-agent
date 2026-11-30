@@ -765,7 +765,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
-| `TIMEOUT` | 7 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
+| `TIMEOUT` | 8 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
@@ -797,15 +797,18 @@ Some codes have cases that their message in the table does not show:
   `sf_save` waits up to 2 s for a dialog to open over the form. An alert that opens later than that gives
   `CREATE_UNCONFIRMED`.
 - `FIELD_NOT_EDITABLE` from `sf_set_fields`: a picklist box that is disabled (`disabled` or `aria-disabled`), for
-  example a dependent picklist whose controlling field is empty. The tool gives the error immediately, with `disabled: true` in its
-  evidence, and `controllerName` when the field has a controlling field.
-- `VALUE_NOT_FOUND` from `sf_set_fields` on a picklist: before the error, the tool presses Escape and waits up to 1 s
-  for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
+  example a dependent picklist whose controlling field is empty. The tool gives the error in 0.5 s or less, with `disabled: true` in
+  its evidence, and `controllerName` when the field has a controlling field. The tool waits up to 0.5 s for the box to
+  become enabled, because a dependent picklist becomes enabled a short time after its controlling field is set in the same call.
+- `VALUE_NOT_FOUND` from `sf_set_fields` on a picklist: before the error, if the box shows the list as open
+  (`aria-expanded="true"`), the tool presses Escape and waits up to 1 s for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
   list shows only after the wait is clicked on the next pass, so it does not give `VALUE_NOT_FOUND`.
 - `TIMEOUT` from `sf_set_fields` on a picklist: when an open list has not loaded its options, the tool waits for it
   again. Then it gives `TIMEOUT` ("its options were still loading after two waits"), not `VALUE_NOT_FOUND`. The tool
   takes `aria-busy="true"` on the list or its box, or a spinner that shows in the list, as a list that loads its
   options. UNVERIFIED: no org measurement shows which of these markers Lightning uses.
+- `TIMEOUT` from `sf_set_fields` on a picklist: the box takes no click in the call's timeout, because an item covers it
+  or it is not fully drawn. The message says "box took no click".
 
 `sf_scenario` `end` does not throw when it cannot save a route. It returns `saved: false` with a `reason`:
 
