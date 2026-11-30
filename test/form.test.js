@@ -550,7 +550,7 @@ test('a disabled dependent picklist is FIELD_NOT_EDITABLE at once, no org', { ti
   // An enabled box under a cover takes no press: the first press is bounded by the option wait too, not 30 s.
   await page.setContent(`${html('')}<div style="position:fixed;inset:0;z-index:9"></div>`);
   const t1 = Date.now();
-  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT' && /box took no click/.test(e.message));
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT' && /box took no click/.test(e.message) && !('visible' in e.evidence));
   assert.ok(Date.now() - t1 < 5_000, `covered: answered in ${Date.now() - t1} ms`);
   await page.setContent(html('')); // control: an enabled one still sets
   await form.setFields(f, { Sub__c: 'Hot' });
