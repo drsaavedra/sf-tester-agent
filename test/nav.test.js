@@ -403,6 +403,15 @@ test('search gives up on a covered Search button by its deadline, no org', async
   assert.ok(Date.now() - started < 8_000, `took ${Date.now() - started} ms on a 3000 ms timeout`);
 });
 
+// The page with its #oneHeader Search button's methods replaced, to hold the header at one moment: `over` maps a
+// method name to a function given the real method.
+const headerButton = (page, over) => {
+  const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
+  const button = (l) => new Proxy(l, { get: (o, k) => (k in over ? over[k](bind(o, k)) : bind(o, k)) });
+  const header = (l) => new Proxy(l, { get: (o, k) => (k === 'getByRole' ? (...a) => button(o.getByRole(...a)) : bind(o, k)) });
+  return new Proxy(page, { get: (o, k) => (k === 'locator' ? (sel) => (sel === '#oneHeader' ? header(o.locator(sel)) : o.locator(sel)) : bind(o, k)) });
+};
+
 // No org: a click that times out, or two buttons that settle to one, is tried again. Two Search buttons end at once in AMBIGUOUS naming
 // each, as a form's two same-named buttons do, not in the box loop's "did not open" or Playwright's raw error.
 test('search ends AMBIGUOUS on two Search buttons at once, no org', async (t) => {
@@ -433,12 +442,8 @@ test('search tries again when two Search buttons settle to one, no org', async (
       });
     </script></body></html>` }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
-  const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
-  const settle = async () => { await page.evaluate(() => document.querySelector('[aria-label="Search: BREAK old"]').remove()); return 1; };
-  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' ? settle : bind(o, k)) });
-  const header = (l) => new Proxy(l, { get: (o, k) => (k === 'getByRole' ? (...a) => button(o.getByRole(...a)) : bind(o, k)) });
-  const wrapped = new Proxy(page, { get: (o, k) => (k === 'locator' ? (sel) => (sel === '#oneHeader' ? header(o.locator(sel)) : o.locator(sel)) : bind(o, k)) });
-  const main = await nav.search({ page: wrapped }, 'BREAK settles', { timeout: 8_000 });
+  const settle = async () => { await page.evaluate(() => document.querySelector('[aria-label="Search: BREAK old"]')?.remove()); return 1; };
+  const main = await nav.search({ page: headerButton(page, { count: () => settle }) }, 'BREAK settles', { timeout: 8_000 });
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit');
 });
 
