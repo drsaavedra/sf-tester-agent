@@ -1607,6 +1607,28 @@ test('a gone wait does not count a lost read as seeing the text, no org', { time
   assert.equal(r.neverSeen, true);
 });
 
+// No org: a copy removed between the count and its read comes back detached, so it is no sighting either.
+test('a gone wait does not count a copy removed mid-read as seeing the text, no org', { timeout: 30_000 }, async () => {
+  let reads = 0;
+  const scope = (detached) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
+    nth: () => ({ evaluate: async () => (reads++ === 0 ? { covered: [], checked: 0, drawn: false, clipped: false, detached } : { covered: [], checked: 0, drawn: true, clipped: true }) }) }) }) });
+  const r = await act.waitFor(scope(true), { text: 'x', gone: true, timeout: 1_500 });
+  assert.ok(reads > 1, `reads ${reads}`); // control: the removed copy was read first, collapsed ones after
+  assert.equal(r.neverSeen, true);
+  reads = 0; // the same empty read from a copy still on the page (text under aria-hidden draws none) is a sighting
+  assert.equal((await act.waitFor(scope(false), { text: 'x', gone: true, timeout: 1_500 })).neverSeen, undefined);
+});
+
+// No org: the mirror for a plain wait: a copy removed before its read is a lost read, not the text shown and clear.
+test('a wait does not take a copy removed mid-read as shown, no org', { timeout: 30_000 }, async () => {
+  let reads = 0;
+  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
+    nth: () => ({ evaluate: async () => { reads++; return { covered: [], checked: 0, clipped: false, detached: true }; } }) }) }) };
+  const r = await act.waitFor(scope, { text: 'x', timeout: 600 });
+  assert.ok(reads > 1, `reads ${reads}`); // control: polled to the deadline, not passed on the first read
+  assert.equal(r.coverUnchecked, true, 'still in the DOM by the count, never read: the pass says so');
+});
+
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

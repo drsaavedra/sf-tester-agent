@@ -423,20 +423,28 @@ is measured from where it branched, and a renamed file counts under both names.
   a new required field can break a route that never names it. A tab or app selects every route that opens or names it
   by its API name or by its label at the merge base, at HEAD or on disk, in any case, so a rename replays the routes it
   breaks.
-- The smoke slice is the first route of each container without `sideEffects`, about 26. Changes to `src/`,
+- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
   project outside `force-app`, or a fixture file no route names select it.
+- A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
+  routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
+  (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
+  the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
+  call every step makes (`layer.js` reads the page under each click).
+  A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests select nothing.
 
 The fixture rules read this repo's `test/fixture` paths; in your own repo, a change under `src/` or to
-`package.json` still selects the smoke slice. It prints why before it replays:
+`package.json` still selects the smoke slice, and a file of yours with a mapped name (`src/api.js`, `src/form.js`)
+also selects your routes with those steps: more routes than it needs, never fewer. It prints why before it replays:
 
 ```
-since 923b26b~1 (merge base 6d9e921), 9 files changed
-  catalogue 2: mass-action@list-view, convert-lead@lead-header
+since origin/main (merge base 5656259), 4 files changed
+  catalogue 0
   fixture 0
-  smoke 26: .github/workflows/validation.yml, src/cli.js, src/replay.js, src/select.js
-total 28
+  smoke 36: src/select.js
+  tools 0
+total 35 (1 sideEffects skipped)
 ```
 
 When nothing is selected it prints `no route affected by <ref>`, writes an empty `--junit` report and exits 0. When
@@ -544,10 +552,10 @@ jobs:
 The `replay-routes` job in `.github/workflows/validation.yml` replays the fixture routes on a Developer Edition
 org. A pull request replays only the routes it affects, with `--since` its base branch. A separate plan job works
 that out first, so a pull request that affects none never waits for the org. The full suite takes about 40 minutes,
-so it runs on `main` and by hand. A weekly run is planned and is off in this preview. Its replay step passes `--app`
+so it runs by hand, on `main`. A weekly run is planned and is off in this preview. Its replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
 of `force-app` and adds a version to every flow, and Salesforce stops at 50 per flow, so a run deploys only when the
-fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, on every push, and a run on
+fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, and a run on
 `main` when `main` gained such a commit in the last 8 days by its commit date. At 50 the deploy fails until you delete the flow's Obsolete versions through the
 Tooling API. Between deploys the org can differ from `main`, for example after an abandoned or reverted fixture change
 or while a fixture pull request is open; to reset it, run step 1 below from `main`. The deploy adds and updates the fixture but never deletes, so metadata removed from
@@ -804,9 +812,10 @@ The tests read `SF_TESTER_ORG`, `SF_TESTER_USER` and `SF_TESTER_REPLAY_ONLY`: se
 a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of the fixture's platform user (from
 `test/fixture/config/platform-user-def.json`), not the org's admin: the tests log in as it and expect its limits.
 
-Before you open a pull request that changes `src/` (other than `src/combinations.json`), replay every tested route
-on that scratch org. The pull request's CI replays only the smoke slice for such a change, so a change that breaks
-any other route is found first by the next full run on `main`.
+Before you close a goal whose pull requests changed `src/` (other than `src/combinations.json`), replay every tested
+route on that scratch org, once, at the goal's final commit. A pull request does not wait for it: its CI replays the
+smoke slice and the routes with a step the changed tool file is for, so a change that breaks any other route is found
+by the full replay at the goal's close.
 
 1. Once for the org: do steps 1, 2, 4 and 6 of "This repo's validation org", then open the `SF_TESTER_USER` record
    once as the admin (the second half of step 5; the user already exists).
@@ -818,5 +827,5 @@ any other route is found first by the next full run on `main`.
    ```
 
    It skips only the routes marked `sideEffects` and takes about 20 minutes on a scratch org.
-3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Open the pull request only
-   when every route passes.
+3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Close the goal only when
+   every route passes.
