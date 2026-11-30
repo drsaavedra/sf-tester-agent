@@ -69,8 +69,8 @@ const TOOLS = {
   'src/layer.js': ['sf_on_top', 'sf_measure', '.frame'],
   'src/list.js': ['sf_list'],
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
-  'src/modal.js': ['sf_modal', 'sf_launch_action', 'sf_lwc_read', '.inModal'],
-  'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_page_snapshot'],
+  'src/modal.js': ['sf_modal', 'sf_launch_action', '.inModal'],
+  'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_page_snapshot'],
   'src/watch.js': ['sf_watch'],
 };
 // Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
