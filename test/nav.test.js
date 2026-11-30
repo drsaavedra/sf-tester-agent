@@ -459,6 +459,19 @@ test('search names a header that keeps settling to one button, no org', async (t
     (e) => e.code === 'ACTION_NOT_AVAILABLE' && /strict mode violation/.test(e.evidence.lastClick) && /Search: BREAK old/.test(e.evidence.lastClick));
 });
 
+// No org: Lightning buttons carry long SLDS class lists, so lastClick names each clashing button by its short
+// locator, not by its HTML under a length cap that cut the third (measured: 3 SLDS buttons left one unnamed).
+test('lastClick names each of three long-attribute buttons, no org', async (t) => {
+  const page = await localPage(t);
+  const slds = (label) => `<button class="slds-button slds-button_neutral slds-button_stretch forceActionButton uiButton--default uiButton" part="button" data-aura-rendered-by="1234:0" data-aura-class="uiButton forceActionButton" type="button" aria-label="${label}">Cancel</button>`;
+  await page.setContent(`<div id="footer">${slds('Cancel one')}${slds('Cancel two')}${slds('Cancel three')}</div>`);
+  const e = await page.locator('#footer').getByRole('button', { name: /^Cancel/ }).click({ timeout: 500 }).catch((x) => x);
+  const named = session.lastClickOf(e);
+  assert.match(named, /strict mode violation/);
+  for (const label of ['Cancel one', 'Cancel two', 'Cancel three']) assert.ok(named.includes(label), `${label} not in ${named}`);
+  assert.doesNotMatch(named, /Call log/);
+});
+
 // No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again
 // until the box loop ends ACTION_NOT_AVAILABLE.
 test('search rethrows any other click error on the Search button, no org', async (t) => {

@@ -209,8 +209,14 @@ const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
   for (let r = n.getRootNode(); r.host && hosts.length < 3; r = r.host.getRootNode()) hosts.push(r.host.localName);
   return { label: (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120), hosts };
 }));
-// A strict-mode click error up to its call log: its first line and each element it matched, for lastClick evidence.
-const lastClickOf = (e) => e.message.split('\n\n')[0].replace(/\s+/g, ' ').trim().slice(0, 600);
+// A strict-mode click error as its first line and each element it matched, by Playwright's short "aka" locator (an
+// SLDS button's HTML runs to hundreds of characters), for lastClick evidence. Playwright lists 10, then "...".
+const lastClickOf = (e) => {
+  const [head, ...rest] = String(e.message).split('\n');
+  const items = rest.map((l) => l.match(/^\s*(\d+)\) (.*?)(?: aka (.+))?$/)).filter(Boolean)
+    .map(([, i, html, aka]) => `${i}) ${aka || html.slice(0, 200)}`);
+  return [head.trim(), ...items, ...(rest.some((l) => l.trim() === '...') ? ['...'] : [])].join(' ');
+};
 
 // The name-wins warning: hit, plus the other entries (by name, not reference, each once) whose label is the typed value.
 function nameWins(hit, byLabel, typed, kind, key) {
