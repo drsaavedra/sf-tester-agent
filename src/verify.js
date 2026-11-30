@@ -663,7 +663,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     Object.assign(time, deployTimes(rep));
     const got = validate(methods, { rep, err, acts });
     const text = rep?.debugLog;
-    const seen = text ? ranlog.parseLog(text, 'SfTesterVerifyTest', proj.namespace) : null;
+    const seen = text ? ranlog.parseLog(text, 'SfTesterVerifyTest', proj.namespace ?? s.orgNamespace ?? null) : null;
     // Tests ran per the report itself: a SETUP failure or a coverage failure ran them, yet every verdict is an error.
     // A log naming no case is no log, unless tests ran and it was cut: then the carried tests may have filled it.
     const ranTests = Number(rep?.details?.runTestResult?.numTestsRun) > 0;
@@ -1396,10 +1396,13 @@ const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRe
 async function defaultConnect(org, api, signal) {
   const session = require('./session');
   const s = { ...(await session.fromAlias(org)), apiVersion: api.PINNED_VERSION };
-  const [version, res] = await Promise.all([session.latestVersion(s, signal), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin', signal })]);
+  // The org's namespace, for a project that sets none: its own test class logs as ns.SfTesterVerifyTest. A failed read is null.
+  const nsRead = api.call(s, `/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM Organization')}`, { as: 'admin', signal }).then((r) => r?.records?.[0]?.NamespacePrefix || null, () => null);
+  const [version, res, orgNs] = await Promise.all([session.latestVersion(s, signal), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin', signal }), nsRead]);
   const o = res?.records?.[0];
   if (!o) throw new SfUiError('API_ERROR', 'the Organization query returned no row', { body: res });
   s.orgApiVersion = version;
+  s.orgNamespace = orgNs;
   s.production = session.isProduction(o);
   return s;
 }

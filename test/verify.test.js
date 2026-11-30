@@ -216,7 +216,7 @@ test('defaultConnect takes the last version /services/data/ lists, keeps the pin
   const s = await verify.defaultConnect('o', api);
   assert.deepEqual([s.orgApiVersion, s.apiVersion, s.production, s.username], ['68.0', '60.0', false, 'u@o']);
   assert.equal(typeof s.serverSkewMs, 'number', 'the skew the version read measures stays on s');
-  assert.deepEqual(asked.sort(), ['https://x/services/data/', 'query at 60.0']);
+  assert.deepEqual(asked.sort(), ['https://x/services/data/', 'query at 60.0', 'query at 60.0'], 'the version, the Organization row and its namespace');
 });
 
 test('through defaultConnect, an org answering /services/data/ with no JSON exits 2 and deploys nothing', async (t) => {
@@ -237,6 +237,32 @@ test('defaultConnect is an API_ERROR, not a TypeError, when the Organization que
   for (const answer of [null, { records: [] }]) {
     await assert.rejects(verify.defaultConnect('o', { PINNED_VERSION: '60.0', call: async () => answer }), { code: 'API_ERROR' }, JSON.stringify(answer));
   }
+});
+
+// The org's own test class as a namespaced org logs it: acme.SfTesterVerifyTest.c0_0 and its constructor.
+const NSLOG = [fs.readFileSync(path.join(__dirname, 'cascade-samples', 'trigger-rule-flow.log'), 'utf8').replaceAll('S4Cas_ProbeTest.fires', 'SfTesterVerifyTest.c0_0'), fs.readFileSync(path.join(__dirname, 'cascade-samples', 'control.log'), 'utf8').replaceAll('S4Cas_ProbeTest.control', 'SfTesterVerifyTest.c0_1')].join('\n').replaceAll('S4Cas_ProbeTest', 'SfTesterVerifyTest').replaceAll('|SfTesterVerifyTest.', '|acme.SfTesterVerifyTest.');
+test('a project with no namespace on a namespaced org drops its own test class, no org', async (t) => {
+  const session = require('../src/session');
+  t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't' }));
+  t.mock.method(session, 'latestVersion', async () => '68.0');
+  const withLog = JSON.parse(REPORT);
+  withLog.result.debugLog = NSLOG;
+  const ran = async (prefix) => {
+    const { file } = project(t, [rec('count-rule', [RULE])]);
+    const api = { PINNED_VERSION: '60.0', call: async (s, p) => {
+      if (!decodeURIComponent(p).includes('NamespacePrefix')) return { records: [{ IsSandbox: true }] };
+      if (prefix instanceof Error) throw prefix;
+      return { records: [{ NamespacePrefix: prefix }] };
+    } };
+    const r = await run(['verify', '--org', 'o', '--checks', file], { connect: undefined, api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : JSON.stringify(withLog)) });
+    return r.out[r.out.findIndex((l) => l.startsWith('PASS count-rule rejects')) + 1] ?? r.out.join('\n');
+  };
+  const own = /class [^;]*\bacme\.SfTesterVerifyTest\b/;
+  assert.doesNotMatch(await ran('acme'), own, 'the org\'s namespace drops its own test class');
+  assert.match(await ran('acme'), /^ {2}RAN .*class S4Cas_Tally$/, 'the class it called still shows');
+  // Control: an org with no namespace, or a read that fails, keeps it, as step 8 does.
+  assert.match(await ran(null), own);
+  assert.match(await ran(new Error('INVALID_FIELD')), own, 'a failed read leaves ns null and verify runs');
 });
 
 test('latestVersion is an API_ERROR, not a TypeError, when /services/data/ lists no version', async (t) => {
