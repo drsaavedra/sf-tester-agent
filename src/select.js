@@ -66,14 +66,15 @@ const TOOLS = {
   'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
   'src/files.js': ['sf_upload_file'],
   'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],
+  'src/layer.js': ['sf_on_top', 'sf_measure', '.frame'],
   'src/list.js': ['sf_list'],
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
   'src/modal.js': ['sf_modal', 'sf_launch_action', 'sf_lwc_read', '.inModal'],
   'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_page_snapshot'],
   'src/watch.js': ['sf_watch'],
 };
-// Under every route (act.js is sf_click and sf_wait, and reads through layer.js) or under none: the smoke slice alone.
-const WIDE = ['act', 'anchors', 'cascade', 'cascade-log', 'checks', 'cli', 'combinations', 'errors', 'gate', 'improvements', 'index', 'iso', 'layer', 'navmap', 'page',
+// Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
+const WIDE = ['act', 'anchors', 'cascade', 'cascade-log', 'checks', 'cli', 'combinations', 'errors', 'gate', 'improvements', 'index', 'iso', 'navmap', 'page',
   'replay', 'rule', 'select', 'server', 'session', 'tool-limits', 'validity', 'verify', 'wait', 'xml'].map((m) => `src/${m}.js`);
 
 // The first tested route of each container, in catalogue order: one route through every kind of page.

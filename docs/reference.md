@@ -427,9 +427,9 @@ is measured from where it branched, and a renamed file counts under both names.
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
   project outside `force-app`, or a fixture file no route names select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects every
-  route with a step that file runs, under `tools`: a step of its tool, or for `lwc.js` and `modal.js` any step aimed at
-  a component (`lwcApiName`) or a modal (`inModal`). Only what the file runs itself counts, not a file that requires it.
-  A file under every route (`act.js`, `layer.js`, `session.js`, `server.js`) selects the smoke slice alone.
+  route with a step that file runs, under `tools`: a step of its tool, or for `lwc.js`, `modal.js` and `layer.js` any step aimed at
+  a component (`lwcApiName`), a modal (`inModal`) or an iframe (`frame`). Only what the file runs itself counts, not a file that requires it.
+  A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests select nothing.
 
 The fixture rules read this repo's `test/fixture` paths; in your own repo, a change under `src/` or to
