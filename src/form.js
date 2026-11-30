@@ -744,7 +744,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it.
   if (!(await f.scope.count()) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
     await page.getByRole('dialog').first().waitFor({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
-    if (await isOpen(f)) await covered(f);
+    // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
+    if ((await isOpen(f)) && (await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; })).length) await covered(f);
   }
   // The banner stays up after an earlier block, so blocked needs an error to show; with none the dialog gets the save's
   // own bound to close, as a slow save's does.

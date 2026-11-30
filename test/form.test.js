@@ -1102,7 +1102,7 @@ test('a create-save that lands on no record page is CREATE_UNCONFIRMED, no org',
 
 // No org, known-limit L2 (sfui-pool-1): a duplicate alert aria-hides the New modal, so its role scope reads hidden while
 // it still shows under the alert: FORM_COVERED in seconds, not CREATE_UNCONFIRMED at 15 s. Control: a modal that closes.
-test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', { timeout: 60_000 }, async (t) => {
+test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', { timeout: 90_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
@@ -1131,6 +1131,9 @@ test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', 
   await assert.rejects(form.save(await open("document.getElementById('edit').remove()"), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' }); // control
   // The 15 s URL wait plus setup is about 15.1 s; the 2 s dialog wait on a removed modal makes it about 17.1 s.
   assert.ok(Date.now() - t0 < 16_200, `control took ${Date.now() - t0} ms`);
+  // An unsized dialog left on the page while the modal reads hidden covers nothing: not FORM_COVERED with no dialog named.
+  const bare = "document.getElementById('edit').setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" style=\"width:0;height:0;overflow:hidden\"></div>')";
+  await assert.rejects(form.save(await open(bare), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' });
 });
 
 // No org, the gate's H1: a create left open by CREATE_UNCONFIRMED never drives a later dialog with a Save (the activity
