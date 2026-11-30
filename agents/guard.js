@@ -104,6 +104,10 @@ function judgeChecks({ checksFile, project }) {
     const r = real(root);
     if (!fs.existsSync(path.join(root, 'sfdx-project.json'))) continue;
     if (keys.some((k) => within(k, r) || within(k, root))) deny(`checks in ${root}, which holds the bench key`);
+    // verify reads every package path (joined to the root, as src/verify.js does, then through links), and the walk below
+    // covers only the root. An unreadable file, or a list or path of the wrong type, throws: a deny (uncaughtException above).
+    const pkgs = JSON.parse(fs.readFileSync(path.join(root, 'sfdx-project.json'), 'utf8')).packageDirectories ?? [];
+    if (pkgs.some((d) => !within(resolve(path.join(root, d.path.replace(/\\/g, '/'))), r))) deny(`checks in ${root}, whose packageDirectories leave it`);
     // verify reads a link under the root as a file, so a link into the key is refused like the key itself.
     // ponytail: .git and node_modules are not walked, as verify reads only package folders; walk them if a package dir sits there.
     // A folder gone mid-walk (ENOENT) is skipped; one swapped for a file (ENOTDIR) or a looping link (ELOOP) refuses.

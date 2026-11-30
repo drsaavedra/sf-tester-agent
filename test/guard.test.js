@@ -243,6 +243,35 @@ test('sf_verify_checks may not work in a project root that links into the key, n
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// verify reads every packageDirectories path, and the walk covers only the root, so a path that leaves it is refused.
+test('a package directory outside the project root is refused, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-pkg-'));
+  const root = path.join(top, 'proj');
+  const checksFile = path.join(root, 'checks.json');
+  const project = (j) => fs.writeFileSync(path.join(root, 'sfdx-project.json'), typeof j === 'string' ? j : JSON.stringify(j));
+  try {
+    fs.mkdirSync(path.join(root, 'force-app'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'pkg', 'a'), { recursive: true });
+    fs.mkdirSync(path.join(top, 'shared', 'classes'), { recursive: true });
+    fs.symlinkSync(path.join(bench, 'run1', 'briefs', 'a.txt'), path.join(top, 'shared', 'classes', 'A.cls'));
+    project({ packageDirectories: [{ path: 'force-app', default: true }, { path: 'pkg/a' }] });
+    allowed(t, { org: 'o', checksFile }); // control: package paths inside the root
+    project({ packageDirectories: [{ path: 'force-app' }, { path: '../shared' }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a package path above the root');
+    assert.ok(denied(t, { org: 'o', checks: [{}], project: root }), 'the same root given as a project');
+    project({ packageDirectories: [{ path: 'pkg/../../shared' }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a .. inside a package path');
+    fs.symlinkSync(path.join(top, 'shared'), path.join(root, 'linked'));
+    project({ packageDirectories: [{ path: 'linked' }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a package path that is a link out of the root');
+    project('{ not json');
+    assert.ok(denied(t, { org: 'o', checksFile }), 'an sfdx-project.json that is not JSON');
+    project({ packageDirectories: [{ path: 3 }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a package path that is no text');
+  } finally { fs.rmSync(top, { recursive: true, force: true }); }
+});
+
 // A dead link is judged by where it points: the defect state is made later, and verify would then read through it.
 test('sf_verify_checks refuses a dead link into a key path not made yet, no org', () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
