@@ -7,12 +7,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { junit, unxml } = require('./replay');
-const { SfUiError } = require('./errors');
+const { SfUiError, Usage } = require('./errors');
 const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
 const { scanGates } = require('./gate');
-const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, NOT_WALKED } = require('./cascade');
+const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED } = require('./cascade');
 const ranlog = require('./cascade-log');
 
 const SUITE = 'sf-tester verify';
@@ -31,8 +31,8 @@ const ALLOW = String.raw`(?!getStandardPricebookId\s*\()`;
 const SYS_TEST = new RegExp(String.raw`\bSystem\s*\.\s*Test\s*\.\s*${ALLOW}\w+\s*\(`, 'i');
 const BARE_TEST = new RegExp(String.raw`(?<!\.\s*)\bTest\s*\.\s*${ALLOW}\w+\s*\(`, 'i');
 const callsTest = (code) => SYS_TEST.test(code) || BARE_TEST.test(code);
-
-class Usage extends Error {}
+// A per-check catch rethrows bad usage (readIn met the bench key), so the run exits 2, not with an ERROR line.
+const notUsage = (e) => { if (e instanceof Usage) throw e; };
 
 // A package path as git prints it: forward slashes, no ./ and no trailing slash, or no changed file would match it.
 const pkgDir = (p) => path.posix.normalize(p.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/+$/, '');
@@ -308,7 +308,7 @@ function readImports(proj, bundle) {
   const dir = liveBundle(proj, bundle);
   if (!dir) return [];
   // A line comment is skipped; a block comment is not.
-  const code = (f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+  const code = (f) => readIn(path.join(dir, f), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   const found = fs.readdirSync(dir).filter((f) => /\.[jt]s$/.test(f)).flatMap((f) => [...code(f).matchAll(/@salesforce\/apex(?:Continuation)?\/([\w.]+)\.\w+['"]/g)].map((m) => m[1].replace('.', '__')));
   return [...new Set(found)];
 }
@@ -537,7 +537,7 @@ function payload(dir, proj, apex, files) {
     const from = path.join(proj.root, f.file);
     const to = path.join(base, f.rel);
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.copyFileSync(from, to);
+    fs.writeFileSync(to, readIn(from));
   }
 }
 
@@ -570,7 +570,7 @@ async function soapReport(sf, { s, dir, signal, tests, cas }) {
   try { out = parse(await sf(['project', 'convert', 'source', '--source-dir', 'force-app', '--output-dir', 'mdapi', '--json'], { cwd: dir, signal })); } catch (e) { throw signal?.aborted ? e : new Error(`convert failed: ${String(e.message).slice(0, 300)}`); }
   if (out.status !== 0) throw new Error(`convert failed: ${`${out.name || ''} ${out.message || ''}`.trim()}`);
   const md = path.join(dir, 'mdapi');
-  const files = Object.fromEntries(walk(md).map((f) => [f.split(path.sep).join('/'), fs.readFileSync(path.join(md, f))]));
+  const files = Object.fromEntries(walk(md).map((f) => [f.split(path.sep).join('/'), readIn(path.join(md, f))]));
   try { return await ranlog.validate({ s, files, tests, signal, post: cas.post, sleep: cas.sleep }); } catch (e) { throw noAnswer(e, signal); }
 }
 
@@ -651,7 +651,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(fs.readFileSync(path.join(proj.root, x.file), 'utf8')))))), ...classes]);
+    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -705,7 +705,7 @@ function resolveCI(proj, rel, all = false) {
   }
   return all ? hits : null;
 }
-const branchFile = (proj, rel) => { const f = resolveCI(proj, rel); return f ? fs.readFileSync(f, 'utf8') : null; };
+const branchFile = (proj, rel) => { const f = resolveCI(proj, rel); return f ? readIn(f, 'utf8') : null; };
 const branchField = (proj, object, field) => branchFile(proj, `objects/${object}/fields/${field}.field-meta.xml`);
 // Every file under a folder, as paths relative to it; a link to a file is kept, a dead, looping or folder link skipped,
 // and .git and node_modules not walked, as the cascade walks.
@@ -722,7 +722,7 @@ const nestedFile = (proj, folder, name, ext) => {
 };
 const classFile = (proj, name, ext) => nestedFile(proj, 'classes', name, ext);
 // A flow's XML by name in flows/ or a subfolder of it, as the cascade scan finds it.
-const flowXml = (proj, name) => { const f = nestedFile(proj, 'flows', name, '.flow-meta.xml'); return f ? fs.readFileSync(f, 'utf8') : null; };
+const flowXml = (proj, name) => { const f = nestedFile(proj, 'flows', name, '.flow-meta.xml'); return f ? readIn(f, 'utf8') : null; };
 const branchDir = (proj, rel) => resolveCI(proj, rel) !== null;
 // The branch's changed classes, and the @IsTest classes whose source names one.
 // ponytail: reads every class on the branch per run; index the names once if a repo's classes folder gets slow.
@@ -732,7 +732,7 @@ function carriedClasses(proj, files) {
   const live = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x?.type === 'classes').map((x) => classOf(x.key)))].filter((n) => classFile(proj, n, '.cls'));
   const names = new Set(proj.dirs.flatMap((d) => rootsOf(proj, d).flatMap((pre) => { const base = path.join(proj.root, pre, 'classes'); return fs.existsSync(base) ? walk(base).filter((f) => f.endsWith('.cls')).map((f) => path.basename(f, '.cls')) : []; })));
   const tests = [...names].filter((n) => {
-    const src = strip(fs.readFileSync(classFile(proj, n, '.cls'), 'utf8'));
+    const src = strip(readIn(classFile(proj, n, '.cls'), 'utf8'));
     return /@IsTest\b/i.test(src) && live.some((c) => new RegExp(`\\b${c}\\b`, 'i').test(src));
   }).sort();
   return { live, tests };
@@ -1267,6 +1267,7 @@ async function matrix(checks, ctx, log) {
       if (ctx.signal?.aborted) { stopped = true; break; }
       let rows;
       try { ({ rows } = await visibleVerdicts({ ...cs[0], persona, cases }, ctx)); } catch (e) {
+        notUsage(e);
         errors.push({ name: `matrix/${key}/${who(persona)}`, message: e.message });
         log(`${who(persona)}: ERROR ${e.message}`);
         continue;
@@ -1280,6 +1281,7 @@ async function matrix(checks, ctx, log) {
       if (g.status === 'NOT_STATIC') { log(`NOT_STATIC lwc gate ${g.permission}: ${g.reason}`); continue; }
       const held = [];
       try { for (const persona of personas.values()) held.push(await personaHas({ ...cs[0], persona }, 'CustomPermission', g.permission, ctx)); } catch (e) {
+        notUsage(e);
         errors.push({ name: `matrix/${key}/lwc gate ${g.permission}`, message: e.message });
         log(`lwc gate ${g.permission}: ERROR ${e.message}`);
         continue;
@@ -1298,7 +1300,7 @@ async function runVisible(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(...await visibleCheck(c, ctx)); } catch (e) { out.push({ check: c.id, name: c.id, status: 'error', error: e.message }); }
+    try { out.push(...await visibleCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.id, status: 'error', error: e.message }); }
   }
   return out;
 }
@@ -1307,7 +1309,7 @@ async function runPages(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(await pageCheck(c, ctx)); } catch (e) { out.push({ check: c.id, name: c.field, status: 'error', error: e.message }); }
+    try { out.push(await pageCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.field, status: 'error', error: e.message }); }
   }
   return out;
 }
@@ -1323,7 +1325,7 @@ async function classCheck(c, name, ctx) {
   const own = ownName(proj.namespace, name);
   const onBranch = [...new Set([name, own])].map((n) => ({ cls: classFile(proj, n, '.cls'), meta: classFile(proj, n, '.cls-meta.xml') })).find((x) => x.cls || x.meta);
   if (!org && !onBranch) throw new Error(`no Apex class ${name} in the org or on the branch`);
-  const ver = onBranch?.meta && fs.readFileSync(onBranch.meta, 'utf8').match(/<apiVersion>([\d.]+)<\/apiVersion>/)?.[1];
+  const ver = onBranch?.meta && readIn(onBranch.meta, 'utf8').match(/<apiVersion>([\d.]+)<\/apiVersion>/)?.[1];
   const apiNote = ver ? `class API ${ver} from branch` : org ? `class API ${Number(org.ApiVersion).toFixed(1)} from org` : 'class API unknown';
   const mine = new Set([name, own].filter(Boolean).map((n) => n.toLowerCase()));
   const access = (ids) => (org ? rest(`SELECT Id FROM SetupEntityAccess WHERE SetupEntityId = '${sq(org.Id)}' AND ParentId IN (${ids.map((x) => `'${sq(x)}'`).join(',')}) LIMIT 1`).then((r) => r.length > 0) : false);
@@ -1363,7 +1365,7 @@ async function runClasses(checks, ctx) {
     for (const name of names) {
       // After a stop, the classes with no result are reported as skipped; a check with none at all is reported whole.
       if (ctx.signal?.aborted) { if (out.some((r) => r.check === c.id)) ctx.unrun.push({ check: c.id, name }); continue; }
-      try { out.push(await classCheck(c, name, ctx)); } catch (e) { out.push({ check: c.id, name, status: 'error', error: e.message }); }
+      try { out.push(await classCheck(c, name, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name, status: 'error', error: e.message }); }
     }
   }
   return out;
@@ -1384,7 +1386,7 @@ function accessChecks(c, proj, all = []) {
     if (!new RegExp(`\\b${name}\\b`, 'i').test(act)) return false;
     if (all.some((x) => x.kind === 'classAccess' && x.expect.access === true && who(x.persona) === who(c.persona) && named(x).includes(bare(name)))) return false;
     const f = classFile(proj, name, '.cls');
-    return f && auraMethod(fs.readFileSync(f, 'utf8'));
+    return f && auraMethod(readIn(f, 'utf8'));
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
@@ -1402,7 +1404,15 @@ async function defaultConnect(org, api, signal) {
   return s;
 }
 
-async function main(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep } = {}) {
+// A read that meets the bench key mid-run is bad usage too (readIn), so it exits 2 like a bad flag.
+async function main(a, o = {}) {
+  try { return await run(a, o); } catch (e) {
+    if (!(e instanceof Usage)) throw e;
+    (o.warn ?? console.error)(`${e.message}\n${USAGE}`);
+    return 2;
+  }
+}
+async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
   let proj;
@@ -1539,7 +1549,7 @@ async function main(a, { log = console.log, warn = console.error, git, sf, api =
     // A matrix runs no apex check, so the API 67.0 gate for apex does not apply to it.
     if (apexRuns && belowApex) log(`note: apex checks are left out of a matrix (they need API 67.0, ${a.org} reports ${s.orgApiVersion})`);
     let m;
-    try { m = await matrix(vis, { s, api, proj, signal }, log); } catch (e) { warn(`matrix: ${e.message}`); return 1; }
+    try { m = await matrix(vis, { s, api, proj, signal }, log); } catch (e) { notUsage(e); warn(`matrix: ${e.message}`); return 1; }
     // A cell is a report, not a verdict: shown or hidden is a pass, UNKNOWN is skipped, an ERROR is a failure.
     if (a.junit) fs.writeFileSync(a.junit, junit(m.cells.map((x) => (x.got === rule.UNKNOWN ? { id: x.id, status: 'skip', ms: 0, reason: 'UNKNOWN' } : { id: x.id, status: 'pass', ms: 0 })), m.errors, SUITE));
     return m.errors.length || m.stopped ? 1 : 0;

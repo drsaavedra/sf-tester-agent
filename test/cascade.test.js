@@ -397,3 +397,20 @@ test('a .git or node_modules folder under a metadata folder is not walked, no or
   const keys = require('../src/cascade').onSaveScan(proj).triggers.map((x) => x.key).sort();
   assert.deepEqual(keys, ['triggers/Kept']);
 });
+
+test('a project file that resolves into the bench key at read time is refused, no org', async (t) => {
+  const key = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-key-'));
+  const was = process.env.SF_TESTER_BENCH;
+  process.env.SF_TESTER_BENCH = key;
+  t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  const dir = copy(t);
+  const changed = [`${D}classes/S4Map_Controller.cls`];
+  assert.equal((await plan(dir, changed)).code, 0, 'control: the plan runs with no link into the key');
+  // Made after any guard walk: the trigger the scan reads now resolves into the key.
+  const trig = path.join(dir, D, 'triggers/S4Map_ItemTrigger.trigger');
+  fs.renameSync(trig, path.join(key, 'answer.trigger'));
+  fs.symlinkSync(path.join(key, 'answer.trigger'), trig);
+  const { code, out } = await plan(dir, changed);
+  assert.equal(code, 2);
+  assert.ok(out.some((l) => l.includes(trig) && l.includes('bench key')), out.join('\n'));
+});

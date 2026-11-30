@@ -68,6 +68,29 @@ test('a dead link under classes/ is no class file, and a link to a file still is
   assert.equal(verify.classFile(proj, 'Linked', '.cls'), path.join(dir, D, 'classes/Linked.cls'), 'control: a link to a file is kept');
 });
 
+test('a project file that resolves into the bench key at read time is refused, no org', (t) => {
+  const key = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-key-'));
+  const was = process.env.SF_TESTER_BENCH;
+  process.env.SF_TESTER_BENCH = key;
+  t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  const { dir } = project(t, []);
+  const imp = "import go from '@salesforce/apex/Ctl.go';";
+  fs.writeFileSync(path.join(key, 'answers.js'), imp);
+  touch(dir, [`${D}lwc/ok/ok.js`, `${D}lwc/b/b.html`]);
+  fs.writeFileSync(path.join(dir, D, 'lwc/ok/ok.js'), imp);
+  // Made after any guard walk: the link into the key is seen only when verify reads it.
+  fs.symlinkSync(path.join(key, 'answers.js'), path.join(dir, D, 'lwc/b/b.js'));
+  const proj = { root: dir, dirs: ['force-app'] };
+  assert.deepEqual(verify.apexImports(proj, 'lwc/ok'), ['Ctl'], 'control: a file outside the key is read');
+  assert.throws(() => verify.apexImports(proj, 'lwc/b'), (e) => e instanceof verify.Usage && e.message.includes(path.join(dir, D, 'lwc/b/b.js')) && /bench key/.test(e.message));
+
+  // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
+  const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
+  assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
+  // Each per-check catch (visible, page, class, the two matrix ones and matrix itself) rethrows it, so the run exits 2.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 6);
+});
+
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['classes/SfUiProbeController.cls', 'classes/SfUiProbeController.cls-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'classes/SfUiProbeController', f);
@@ -510,6 +533,22 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
   assert.equal(weak.code, 1);
   assert.match(weak.out[0], /^FAIL size Size__c required is false, the requirement says true \(layout SF UI Typed Layout from branch file: Edit; readable from org; field required false from org\)/);
   assert.equal(weak.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 1, passed 0, failed 1');
+});
+
+test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-key-'));
+  const was = process.env.SF_TESTER_BENCH;
+  process.env.SF_TESTER_BENCH = key;
+  t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  const p = pageProject(t, LAYOUT_XML('Required'));
+  assert.equal((await go(p, org({ md: ORG_MD('Edit') }))).code, 0, 'control: the check runs with no link into the key');
+  const layout = path.join(p.dir, D, 'layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml');
+  fs.renameSync(layout, path.join(key, 'answer.xml'));
+  fs.symlinkSync(path.join(key, 'answer.xml'), layout);
+  const r = await go(p, org({ md: ORG_MD('Edit') }));
+  assert.equal(r.code, 2, r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.includes(layout) && l.includes('bench key')), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
 });
 
 test('pageRequired picks the record type row, else the default row, and escapes every value in a query', async (t) => {
@@ -3290,7 +3329,9 @@ test('--since: the Apex imports of a bundle are read once per run, however many 
   fs.writeFileSync(helper, 'export const x = 1;');
   let scans = 0;
   const real = fs.readFileSync;
-  const spy = t.mock.method(fs, 'readFileSync', (f, ...rest) => { if (path.resolve(String(f)) === helper) scans++; return real(f, ...rest); });
+  // verify reads at the real path (readIn), which on macOS is under /private.
+  const at = fs.realpathSync.native(helper);
+  const spy = t.mock.method(fs, 'readFileSync', (f, ...rest) => { if (path.resolve(String(f)) === at) scans++; return real(f, ...rest); });
   const r = await gov(p, undefined, ['--since', 'main'], { git: gitOf([`${D}lwc/sfUiMore/sfUiMore.html`]) });
   spy.mock.restore();
   assert.match(r.out.at(-1), /^changed 1, covered 1, uncovered 0, ran 6/, r.out.join('\n'));
