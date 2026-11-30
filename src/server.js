@@ -447,7 +447,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       if (app && lib.session.left(deadline) < MIN_APP_MS) throw new lib.SfUiError('START_TIMEOUT', `the start deadline left under ${MIN_APP_MS / 1000} s to open ${app}`, { deadlineMs: lib.session.START_MS });
       // openApp's cuts are all timeouts: one at a timeout the start deadline set is START_TIMEOUT, at its own 60 s cap APP_NOT_OPENED.
       const rest = lib.session.left(deadline);
-      const inApp = app ? { app: await lib.session.openApp(entry.s, app, { timeout: Math.min(rest, 60_000) }).catch((e) => { throw e.code === 'APP_NOT_OPENED' && rest <= 60_000 ? lib.session.startTimeout({ read: true, message: e.message.replace(/^APP_NOT_OPENED: /, '') }, lib.session.START_MS) : e; }) }
+      const inApp = app ? { app: await lib.session.openApp(entry.s, app, { timeout: Math.min(rest, 60_000) }).catch((e) => { throw e.code === 'APP_NOT_OPENED' && rest <= 60_000 ? lib.session.startTimeout({ read: true, message: e.message.replace(/^APP_NOT_OPENED: /, ''), evidence: e.evidence }, lib.session.START_MS) : e; }) }
         : await lib.session.byDeadline(appNow(entry.s), deadline, "the page's app").catch((e) => { throw e.name === 'TimeoutError' ? lib.session.startTimeout(e, lib.session.START_MS) : e; });
       sw.mark('app');
       // The same deadline: a hung org answer is START_TIMEOUT, as it is inside start().

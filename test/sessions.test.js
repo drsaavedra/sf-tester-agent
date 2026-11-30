@@ -958,6 +958,7 @@ test('sf_start whose deadline cuts the app list is START_TIMEOUT, no org', async
   const call = await serve(t, { STUB_START_MS: '30000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'x', app: 'Unloaded' }, 10_000);
   assert.deepEqual([r.isError, r.body.code, /after Lightning loaded: Unloaded did not open/.test(r.body.message)], [true, 'START_TIMEOUT', true], JSON.stringify(r.body));
+  assert.equal(JSON.stringify(r.body).includes('"app":"Unloaded"'), true, `openApp's evidence is kept: ${JSON.stringify(r.body)}`);
   const roomy = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await roomy('sf_start', { org: 'x', app: 'Unloaded' }, 10_000)).body.code, 'APP_NOT_OPENED', 'control: a cut at openApp\'s own cap');
 });

@@ -113,7 +113,7 @@ const byDeadline = (p, deadline, what) => { let t; return Promise.race([p, new P
 
 // A late read (byDeadline, or an error marked read, as sf_start's policy read) comes after Lightning loaded, so it is
 // not called a page that never got there.
-const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_start ran out of time after Lightning loaded' : 'the browser did not reach Lightning in time'}: ${e.message.split('\n')[0]}`, { deadlineMs: ms });
+const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_start ran out of time after Lightning loaded' : 'the browser did not reach Lightning in time'}: ${e.message.split('\n')[0]}`, { ...e.evidence, deadlineMs: ms }); // a coded cut keeps its evidence (the app, the url it landed on)
 
 async function start({ instanceUrl, accessToken }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
   const budget = deadline - Date.now(); // what this start was given, for START_TIMEOUT's evidence
