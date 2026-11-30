@@ -853,13 +853,15 @@ function valueCheck(held, before, after, unmatched = []) {
 // that finds no button within 5 s asks again whether the form is open; an open form's button that took no click is TIMEOUT.
 // The box typed in last is left first: its blur can draw a field error that moves the footer between mousedown and
 // mouseup, and the click is lost (measured, an inline Task Subject "").
-const press = async (f, name) => {
+const press = async (f, name, again = true) => {
   const button = (f.footer || f.scope).getByRole('button', { name, exact: true });
   await f.s.page.evaluate(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; if (a && a.blur) a.blur(); }).catch(() => {}); // a page gone is read by the click below
   return button.click({ timeout: 5_000 }).catch(async (e) => {
     await stillOpen(f);
     const n = await button.count(); // two matches is Playwright's strict-mode error: AMBIGUOUS, naming each (F23)
     if (n > 1) throw new SfUiError('AMBIGUOUS', `the form shows ${n} ${name} buttons, so the press would be a guess`, { recordId: f.recordId, button: name, controls: await controlsOf(button) });
+    // Two at the click and one by the count: the footer settled, so press it once more, as sf_search does in the header.
+    if (again && n === 1 && /strict mode violation/.test(e.message)) return press(f, name, false);
     if (e.name !== 'TimeoutError') throw e;
     if (!n) throw new SfUiError('ACTION_NOT_AVAILABLE', `the form shows no ${name} button`, { recordId: f.recordId, button: name });
     const disabled = await button.first().isDisabled({ timeout: 1_000 }).catch(() => null);

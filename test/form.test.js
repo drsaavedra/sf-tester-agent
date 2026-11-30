@@ -423,6 +423,20 @@ test('a footer press with two matches ends AMBIGUOUS naming the buttons, no org'
   await page.setContent(`<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button></div></article>`);
   await form.cancel(f); // control: one Cancel presses and the form closes
 });
+// No org: a footer with two Cancel buttons at the click and one by the count has settled, so the one is pressed, as
+// sf_search does in the header, not Playwright's raw strict-mode error. The count is held where the footer settles.
+test('a footer press retries once when two matches settle to one, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(`<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button><button title="Cancel edit">Cancel</button></div></article>`);
+  const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
+  const settle = async () => { await page.evaluate(() => document.querySelector('[title="Cancel edit"]')?.remove()); return 1; };
+  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' ? settle : bind(o, k)) });
+  const footer = new Proxy(page.locator('#footer'), { get: (o, k) => (k === 'getByRole' ? (...a) => button(o.getByRole(...a)) : bind(o, k)) });
+  const f = { scope: page.locator('#panel'), footer, s: { page }, recordId: '001000000000001AAA' };
+  await form.cancel(f);
+  assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
+});
 test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
