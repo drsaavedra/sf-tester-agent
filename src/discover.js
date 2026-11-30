@@ -8,9 +8,12 @@ const A = require('./anchors');
 const { isId } = require('./nav');
 
 // One component's metadata over Tooling, or undefined; more narrows the query when two share a name.
-async function metadataOf(s, type, name, more = '') {
+// With a deadline, a blip is tried once more unless it passed; with none (a discover read) it is not, so a hung read
+// is not waited on twice (undici's 300 s each). Required late: validity needs this file.
+async function metadataOf(s, type, name, more = '', deadline) {
   const q = `SELECT Metadata FROM ${type} WHERE DeveloperName = '${name.replace(/'/g, '')}'${more} LIMIT 1`;
-  return (await api.call(s, `/tooling/query?q=${encodeURIComponent(q)}`, { as: 'admin' })).records[0]?.Metadata;
+  const read = () => api.call(s, `/tooling/query?q=${encodeURIComponent(q)}`, { as: 'admin' });
+  return (await (deadline == null ? read() : require('./validity').retryOnce(read, deadline))).records[0]?.Metadata;
 }
 
 async function objectOf(s, recordId) {
@@ -21,16 +24,19 @@ async function objectOf(s, recordId) {
   return s.keyPrefixes[recordId.slice(0, 3)];
 }
 
+// The record types a user can pick on New: available to them, the master excluded. One alone is taken with no picker.
+const recordTypesOf = (info) => Object.values(info.recordTypeInfos || {}).filter((r) => r.available && !r.master);
+
 // The form this user gets for this record: fields in layout order, with label, type, editability.
 // For a record not yet made (mode Create, recordId null), objectApiName names the object; the default record type
-// applies, named when it is the user's only one. Given the record page's FlexiPage, a Dynamic Forms page defines the form.
+// applies, named when it is the user's only one or, of several, the one marked as the user's default. Given the record page's FlexiPage, a Dynamic Forms page defines the form.
 async function formModel(s, recordId, { mode = 'Edit', objectApiName: given, recordTypeId: chosen, flexiPageApiName } = {}) {
   const objectApiName = recordId ? await objectOf(s, recordId) : given;
   // Object-info goes first only for a New form with no type chosen, to name the only one; else beside the layout.
   const early = !recordId && !chosen && (await api.call(s, `/ui-api/object-info/${objectApiName}`));
-  const types = early ? Object.values(early.recordTypeInfos || {}).filter((r) => r.available && !r.master) : [];
+  const types = early ? recordTypesOf(early) : [];
   const { recordTypeId } = recordId ? await api.call(s, `/ui-api/records/${recordId}?fields=${objectApiName}.Id`)
-    : { recordTypeId: chosen || (types.length === 1 ? types[0].recordTypeId : undefined) };
+    : { recordTypeId: chosen || (types.length === 1 ? types[0] : types.find((r) => r.defaultRecordTypeMapping))?.recordTypeId };
   const [layout, info] = await Promise.all([
     api.call(s, `/ui-api/layout/${objectApiName}?mode=${mode}${recordTypeId ? `&recordTypeId=${recordTypeId}` : ''}`),
     early || api.call(s, `/ui-api/object-info/${objectApiName}`),
@@ -250,4 +256,4 @@ async function objectContext(s, objectApiName, { users = [], fields } = {}) {
   };
 }
 
-module.exports = { userId, metadataOf, formModel, objectContext, renderedPage, placements, lwcOnPage, actions, kebab, escRe };
+module.exports = { userId, metadataOf, recordTypesOf, formModel, objectContext, renderedPage, placements, lwcOnPage, actions, kebab, escRe };

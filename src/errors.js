@@ -31,4 +31,7 @@ async function fetchCoded(url, init) {
 // so they cannot collide with an answer's own fields; the server's wrapper merges them into at.
 const AT = Symbol('at');
 
-module.exports = { SfUiError, fetchCoded, AT };
+// Bad usage of verify: it exits 2 with its usage line.
+class Usage extends Error {}
+
+module.exports = { SfUiError, Usage, fetchCoded, AT };

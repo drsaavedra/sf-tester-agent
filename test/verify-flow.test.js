@@ -155,6 +155,18 @@ test('flowCheck with a record: made in system mode before the flow, its id is re
   assert.match(planned.out.join('\n'), /^BAD_CHECK r: flows\/F_Rec saves its own record/m);
 });
 
+test('flowCheck refuses a record case on a record-triggered flow without a project, no org', (t) => {
+  const p = project(t, [], { F_Auto: FLOW(''), F_Rec: FLOW('', { start: RECORD_START('Create') }) });
+  const proj = verify.loadProject(p.file);
+  const cases = [{ name: 'a', record: { Name: 'a' }, expect: { record: { F__c: 1 } } }, { name: 'b', expect: { throws: 't' } }];
+  // badChecks without the project passes it, so flowCheck is the refusal that holds.
+  assert.deepEqual(verify.badChecks({ checks: [rec('r', { object: 'X__c', cases })] }), []);
+  const got = verify.flowCheck(rec('r', { object: 'X__c', cases }), proj, new Map());
+  assert.deepEqual(got, { status: 'error', error: 'flows/F_Rec saves its own record: give input and expect.returns, not record' });
+  assert.equal(verify.flowCheck(auto('a', { object: 'X__c', cases }), proj, new Map()).apex.kind, 'apex', 'control: an autolaunched flow takes a record');
+  assert.equal(verify.flowCheck(rec('r'), proj, new Map()).apex.kind, 'apex', 'control: a record-triggered flow with no record case');
+});
+
 test('a trigger object that is not a plain API name is an ERROR and never reaches the generated Apex', (t) => {
   const odd = "Acc'); delete [SELECT Id FROM Account]; //";
   const p = project(t, [], { F_Rec: FLOW('', { start: RECORD_START('Create').replace('SfUiDyn__c', odd) }) });
@@ -277,6 +289,17 @@ test('a changed flow left Draft on the branch is an ERROR with its reason and ru
   assert.equal(r.code, 1, r.out.join('\n'));
   assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto is Draft on the branch, so this check is stale: a validate tests an Active flow only/.test(l)), r.out.join('\n'));
   assert.deepEqual(r.calls, [], 'a run of ERRORs that never reach a deploy sends nothing to the org');
+});
+
+// A flow in a subfolder of flows/ is the same item as the cascade names it (flows/<name>), and its check reads it.
+test('a changed flow left Draft in a subfolder of flows/ is the same ERROR, no org', async (t) => {
+  const { dir, file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('', { status: 'Draft' }) });
+  fs.mkdirSync(path.join(dir, D, 'flows', 'sales'));
+  fs.renameSync(path.join(dir, D, 'flows', 'F_Auto.flow-meta.xml'), path.join(dir, D, 'flows', 'sales', 'F_Auto.flow-meta.xml'));
+  assert.equal(verify.itemOf(`${D}flows/sales/F_Auto.flow-meta.xml`, { dirs: ['force-app'] }).key, 'flows/F_Auto');
+  const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}flows/sales/F_Auto.flow-meta.xml`]) });
+  assert.equal(r.code, 1, r.out.join('\n'));
+  assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto is Draft on the branch, so this check is stale/.test(l)), r.out.join('\n'));
 });
 
 test('a failing flow case reports what the flow returned against what the check expects', async (t) => {

@@ -323,6 +323,14 @@ test('a failed sf_start, sf_login_as or sf_run_route carries timings in its evid
   assert.deepEqual([login.isError, Object.keys(login.body.evidence.timings ?? {})], [true, ['user', 'login', 'whoami', 'failed']], JSON.stringify(login.body));
 });
 
+// No org: the page's app read never answers in time; the start's one deadline ends it, not the client's timeout.
+test('a hung app or identity read ends START_TIMEOUT at the deadline, no org', async (t) => {
+  const call = await serve(t, { STUB_START_MS: '1000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const hung = await call('sf_start', { org: 'hungapp' }, 30_000);
+  assert.deepEqual([hung.body.code, Object.keys(hung.body.evidence?.timings ?? {})], ['START_TIMEOUT', ['close', 'auth', 'browser', 'failed']], JSON.stringify(hung.body));
+  assert.equal((await call('sf_start', { org: 'stub' }, 10_000)).isError, false, 'control: an app read that answers starts');
+});
+
 // No org: a route says what it ended on, and what changed when it is given what it was saved against.
 test('sf_run_route returns its validity, and stale on a green or a red when the saved one differs', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
@@ -398,6 +406,27 @@ test('sf_run_route returns its validity, and stale on a green or a red when the 
   assert.deepEqual([navigated.body.evidence.code, navigated.body.evidence.stale], ['TAB_UNAVAILABLE', ['form of Stub__c']], 'a tab that did not open still left its page');
   const refused = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: '..' } }], validity: saved }, 10_000);
   assert.deepEqual([refused.body.evidence.code, refused.body.evidence.stale], ['BAD_ARGS', undefined], 'control: a step that never navigated opened nothing');
+});
+
+test('an entry step that throws on the start URL still counts as opened, no org', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const saved = { page: { object: 'Stub__c', formHash: 'then' } };
+  const nope = { tool: 'sf_open_tab', args: { tab: 'Nope_Tab' } };
+  await call('sf_run_route', { steps: [nope] }, 10_000); // the page is now the Nope_Tab URL
+  // The same tab again reloads the URL the route started on, then throws: its page is still the route's.
+  const again = await call('sf_run_route', { steps: [nope], validity: saved }, 10_000);
+  assert.deepEqual([again.body.evidence.code, again.body.evidence.stale, again.body.evidence.unread], ['TAB_UNAVAILABLE', ['form of Stub__c'], undefined], JSON.stringify(again.body));
+  const refused = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: '..' } }], validity: saved }, 10_000);
+  assert.deepEqual([refused.body.evidence.code, refused.body.evidence.stale], ['BAD_ARGS', undefined], 'control: an entry step refused before it navigated opened nothing');
+});
+
+// A same-document URL change (pushState back to the start URL) during an entry step that throws loads no page.
+test('a same-document URL change during an entry step that throws is not opened, no org', async (t) => {
+  const call = await serve(t, { STUB_PUSHSTATE: '1' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: '..' } }], validity: { page: { object: 'Stub__c', formHash: 'then' } } }, 10_000);
+  assert.deepEqual([r.body.evidence.code, r.body.evidence.stale, r.body.evidence.unread], ['BAD_ARGS', undefined, ['page: the route opened no page']], JSON.stringify(r.body));
 });
 
 // No org: with no session open there is no page, so a route run past its pre-run check opened none.
@@ -910,7 +939,7 @@ test('a failed cleanup of a dead session is logged, no org', async (t) => {
 test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT, no org', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'slowlogin' }, 10_000);
-  assert.deepEqual([r.isError, r.body.code], [true, 'START_TIMEOUT']);
+  assert.deepEqual([r.isError, r.body.code, /did not reach Lightning/.test(r.body.message), /after Lightning loaded/.test(r.body.message)], [true, 'START_TIMEOUT', false, true], r.body.message);
   assert.equal((await call('sf_start', { org: 'x' }, 10_000)).isError, false, 'control: a policy read in time starts');
 });
 
@@ -922,6 +951,16 @@ test('sf_start with an app and too little deadline left is START_TIMEOUT, no org
   assert.equal((await call('sf_start', { org: 'x' }, 10_000)).isError, false, 'control: no app to open, no time needed');
   const roomy = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await roomy('sf_start', { org: 'x', app: 'SfUi_App' }, 10_000)).isError, false, 'control: the full deadline opens the app');
+});
+
+// No org: openApp's cut at a timeout the start deadline set is START_TIMEOUT; at its own 60 s cap it stays APP_NOT_OPENED.
+test('sf_start whose deadline cuts the app list is START_TIMEOUT, no org', async (t) => {
+  const call = await serve(t, { STUB_START_MS: '30000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const r = await call('sf_start', { org: 'x', app: 'Unloaded' }, 10_000);
+  assert.deepEqual([r.isError, r.body.code, /after Lightning loaded: Unloaded did not open/.test(r.body.message)], [true, 'START_TIMEOUT', true], JSON.stringify(r.body));
+  assert.equal(JSON.stringify(r.body).includes('"app":"Unloaded"'), true, `openApp's evidence is kept: ${JSON.stringify(r.body)}`);
+  const roomy = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  assert.equal((await roomy('sf_start', { org: 'x', app: 'Unloaded' }, 10_000)).body.code, 'APP_NOT_OPENED', 'control: a cut at openApp\'s own cap');
 });
 
 // No org: a toast from before a page open is not matched after it; with no page open between, it is.

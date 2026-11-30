@@ -10,7 +10,6 @@ const { execFileSync, spawnSync } = require('node:child_process');
 
 const REPO = path.join(__dirname, '..');
 const GUARD = path.join(REPO, 'agents', 'guard.js');
-const HOME_BENCH = path.join(os.homedir(), '.sf-tester', 'bench');
 
 // A bench folder outside the home one, so the test reads and writes nothing real.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-'));
@@ -18,10 +17,14 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const bench = path.join(tmp, 'bench');
 fs.mkdirSync(path.join(bench, 'run1', 'briefs'), { recursive: true });
 fs.writeFileSync(path.join(bench, 'run1', 'briefs', 'a.txt'), 'brief');
+// A temp HOME, so the guard never scans the real home's ~/.claude* folders.
+const HOME = path.join(tmp, 'home-default');
+fs.mkdirSync(HOME);
+const HOME_BENCH = path.join(HOME, '.sf-tester', 'bench');
 
 const CONFIG = path.join(tmp, 'config');
-const env = (root) => { const e = { ...process.env, CLAUDE_CONFIG_DIR: CONFIG }; if (root === null) delete e.SF_TESTER_BENCH; else e.SF_TESTER_BENCH = root; return e; }; // null: unset
-const guard = (tool, args, { cwd = REPO, input, root = bench } = {}) => spawnSync('node', [GUARD], {
+const env = (root) => { const e = { ...process.env, CLAUDE_CONFIG_DIR: CONFIG, HOME }; if (root === null) delete e.SF_TESTER_BENCH; else e.SF_TESTER_BENCH = root; return e; }; // null: unset
+const guard = (tool, args, { cwd = REPO, input, root = bench } = {}) => spawnSync(process.execPath, [GUARD], {
   input: input ?? JSON.stringify({ tool_name: tool, tool_input: args, cwd }), encoding: 'utf8', env: env(root),
 });
 const denied = (...a) => { const r = guard(...a); return r.status === 2 && /sf-tester guard/.test(r.stderr); };
@@ -50,7 +53,7 @@ test('a transcript under another Claude config dir in the home folder is refused
   const home = path.join(tmp, 'home');
   const other = path.join(home, '.claude-other');
   fs.mkdirSync(path.join(other, 'projects', 'p', 's', 'tool-results'), { recursive: true });
-  const run = (tool, args) => spawnSync('node', [GUARD], {
+  const run = (tool, args) => spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ tool_name: tool, tool_input: args, cwd: REPO }), encoding: 'utf8', env: { ...env(bench), HOME: home },
   });
   const refused = (tool, args) => { const r = run(tool, args); return r.status === 2 && /sf-tester guard/.test(r.stderr); };
@@ -79,11 +82,11 @@ test('a broken ~/.claude* link in the home folder does not refuse every call', (
   const home = path.join(tmp, 'home-dangling');
   fs.mkdirSync(home, { recursive: true });
   fs.symlinkSync(path.join(tmp, 'gone'), path.join(home, '.claude-gone'));
-  const r = spawnSync('node', [GUARD], {
+  const r = spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: path.join(REPO, 'README.md') }, cwd: REPO }), encoding: 'utf8', env: { ...env(bench), HOME: home },
   });
   assert.equal(r.status, 0, r.stderr);
-  const absent = spawnSync('node', [GUARD], {
+  const absent = spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: path.join(REPO, 'README.md') }, cwd: REPO }), encoding: 'utf8', env: { ...env(bench), HOME: path.join(tmp, 'no-home') },
   });
   assert.equal(absent.status, 0, `a home folder that does not exist: ${absent.stderr}`);
@@ -97,7 +100,7 @@ test('a broken ~/.claude* link in the home folder does not refuse every call', (
   fs.writeFileSync(path.join(viaFile, 'file'), '');
   fs.symlinkSync(path.join(viaFile, 'file', 'sub'), path.join(viaFile, '.claude-x'));
   for (const [home, what] of [[loop, 'a link loop'], [viaFile, 'a link through a file']]) {
-    const r2 = spawnSync('node', [GUARD], {
+    const r2 = spawnSync(process.execPath, [GUARD], {
       input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: path.join(REPO, 'README.md') }, cwd: REPO }), encoding: 'utf8', env: { ...env(bench), HOME: home },
     });
     assert.equal(r2.status, 0, `${what}: ${r2.stderr}`);
@@ -113,7 +116,7 @@ test('a ~/.claude* entry the guard may not stat refuses: it may hide a config', 
   fs.symlinkSync(path.join(locked, 'cfg'), path.join(home, '.claude-locked'));
   fs.chmodSync(locked, 0o000);
   try {
-    const r = spawnSync('node', [GUARD], {
+    const r = spawnSync(process.execPath, [GUARD], {
       input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: path.join(REPO, 'README.md') }, cwd: REPO }), encoding: 'utf8', env: { ...env(bench), HOME: home },
     });
     assert.ok(r.status === 2 && /sf-tester guard: .*EACCES/.test(r.stderr), r.stderr);
@@ -222,6 +225,181 @@ test('sf_verify_checks may not work in a project root that holds the key', () =>
     assert.ok(denied(t, { org: 'o', checksFile: path.join(tmp, 'link', 'checks.json') }), 'a link to a safe folder under a root that holds the key');
   } finally { fs.rmSync(path.join(tmp, 'sfdx-project.json')); fs.rmSync(path.join(tmp, 'link'), { force: true }); }
   allowed(t, { org: 'o', checksFile: path.join(tmp, 'app', 'checks.json') }); // control: no project root above the key now
+});
+
+test('sf_verify_checks may not work in a project root that links into the key, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  // verify lists a link as a file and reads it, so a link anywhere under the root reaches what it points at.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-proj-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'classes'), { recursive: true });
+    const checksFile = path.join(root, 'checks.json');
+    fs.symlinkSync(path.join(REPO, 'test', 'fixture'), path.join(root, 'force-app', 'safe'));
+    allowed(t, { org: 'o', checksFile }); // control: a link to a safe folder
+    fs.symlinkSync(path.join(bench, 'run1', 'briefs', 'a.txt'), path.join(root, 'force-app', 'classes', 'A.cls'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a link to a file in the key');
+    assert.ok(denied(t, { org: 'o', checks: [{}], project: root }), 'the same root given as a project');
+    fs.rmSync(path.join(root, 'force-app', 'classes', 'A.cls'));
+    fs.symlinkSync(bench, path.join(root, 'force-app', 'classes', 'deep'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a link to the key folder');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// verify reads every packageDirectories path, and the walk covers only the root, so a path that leaves it is refused.
+test('a package directory outside the project root is refused, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-pkg-'));
+  const root = path.join(top, 'proj');
+  const checksFile = path.join(root, 'checks.json');
+  const project = (j) => fs.writeFileSync(path.join(root, 'sfdx-project.json'), typeof j === 'string' ? j : JSON.stringify(j));
+  try {
+    fs.mkdirSync(path.join(root, 'force-app'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'pkg', 'a'), { recursive: true });
+    fs.mkdirSync(path.join(top, 'shared', 'classes'), { recursive: true });
+    fs.symlinkSync(path.join(bench, 'run1', 'briefs', 'a.txt'), path.join(top, 'shared', 'classes', 'A.cls'));
+    project({ packageDirectories: [{ path: 'force-app', default: true }, { path: 'pkg/a' }] });
+    allowed(t, { org: 'o', checksFile }); // control: package paths inside the root
+    project({ packageDirectories: [{ path: 'force-app' }, { path: '../shared' }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a package path above the root');
+    assert.ok(denied(t, { org: 'o', checks: [{}], project: root }), 'the same root given as a project');
+    project({ packageDirectories: [{ path: 'pkg/../../shared' }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a .. inside a package path');
+    fs.symlinkSync(path.join(top, 'shared'), path.join(root, 'linked'));
+    project({ packageDirectories: [{ path: 'linked' }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a package path that is a link out of the root');
+    project('{ not json');
+    assert.ok(denied(t, { org: 'o', checksFile }), 'an sfdx-project.json that is not JSON');
+    project({ packageDirectories: [{ path: 3 }] });
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a package path that is no text');
+  } finally { fs.rmSync(top, { recursive: true, force: true }); }
+});
+
+// A dead link is judged by where it points: the defect state is made later, and verify would then read through it.
+test('sf_verify_checks refuses a dead link into a key path not made yet, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-dead-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'classes'), { recursive: true });
+    const checksFile = path.join(root, 'checks.json');
+    assert.equal(fs.existsSync(`${bench}-defect-state`), false, 'control: the defect state does not exist yet');
+    fs.symlinkSync(path.join(tmp, 'nowhere', 'x.cls'), path.join(root, 'force-app', 'classes', 'Gone.cls'));
+    allowed(t, { org: 'o', checksFile }); // control: a dead link outside the key
+    fs.symlinkSync(path.relative(path.join(root, 'force-app', 'classes'), `${bench}-defect-state/answers.json`), path.join(root, 'force-app', 'classes', 'A.cls'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a dead relative link into the defect state');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// One readlink hop is not enough: a second dead link, or a dead folder in the target path, still reaches the key later.
+test('sf_verify_checks refuses a chain of dead links into the key, no org', () => {
+  const t = 'mcp__sf-tester__sf_verify_checks';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-chain-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-hops-')); // the middle links, outside the root the guard walks
+  const classes = path.join(root, 'force-app', 'classes');
+  const checksFile = path.join(root, 'checks.json');
+  const one = (shape) => { // a fresh A.cls for each shape
+    fs.rmSync(path.join(classes, 'A.cls'), { force: true });
+    fs.symlinkSync(shape, path.join(classes, 'A.cls'));
+  };
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(classes, { recursive: true });
+    fs.symlinkSync(path.join(out, 'nowhere', 'y.cls'), path.join(out, 'c'));
+    one(path.join(out, 'c'));
+    allowed(t, { org: 'o', checksFile }); // control: a chain that ends outside the key
+    fs.symlinkSync(`${bench}-defect-state/answers.json`, path.join(out, 'b'));
+    one(path.join(out, 'b'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a dead link to a dead link into the defect state');
+    fs.symlinkSync(`${bench}-defect-state`, path.join(out, 'd'));
+    one(path.join(out, 'd', 'answers.json'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a dead link through a dead folder link into the defect state');
+    one(`${out}/later/../d/answers.json`);
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a .. past a folder not made yet, to the dead folder link');
+    fs.symlinkSync(path.join(out, 'loop2'), path.join(out, 'loop1'));
+    fs.symlinkSync(path.join(out, 'loop1'), path.join(out, 'loop2'));
+    one(path.join(out, 'loop1'));
+    assert.ok(denied(t, { org: 'o', checksFile }), 'a chain that never ends hits the hop cap');
+  } finally { for (const d of [root, out]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+// A path given as a dead link is read through later, once its target is made, so it is judged where its chain ends.
+test('a dead link given as a checks, project or upload path is judged by its target, no org', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-given-'));
+  const link = (name, to) => { const p = path.join(out, name); fs.symlinkSync(to, p); return p; };
+  try {
+    const v = 'mcp__sf-tester__sf_verify_checks', up = 'mcp__sf-tester__sf_upload_file';
+    assert.ok(denied(v, { org: 'o', checksFile: link('checks.json', `${bench}-defect-state/checks.json`) }), 'a checks file');
+    assert.ok(denied(v, { org: 'o', checks: [{}], project: link('project', `${bench}-defect-state`) }), 'a project');
+    assert.ok(denied(up, { paths: [link('up.txt', `${bench}-defect-state/a.txt`)] }), 'an upload');
+    const away = link('away.json', path.join(out, 'nowhere', 'x.json')); // control: a dead link that ends outside the key
+    allowed(v, { org: 'o', checksFile: away });
+    allowed(v, { org: 'o', checks: [{}], project: link('away', path.join(out, 'nowhere')) });
+    allowed(up, { paths: [away] });
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+
+// A link removed between the walk and the read of its target (readlink ENOENT) is skipped, as a folder gone mid-walk is.
+test('sf_verify_checks allows a root whose link vanishes before its target is read, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-unlinked-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app'), { recursive: true });
+    fs.symlinkSync(path.join(REPO, 'test', 'fixture'), path.join(root, 'force-app', 'safe'));
+    const pre = path.join(root, 'pre.js');
+    fs.writeFileSync(pre, "const fs = require('fs'); const r = fs.readlinkSync; fs.readlinkSync = (p, o) => { if (String(p).endsWith('safe')) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return r(p, o); };");
+    const run = (args) => spawnSync(process.execPath, [...args, GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run([]).status, 0, 'control: the same root with the link in place');
+    const r = run(['-r', pre]);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// A folder deleted while the guard walks the root (readdir ENOENT) is skipped, as the guard skips a dead link.
+test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-gone-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'vanishing'), { recursive: true });
+    // readdir of that folder throws as if it was just deleted (ENOENT), or swapped for a file (ENOTDIR)
+    const pre = (code) => { const f = path.join(root, `${code}.js`); fs.writeFileSync(f, `const fs = require('fs'); const r = fs.readdirSync; fs.readdirSync = (d, o) => { if (String(d).endsWith('vanishing')) throw Object.assign(new Error('${code}: gone'), { code: '${code}' }); return r(d, o); };`); return f; };
+    const run = (code) => spawnSync(process.execPath, [...(code ? ['-r', pre(code)] : []), GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run(null).status, 0, 'control: the same root with nothing vanishing');
+    const r = run('ENOENT');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run('ENOTDIR').status, 2, 'a folder swapped for a file mid-walk is not judged, so it refuses');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// The folder is swapped for a link to the key after its parent's readdir called it a folder, as a race would.
+test('sf_verify_checks refuses a folder swapped mid-walk for a link into the key, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-swap-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app', 'swapped'), { recursive: true });
+    const pre = path.join(root, 'swap.js');
+    fs.writeFileSync(pre, `const fs = require('fs'); const r = fs.readdirSync; let done = false; fs.readdirSync = (d, o) => { const out = r(d, o); if (!done && String(d) === ${JSON.stringify(path.join(root, 'force-app'))}) { done = true; const s = ${JSON.stringify(path.join(root, 'force-app', 'swapped'))}; fs.rmSync(s, { recursive: true }); fs.symlinkSync(${JSON.stringify(bench)}, s); } return out; };`);
+    const run = (swap) => spawnSync(process.execPath, [...(swap ? ['-r', pre] : []), GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    assert.equal(run(false).status, 0, 'control: the same root with nothing swapped');
+    const r = run(true);
+    assert.ok(fs.lstatSync(path.join(root, 'force-app', 'swapped')).isSymbolicLink(), 'control: the swap ran');
+    assert.equal(r.status, 2, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// The link goes after its target's first read: the guard reads it once, so the gone link is skipped, not a TypeError deny.
+test('sf_verify_checks reads a link target once, so a link gone after that read is skipped, no org', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-once-'));
+  try {
+    fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
+    fs.mkdirSync(path.join(root, 'force-app'), { recursive: true });
+    fs.symlinkSync(path.join(REPO, 'test', 'fixture'), path.join(root, 'force-app', 'safe'));
+    const pre = path.join(root, 'pre.js');
+    fs.writeFileSync(pre, "const fs = require('fs'); const r = fs.readlinkSync; let n = 0; fs.readlinkSync = (p, o) => { if (String(p).endsWith('safe') && n++ > 0) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return r(p, o); };");
+    const run = (args) => spawnSync(process.execPath, [...args, GUARD], { input: JSON.stringify({ tool_name: 'mcp__sf-tester__sf_verify_checks', tool_input: { org: 'o', checksFile: path.join(root, 'checks.json') }, cwd: REPO }), encoding: 'utf8', env: env(bench) });
+    const r = run(['-r', pre]);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('a route step that uploads is judged like the upload itself', () => {

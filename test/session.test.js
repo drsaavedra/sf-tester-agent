@@ -13,10 +13,13 @@ const path = require('node:path');
 const { session } = require('..');
 const { auth, env, skip, localPage } = require('./helpers');
 
+// A stub cookie jar: loginAs empties it before a Login As over another.
+const JAR = { clearCookies: async () => {} };
+
 test('a login marks the session once it has proved the user, and a failed one clears the last', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005someoneelse' };
-  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', loggedInAs: '005earlier', page };
+  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', loggedInAs: '005earlier', page, context: JAR };
   await assert.rejects(session.loginAs(s, '005new'), /WRONG_USER/);
   assert.equal(s.loggedInAs, 'unknown', 'not the alias user, and not the last one');
   page.evaluate = async () => '005new';
@@ -28,7 +31,7 @@ test('a login marks the session once it has proved the user, and a failed one cl
 test('a login drops the last user\'s key-prefix map, whether or not it proves the user', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
-  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page, keyPrefixes: { a01: 'Admin_Only__c' } };
+  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page, context: JAR, keyPrefixes: { a01: 'Admin_Only__c' } };
   await session.loginAs(s, '005new');
   assert.equal(s.keyPrefixes, undefined);
   s.keyPrefixes = { a01: 'Admin_Only__c' };
@@ -36,6 +39,43 @@ test('a login drops the last user\'s key-prefix map, whether or not it proves th
   assert.equal(s.keyPrefixes, undefined);
   await session.loginAs(s, '005new'); // control: a session with no map yet logs in as before
   assert.equal(s.loggedInAs, '005new');
+});
+
+// No org: a Login As over an active one hangs on servlet.su (L30), so an empty jar and frontdoor make the admin again.
+test('loginAs ends the active Login As first, no org', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
+  const [visited, bounds] = [[], []];
+  let as = '005probe';
+  const page = {
+    goto: async (u, o) => { visited.push(u); bounds.push(o?.timeout); },
+    waitForURL: async (u, o) => { bounds.push(o?.timeout); }, waitForFunction: async () => {},
+    evaluate: async () => as,
+  };
+  const context = { clearCookies: async () => { visited.push('https://x/clear-cookies'); } };
+  const s = { instanceUrl: 'https://x', accessToken: 'tok', apiVersion: '60.0', orgId: '00D', tokenUserId: '005admin', page, context };
+  const paths = () => visited.map((u) => new URL(u).pathname);
+  await session.loginAs(s, '005probe'); // control: a first Login As visits only servlet.su
+  assert.deepEqual(paths(), ['/servlet/servlet.su']);
+  visited.length = 0; as = '005other';
+  await session.loginAs(s, '005other');
+  assert.deepEqual(paths(), ['/clear-cookies', '/secur/frontdoor.jsp', '/servlet/servlet.su'], 'an empty jar, the token login, then the new Login As');
+  assert.equal(new URL(visited[1]).searchParams.get('sid'), 'tok');
+  visited.length = 0; as = '005admin';
+  await session.loginAs(s, '005admin'); // back to the admin: the token login is the whole move
+  assert.deepEqual(paths(), ['/clear-cookies', '/secur/frontdoor.jsp']);
+  assert.equal(s.loggedInAs, '005admin');
+  visited.length = 0; as = '005probe';
+  await session.loginAs(s, '005probe'); // as the admin again, no Login As is active to end
+  assert.deepEqual(paths(), ['/servlet/servlet.su'], 'the admin has nothing to end');
+  visited.length = 0; as = '005someoneelse';
+  await assert.rejects(session.loginAs(s, '005other'), /WRONG_USER/);
+  visited.length = 0; as = '005other';
+  await session.loginAs(s, '005other'); // after a failed login the page may be anyone, so it resets too
+  assert.deepEqual(paths(), ['/clear-cookies', '/secur/frontdoor.jsp', '/servlet/servlet.su']);
+  // A 3 s deadline bounds both gotos and both Lightning waits, not their own 60 s.
+  bounds.length = 0; as = '005probe';
+  await session.loginAs(s, '005probe', { deadline: Date.now() + 3_000 });
+  assert.ok(bounds.length === 4 && bounds.every((x) => x > 0 && x <= 3_000), `bounded by the deadline: ${bounds}`);
 });
 
 const userId = async ({ instanceUrl, accessToken }) =>
@@ -231,6 +271,26 @@ test('openApp returns once the app\'s first page has loaded, and an app that nev
   assert.ok(Date.now() - t0 < 3_000, `a page that never loads ended APP_NOT_OPENED in the caller's timeout, took ${Date.now() - t0} ms`);
 });
 
+// The UI API answers the app list 6 s late: openApp ends APP_NOT_OPENED in its 1 s timeout, not after the list.
+test('openApp counts the app list read in its timeout, no org', { timeout: 20_000 }, async (t) => {
+  const http = require('node:http');
+  const srv = http.createServer((req, res) => {
+    const json = (body) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
+    if (req.url.startsWith('/services/data/v60.0/ui-api/apps')) return setTimeout(() => json({ apps: [{ appId: '06mA', type: 'Lightning', label: 'A', developerName: 'A' }] }), 6_000).unref();
+    if (req.url.startsWith('/services/data/v60.0/query')) return json({ records: [] });
+    res.setHeader('Content-Type', 'text/html');
+    res.end('<p>org</p>');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const origin = `http://127.0.0.1:${srv.address().port}`;
+  const s = { page: await localPage(t), origin, instanceUrl: origin, apiVersion: '60.0', accessToken: 'x' };
+  await s.page.goto(origin);
+  const t0 = Date.now();
+  await assert.rejects(session.openApp(s, 'A', { timeout: 1_000 }), (e) => e.code === 'APP_NOT_OPENED' && /the app list was not read by the deadline/.test(e.message));
+  assert.ok(Date.now() - t0 < 5_000, `ended in the caller's timeout, took ${Date.now() - t0} ms`);
+});
+
 test('pickApp matches a label or a developer name in any case, and an unknown one lists what the user can open', () => {
   const list = [{ label: 'SF UI App', developerName: 'SfUi_App', id: '06m1', console: false }, { label: 'Service Console', developerName: 'LightningService', id: '06m2', console: true }];
   assert.equal(session.pickApp(list, 'sf ui app').id, '06m1');
@@ -273,9 +333,26 @@ test('start has one deadline: a page that never loads ends START_TIMEOUT within 
   try {
     const origin = `http://127.0.0.1:${srv.address().port}`;
     const t0 = Date.now();
-    await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
+    await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && /did not reach Lightning/.test(e.message) && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
     assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
   } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+// No org: a stub fetch answers the REST calls and a local page plays Lightning whose user read answers after 50 s.
+// The 25 s deadline is wide so a launch on a loaded machine (8 s seen) never reaches it before the user read.
+test('a hung identity read in start ends START_TIMEOUT at the deadline, no org', { timeout: 120_000 }, async (t) => {
+  const user = "new Promise((ok) => setTimeout(ok, 50000, '005stub'))";
+  const page = http.createServer((req, res) => res.setHeader('Content-Type', 'text/html').end(`<script>window.$A = { get: () => ${user} };</script>`));
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  t.after(() => page.close());
+  t.mock.method(require('../src/wait'), 'lightning', async () => {});
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const body = url.endsWith('/userinfo') ? { organization_id: '00Dstub', user_id: '005stub' } : url.endsWith('/services/data/') ? [{ version: '60.0' }] : { records: [{ IsSandbox: true }] };
+    return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
+  });
+  const got = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 25_000 })
+    .then((s) => session.end(s).then(() => 'started after the deadline'), (e) => e);
+  assert.deepEqual([got.code, /the page's user was not read/.test(got.message), /did not reach Lightning/.test(got.message)], ['START_TIMEOUT', true, false], String(got.message ?? got));
 });
 
 // No org: Playwright's headed launch error on a host with no display is NO_DISPLAY; a headless one is not retyped.
@@ -336,5 +413,17 @@ test('loginAsEnabled ends at the signal it is given', { timeout: 20_000 }, async
   try {
     const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
     await assert.rejects(session.loginAsEnabled(s, { signal: AbortSignal.timeout(500) }), { name: 'TimeoutError' });
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+// The same never-answering Metadata API: loginAs hands its deadline to the policy read, so it ends there.
+test('loginAs passes its deadline to the policy read, no org', { timeout: 20_000 }, async () => {
+  const srv = http.createServer(() => {});
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
+    const t0 = Date.now();
+    await assert.rejects(session.loginAs(s, '005000000000001AAA', { deadline: Date.now() + 500 }), (e) => e.code === 'API_ERROR' && /Login As policy read/.test(e.message));
+    assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
   } finally { srv.closeAllConnections(); srv.close(); }
 });

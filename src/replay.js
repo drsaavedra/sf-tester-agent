@@ -135,8 +135,14 @@ function ledger(org, root = path.join(os.homedir(), '.sf-tester', 'replay-made')
 // The org's records over admin REST with the sf CLI's auth; already gone (a route deleted it) counts as deleted, as GONE.
 const GONE = Symbol('already gone');
 // It connects as verify does, so an org that cannot be read is an API_ERROR marked connect, which the CLI exits 2 on.
-async function admin(org, connect = (o) => require('./verify').defaultConnect(o, api)) {
-  const s = await connect(org).catch((e) => { if (e.code === 'API_ERROR') e.evidence = { ...e.evidence, phase: 'connect' }; throw e; });
+// An org that never answers ends at the start budget, not undici's 300 s; the abort also ends the version and
+// Organization queries, but not the auth read (fromAlias takes no signal), so the CLI exits on a run that cannot start.
+async function admin(org, connect = (o, signal) => require('./verify').defaultConnect(o, api, signal), budget = TIMEOUT_MS.sf_start) {
+  const ac = new AbortController();
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => { ac.abort(new SfUiError('API_ERROR', `${org} did not answer within ${budget / 1000} s`)); no(ac.signal.reason); }, budget); });
+  const s = await Promise.race([connect(org, ac.signal), late]).finally(() => clearTimeout(timer))
+    .catch((e) => { if (e.code === 'API_ERROR') e.evidence = { ...e.evidence, phase: 'connect' }; throw e; });
   return {
     create: async (sobject, fields) => (await api.call(s, `/sobjects/${sobject}`, { method: 'POST', as: 'admin', body: fields })).id,
     remove: (sobject, id) => api.call(s, `/sobjects/${sobject}/${id}`, { method: 'DELETE', as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; return GONE; }),

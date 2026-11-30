@@ -548,6 +548,91 @@ test('a 4xx is not retried: the same query would be refused again', async (t) =>
   assert.equal(content(), 1, 'a content query too');
 });
 
+test('a Tooling metadata read is retried once on a 5xx, no org', async (t) => {
+  const answers = (errors) => {
+    const left = [...errors];
+    let asked = 0;
+    t.mock.method(api, 'call', async (s, path) => {
+      assert.match(decodeURIComponent(path), /^\/tooling\/query\?q=SELECT Metadata FROM FlexiPage /);
+      asked++;
+      if (left.length) throw left.shift();
+      return { records: [{ Metadata: { regions: 1 } }] };
+    });
+    return () => asked;
+  };
+  slow(t);
+  const later = Date.now() + 60_000; // a retry needs a deadline
+  let asked = answers([httpError(503)]);
+  const read = discover.metadataOf({}, 'FlexiPage', 'P', '', later);
+  await flush();
+  assert.equal(asked(), 1, 'the retry waits');
+  t.mock.timers.tick(999);
+  await flush();
+  assert.equal(asked(), 1, 'a second has not passed');
+  t.mock.timers.tick(1);
+  assert.deepEqual(await read, { regions: 1 }, 'one failure, then the metadata');
+  assert.equal(asked(), 2, 'exactly one extra read');
+  asked = answers([httpError(503), httpError(503)]);
+  await assert.rejects(ticking(t, discover.metadataOf({}, 'FlexiPage', 'P', '', later)), /503/);
+  assert.equal(asked(), 2, 'two failures: no third read');
+  asked = answers([httpError(503)]);
+  await assert.rejects(discover.metadataOf({}, 'FlexiPage', 'P'), /503/);
+  assert.equal(asked(), 1, 'no deadline (a discover read): no retry, so a hung read is not waited on twice');
+  asked = answers([httpError(400)]);
+  await assert.rejects(discover.metadataOf({}, 'FlexiPage', 'P', '', later), /400/);
+  assert.equal(asked(), 1, 'a 4xx is not retried');
+  asked = answers([httpError(503)]);
+  await assert.rejects(ticking(t, discover.metadataOf({}, 'FlexiPage', 'P', '', Date.now() - 1)), /503/);
+  assert.equal(asked(), 1, 'a deadline already passed: no retry');
+  t.mock.timers.reset();
+  // check gives both its metadata reads its deadline, as it gives liveSets: a retry past it is not sent.
+  for (const from of ['FROM CustomApplication', 'FROM FlexiPage']) {
+    liveOrg(t);
+    const real = api.call;
+    let n = 0;
+    t.mock.method(api, 'call', async (s, path) => {
+      if (decodeURIComponent(path).includes(from)) { n++; throw httpError(503); }
+      return real(s, path);
+    });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const checked = validity.check({}, CHECKED, 20);
+    await flush();
+    assert.equal(n, 1, `${from}: the first read failed and its retry sleeps`);
+    t.mock.timers.tick(20);
+    assert.match((await checked).unchecked.join(), /did not answer the check in 0.02 s/, from);
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(n, 1, `${from}: the retry woke past the check's deadline and did not read`);
+    t.mock.timers.reset();
+  }
+});
+
+test('liveSets makes no retry after its deadline, no org', async (t) => {
+  liveOrg(t);
+  const withProfile = { profile: 'P', permissionSets: ['SfUi_Probe_Read'], permissionSetHashes: { SfUi_Probe_Read: 'h', [validity.PROFILE]: 'p' } };
+  const setsOnly = { ...withProfile, permissionSetHashes: { SfUi_Probe_Read: 'h' } };
+  // Each read liveSets makes: the profile's set and its grants, the saved sets by name and their grants.
+  for (const [persona, read] of [[withProfile, 'FROM PermissionSet WHERE IsOwnedByProfile'], [withProfile, 'FROM ObjectPermissions'], [setsOnly, 'FROM PermissionSet WHERE (Name IN'], [setsOnly, 'FROM ObjectPermissions']]) {
+    const real = api.call;
+    let asked = 0;
+    t.mock.method(api, 'call', async (s, path) => {
+      if (decodeURIComponent(path).includes(read)) { asked++; throw httpError(503); }
+      return real(s, path);
+    });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const checked = validity.check({}, { persona }, 20);
+    await flush();
+    assert.equal(asked, 1, `${read}: the first read failed and its retry sleeps`);
+    t.mock.timers.tick(20);
+    assert.match((await checked).unchecked.join(), /did not answer the check in 0.02 s/, read);
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(asked, 1, `${read}: the retry woke past the check's deadline and did not query`);
+    t.mock.timers.reset();
+    t.mock.method(api, 'call', real);
+  }
+});
+
 test('a retry that wakes after the persona read gave up is not made', async (t) => {
   let flows = 0;
   personaOrg(t, (q) => {

@@ -483,6 +483,159 @@ test('a picklist whose dropdown closes before the click is opened once more, no 
   assert.equal(await opened(), '1');
 });
 
+// No org: a combobox whose aria-controls names the unnamed listbox itself, outside the dialog, not a popup holding it.
+test('a picklist whose aria-controls is the listbox itself reads VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist', editable: true }] } };
+  const html = `<div role="dialog"><button role="combobox" aria-label="Rating" aria-controls="lb" onclick="document.getElementById('lb').hidden = false">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden><div role="option" onclick="document.querySelector('[role=combobox]').textContent = 'Hot'; this.parentNode.hidden = true">Hot</div><div role="option">Warm</div></div>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html);
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Hot,Warm');
+  await page.setContent(html);
+  await form.setFields(f, { Rating: 'Hot' }, fast); // control: the same listbox sets a value it offers
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+});
+
+// No org: a dependent picklist whose controller allows nothing opens a listbox with no option, so it has no size.
+test('an open picklist with no option reads VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  const html = (shown) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" aria-expanded="false" onclick="${shown ? "document.getElementById('lb').hidden = false; this.setAttribute('aria-expanded', 'true')" : ''}">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden></div>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html(true));
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && Array.isArray(e.evidence.options) && e.evidence.options.length === 0);
+  await page.setContent(html(false)); // control: a press that opens nothing is still TIMEOUT
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'TIMEOUT');
+  // A read that fails for another reason than the 1 s bound is thrown, not read as a closed list (TIMEOUT).
+  await page.setContent(`${html(false)}<script>Element.prototype.checkVisibility = () => { throw new Error('boom'); };</script>`);
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => /boom/.test(e.message) && e.code !== 'TIMEOUT');
+});
+
+// No org: the listbox is removed between its count and its read, so the 1 s read times out on nothing.
+test('a picklist listbox gone between its count and its read is TIMEOUT, not a raw TimeoutError, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  await page.setContent('<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" aria-expanded="false">--None--</button><button>Save</button></div><div id="lb" role="listbox" hidden></div>');
+  const proto = Object.getPrototypeOf(page.locator('body'));
+  const real = proto.count;
+  let removed = 0;
+  t.mock.method(proto, 'count', async function gone(...a) {
+    const n = await real.apply(this, a);
+    if (n > 0 && /listbox/.test(this._selector)) { removed += 1; await page.evaluate(() => document.getElementById('lb')?.remove()); }
+    return n;
+  });
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT');
+  assert.equal(removed, 1, 'control: the listbox was counted, then removed before its read');
+});
+
+// No org, known limit L1: a dependent picklist whose controller is empty is disabled, so the press waited 30 s and threw raw.
+test('a disabled dependent picklist is FIELD_NOT_EDITABLE in 0.5 s, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true, controllerName: 'Main__c' }] } };
+  const html = (off) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" ${off}
+    onclick="document.getElementById('lb').hidden = false">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden><div role="option" onclick="document.querySelector('[role=combobox]').textContent = 'Hot'; this.parentNode.hidden = true">Hot</div></div>`;
+  for (const off of ['disabled', 'aria-disabled="true"']) { // LWC's button, Aura's <a>
+    await page.setContent(html(off));
+    const t0 = Date.now();
+    await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true && e.evidence.apiName === 'Sub__c', off);
+    assert.ok(Date.now() - t0 < 2_000, `${off}: answered in ${Date.now() - t0} ms`);
+  }
+  // An enabled box under a cover takes no press: the first press is bounded by the option wait too, not 30 s.
+  await page.setContent(`${html('')}<div style="position:fixed;inset:0;z-index:9"></div>`);
+  const t1 = Date.now();
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT' && /box took no click/.test(e.message) && !('visible' in e.evidence));
+  assert.ok(Date.now() - t1 < 5_000, `covered: answered in ${Date.now() - t1} ms`);
+  await page.setContent(html('')); // control: an enabled one still sets
+  await form.setFields(f, { Sub__c: 'Hot' });
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+  // Its controller set just before in the same call: the box enables 200 ms later, so it is set, not FIELD_NOT_EDITABLE.
+  await page.setContent(`${html('disabled')}<script>setTimeout(() => document.querySelector('[role=combobox]').disabled = false, 200)</script>`);
+  await form.setFields(f, { Sub__c: 'Hot' });
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+  // Enabled in time but still under a cover (the controller's dropdown closing): the first click's TIMEOUT, not disabled.
+  await page.setContent(`${html('disabled')}<div style="position:fixed;inset:0;z-index:9"></div><script>setTimeout(() => document.querySelector('[role=combobox]').disabled = false, 200)</script>`);
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, { picklist: { timeout: 1_000 } }), (e) => e.code === 'TIMEOUT' && /box took no click/.test(e.message));
+});
+
+// No org, PR gate #9: a dependent picklist whose options load slower than the option wait is loading, not empty.
+// Which marker Lightning shows is unverified, so a busy listbox or combobox and a spinner in the listbox all count.
+test('a dependent picklist still loading its options is not VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  // The box toggles the list, so a second press would close it; `after` ms later the options load and the markers go.
+  const html = ({ list = '', box = '', inner = '', after = 0 } = {}) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb" ${box}
+    onclick="document.body.dataset.pressed = +(document.body.dataset.pressed || 0) + 1; const l = document.getElementById('lb'); l.hidden = !l.hidden">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" ${list} hidden>${inner}</div>
+    <script>if (${after}) setTimeout(() => { const l = document.getElementById('lb'); l.removeAttribute('aria-busy'); document.querySelector('[role=combobox]').removeAttribute('aria-busy');
+      l.innerHTML = '<div role="option" onclick="document.querySelector(\\'[role=combobox]\\').textContent = \\'Hot\\'; this.parentNode.hidden = true">Hot</div>'; }, ${after});</script>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  const loading = (e) => e.code === 'TIMEOUT' && /still loading/.test(e.message);
+  for (const shape of [{ list: 'aria-busy="true"' }, { box: 'aria-busy="true"' }, { inner: '<div class="slds-spinner" role="status">Loading</div>' }, { inner: '<lightning-spinner>Loading</lightning-spinner>' }]) {
+    await page.setContent(html(shape));
+    await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), loading, JSON.stringify(shape));
+  }
+  await page.setContent(html({ list: 'aria-busy="true"', after: 1_500 })); // loads after the first wait: set, the box not pressed again
+  await form.setFields(f, { Sub__c: 'Hot' }, fast);
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1');
+  await page.setContent(html()); // control: an empty list with no marker is still VALUE_NOT_FOUND
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0);
+  // control: a hidden spinner beside an option shown is no load, so Hot is still VALUE_NOT_FOUND listing Cold
+  await page.setContent(html({ inner: '<lightning-spinner style="display:none">Loading</lightning-spinner><div role="option">Cold</div>' }));
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Cold');
+});
+
+// No org, org check (d): VALUE_NOT_FOUND threw with the dropdown open, so the next set waited 5 s on it.
+test('VALUE_NOT_FOUND leaves the dropdown closed, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist', editable: true }] } };
+  // The box says open by aria-expanded, as Lightning's do (LWC and Aura, sfui-pool-1).
+  const html = (esc, options = '<div role="option">Hot</div><div role="option">Warm</div>') => `<div role="dialog"><button role="combobox" aria-label="Rating" aria-controls="lb" aria-expanded="false"
+    onclick="document.getElementById('lb').hidden = false; this.setAttribute('aria-expanded', 'true')"
+    onkeydown="if (${esc} && event.key === 'Escape') { document.getElementById('lb').hidden = true; this.setAttribute('aria-expanded', 'false') }">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden>${options}</div>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html(true));
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Hot,Warm' && !e.evidence.dropdownOpen);
+  assert.equal(await page.locator('#lb').isHidden(), true, 'the dropdown was closed before the throw');
+  await page.setContent(html(false)); // control: a list Escape does not close is said, within the 1 s caps
+  const t0 = Date.now();
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.dropdownOpen === true);
+  assert.ok(Date.now() - t0 < 5_000, `answered in ${Date.now() - t0} ms`);
+  // An empty list (a dependent its controller empties) has no size, so a hidden wait passed at once: still said open (gate C7).
+  await page.setContent(html(false, ''));
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0 && e.evidence.dropdownOpen === true);
+});
+
+// No org, org check (e): the option drew after the wait ran out, so VALUE_NOT_FOUND listed the asked value.
+test('an option that draws after the wait is clicked, not VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  // The box toggles the list, so a second press would close it; `late`: Hot draws at the open-list read after the wait.
+  const html = (late) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb"
+    onclick="document.body.dataset.pressed = +(document.body.dataset.pressed || 0) + 1; const l = document.getElementById('lb'); l.hidden = !l.hidden">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden></div>
+    <script>if (${late}) { const l = document.getElementById('lb'); const real = l.checkVisibility.bind(l); l.checkVisibility = (o) => { if (!l.children.length)
+      l.innerHTML = '<div role="option" onclick="document.querySelector(\\'[role=combobox]\\').textContent = \\'Hot\\'; this.parentNode.hidden = true">Hot</div>'; return real(o); }; }</script>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html(true));
+  await form.setFields(f, { Sub__c: 'Hot' }, fast);
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1', 'the box was not pressed again, which would close it');
+  await page.setContent(html(false)); // control: a list that never draws Hot is still VALUE_NOT_FOUND
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0);
+});
+
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
 test('a lookup with two records of the asked name is AMBIGUOUS, not the first, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
@@ -955,6 +1108,42 @@ test('a create-save that lands on no record page is CREATE_UNCONFIRMED, no org',
   await assert.rejects(form.save(f), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.url === 'about:blank');
 });
 
+// No org, known-limit L2 (sfui-pool-1): a duplicate alert aria-hides the New modal, so its role scope reads hidden while
+// it still shows under the alert: FORM_COVERED in seconds, not CREATE_UNCONFIRMED at 15 s. Control: a modal that closes.
+test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', { timeout: 90_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Account', recordTypeInfos: {} }));
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [] }));
+  const open = async (onSave) => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
+    await page.evaluate((js) => document.querySelector('button').addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" id="edit" aria-label="New Account"><button id="save">Save</button></div>');
+      document.getElementById('save').addEventListener('click', new Function(js));
+    }), onSave);
+    return form.createRecord({ page }, 'Account', { timeout: 3_000 });
+  };
+  const alert = "document.getElementById('edit').setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" aria-modal=\"true\" aria-label=\"Similar Records Exist\" style=\"position:fixed;inset:0;background:#fff\">View Duplicates</div>')";
+  const covers = (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join('|') === 'Similar Records Exist';
+  let t0 = Date.now();
+  await assert.rejects(form.save(await open(alert), { timeout: 4_000 }), covers);
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  // The alert drawn 50 ms after the aria-hidden (Lightning's order is not measured): still FORM_COVERED.
+  const [hide, draw] = alert.split('; ');
+  t0 = Date.now();
+  await assert.rejects(form.save(await open(`${hide}; setTimeout(() => { ${draw}; }, 50)`), { timeout: 4_000 }), covers);
+  assert.ok(Date.now() - t0 < 10_000, `delayed took ${Date.now() - t0} ms`);
+  t0 = Date.now();
+  await assert.rejects(form.save(await open("document.getElementById('edit').remove()"), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' }); // control
+  // The 15 s URL wait plus setup is about 15.1 s; the 2 s dialog wait on a removed modal makes it about 17.1 s.
+  assert.ok(Date.now() - t0 < 16_200, `control took ${Date.now() - t0} ms`);
+  // An unsized dialog left on the page while the modal reads hidden covers nothing: not FORM_COVERED with no dialog named.
+  const bare = "document.getElementById('edit').setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" style=\"width:0;height:0;overflow:hidden\"></div>')";
+  await assert.rejects(form.save(await open(bare), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' });
+});
+
 // No org, the gate's H1: a create left open by CREATE_UNCONFIRMED never drives a later dialog with a Save (the activity
 // composer on an Account), and a create never names the page's own record as the one it made.
 test('a create form belongs to its dialog and never returns the shown record, no org', { timeout: 90_000 }, async (t) => {
@@ -1023,6 +1212,24 @@ test('a create checks the new record against the fields the form set, no org', {
   assert.deepEqual([blocked.outcome, paths], ['blocked', []]);
 });
 
+// No org: a create that set no field still names each sf_fill label that matched no field, with nothing read back.
+test('a create lists the fill labels that matched no field, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const NEW = '00T000000000003AAA';
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<div role="dialog"><button onclick="history.pushState({}, '', '/lightning/r/Task/${NEW}/view'); this.parentNode.remove()">Save</button></div>` }));
+  const paths = [];
+  t.mock.method(api, 'call', async (s, path) => { paths.push(path); return null; });
+  const save = async (unmatched) => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Task/home');
+    return form.save({ scope: page.getByRole('dialog'), s: { page }, model: { fields: [], objectApiName: 'Task' }, recordId: null, ...(unmatched && { unmatched }) });
+  };
+  const unmatched = [{ label: 'Notes', why: 'sf_fill typed into "Notes", which names no editable field of the form' }];
+  const r = await save(unmatched);
+  assert.deepEqual([r.outcome, r.recordId, r.values && r.values.notChecked, paths], ['saved', NEW, unmatched, []]);
+  assert.equal((await save()).values, undefined, 'control: nothing set and nothing filled is not compared');
+});
+
 // No org, the org's M1: /ui-api/records gives Task.Who's displayValue as null (measured on sfui-s4-map), so a lookup
 // picked by name is checked by the id its option carried; another record stored is still CREATE_UNCONFIRMED.
 test('a create checks a lookup picked by name by the id of the option picked, no org', { timeout: 60_000 }, async (t) => {
@@ -1077,6 +1284,36 @@ test('a create checks an LWC lookup picked by name by its option\'s data-value i
   assert.deepEqual([r.outcome, r.recordId, r.values.checked], ['saved', NEW, ['ParentId']], 'control: the record holds the option\'s id');
 });
 
+// No org: an id-shaped value the API has no record for is typed and picked as a name, so a create that stores another
+// record names it as picked by name, not as a record id given.
+test('an id-shaped name picked by name is not described as an id, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const [NEW, NAME, PARIS, LYON] = ['001000000000002AAA', 'AcmeCorporation', '001C100000XVXrEIAX', '001C100000XZ8PWIA1'];
+  const body = `<div role="dialog"><input role="combobox" aria-label="Parent Account"><div role="listbox" aria-label="Parent Account"><div role="group" aria-label="Search Results">
+    <div role="option" data-value="${PARIS}"><div>${NAME}</div><div>Account | Paris</div></div></div></div>
+    <button onclick="history.pushState({}, '', '/lightning/r/Account/${NEW}/view'); this.parentNode.remove()">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  let rec;
+  t.mock.method(api, 'call', async (s, path) => {
+    if (path.includes('object-info')) return { fields: { ParentId: { relationshipName: 'Parent', referenceToInfos: [{ apiName: 'Account', nameFields: ['Name'] }] } } };
+    if (path.startsWith(`/ui-api/records/${NAME}`)) throw new SfUiError('API_ERROR', 'answered 404', { status: 404, errorCode: 'NOT_FOUND' });
+    return rec;
+  });
+  const row = (id) => ({ fields: { SystemModstamp: { value: 'x' }, LastModifiedById: { value: '005' }, ParentId: { value: id }, Parent: { displayValue: NAME } } });
+  const create = async () => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
+    const f = { scope: page.getByRole('dialog'), s: { page }, model: { objectApiName: 'Account', fields: [{ apiName: 'ParentId', label: 'Parent Account', dataType: 'Reference', editable: true }] } };
+    await form.setFields(f, { ParentId: NAME });
+    return form.save(f);
+  };
+  rec = row(LYON);
+  await assert.rejects(create(), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.values.mismatched[0].stored === LYON
+    && /does not hold the record picked by name for ParentId$/.test(e.message));
+  rec = row(PARIS);
+  assert.equal((await create()).outcome, 'saved', 'control: the record holds the option\'s id');
+});
+
 // No org: a Task dialog's picklist is an Aura <a role=combobox> named "Priority Normal" (label plus value, measured on
 // sfui-s4-map) whose unnamed listbox sits in a popup outside the dialog; Assigned To shows a pill. None of them is missing.
 test('an Aura picklist is found, set and read back, and a lookup pill is not missing, no org', { timeout: 60_000 }, async (t) => {
@@ -1126,6 +1363,174 @@ test('a save an Aura dialog blocks is outcome blocked with its field errors, no 
   assert.equal((await form.save(f)).outcome, 'blocked');
   await page.evaluate(() => { window.next = () => document.querySelector('[role=dialog]').remove(); });
   assert.equal((await form.save(f)).outcome, 'saved', 'the stale banner is not a block once the dialog closes');
+});
+
+// No org, lane-11 C6: one Save can show the "We hit a snag." dialog and the inline "Record Form Error Dialog" together;
+// the save is blocked with both dialogs' errors and closes each, not a strict-mode error on the two matches.
+test('a save with both error dialogs shown is blocked, not a strict-mode error, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const close = (label) => `<button title="${label}" onclick="this.parentNode.remove()">${label}</button>`;
+  const snagged = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}<ul><li><a href="#">Status</a></li><li>Something went wrong.</li></ul></div>`;
+  const pop = `<div role="dialog" aria-label="Record Form Error Dialog">${close('Close')}<ul><li><a href="#">Subject</a></li></ul></div>`;
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(snagged + pop).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t0 = Date.now();
+  const r = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors], ['blocked', ['Status', 'Subject'], ['Something went wrong.']]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'both error dialogs are closed');
+});
+
+// No org, D3: the Record Form Error Dialog drawn before the snag in the DOM: the snag is still read first, both listed.
+test('a save showing both error dialogs reads the snag first and lists both, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const close = (label) => `<button title="${label}" onclick="this.parentNode.remove()">${label}</button>`;
+  const pop = `<div role="dialog" aria-label="Record Form Error Dialog">${close('Close')}<ul><li><a href="#">Subject</a></li><li>Another error.</li></ul></div>`;
+  const snagged = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}<ul><li><a href="#">Status</a></li><li>Something went wrong.</li></ul></div>`;
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(pop + snagged).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const r = await form.save(f, { timeout: 10_000 });
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors], ['blocked', ['Status', 'Subject'], ['Something went wrong.', 'Another error.']]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'both error dialogs are closed');
+});
+
+// No org: both error dialogs name one field and one message, and a dialog drawn again on Close: each is read once.
+test('a save reads each error once and stops on a dialog drawn again, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const items = '<ul><li><a href="#">Status</a></li><li>Something went wrong.</li></ul>';
+  const close = (label, again) => `<button title="${label}" onclick="${again ? 'this.parentNode.replaceWith(this.parentNode.cloneNode(true))' : 'this.parentNode.remove()'}">${label}</button>`;
+  const twice = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}${items}</div><div role="dialog" aria-label="Record Form Error Dialog">${close('Close')}${items}</div>`;
+  const again = `<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog', true)}${items}</div>`;
+  const body = (html) => `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(html).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  const pop = '<div role="dialog" aria-label="Record Form Error Dialog"><button title="Close" onclick="this.parentNode.remove()">Close</button><ul><li><a href="#">Subject</a></li></ul></div>';
+  // The snag dialog shows only once the Record Form Error Dialog closes: it is still read.
+  const late = `<div role="dialog" aria-label="Record Form Error Dialog"><button title="Close" onclick="this.parentNode.remove(); document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(`<div role="dialog" aria-label="We hit a snag.">${close('Close error dialog')}${items}</div>`).replace(/"/g, "'")})">Close</button><ul><li><a href="#">Subject</a></li></ul></div>`;
+  for (const [html, open, fields] of [[twice, 0, ['Status']], [again, 1, ['Status']], [again + pop, 1, ['Status', 'Subject']], [late, 0, ['Subject', 'Status']]]) {
+    await page.unrouteAll();
+    await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: body(html) }));
+    await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+    const t0 = Date.now();
+    const r = await form.save(f, { timeout: 10_000 });
+    assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+    assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors, !!r.errorDialogLeft], ['blocked', fields, ['Something went wrong.'], !!open]);
+    assert.equal(await page.getByRole('dialog').count(), open, 'a dialog drawn again on each Close stays, the other is read and closed');
+  }
+});
+
+// No org: two "We hit a snag." dialogs shown at once, each with its own errors: both are read and closed.
+test('a save reads every copy of one error dialog kind shown at once, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const snag = (field, msg) => `<div role="dialog" aria-label="We hit a snag."><button title="Close error dialog" onclick="this.parentNode.remove()">Close error dialog</button><ul><li><a href="#">${field}</a></li><li>${msg}</li></ul></div>`;
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(snag('Status', 'Something went wrong.') + snag('Subject', 'Another error.')).replace(/"/g, '&quot;')}), 200)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const r = await form.save(f, { timeout: 10_000 });
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), r.pageErrors, !!r.errorDialogLeft], ['blocked', ['Status', 'Subject'], ['Something went wrong.', 'Another error.'], false]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'both copies are closed');
+  // One Close that takes both copies: the second pass finds none and the save is handed back, not a 30 s wait.
+  await page.unrouteAll();
+  const both = body.replace(/this\.parentNode\.remove\(\)/g, "document.querySelectorAll('[role=dialog]').forEach((d) => d.remove())");
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: both }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t0 = Date.now();
+  const r2 = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  assert.deepEqual([r2.outcome, r2.fieldErrors.map((e) => e.label), !!r2.errorDialogLeft], ['blocked', ['Status', 'Subject'], false]);
+  // A copy whose Close does not hide it: the bounded pass ends, and it is handed back as left, not a 30 s raw TimeoutError.
+  await page.unrouteAll();
+  const stays = body.replace('this.parentNode.remove()', 'void 0');
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: stays }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const proto = Object.getPrototypeOf(await page.locator('body').elementHandle());
+  const real = proto.dispose;
+  let disposed = 0;
+  t.mock.method(proto, 'dispose', function counted(...a) { disposed += 1; return real.apply(this, a); });
+  const t1 = Date.now();
+  const r3 = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t1 < 15_000, `took ${Date.now() - t1} ms`);
+  assert.deepEqual([r3.outcome, r3.fieldErrors.map((e) => e.label), !!r3.errorDialogLeft], ['blocked', ['Status', 'Subject'], true]);
+  assert.equal(disposed, 1, 'the pinned handle of the copy that stayed is disposed on the timeout path');
+  // The close pass keeps to the save's timeout: a 2 s save does not wait the 5 s step bound on a Close that does not hide.
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t3 = Date.now();
+  const r4 = await form.save(f, { timeout: 2_000 });
+  assert.ok(Date.now() - t3 < 4_000, `took ${Date.now() - t3} ms`);
+  assert.deepEqual([r4.outcome, !!r4.errorDialogLeft], ['blocked', true]);
+  // A copy with no Close button to press is a fault, thrown with its locator within the 5 s bound, not a dialog left.
+  await page.unrouteAll();
+  const noClose = body.replace('>Close error dialog</button>', ' hidden>Close error dialog</button>');
+  assert.notEqual(noClose, body, 'control: the first Close button was hidden');
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: noClose }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t2 = Date.now();
+  await assert.rejects(form.save(f, { timeout: 10_000 }), (e) => e.name === 'TimeoutError' && /Close error dialog/.test(e.message));
+  assert.ok(Date.now() - t2 < 15_000, `took ${Date.now() - t2} ms`);
+  // A copy gone between the visibility check and its read: the bounded read ends the loop, not a 30 s raw TimeoutError.
+  t.mock.restoreAll();
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const lp = Object.getPrototypeOf(page.locator('body'));
+  const realHandle = lp.elementHandle;
+  let vanished = 0;
+  t.mock.method(lp, 'elementHandle', function gone(...a) {
+    if (/We hit a snag/.test(this._selector)) { vanished += 1; return Promise.reject(Object.assign(new Error('read timed out'), { name: 'TimeoutError' })); }
+    return realHandle.apply(this, a);
+  });
+  await page.unrouteAll();
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const r5 = await form.save(f, { timeout: 10_000 });
+  assert.deepEqual([r5.outcome, r5.fieldErrors.map((e) => e.label), vanished], ['blocked', ['Status', 'Subject'], 1]);
+});
+
+// No org: a snag that shows late in the save's bound, after slow reads before the Save, still gets its Close pressed.
+test('a save closes an error dialog that shows late in its bound, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const snag = '<div role="dialog" aria-label="We hit a snag."><button title="Close error dialog" onclick="this.parentNode.remove()">Close error dialog</button><ul><li><a href="#">Status</a></li></ul></div>';
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(snag).replace(/"/g, '&quot;')}), 1000)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => { await new Promise((r) => setTimeout(r, 1_500)); return { fields: {} }; }); // the read before the Save
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const r = await form.save(f, { timeout: 2_000 });
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), !!r.errorDialogLeft], ['blocked', ['Status'], false]);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'the late dialog is closed');
+});
+
+// No org: a block near the end of the save's timeout gets one close step, not a second whole timeout of slow closes.
+test('a late block\'s close pass ends near the save timeout, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  const copy = '<div role="dialog" aria-label="We hit a snag."><button title="Close error dialog" onclick="const d = this.parentNode; setTimeout(() => d.remove(), 4000)">Close error dialog</button><ul><li><a href="#">Status</a></li></ul></div>';
+  const body = `<div id="form"><button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(copy.repeat(4)).replace(/"/g, '&quot;')}), 9500)">Save</button></div>`;
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
+  t.mock.method(api, 'call', async () => ({ fields: {} }));
+  const f = { scope: page.locator('#form'), s: { page }, recordId: id, model: { objectApiName: 'Task', fields: [] } };
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const t0 = Date.now();
+  const r = await form.save(f, { timeout: 10_000 });
+  assert.ok(Date.now() - t0 < 17_000, `took ${Date.now() - t0} ms, past timeout + one 5 s close step + 2 s`);
+  assert.deepEqual([r.outcome, r.fieldErrors.map((e) => e.label), !!r.errorDialogLeft], ['blocked', ['Status'], true]);
 });
 
 // No org, the gate's M-A: after a block, a corrected save the server answers after 7 s clears the errors at once and
@@ -1241,6 +1646,19 @@ test('a banner with no error and a dialog that never closes is unconfirmed at th
   const t0 = Date.now();
   await assert.rejects(form.save(f, { timeout: 6_000 }), (e) => e.code === 'SAVE_UNCONFIRMED' && /did not close within 6000 ms/.test(e.message));
   assert.ok(Date.now() - t0 < 12_000, `took ${Date.now() - t0} ms`);
+});
+// No org, G4-3: a Save that sends the page elsewhere, onto a dialog that neither closes nor blocks, ends coded at the
+// bound, not in the race's raw TimeoutError.
+test('a save whose page leaves without a sign is coded, not a raw timeout, no org', { timeout: 60_000 }, async (t) => {
+  const { page, f } = await blockedPage(t);
+  await page.evaluate(() => { window.next = () => { location.href = '/lightning/o/Task/home'; }; });
+  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'SAVE_UNCONFIRMED' && /within 4000 ms/.test(e.message) && /Task\/home/.test(e.evidence.url));
+});
+// No org, G4-3: the same bound reached under a modal the Save opened names that modal, not an unconfirmed save.
+test('a save that opens a covering dialog without a sign is FORM_COVERED, no org', { timeout: 60_000 }, async (t) => {
+  const { page, f } = await blockedPage(t);
+  await page.evaluate(() => { window.next = () => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" aria-label="Pick a thing">x</div>'); });
+  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('Pick a thing'));
 });
 // No org, the gate's L-1 (G13A): a field error that renders after the 3 s read is read once more at the bound, so the
 // save is blocked with it, not unconfirmed.
@@ -1715,6 +2133,23 @@ test('setFields refuses a picklist, lookup, multi-select, datetime or time the b
   await refused({ Alarm__c: '09:15' }, '9:16 AM');
 });
 
+// No org: "Beta;Beta" moves Beta once; a second move would wait on an option that has left Available.
+test('setFields on a multi-select given a value twice sets it once, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  page.setDefaultTimeout(2_000);
+  await page.setContent(`<main><div role="group" aria-label="Tags">
+    <div role="listbox" aria-label="Available"><div role="option" onclick="window.sel=this">Beta</div><div role="option" onclick="window.sel=this">Gamma</div></div>
+    <div role="listbox" aria-label="Chosen"></div>
+    <button onclick="document.querySelector('[aria-label=Chosen]').append(window.sel);document.body.dataset.moves=(+document.body.dataset.moves||0)+1">Move selection to Chosen</button>
+    <button>Move selection to Available</button></div></main>`);
+  const fields = [{ apiName: 'Tags__c', label: 'Tags', dataType: 'MultiPicklist', editable: true }];
+  const f = { s: { page }, scope: page.locator('main'), model: { fields } };
+  await form.setFields(f, { Tags__c: 'Beta;Beta' });
+  assert.deepEqual(await page.getByRole('listbox', { name: 'Chosen' }).getByRole('option').allInnerTexts(), ['Beta']);
+  assert.equal(await page.evaluate(() => document.body.dataset.moves), '1');
+});
+
 // No org: a Rich Text Area is a contenteditable textbox, so setFields reads it back as sf_fill does, not as an input.
 test('setFields reads a rich text area back as its text, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
@@ -2024,6 +2459,51 @@ test('a form under a dialog over it is still open, no org', { timeout: 60_000 },
   await assert.rejects(form.save(f), { code: 'FORM_CLOSED' }); // control: its dialog is gone
 });
 
+// No org, lane-11 C10: a create form has no record id yet, so a closed one is named as the new record.
+test('FORM_CLOSED on a create names the new record, not undefined, no org', async () => {
+  const closed = (recordId) => ({ scope: { count: async () => 0 }, marked: null, s: { page: {} }, recordId });
+  await assert.rejects(form.setFields(closed(undefined), {}), (e) => e.code === 'FORM_CLOSED' && /the edit form for the new record is/.test(e.message));
+  await assert.rejects(form.setFields(closed('001000000000001AAA'), {}), (e) => /the edit form for 001000000000001AAA is/.test(e.message)); // control: an edit keeps its id
+});
+
+// No org: a navigation while the cover list is read destroys the context; the form is gone, not a raw evaluate error.
+test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => (now += 1_000)); // the 5 s cover wait ends at once
+  const fake = (open) => {
+    const destroyed = new Error('locator.evaluateAll: Execution context was destroyed, most likely because of a navigation');
+    const page = {
+      evaluate: async () => true, // a modal covers the form
+      waitForTimeout: async () => {},
+      getByRole: () => ({ evaluateAll: async () => { open.now = open.after; throw destroyed; }, count: async () => 0 }),
+    };
+    return { f: { scope: { count: async () => (open.now ? 1 : 0) }, s: { page }, recordId: '001000000000001AAA', mark: 'm' }, destroyed };
+  };
+  const gone = fake({ now: true, after: false });
+  await assert.rejects(form.setFields(gone.f, {}), { code: 'FORM_CLOSED' });
+  const open = fake({ now: true, after: true }); // control: the form still open keeps the real error
+  await assert.rejects(form.setFields(open.f, {}), (e) => e === open.destroyed);
+});
+
+// No org, lane-11 C14: the blur before a footer press leaves only a page gone to the click; any other error is thrown.
+test('a blur that fails for another reason than a page gone is not swallowed, no org', async () => {
+  const fake = (err) => {
+    const out = { clicked: false };
+    const page = { evaluate: async (fn) => { if (String(fn).includes('blur')) throw err; return false; }, waitForTimeout: async () => {} };
+    out.f = { scope: { count: async () => 1, getByRole: () => ({ click: async () => { out.clicked = true; } }), waitFor: async () => {} }, s: { page }, recordId: '001000000000001AAA', mark: 'm' };
+    return out;
+  };
+  const boom = new Error('page.evaluate: TypeError: a.blur is not a function');
+  const other = fake(boom);
+  await assert.rejects(form.cancel(other.f), (e) => e === boom);
+  assert.equal(other.clicked, false, 'no click after a blur that failed');
+  for (const m of ['page.evaluate: Execution context was destroyed, most likely because of a navigation', 'page.evaluate: Target page, context or browser has been closed', 'page.evaluate: Frame was detached']) {
+    const gone = fake(new Error(m)); // control: a page gone is left to the click
+    await form.cancel(gone.f);
+    assert.equal(gone.clicked, true, m);
+  }
+});
+
 // No org, the org's M4: a visible modal that is not the form covers it before the form is aria-hidden (measured on
 // sfui-s4-map); a hidden modal does not, nor the closed one pages keep at 0 x 0 (Account, Contact, Event, Task).
 test('a form under a modal dialog not yet aria-hidden is covered, no org', { timeout: 60_000 }, async (t) => {
@@ -2058,6 +2538,19 @@ test('a modal under aria-hidden or holding the form is no cover, no org', { time
   await form.setFields(f, { Subject: 'L11 inside' });
   await page.setContent(`${box}${modal('New Contact')}`);
   await assert.rejects(form.setFields(f, { Subject: 'L11 beside' }), { code: 'FORM_COVERED' }); // control
+});
+
+// No org, lane-11 C11: the evidence names the modal that covers the form, not a closed 0 x 0 modal nor a docked
+// dialog beside it; a form hidden under a dialog that is no modal names that dialog (the 'Choose values to keep' test).
+test('FORM_COVERED names the dialog that covers the form and no other, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const box = '<div data-sf-tester-form="m1"><input role="combobox" aria-label="Subject"></div>';
+  const f = { scope: page.locator('[data-sf-tester-form="m1"]'), s: { page }, recordId: '00T000000000001AAA', mark: 'm1', model: { fields: [{ apiName: 'Subject', label: 'Subject', dataType: 'ComboBox', editable: true }] } };
+  await page.setContent(`${box}<div role="dialog" aria-modal="true" aria-label="Kept" style="display:flex;width:0;height:0;overflow:hidden">closed</div>
+    <div role="dialog" aria-label="Docked" style="position:fixed;right:0;bottom:0;width:200px;height:100px">utility</div>
+    <div role="dialog" aria-modal="true" aria-label="New Contact" style="position:fixed;inset:0;background:#fff"><input aria-label="Last Name"></div>`);
+  await assert.rejects(form.setFields(f, { Subject: 'C11' }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join('|') === 'New Contact');
 });
 
 // No org, the delta's row 5: a navigation between the open check and the cover check destroys the page's context;
@@ -2095,7 +2588,10 @@ test('an inline edit ended is closed under a later dialog, no org', { timeout: 6
   assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`);
   // F-cascade-19: it closed with edit mode, and the dialog with a Save on screen is a form cancel did not close.
   await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED' && e.evidence.dialogs.length === 1);
-  await page.evaluate(() => document.querySelector('[role=dialog]').remove());
+  // A modal Save dialog beside it does not hide it: cancel names every form on screen, not only the modal one.
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true">Log a Call<button>Save</button></div>'));
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED' && e.evidence.dialogs.length === 2);
+  await page.evaluate(() => document.querySelectorAll('[role=dialog]').forEach((d) => d.remove()));
   await form.cancel(f); // control: nothing on screen, nothing to clear
 });
 
@@ -2223,4 +2719,17 @@ test('an Aura lookup switch that never shows is VALUE_NOT_SET, and a closed page
   await page.waitForFunction(() => document.body.dataset.clicked === 'Leads');
   await page.close();
   await assert.rejects(set, (e) => e.code !== 'VALUE_NOT_SET' && /closed/.test(e.message));
+});
+
+// No org: a modal over the form, and the form closes during the 5 s cover wait: FORM_CLOSED, not FORM_COVERED with no form.
+test('a form that closes while a dialog covers it is FORM_CLOSED, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const html = (closes) => `<div id="form"><button>Cancel</button></div><div role="dialog" aria-modal="true" aria-label="New Account" style="width:200px;height:100px">x</div>
+    ${closes ? "<script>setTimeout(() => document.getElementById('form').remove(), 500)</script>" : ''}`;
+  const f = { scope: page.locator('#form'), s: { page }, recordId: '001000000000001AAA', mark: 'm' };
+  await page.setContent(html(true));
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED');
+  await page.setContent(html(false)); // control: the form stays under the dialog
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('New Account'));
 });

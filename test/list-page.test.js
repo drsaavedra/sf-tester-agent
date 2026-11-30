@@ -47,6 +47,16 @@ test('sf_open_list opens a list shown as Split View or as Kanban, and refuses on
   await assert.rejects(nav.openList(other, 'SfUiProbe__c', 'All', { timeout: 2_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.display === 'Kanban');
 });
 
+// Two split panes match (one 0x0, so hidden to Playwright but still a grid): the shown one is the list, not a strict-mode error.
+test('sf_open_list with two split panes opens the shown one, no org', async (t) => {
+  stub(t);
+  const hidden = SPLIT_PANE.replace('<table', '<table style="display:block;width:0;height:0;overflow:hidden"').replace('probe one', 'probe hidden');
+  const s = await page(t, `<div role="main">${STATUS}<h3>No record selected</h3></div>${hidden}${SPLIT_PANE}`);
+  const pane = await nav.openList(s, 'SfUiProbe__c', 'All', { timeout: 2_000 });
+  assert.equal(pane.warning, undefined);
+  assert.equal(await pane.textContent(), 'probe one', 'the shown pane');
+});
+
 // list-info gives a label HTML-escaped (Today&#39;s Agenda, measured on sfui-s4-map); the page shows it plain.
 test('sf_open_list and an sf_list action read a list label with an apostrophe as the page shows it', async (t) => {
   stub(t, async () => ({ ...INFO, label: 'Today&#39;s Agenda', listReference: { listViewApiName: 'TodaysAgenda' } }));
