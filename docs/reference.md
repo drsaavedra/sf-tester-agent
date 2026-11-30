@@ -437,12 +437,12 @@ The fixture rules read this repo's `test/fixture` paths; in your own repo, a cha
 also selects your routes with those steps: more routes than it needs, never fewer. It prints why before it replays:
 
 ```
-since 923b26b~1 (merge base 6d9e921), 9 files changed
-  catalogue 2: mass-action@list-view, convert-lead@lead-header
+since origin/main (merge base 5656259), 4 files changed
+  catalogue 0
   fixture 0
-  smoke 36: .github/workflows/validation.yml, src/cli.js, src/replay.js, src/select.js
+  smoke 36: src/select.js
   tools 0
-total 38
+total 35 (1 sideEffects skipped)
 ```
 
 When nothing is selected it prints `no route affected by <ref>`, writes an empty `--junit` report and exits 0. When
