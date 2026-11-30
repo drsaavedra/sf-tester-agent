@@ -465,6 +465,16 @@ test('a footer press waits a second before its retry, no org', { timeout: 30_000
   assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
 });
 
+// No org: a footer that shows two Cancel buttons at the click and then loses both is pressed once more, and that
+// press finds none: ACTION_NOT_AVAILABLE, the same as a footer with no Cancel, not a raw error or a third press.
+test('a footer press whose retry finds no button is ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(TWO_CANCELS);
+  const gone = async () => { await page.evaluate(() => document.querySelectorAll('#footer button').forEach((b) => b.remove())); return 0; };
+  await assert.rejects(form.cancel(heldFooter(page, gone)), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.button === 'Cancel');
+});
+
 // No org: a footer mid-redraw counts none of the two buttons it showed at the click. It is pressed once more, as the
 // header search does, not ended with Playwright's raw strict-mode error.
 test('a footer press retries when two matches count none, no org', { timeout: 30_000 }, async (t) => {
