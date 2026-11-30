@@ -182,8 +182,8 @@ async function loginAsEnabled(s, { signal } = {}) {
   return { loginAs: flag('enableAdminLoginAsAnyUser'), forceRelogin: flag('forceRelogin') };
 }
 
-// The absolute URL of the page's "Log out as <user>" link, or null when the page shows none within 5 s; any other
-// error (a closed page) is thrown.
+// The absolute URL of the page's "Log out as <user>" link, or null when the page shows none within timeout (5 s by
+// default; loginAs gives the time left); any other error (a closed page) is thrown.
 async function logoutAsHref(page, timeout = 5_000) {
   const href = await page.locator('a', { hasText: /Log out as/i }).first().getAttribute('href', { timeout })
     .catch((e) => { if (e.name === 'TimeoutError') return null; throw e; });
