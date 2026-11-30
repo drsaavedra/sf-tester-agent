@@ -1052,10 +1052,19 @@ test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', 
     return form.createRecord({ page }, 'Account', { timeout: 3_000 });
   };
   const alert = "document.getElementById('edit').setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" aria-modal=\"true\" aria-label=\"Similar Records Exist\" style=\"position:fixed;inset:0;background:#fff\">View Duplicates</div>')";
-  const t0 = Date.now();
-  await assert.rejects(form.save(await open(alert), { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join('|') === 'Similar Records Exist');
+  const covers = (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join('|') === 'Similar Records Exist';
+  let t0 = Date.now();
+  await assert.rejects(form.save(await open(alert), { timeout: 4_000 }), covers);
   assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
+  // The alert drawn 50 ms after the aria-hidden (Lightning's order is not measured): still FORM_COVERED.
+  const [hide, draw] = alert.split('; ');
+  t0 = Date.now();
+  await assert.rejects(form.save(await open(`${hide}; setTimeout(() => { ${draw}; }, 50)`), { timeout: 4_000 }), covers);
+  assert.ok(Date.now() - t0 < 10_000, `delayed took ${Date.now() - t0} ms`);
+  t0 = Date.now();
   await assert.rejects(form.save(await open("document.getElementById('edit').remove()"), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' }); // control
+  // The 15 s URL wait plus setup is about 15.1 s; the 2 s dialog wait on a removed modal makes it about 17.1 s.
+  assert.ok(Date.now() - t0 < 16_200, `control took ${Date.now() - t0} ms`);
 });
 
 // No org, the gate's H1: a create left open by CREATE_UNCONFIRMED never drives a later dialog with a Save (the activity
