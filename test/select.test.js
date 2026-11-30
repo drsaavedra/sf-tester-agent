@@ -160,11 +160,15 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const step = (inModal) => entry(`m${inModal}@rec`, 'record page', 'Press OK', [{ tool: 'sf_click', args: { inModal } }]);
   const MODAL = { combinations: [...NOW.combinations, step(true), step(false)], candidates: [] };
   assert.deepEqual(by(run(['src/modal.js'], MODAL, MODAL)).tools, ['mtrue@rec'], 'a step in a modal, and not one that says inModal false');
+  const FRAME = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Read the report', [{ tool: 'sf_wait', args: { frame: 'iframe' } }])], candidates: [] };
+  assert.deepEqual(by(run(['src/layer.js'], FRAME, FRAME)).tools, ['f@rec'], 'a step inside an iframe runs layer.js');
   const { TOOLS, WIDE } = require('../src/select');
   const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
   assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());
   const known = Object.values(require('../src/tool-limits').CLASSES).flat();
-  const scope = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/)[1].split(',').map((k) => `.${k.trim()}`);
+  const params = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/);
+  assert.ok(params, 'server.js declares const scopeOf = async (s, { ... })');
+  const scope = params[1].split(',').map((k) => `.${k.trim()}`);
   assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads');
 });
 
