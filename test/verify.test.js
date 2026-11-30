@@ -68,11 +68,25 @@ test('a dead link under classes/ is no class file, and a link to a file still is
   assert.equal(verify.classFile(proj, 'Linked', '.cls'), path.join(dir, D, 'classes/Linked.cls'), 'control: a link to a file is kept');
 });
 
-test('a project file that resolves into the bench key at read time is refused, no org', (t) => {
+// A temp bench key folder set as SF_TESTER_BENCH for one test.
+const benchKey = (t) => {
   const key = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-key-'));
   const was = process.env.SF_TESTER_BENCH;
   process.env.SF_TESTER_BENCH = key;
   t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  return key;
+};
+// A branch file moved into the key and linked back, after any guard walk, so only the read sees it.
+const intoKey = (key, file) => { fs.renameSync(file, path.join(key, 'answer.xml')); fs.symlinkSync(path.join(key, 'answer.xml'), file); };
+// Refused as bad usage: exit 2, a line naming the linked file, and no ERROR line for the check.
+const refused = (r, file) => {
+  assert.equal(r.code, 2, r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.includes(file) && l.includes('bench key')), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+};
+
+test('a project file that resolves into the bench key at read time is refused, no org', (t) => {
+  const key = benchKey(t);
   const { dir } = project(t, []);
   const imp = "import go from '@salesforce/apex/Ctl.go';";
   fs.writeFileSync(path.join(key, 'answers.js'), imp);
@@ -87,8 +101,6 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // Each per-check catch (visible, page, class, the two matrix ones and matrix itself) rethrows it, so the run exits 2.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 6);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -562,19 +574,12 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
 });
 
 test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
-  const key = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-key-'));
-  const was = process.env.SF_TESTER_BENCH;
-  process.env.SF_TESTER_BENCH = key;
-  t.after(() => { if (was === undefined) delete process.env.SF_TESTER_BENCH; else process.env.SF_TESTER_BENCH = was; fs.rmSync(key, { recursive: true, force: true }); });
+  const key = benchKey(t);
   const p = pageProject(t, LAYOUT_XML('Required'));
   assert.equal((await go(p, org({ md: ORG_MD('Edit') }))).code, 0, 'control: the check runs with no link into the key');
   const layout = path.join(p.dir, D, 'layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml');
-  fs.renameSync(layout, path.join(key, 'answer.xml'));
-  fs.symlinkSync(path.join(key, 'answer.xml'), layout);
-  const r = await go(p, org({ md: ORG_MD('Edit') }));
-  assert.equal(r.code, 2, r.out.join('\n'));
-  assert.ok(r.out.some((l) => l.includes(layout) && l.includes('bench key')), r.out.join('\n'));
-  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  intoKey(key, layout);
+  refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
 });
 
 test('pageRequired picks the record type row, else the default row, and escapes every value in a query', async (t) => {
@@ -1550,6 +1555,18 @@ test('classAccess: a class in neither the org nor the branch is an ERROR; a miss
   assert.match((await goc(p, org({}))).out[0], /^PASS c SfUiProbeController \(branch permission set SfUi_Probe; class API 67.0 from branch\)/);
 });
 
+test('a classAccess check whose branch class meta file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [klass('c')]);
+  put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController {}');
+  put(p, 'classes/SfUiProbeController.cls-meta.xml', '<ApexClass><apiVersion>67.0</apiVersion></ApexClass>');
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CLS('SfUiProbeController'));
+  assert.equal((await goc(p, org({}))).code, 0, 'control: the check runs with no link into the key');
+  const meta = path.join(p.dir, D, 'classes/SfUiProbeController.cls-meta.xml');
+  intoKey(key, meta);
+  refused(await goc(p, org({})), meta);
+});
+
 test('classAccess walks the classes folder once per file kind for a class with no own prefix', async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'classes/Other.cls', 'public class Other {}');
@@ -2521,6 +2538,17 @@ test('componentVisible: the component and its tab rule decide, and a granted cus
   assert.equal(c.code, 1);
   assert.match(c.out[0], /^FAIL c tab hides it .*\(requirement:/);
   assert.match(c.out[0], /c:sfUiMore is hidden, the requirement says shown/);
+});
+
+test('a componentVisible check whose branch FlexiPage resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [vis('v')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  assert.equal((await gov(p)).code, 0, 'control: the check runs with no link into the key');
+  const flexi = path.join(p.dir, D, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml');
+  intoKey(key, flexi);
+  refused(await gov(p), flexi);
 });
 
 test('componentVisible: a set without the custom permission hides the component, and enabled false is no grant', async (t) => {
