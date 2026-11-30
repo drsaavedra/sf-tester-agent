@@ -586,6 +586,44 @@ test('a dependent picklist still loading its options is not VALUE_NOT_FOUND, no 
   await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Cold');
 });
 
+// No org, org check (d): VALUE_NOT_FOUND threw with the dropdown open, so the next set waited 5 s on it.
+test('VALUE_NOT_FOUND leaves the dropdown closed, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist', editable: true }] } };
+  const html = (esc) => `<div role="dialog"><button role="combobox" aria-label="Rating" aria-controls="lb" onclick="document.getElementById('lb').hidden = false"
+    onkeydown="if (${esc} && event.key === 'Escape') document.getElementById('lb').hidden = true">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden><div role="option">Hot</div><div role="option">Warm</div></div>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html(true));
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Hot,Warm' && !e.evidence.dropdownOpen);
+  assert.equal(await page.locator('#lb').isHidden(), true, 'the dropdown was closed before the throw');
+  await page.setContent(html(false)); // control: a list Escape does not close is said, within the 1 s caps
+  const t0 = Date.now();
+  await assert.rejects(form.setFields(f, { Rating: 'Cold' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.dropdownOpen === true);
+  assert.ok(Date.now() - t0 < 5_000, `answered in ${Date.now() - t0} ms`);
+});
+
+// No org, org check (e): the option drew after the wait ran out, so VALUE_NOT_FOUND listed the asked value.
+test('an option that draws after the wait is clicked, not VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Sub__c', label: 'Sub', dataType: 'Picklist', editable: true }] } };
+  // The box toggles the list, so a second press would close it; `late`: Hot draws at the open-list read after the wait.
+  const html = (late) => `<div role="dialog"><button role="combobox" aria-label="Sub" aria-controls="lb"
+    onclick="document.body.dataset.pressed = +(document.body.dataset.pressed || 0) + 1; const l = document.getElementById('lb'); l.hidden = !l.hidden">--None--</button><button>Save</button></div>
+    <div id="lb" role="listbox" hidden></div>
+    <script>if (${late}) { const l = document.getElementById('lb'); const real = l.checkVisibility.bind(l); l.checkVisibility = (o) => { if (!l.children.length)
+      l.innerHTML = '<div role="option" onclick="document.querySelector(\\'[role=combobox]\\').textContent = \\'Hot\\'; this.parentNode.hidden = true">Hot</div>'; return real(o); }; }</script>`;
+  const fast = { picklist: { timeout: 1_000 } };
+  await page.setContent(html(true));
+  await form.setFields(f, { Sub__c: 'Hot' }, fast);
+  assert.equal(await page.getByRole('combobox').innerText(), 'Hot');
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1', 'the box was not pressed again, which would close it');
+  await page.setContent(html(false)); // control: a list that never draws Hot is still VALUE_NOT_FOUND
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0);
+});
+
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
 test('a lookup with two records of the asked name is AMBIGUOUS, not the first, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');

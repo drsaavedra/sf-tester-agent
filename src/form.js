@@ -432,6 +432,7 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   for (const last of [false, true]) {
     let shown = false; // still shown after a click that did not land: clicked again, since a press would close it
     let busy = false; // open and loading: waited on again, not pressed, since a press would close it
+    let drawn = false; // listed just after the wait ran out: clicked on the next pass, not pressed
     if (await option.waitFor({ timeout }).then(() => true, () => false)) {
       seen = true;
       const failed = await option.click({ timeout }).then(() => null, (e) => e);
@@ -440,10 +441,15 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
       shown = await option.isVisible();
     } else if (!seen && ((await listbox.first().isVisible()) || (await empty())) && !(busy = await loading())) { // only an open list proves that the value is missing
       const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
-      throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options });
+      seen = drawn = options.includes(String(value));
+      if (!drawn) {
+        // Closed before the throw, so the next set does not wait on it; a list that stays open is said, not hidden.
+        const closed = await input.press('Escape', { timeout: 1_000 }).then(() => listbox.first().waitFor({ state: 'hidden', timeout: 1_000 })).then(() => true, () => false);
+        throw new SfUiError('VALUE_NOT_FOUND', `${field.label} offers no "${value}" here`, { apiName: field.apiName, value, options, ...(!closed && { dropdownOpen: true }) });
+      }
     }
-    if (last) throw stuck(busy ? 'its options were still loading after two waits' : shown ? 'it stayed shown, and two clicks did not land' : 'the dropdown closed or did not show it, twice', shown);
-    if (!shown && !busy) await input.click({ timeout }).catch((e) => { throw e.name === 'TimeoutError' ? stuck('the dropdown closed, and its box took no press to open it again', false) : e; });
+    if (last) throw stuck(busy ? 'its options were still loading after two waits' : shown ? 'it stayed shown, and two clicks did not land' : drawn ? 'it was listed only after each wait ran out' : 'the dropdown closed or did not show it, twice', shown);
+    if (!shown && !busy && !drawn) await input.click({ timeout }).catch((e) => { throw e.name === 'TimeoutError' ? stuck('the dropdown closed, and its box took no press to open it again', false) : e; });
   }
 }
 
