@@ -195,8 +195,8 @@ const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) :
   || (e.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ')
   || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), [`[data-sf-tester-form="${f.mark}"]`, !!has]);
 
-async function covered(f, read) { // read: the dialogs a caller already read, so one gone since is still named
-  if (!(await isOpen(f))) throw gone(f); // the form closed during the wait: no dialog is over it
+async function covered(f, read) { // read: the dialogs a caller just read with the form open, so it is not read again
+  if (!read && !(await isOpen(f))) throw gone(f); // the form closed during the wait: no dialog is over it
   const dialogs = read ?? await others(f).catch(async (e) => { throw (await isOpen(f)) ? e : gone(f); }); // as free: a navigation
   throw new SfUiError('FORM_COVERED', `the form for ${f.recordId || 'the new record'} is under the dialog ${dialogs.map((d) => `"${d}"`).join(', ')}: finish or close that dialog first`, { recordId: f.recordId, dialogs });
 }
