@@ -459,6 +459,22 @@ test('search names two clicks that each met two Search buttons, no org', async (
     (e) => e.code === 'AMBIGUOUS' && !e.evidence.controls && /Search: BREAK old/.test(e.evidence.lastClick));
 });
 
+// No org: clicks that alternate two Search buttons and a timeout never reach a second two in a row, so the box loop
+// ends ACTION_NOT_AVAILABLE; its lastClick still names the two the last such click met. Alternation by count.
+test('search names two Search buttons on a box that never opens, no org', async (t) => {
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
+    <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
+    <div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main></body></html>` }));
+  await page.goto('https://x.lightning.force.com/lightning/page/home');
+  let clicks = 0;
+  const timeout = Object.assign(new Error('locator.click: Timeout exceeded'), { name: 'TimeoutError' });
+  const alternate = headerButton(page, { click: (click) => (...a) => ((clicks += 1) % 2 ? click(...a) : Promise.reject(timeout)) });
+  await assert.rejects(nav.search({ page: alternate }, 'BREAK alternate', { timeout: 4_000 }),
+    (e) => e.code === 'ACTION_NOT_AVAILABLE' && /Search: BREAK old/.test(e.evidence.lastClick));
+  assert.ok(clicks >= 3, `${clicks} clicks`);
+});
+
 // No org: Lightning buttons carry long SLDS class lists, so lastClick names each clashing button by its short
 // locator, not by its HTML under a length cap that cut the third (measured: 3 SLDS buttons left one unnamed).
 test('lastClick names each of three long-attribute buttons, no org', async (t) => {

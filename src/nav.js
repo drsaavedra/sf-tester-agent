@@ -254,14 +254,16 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const header = s.page.locator('#oneHeader');
   const button = header.getByRole('button', { name: /^Search(: .*)?$/ });
   let twoBefore = false; // the last click met two Search buttons: a second in a row, a second later, is AMBIGUOUS
+  let lastClick; // the last click in the loop that met two, so a box that never opens still names them
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
     // header: how many #oneHeader the page has, so a 0 names the D4 scope as the cause.
-    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count() });
+    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count(), ...(lastClick && { lastClick }) });
     // A button not there yet, or covered, times out and the loop tries again; any other error but two buttons is
     // rethrown. floored, not left: a spent deadline ends above.
     await button.click({ timeout: Math.min(1_000, floored(end)) }).then(() => { twoBefore = false; }, async (e) => {
       if (e.name === 'TimeoutError') { twoBefore = false; return; }
       if (!/strict mode violation/.test(e.message)) throw e;
+      lastClick = lastClickOf(e);
       // A redraw can show two for a moment, so two end AMBIGUOUS only at the second click in a row, a second apart,
       // naming each as a form's two do: controls when they still count two, else the click's lastClick.
       if (!twoBefore) { twoBefore = true; return; }
