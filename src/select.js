@@ -157,7 +157,7 @@ function select(files, before, after, labels = {}, packages = []) {
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => e.route.some((s) => stepping.has(s.tool) || Object.keys(s.args || {}).some((k) => stepping.has(`.${k}`)))).map((e) => e.id);
+  tools.ids = now.filter((e) => e.route.some((s) => stepping.has(s.tool) || Object.entries(s.args || {}).some(([k, v]) => v && stepping.has(`.${k}`)))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }

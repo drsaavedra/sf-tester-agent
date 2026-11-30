@@ -157,6 +157,9 @@ test('a tool module also selects the routes with a step it runs, and every src f
   assert.deepEqual(by(out).smoke, ['a@rec', 'c@list', 'd@app'], 'beside the smoke slice');
   assert.deepEqual(by(run(['src/cli.js'])).tools, [], 'control: a wide file selects no route by its steps');
   assert.deepEqual(by(run(['src/lwc.js'])).tools, ['a@rec'], 'a step aimed at a component runs lwc.js, whatever its tool');
+  const step = (inModal) => entry(`m${inModal}@rec`, 'record page', 'Press OK', [{ tool: 'sf_click', args: { inModal } }]);
+  const MODAL = { combinations: [...NOW.combinations, step(true), step(false)], candidates: [] };
+  assert.deepEqual(by(run(['src/modal.js'], MODAL, MODAL)).tools, ['mtrue@rec'], 'a step in a modal, and not one that says inModal false');
   const { TOOLS, WIDE } = require('../src/select');
   const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
   assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());
