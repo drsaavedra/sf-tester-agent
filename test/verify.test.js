@@ -82,7 +82,7 @@ test('a project file that resolves into the bench key at read time is refused, n
   fs.symlinkSync(path.join(key, 'answers.js'), path.join(dir, D, 'lwc/b/b.js'));
   const proj = { root: dir, dirs: ['force-app'] };
   assert.deepEqual(verify.apexImports(proj, 'lwc/ok'), ['Ctl'], 'control: a file outside the key is read');
-  assert.throws(() => verify.apexImports(proj, 'lwc/b'), (e) => e instanceof verify.Usage && e.message.includes(path.join(dir, D, 'lwc/b/b.js')) && /bench key/.test(e.message));
+  assert.throws(() => verify.apexImports(proj, 'lwc/b'), (e) => e instanceof verify.Usage && e.message.includes(path.join(dir, D, 'lwc/b/b.js')) && /bench key/.test(e.message) && !e.message.includes('answers.js'), 'the key file is not named');
 
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
