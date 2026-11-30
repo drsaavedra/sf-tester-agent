@@ -941,8 +941,8 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       }));
       // A page that changed can empty an earlier step's value, so this red says so too.
       if (gap) throw new lib.SfUiError('BAD_ARGS', `step ${i} ${name}: step ${gap.n} returned no value for ${gap.ref}`, { step: i, tool: name, ref: gap.ref, done, ...(await failure()) });
-      // An entry step that reloads the start URL and then throws still opened a page: hear a page load. Not
-      // framenavigated, which a same-document URL change (pushState) fires too, with no page loaded.
+      // An entry step that reloads the start URL and throws opened a page: hear a load, not framenavigated (pushState too).
+      // ponytail: a reload that throws before DOMContentLoaded reads as not opened (Dave, 2026-11-30); hear 'commit' if seen.
       const page = state.s?.page;
       let navigated = false;
       const heard = () => { navigated = true; };
