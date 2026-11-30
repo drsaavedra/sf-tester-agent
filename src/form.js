@@ -865,7 +865,7 @@ const press = async (f, name, again = true) => {
     if (n <= 1 && /strict mode violation/.test(e.message)) {
       if (again) { await f.s.page.waitForTimeout(1_000); return press(f, name, false); } // a second for a redraw to end
       // Two at both presses: still a guess, so AMBIGUOUS. lastClick is the click that saw them, as on sf_search's error.
-      throw new SfUiError('AMBIGUOUS', `the form showed two ${name} buttons at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: e.message.split('\n')[0] });
+      throw new SfUiError('AMBIGUOUS', `the form showed more than one ${name} button at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: e.message.split('\n')[0] });
     }
     if (e.name !== 'TimeoutError') throw e;
     if (!n) throw new SfUiError('ACTION_NOT_AVAILABLE', `the form shows no ${name} button`, { recordId: f.recordId, button: name });
