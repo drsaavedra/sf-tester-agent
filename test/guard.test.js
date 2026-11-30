@@ -291,6 +291,22 @@ test('sf_verify_checks refuses a chain of dead links into the key, no org', () =
   } finally { for (const d of [root, out]) fs.rmSync(d, { recursive: true, force: true }); }
 });
 
+// A path given as a dead link is read through later, once its target is made, so it is judged where its chain ends.
+test('a dead link given as a checks, project or upload path is judged by its target, no org', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-given-'));
+  const link = (name, to) => { const p = path.join(out, name); fs.symlinkSync(to, p); return p; };
+  try {
+    const v = 'mcp__sf-tester__sf_verify_checks', up = 'mcp__sf-tester__sf_upload_file';
+    assert.ok(denied(v, { org: 'o', checksFile: link('checks.json', `${bench}-defect-state/checks.json`) }), 'a checks file');
+    assert.ok(denied(v, { org: 'o', checks: [{}], project: link('project', `${bench}-defect-state`) }), 'a project');
+    assert.ok(denied(up, { paths: [link('up.txt', `${bench}-defect-state/a.txt`)] }), 'an upload');
+    const away = link('away.json', path.join(out, 'nowhere', 'x.json')); // control: a dead link that ends outside the key
+    allowed(v, { org: 'o', checksFile: away });
+    allowed(v, { org: 'o', checks: [{}], project: link('away', path.join(out, 'nowhere')) });
+    allowed(up, { paths: [away] });
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+
 // A link removed between the walk and the read of its target (readlink ENOENT) is skipped, as a folder gone mid-walk is.
 test('sf_verify_checks allows a root whose link vanishes before its target is read, no org', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-unlinked-'));

@@ -17,7 +17,8 @@ const deny = (why) => {
 process.on('uncaughtException', (e) => deny(`this call (guard error: ${e.message})`));
 
 const { tool_name: tool, tool_input: args = {}, cwd = process.cwd() } = JSON.parse(fs.readFileSync(0, 'utf8'));
-const target = (p) => real(path.resolve(cwd, p.replace(/^~(?=$|[\\/])/, os.homedir()))); // a path that is no text throws: a deny
+// A dead link is judged where its whole chain ends (resolve, below), as it is read through once its target is made.
+const target = (p) => resolve(path.resolve(cwd, p.replace(/^~(?=$|[\\/])/, os.homedir()))); // a path that is no text throws: a deny
 const name = tool.split('__').pop(); // mcp__<server>__<tool>
 
 // A tester tests the org in a browser: a web page only, never a file:, view-source: or other local scheme.
