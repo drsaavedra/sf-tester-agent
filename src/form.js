@@ -423,9 +423,10 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   const quick = (p) => p.catch((e) => { if (e.name === 'TimeoutError') return false; throw e; });
   const empty = async () => (await listbox.count()) > 0 && quick(listbox.first().evaluate((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }), null, { timeout: 1_000 }));
   // Options still loading (a slow controller fetch) are no proof of an empty list. Lightning's marker is unverified, so
-  // a busy listbox or combobox and a spinner in the listbox all count (PR gate #9).
+  // a busy listbox or combobox and a shown spinner in the listbox all count (PR gate #9); a hidden spinner does not.
   const loading = async () => (await quick(input.getAttribute('aria-busy', { timeout: 1_000 }))) === 'true'
-    || quick(listbox.first().evaluate((el) => el.getAttribute('aria-busy') === 'true' || !!el.querySelector('lightning-spinner, .slds-spinner'), null, { timeout: 1_000 }));
+    || quick(listbox.first().evaluate((el) => el.getAttribute('aria-busy') === 'true'
+      || [...el.querySelectorAll('lightning-spinner, .slds-spinner')].some((s) => s.checkVisibility({ visibilityProperty: true, opacityProperty: true })), null, { timeout: 1_000 }));
   for (const last of [false, true]) {
     let shown = false; // still shown after a click that did not land: clicked again, since a press would close it
     let busy = false; // open and loading: waited on again, not pressed, since a press would close it

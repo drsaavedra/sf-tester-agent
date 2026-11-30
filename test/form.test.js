@@ -557,6 +557,9 @@ test('a dependent picklist still loading its options is not VALUE_NOT_FOUND, no 
   assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1');
   await page.setContent(html()); // control: an empty list with no marker is still VALUE_NOT_FOUND
   await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.length === 0);
+  // control: a hidden spinner beside an option shown is no load, so Hot is still VALUE_NOT_FOUND listing Cold
+  await page.setContent(html({ inner: '<lightning-spinner style="display:none">Loading</lightning-spinner><div role="option">Cold</div>' }));
+  await assert.rejects(form.setFields(f, { Sub__c: 'Hot' }, fast), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Cold');
 });
 
 // No org: two Search Results options with the asked name are AMBIGUOUS with both options' lines and ids; one name picks it.
