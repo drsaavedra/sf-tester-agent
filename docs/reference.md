@@ -423,9 +423,12 @@ is measured from where it branched, and a renamed file counts under both names.
   a new required field can break a route that never names it. A tab or app selects every route that opens or names it
   by its API name or by its label at the merge base, at HEAD or on disk, in any case, so a rename replays the routes it
   breaks.
-- The smoke slice is the first route of each container without `sideEffects`, about 26. Changes to `src/`,
+- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
   project outside `force-app`, or a fixture file no route names select it.
+- A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects every
+  route with a step that file runs, under `tools`. Only the tools the file runs itself count, not a file that requires it. A file under
+  every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests select nothing.
 
 The fixture rules read this repo's `test/fixture` paths; in your own repo, a change under `src/` or to
@@ -436,6 +439,7 @@ since 923b26b~1 (merge base 6d9e921), 9 files changed
   catalogue 2: mass-action@list-view, convert-lead@lead-header
   fixture 0
   smoke 26: .github/workflows/validation.yml, src/cli.js, src/replay.js, src/select.js
+  tools 0
 total 28
 ```
 
@@ -805,7 +809,7 @@ a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of 
 `test/fixture/config/platform-user-def.json`), not the org's admin: the tests log in as it and expect its limits.
 
 Before you open a pull request that changes `src/` (other than `src/combinations.json`), replay every tested route
-on that scratch org. The pull request's CI replays only the smoke slice for such a change, so a change that breaks
+on that scratch org. The pull request's CI replays only the smoke slice and the routes with a step the changed tool file runs, so a change that breaks
 any other route is found first by the next full run on `main`.
 
 1. Once for the org: do steps 1, 2, 4 and 6 of "This repo's validation org", then open the `SF_TESTER_USER` record
