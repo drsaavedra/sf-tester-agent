@@ -184,8 +184,8 @@ async function loginAsEnabled(s, { signal } = {}) {
 
 // The absolute URL of the page's "Log out as <user>" link, or null when the page shows none within 5 s; any other
 // error (a closed page) is thrown.
-async function logoutAsHref(page) {
-  const href = await page.locator('a', { hasText: /Log out as/i }).first().getAttribute('href', { timeout: 5_000 })
+async function logoutAsHref(page, timeout = 5_000) {
+  const href = await page.locator('a', { hasText: /Log out as/i }).first().getAttribute('href', { timeout })
     .catch((e) => { if (e.name === 'TimeoutError') return null; throw e; });
   return href ? new URL(href, page.url()).href : null;
 }
@@ -204,13 +204,13 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
   const back = encodeURIComponent('/lightning/page/home');
   const owner = (id) => String(id).slice(0, 15) === String(s.tokenUserId).slice(0, 15);
   // A Login As over an active one stays on the Classic home (L30): end it first by the page's own "Log out as" link.
-  const out = s.loggedInAs && !owner(s.loggedInAs) ? await logoutAsHref(s.page) : null;
+  const out = s.loggedInAs && !owner(s.loggedInAs) ? await logoutAsHref(s.page, wait.left(deadline, 5_000)) : null;
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
   if (out) await s.page.goto(out, { timeout: wait.left(deadline) });
   const next = out && owner(userId) ? '/lightning/page/home' : `/servlet/servlet.su?oid=${s.orgId}&suorgadminid=${userId}&retURL=${back}&targetURL=${back}`;
   await s.page.goto(`${s.instanceUrl}${next}`, { timeout: wait.left(deadline) });
-  await wait.lightning(s.page);
+  await wait.lightning(s.page, { timeout: wait.left(deadline) });
   await assertIs(s, userId);
   s.loggedInAs = userId; // sf_start makes a new session, so this ends with it
   return s;

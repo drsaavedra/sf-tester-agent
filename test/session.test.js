@@ -51,9 +51,9 @@ test('loginAs ends the active Login As first, no org', async (t) => {
   const page = {
     url: () => 'https://x.lightning.example/lightning/page/home',
     goto: async (u, o) => { visited.push(u); bounds.push(o?.timeout); },
-    waitForURL: async () => {}, waitForFunction: async () => {},
+    waitForURL: async (u, o) => { bounds.push(o?.timeout); }, waitForFunction: async () => {},
     evaluate: async () => as,
-    locator: (sel, { hasText }) => ({ first: () => ({ getAttribute: async () => { if (broken) throw broken; return links.find((l) => hasText.test(l.text))?.href ?? null; } }) }),
+    locator: (sel, { hasText }) => ({ first: () => ({ getAttribute: async (a, o) => { bounds.push(o?.timeout); if (broken) throw broken; return links.find((l) => hasText.test(l.text))?.href ?? null; } }) }),
   };
   const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', tokenUserId: '005admin', page };
   await session.loginAs(s, '005probe'); // control: a first Login As visits only servlet.su
@@ -69,7 +69,10 @@ test('loginAs ends the active Login As first, no org', async (t) => {
   visited.length = 0; as = '005probe';
   await session.loginAs(s, '005probe'); // as the admin again, no Login As is active to end
   assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/servlet/servlet.su'], 'the admin has nothing to log out of');
-  assert.ok(bounds.length === 6 && bounds.every((b) => b > 0 && b <= 60_000), `every goto is bounded by the deadline: ${bounds}`);
+  // A 3 s deadline bounds the link read, both gotos and the Lightning wait, not their own 5 s, 30 s and 60 s.
+  bounds.length = 0; as = '005other';
+  await session.loginAs(s, '005other', { deadline: Date.now() + 3_000 });
+  assert.ok(bounds.length === 4 && bounds.every((x) => x > 0 && x <= 3_000), `bounded by the deadline: ${bounds}`);
   broken = Object.assign(new Error('Target page, context or browser has been closed'), { name: 'Error' }); as = '005other';
   await assert.rejects(session.loginAs(s, '005other'), /has been closed/, 'a closed page is thrown, not read as no Login As');
 });
