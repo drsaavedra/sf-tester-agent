@@ -442,6 +442,19 @@ test('a footer press retries once when two matches settle to one, no org', { tim
   assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
 });
 
+// No org: a footer that shows two Cancel buttons at both presses and one at each count is pressed once more, then
+// ends AMBIGUOUS with the last click's error, not Playwright's raw error and not a third press.
+test('a footer that keeps showing two buttons ends AMBIGUOUS after one retry, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(TWO_CANCELS);
+  let counts = 0;
+  await assert.rejects(form.cancel(heldFooter(page, async () => { counts += 1; return 1; })),
+    (e) => e.code === 'AMBIGUOUS' && e.evidence.button === 'Cancel' && /strict mode violation/.test(e.evidence.lastClick));
+  assert.equal(counts, 2, 'one press, one retry');
+  assert.equal(await page.locator('#panel').isHidden(), false, 'neither was pressed');
+});
+
 // No org: a footer mid-redraw counts none of the two buttons it showed at the click. It is pressed once more, as the
 // header search does, not ended with Playwright's raw strict-mode error.
 test('a footer press retries when two matches count none, no org', { timeout: 30_000 }, async (t) => {
