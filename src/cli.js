@@ -221,7 +221,11 @@ function stopOnSignals() {
 
 if (require.main === module) {
   const signal = stopOnSignals();
-  main(process.argv.slice(2), { signal }).then((code) => { process.exitCode = signal.aborted ? CODES[signal.reason] : code; });
+  main(process.argv.slice(2), { signal }).then((code) => {
+    process.exitCode = signal.aborted ? CODES[signal.reason] : code;
+    // A run that could not start (2) may leave a connect's auth read open, which takes no signal: exit once output is out.
+    if (code === 2) process.stdout.write('', () => process.stderr.write('', () => process.exit()));
+  });
 }
 
 module.exports = { main, line, stopOnSignals, tabLabels, packages, CODES };

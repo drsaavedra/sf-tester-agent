@@ -136,7 +136,7 @@ function ledger(org, root = path.join(os.homedir(), '.sf-tester', 'replay-made')
 const GONE = Symbol('already gone');
 // It connects as verify does, so an org that cannot be read is an API_ERROR marked connect, which the CLI exits 2 on.
 // An org that never answers ends at the start budget, not undici's 300 s; the abort also ends the version and
-// Organization queries, but not the auth read (fromAlias takes no signal), which can still hold the process open.
+// Organization queries, but not the auth read (fromAlias takes no signal), so the CLI exits on a run that cannot start.
 async function admin(org, connect = (o, signal) => require('./verify').defaultConnect(o, api, signal), budget = TIMEOUT_MS.sf_start) {
   const ac = new AbortController();
   let timer;

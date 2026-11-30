@@ -764,6 +764,32 @@ test('the CLI exits 2 when the org cannot be read at connect, the same as verify
   assert.equal(await run({ rest, tools: loginAs }), 1, 'control: an API_ERROR from sf_start, after the connect, is red');
 });
 
+test('a hung auth read after a connect API_ERROR does not hold the replay process, no org', async (t) => {
+  const { file } = fake(t, { placeholders: CHILD });
+  const http = require('node:http');
+  const { spawn } = require('node:child_process');
+  // A server that never answers stands in for fromAlias's auth read, which takes no signal and is left open.
+  const hang = http.createServer(() => {});
+  await new Promise((ok) => hang.listen(0, '127.0.0.1', ok));
+  t.after(() => { hang.closeAllConnections(); hang.close(); });
+  const pre = path.join(path.dirname(file), 'hang.js');
+  fs.writeFileSync(pre, `require('node:os').homedir = () => ${JSON.stringify(path.dirname(file))};
+const { SfUiError } = require(${JSON.stringify(require.resolve('..'))});
+require(${JSON.stringify(require.resolve('../src/verify'))}).defaultConnect = () => {
+  fetch('http://127.0.0.1:${hang.address().port}/').catch(() => {});
+  return Promise.reject(new SfUiError('API_ERROR', 'x did not answer'));
+};`);
+  const child = spawn(process.execPath, ['-r', pre, path.join(__dirname, '../src/cli.js'), 'replay', '--org', 'x', '--catalogue', file, '--only', '^a@'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const kill = setTimeout(() => child.kill('SIGKILL'), 5_000); // the CLI holds on through a first SIGTERM
+  const [code, sig] = await new Promise((ok) => child.on('exit', (c, s) => ok([c, s])));
+  clearTimeout(kill);
+  assert.deepEqual([code, sig], [2, null], out);
+  assert.match(out, /x did not answer.*checked 0, /s, 'the error and the summary are written before the exit');
+});
+
 test('a red route runs once more: a flake passes and says so, and a red twice stays red', async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   let reds = 1; // c@x is red this many times, then green
