@@ -822,7 +822,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
       // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
-      // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of timeout, counted from the block.
+      // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of the timeout counted from the Save click; a late block gets one.
       const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
       const step = () => Math.max(1, Math.min(5_000, until - Date.now()));
       const shown = await kind.elementHandle({ timeout: step() }).catch(miss); // pinned: a dialog drawn again is a new element
