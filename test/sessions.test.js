@@ -953,6 +953,15 @@ test('sf_start with an app and too little deadline left is START_TIMEOUT, no org
   assert.equal((await roomy('sf_start', { org: 'x', app: 'SfUi_App' }, 10_000)).isError, false, 'control: the full deadline opens the app');
 });
 
+// No org: openApp's cut at a timeout the start deadline set is START_TIMEOUT; at its own 60 s cap it stays APP_NOT_OPENED.
+test('sf_start whose deadline cuts the app list is START_TIMEOUT, no org', async (t) => {
+  const call = await serve(t, { STUB_START_MS: '30000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const r = await call('sf_start', { org: 'x', app: 'Unloaded' }, 10_000);
+  assert.deepEqual([r.isError, r.body.code, /after Lightning loaded: Unloaded did not open/.test(r.body.message)], [true, 'START_TIMEOUT', true], JSON.stringify(r.body));
+  const roomy = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  assert.equal((await roomy('sf_start', { org: 'x', app: 'Unloaded' }, 10_000)).body.code, 'APP_NOT_OPENED', 'control: a cut at openApp\'s own cap');
+});
+
 // No org: a toast from before a page open is not matched after it; with no page open between, it is.
 test('a toast raised before a page open does not match a wait after it', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);

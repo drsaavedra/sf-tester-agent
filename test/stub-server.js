@@ -127,6 +127,7 @@ lib.session.currentApp = async (s) => {
 };
 lib.session.openApp = async (s, name) => {
   if (name === 'crash') throw new Error('stub: not an SfUiError');
+  if (name === 'Unloaded') throw new lib.SfUiError('APP_NOT_OPENED', `${name} did not open: the app list was not read by the deadline`, { app: name }); // a cut, as at openApp's timeout
   const { console: _, ...app } = lib.session.pickApp(s.user === '005noapps' ? [] : APPS, name);
   s.app = s.pageApp = app;
   return app.developerName === 'SfUi_Console' ? { ...app, warning: 'stub warning' } : app; // as openApp returns a name that is also a label
