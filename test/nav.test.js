@@ -489,6 +489,12 @@ test('lastClick tells same-name buttons apart and marks more than 10, no org', a
   const twelve = await clash(12);
   assert.equal((twelve.match(/ \d+\) /g) || []).length, 10, twelve);
   assert.match(twelve, / \.\.\.$/);
+  // Past six, Playwright names them by a CSS :nth-child locator: still a position, so still with their HTML.
+  for (let i = 1; i <= 10; i += 1) assert.ok(twelve.includes(`data-aura-rendered-by="${i}:0"`), `${i}:0 not in ${twelve}`);
+  // An attribute that holds " aka getBy..." is HTML, not the locator: the locator follows the tag's ">".
+  await page.setContent('<div id="footer"><button aria-label="Save aka getByRole(x)">a</button><button aria-label="Save aka getByRole(x)">a</button></div>');
+  const inAttr = session.lastClickOf(await page.locator('#footer').getByRole('button').click({ timeout: 500 }).catch((x) => x));
+  assert.doesNotMatch(inAttr, /1\) getByRole\(x\)/, inAttr);
 });
 
 // No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again
