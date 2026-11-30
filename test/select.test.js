@@ -164,7 +164,8 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
   assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());
   const known = Object.values(require('../src/tool-limits').CLASSES).flat();
-  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !t.startsWith('.') && !known.includes(t)), [], 'every mapped tool exists');
+  const scope = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/)[1].split(',').map((k) => `.${k.trim()}`);
+  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads');
 });
 
 test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {
