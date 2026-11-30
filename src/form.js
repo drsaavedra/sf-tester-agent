@@ -863,7 +863,7 @@ const press = async (f, name, again = true) => {
     // Two at the click and one or none by the count: the footer settled or is redrawing, so press it once more, as
     // sf_search does in the header.
     if (n <= 1 && /strict mode violation/.test(e.message)) {
-      if (again) return press(f, name, false);
+      if (again) { await f.s.page.waitForTimeout(1_000); return press(f, name, false); } // a second for a redraw to end
       // Two at both presses: still a guess, so AMBIGUOUS, with the click that saw two, as sf_search's lastClick.
       throw new SfUiError('AMBIGUOUS', `the form showed two ${name} buttons at each press, so the press would be a guess`, { recordId: f.recordId, button: name, lastClick: e.message.split('\n')[0] });
     }

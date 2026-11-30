@@ -455,6 +455,16 @@ test('a footer that keeps showing two buttons ends AMBIGUOUS after one retry, no
   assert.equal(await page.locator('#panel').isHidden(), false, 'neither was pressed');
 });
 
+// No org: a footer whose redraw keeps two Cancel buttons for 600 ms is pressed again a second later, once it shows
+// one, not at once into the same two-button state and a false AMBIGUOUS.
+test('a footer press waits a second before its retry, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(`${TWO_CANCELS}<script>setTimeout(() => document.querySelector('[title="Cancel edit"]').remove(), 600)</script>`);
+  await form.cancel(heldFooter(page, async () => 1));
+  assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
+});
+
 // No org: a footer mid-redraw counts none of the two buttons it showed at the click. It is pressed once more, as the
 // header search does, not ended with Playwright's raw strict-mode error.
 test('a footer press retries when two matches count none, no org', { timeout: 30_000 }, async (t) => {
