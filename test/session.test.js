@@ -13,13 +13,13 @@ const path = require('node:path');
 const { session } = require('..');
 const { auth, env, skip, localPage } = require('./helpers');
 
-// A stub page that shows no "Log out as" link: loginAs reads one before a Login As over another.
-const NO_LINK = { url: () => 'https://x.lightning.example/lightning/page/home', locator: () => ({ first: () => ({ getAttribute: async () => null }) }) };
+// A stub cookie jar: loginAs empties it before a Login As over another.
+const JAR = { clearCookies: async () => {} };
 
 test('a login marks the session once it has proved the user, and a failed one clears the last', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
-  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005someoneelse', ...NO_LINK };
-  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', loggedInAs: '005earlier', page };
+  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005someoneelse' };
+  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', loggedInAs: '005earlier', page, context: JAR };
   await assert.rejects(session.loginAs(s, '005new'), /WRONG_USER/);
   assert.equal(s.loggedInAs, 'unknown', 'not the alias user, and not the last one');
   page.evaluate = async () => '005new';
@@ -30,8 +30,8 @@ test('a login marks the session once it has proved the user, and a failed one cl
 // No org: the key-prefix map discover reads record ids by is the last user's object list, so a new user gets none.
 test('a login drops the last user\'s key-prefix map, whether or not it proves the user', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
-  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new', ...NO_LINK };
-  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page, keyPrefixes: { a01: 'Admin_Only__c' } };
+  const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
+  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page, context: JAR, keyPrefixes: { a01: 'Admin_Only__c' } };
   await session.loginAs(s, '005new');
   assert.equal(s.keyPrefixes, undefined);
   s.keyPrefixes = { a01: 'Admin_Only__c' };
@@ -41,40 +41,41 @@ test('a login drops the last user\'s key-prefix map, whether or not it proves th
   assert.equal(s.loggedInAs, '005new');
 });
 
-// No org: a Login As over an active one stays on the Classic home (L30), so the active one ends by its own link first.
+// No org: a Login As over an active one hangs on servlet.su (L30), so an empty jar and frontdoor make the admin again.
 test('loginAs ends the active Login As first, no org', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const [visited, bounds] = [[], []];
   let as = '005probe';
-  let broken = null; // a link read that fails other than by timeout (a closed page)
-  const links = [{ text: 'Setup', href: '/lightning/setup' }, { text: 'Log out as Probe Platform', href: '/secur/logout_as?x=1' }];
   const page = {
-    url: () => 'https://x.lightning.example/lightning/page/home',
     goto: async (u, o) => { visited.push(u); bounds.push(o?.timeout); },
     waitForURL: async (u, o) => { bounds.push(o?.timeout); }, waitForFunction: async () => {},
     evaluate: async () => as,
-    locator: (sel, { hasText }) => ({ first: () => ({ getAttribute: async (a, o) => { bounds.push(o?.timeout); if (broken) throw broken; return links.find((l) => hasText.test(l.text))?.href ?? null; } }) }),
   };
-  const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', tokenUserId: '005admin', page };
+  const context = { clearCookies: async () => { visited.push('https://x/clear-cookies'); } };
+  const s = { instanceUrl: 'https://x', accessToken: 'tok', apiVersion: '60.0', orgId: '00D', tokenUserId: '005admin', page, context };
+  const paths = () => visited.map((u) => new URL(u).pathname);
   await session.loginAs(s, '005probe'); // control: a first Login As visits only servlet.su
-  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/servlet/servlet.su']);
+  assert.deepEqual(paths(), ['/servlet/servlet.su']);
   visited.length = 0; as = '005other';
   await session.loginAs(s, '005other');
-  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/secur/logout_as', '/servlet/servlet.su'], 'the logout-as link, then the new Login As');
-  assert.equal(visited[0], 'https://x.lightning.example/secur/logout_as?x=1');
+  assert.deepEqual(paths(), ['/clear-cookies', '/secur/frontdoor.jsp', '/servlet/servlet.su'], 'an empty jar, the token login, then the new Login As');
+  assert.equal(new URL(visited[1]).searchParams.get('sid'), 'tok');
   visited.length = 0; as = '005admin';
-  await session.loginAs(s, '005admin'); // back to the admin: ending the Login As is the whole move
-  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/secur/logout_as', '/lightning/page/home']);
+  await session.loginAs(s, '005admin'); // back to the admin: the token login is the whole move
+  assert.deepEqual(paths(), ['/clear-cookies', '/secur/frontdoor.jsp']);
   assert.equal(s.loggedInAs, '005admin');
   visited.length = 0; as = '005probe';
   await session.loginAs(s, '005probe'); // as the admin again, no Login As is active to end
-  assert.deepEqual(visited.map((u) => new URL(u).pathname), ['/servlet/servlet.su'], 'the admin has nothing to log out of');
-  // A 3 s deadline bounds the link read, both gotos and the Lightning wait, not their own 5 s, 30 s and 60 s.
-  bounds.length = 0; as = '005other';
-  await session.loginAs(s, '005other', { deadline: Date.now() + 3_000 });
+  assert.deepEqual(paths(), ['/servlet/servlet.su'], 'the admin has nothing to end');
+  visited.length = 0; as = '005someoneelse';
+  await assert.rejects(session.loginAs(s, '005other'), /WRONG_USER/);
+  visited.length = 0; as = '005other';
+  await session.loginAs(s, '005other'); // after a failed login the page may be anyone, so it resets too
+  assert.deepEqual(paths(), ['/clear-cookies', '/secur/frontdoor.jsp', '/servlet/servlet.su']);
+  // A 3 s deadline bounds both gotos and both Lightning waits, not their own 60 s.
+  bounds.length = 0; as = '005probe';
+  await session.loginAs(s, '005probe', { deadline: Date.now() + 3_000 });
   assert.ok(bounds.length === 4 && bounds.every((x) => x > 0 && x <= 3_000), `bounded by the deadline: ${bounds}`);
-  broken = Object.assign(new Error('Target page, context or browser has been closed'), { name: 'Error' }); as = '005other';
-  await assert.rejects(session.loginAs(s, '005other'), /has been closed/, 'a closed page is thrown, not read as no Login As');
 });
 
 const userId = async ({ instanceUrl, accessToken }) =>
