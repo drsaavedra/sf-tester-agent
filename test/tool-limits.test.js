@@ -171,6 +171,18 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_run_route'), /only when a login names one, or the persona read is the one the route's own validity names/);
 });
 
+// The agent and the tool both route a pure access requirement to grants and a save to runAs, and say what a grants green proves.
+test('a pure access requirement goes to grants and a save to runAs', async () => {
+  const { tools: listed } = await client.listTools();
+  const said = listed.find((t) => t.name === 'sf_verify_checks').description;
+  assert.match(said, /grants \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \}.*or permission .* with expect: \{ held \} \}/);
+  assert.match(said, /only asks whether the persona can read, create, edit or delete an object or field, or holds a permission, is a grants check; one about what a save, a call or a flow does is a record, apex or flow check, run under runAs/);
+  assert.match(said, /a grants green proves the grant, not that a save succeeds/);
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /holds a custom or user permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run under `runAs`/);
+  assert.match(agent, /A `grants` PASS proves the grant, not that a save succeeds/);
+});
+
 test('sf_screenshot writes only an absolute .png path', async () => {
   for (const p of ['/tmp/a.txt', 'a.png', '/tmp/a.png.sh']) assert.equal((await answer('sf_screenshot', { path: p })).code, 'BAD_ARGS', p);
   assert.equal((await answer('sf_screenshot', { path: '/tmp/a.png' })).code, 'NO_SESSION', 'control: a .png reaches the session check');

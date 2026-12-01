@@ -77,7 +77,11 @@ and goes in the report the same way, not under what to fix.
 
 0. Access first, before any tool that opens a record, list, tab or form: `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref. It runs each check as its persona with no browser: a record save, an Apex
-   call, a flow, a field required on the layout, class access, a component's visibility. Pass the brief's check file as
+   call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
+   by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
+   permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex`
+   or `flow` check, run under `runAs`. A `grants` PASS proves the grant, not that a save succeeds, so never report it as
+   the save. Pass the brief's check file as
    `checksFile`. With none, write `checks` yourself from the requirements, one or more per requirement and persona, in
    the shape the tool's description gives, with `requirement` word for word from the brief, and pass `project`: the
    absolute path of the folder holding the change's `sfdx-project.json` (Glob for it). A check's persona is a profile and
