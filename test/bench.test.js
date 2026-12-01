@@ -439,6 +439,7 @@ test('a target with a check file names it in the sf-tester brief, and not in a n
   const wait = { tool: 'sf_wait', args: { ms: 1 } };
   for (const arm of ['B', 'C']) {
     assert.doesNotMatch(of(arm, { route: [{ tool: 'sf_verify_checks', args: { checksFile: entry.checksFile } }, wait] }), line, `${arm}: the given route runs the same file`);
+    assert.doesNotMatch(of(arm, { route: [{ tool: 'sf_verify_checks', args: { checksFile: '/repo/test/./fixture/../fixture/t-checks.json' } }] }), line, `${arm}: the same file written another way`);
     assert.match(of(arm, { route: [{ tool: 'sf_verify_checks', args: { checksFile: '/repo/other.json' } }, wait] }), line, `${arm}: a route step with other checks does not stand in for the target's file`);
     assert.match(of(arm, { route: [wait] }), line, `${arm}: a route with no access step leaves the step to the brief`);
   }
