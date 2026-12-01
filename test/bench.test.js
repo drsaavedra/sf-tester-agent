@@ -321,7 +321,8 @@ test('metrics flags a cell that reached an org other than its own: sf_start for 
   transcript(tr, 'agent-a1.jsonl', [bash('sf data query -q x -o other'), bash("sf data query -q y --target-org='own'"),
     // Not orgs: another tool's -o, an -o inside a quoted query, and a quoted flag the shell joins, as the guard does.
     bash('grep -o Price snap.yml'), bash("sf data query -q \"SELECT Id FROM X WHERE Name = 'a -o b'\" -o own"), bash('sf data query -q x "-o" own')], 'RESULT e/G1: PASS');
-  transcript(tr, 'agent-a2.jsonl', [{ name: sf('sf_start'), input: { org: 'elsewhere' }, result: {} }], 'RESULT e/A2: PASS');
+  // The server under a plugin's name: the audit still sees its sf_start.
+  transcript(tr, 'agent-a2.jsonl', [{ name: 'mcp__plugin_x_sf-tester__sf_start', input: { org: 'elsewhere' }, result: {} }], 'RESULT e/A2: PASS');
   fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), cells.map((c, i) => `${c.cell} a${i}`).join('\n') + '\n');
   const m = bench.metrics({ run: 'r', transcripts: tr });
   const rows = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
