@@ -141,7 +141,7 @@ function run({ cell, file, defect, expected, org }) {
       // A route runs its steps inside one call: where its access steps sit, to count the ones its result shows ran.
       if (c.type === 'tool_use' && bare(c.name) === 'sf_run_route') routeAccess.set(c.id, (Array.isArray(c.input?.steps) ? c.input.steps : []).flatMap((x, i) => (x?.tool === 'sf_verify_checks' ? [i] : [])));
       if (c.type === 'tool_use' && c.name === 'SubagentHandback') text += `${c.input?.message ?? ''}\n`; // the report the agent hands back
-      if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org);
+      if (c.type === 'tool_use' && bare(c.name) === 'sf_start' && c.input?.org) orgs.add(c.input.org);
       if (c.type === 'tool_use' && c.name === 'Bash') {
         // Read as the sf read guard reads it; a command it cannot split is one the guard refused, so it reached no org.
         let w = [];
