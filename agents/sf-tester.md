@@ -83,9 +83,9 @@ and goes in the report the same way, not under what to fix.
    absolute path of the folder holding the change's `sfdx-project.json` (Glob for it). A check's persona is a profile and
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
-   `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`). Write no check for a persona with a permission
-   set group (verify does not read groups yet) and say so. A `BAD_CHECK` problem names what to fix: fix the check and
-   call again. With no project to find, skip this step and say in the report that access was not checked first.
+   `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
+   A `BAD_CHECK` problem names what to fix: fix the check and call again. With no project to find, skip this step and
+   say in the report that access was not checked first.
    A `FAIL` line is the cause a UI run would only show as a symptom (an empty table, a Save that does nothing). When the
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
