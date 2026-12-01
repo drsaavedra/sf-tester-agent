@@ -1405,28 +1405,36 @@ async function grantsCheck(c, ctx) {
   const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
   if (c.field) return fieldGrants(c, ctx, d, sobject, who);
   const out = [];
-  // A persona's branch set row for the object decides it; else an object no org set holds a row for (Task, Event) has none to read.
-  let inFile = false;
-  let rows;
+  const memo = {};
   for (const [verb, want] of Object.entries(c.expect)) {
-    const [col, tags] = VERBS[verb];
-    const mine = (xml) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
-    const got = await personaGrants(c, {
-      rest, proj,
-      // A muting set mutes only the permission it names, and its row decides nothing.
-      fileGrants: (xml, muting) => { const m = mine(xml); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
-      orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
-    });
-    const all = got.ok ? null : await allData(c, ctx, verb === 'read');
-    const ok = got.ok || Boolean(all);
-    if (!ok && !inFile && !(rows ??= (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length > 0)) {
-      throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
-    }
-    const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${all ?? got.from}; a grant read: it proves the grant, not that a save succeeds` };
-    if (ok === want) out.push({ ...base, status: 'pass' });
-    else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
+    const got = await objectGrant(c, ctx, sobject, verb, memo);
+    const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${got.from}; a grant read: it proves the grant, not that a save succeeds` };
+    if (got.ok === want) out.push({ ...base, status: 'pass' });
+    else out.push({ ...base, status: 'fail', error: got.ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
   }
   return out;
+}
+
+// One verb on one object: the persona's branch set row decides it, else the org's rows, then Modify or View All Data.
+// An object no org set holds a row for (Task, Event) has none to read: an ERROR. memo keeps that row query across verbs.
+async function objectGrant(c, ctx, sobject, verb, memo = {}) {
+  const { proj } = ctx;
+  const rest = queryOf(ctx.s, ctx.api);
+  const [col, tags] = VERBS[verb];
+  let inFile = false;
+  const mine = (xml) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
+  const got = await personaGrants(c, {
+    rest, proj,
+    // A muting set mutes only the permission it names, and its row decides nothing.
+    fileGrants: (xml, muting) => { const m = mine(xml); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
+    orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
+  });
+  const all = got.ok ? null : await allData(c, ctx, verb === 'read');
+  const ok = got.ok || Boolean(all);
+  if (!ok && !inFile && !(memo.rows ??= (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length > 0)) {
+    throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
+  }
+  return { ok, from: all ?? got.from };
 }
 
 // Modify All Data grants every object verb with no row of its own (the org's are 000 Ids, a branch file has none); View All Data grants read.
@@ -1451,6 +1459,7 @@ async function viewAllFields(c, ctx) {
 }
 
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
+// Either verb also needs that verb on the object: read needs object read, edit object edit.
 async function fieldGrants(c, ctx, d, sobject, who) {
   const want = c.field.toLowerCase();
   const f = d?.fields.find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().endsWith(`__${want}`));
@@ -1460,17 +1469,21 @@ async function fieldGrants(c, ctx, d, sobject, who) {
   const fromFile = fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
   const name = `${c.object}.${c.field}`;
   const out = [];
+  const memo = {};
   for (const [verb, wanted] of Object.entries(c.expect)) {
     // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
     const locked = exempt && verb === 'edit' && !fromFile && !f.updateable && !f.createable;
     const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field } });
     // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
     const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
-    const ok = !locked && (exempt || got.ok || Boolean(all));
-    const why = locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all ?? got.from;
+    const fls = !locked && (exempt || got.ok || Boolean(all));
+    // A field verb needs the same verb on its object, asked only when the field grants: no is no whatever the object says.
+    const obj = fls ? await objectGrant(c, ctx, sobject, verb, memo) : null;
+    const ok = fls && obj.ok;
+    const why = obj && !obj.ok ? `${obj.from}, no ${verb} on ${c.object}` : locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all ?? got.from;
     const base = { check: c.id, name: `${verb} ${name}`, detail: `${why}; a grant read: it proves the grant, not that a save succeeds` };
     if (ok === wanted) out.push({ ...base, status: 'pass' });
-    else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${name}, the requirement says not` : `${who} cannot ${verb} ${name}` });
+    else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${name}, the requirement says not` : `${who} cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}` });
   }
   return out;
 }

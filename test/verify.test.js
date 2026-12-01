@@ -2035,6 +2035,28 @@ test('grants on a field: edit of a not-permissionable field needs the describe t
   assert.equal((await gog(p, org({ describe: { name: 'Size__c', permissionable: true, updateable: false, createable: false }, fieldGrants: [] }))).code, 0, 'the branch file says first');
 });
 
+test('grants on a field: a field verb needs its object verb, and the FAIL names the object permission', async (t) => {
+  // Name is not permissionable, so no field-level security applies: the object read alone decides.
+  const NAME = { name: 'Name', permissionable: false, updateable: true, createable: true };
+  const named = project(t, [fgrants('g', { read: true }, { field: 'Name' })]);
+  const red = await gog(named, org({ describe: NAME, objectGrants: [], fieldGrants: [] }));
+  assert.equal(red.code, 1, red.out.join('\n'));
+  assert.equal(red.out[0], `FAIL g read SfUiProbe__c.Name Standard Platform User + SfUi_Probe cannot read SfUiProbe__c.Name: it cannot read SfUiProbe__c (org, no read on SfUiProbe__c; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
+  assert.equal((await gog(named, org({ describe: NAME, objectGrants: ['Read'], fieldGrants: [] }))).code, 0, 'control: object read grants the exempt field');
+  // FLS editable, the object read-only: edit is false, read stays true.
+  const ro = org({ describe: SIZE_F, objectGrants: ['Read'], fieldGrants: ['Read', 'Edit'] });
+  const r = await gog(project(t, [fgrants('g', { read: true, edit: false })]), ro);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[1], `PASS g edit SfUiProbe__c.Size__c (org, no edit on SfUiProbe__c; ${NOTE})`, r.out.join('\n'));
+  assert.ok(ro.asked.some((q) => /FROM ObjectPermissions .*PermissionsEdit = true/.test(q)), 'edit asks the object Edit column');
+  const want = await gog(project(t, [fgrants('g', { edit: true })]), org({ describe: SIZE_F, objectGrants: ['Read'], fieldGrants: ['Read', 'Edit'] }));
+  assert.match(want.out[0], /^FAIL g edit SfUiProbe__c.Size__c .* cannot edit SfUiProbe__c.Size__c: it cannot edit SfUiProbe__c/, want.out.join('\n'));
+  // A field the FLS denies does not ask the object.
+  const no = org({ describe: SIZE_F, objectGrants: [], fieldGrants: [] });
+  assert.equal((await gog(project(t, [fgrants('g', { read: false })]), no)).code, 0);
+  assert.ok(!no.asked.some((q) => /FROM ObjectPermissions/.test(q)), no.asked.join('\n'));
+});
+
 test('grants on a field, live: Account.CreatedDate is not permissionable and not writable, so Standard User cannot edit it', live, async (t) => {
   const dir = fixtureCopy(t, 'verify-grants-created-');
   const checks = [{ id: 'created', kind: 'grants', requirement: 'Standard User cannot edit the account created date', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'Account', field: 'CreatedDate', expect: { read: true, edit: false } }];
@@ -2056,6 +2078,15 @@ test('grants on a field, live: Case.OwnerId is not permissionable, so Standard U
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(r.out.slice(0, 2), ['read', 'edit'].map((v) => `PASS owner ${v} Case.OwnerId (not permissionable, no field-level security applies; ${NOTE})`), r.out.join('\n'));
+});
+
+test('grants on a field, live: Standard User cannot read SfUiTyped__c, so it cannot read its exempt Name; Account.Name it reads', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-objread-');
+  const c = (id, object, read) => ({ id, kind: 'grants', requirement: `req ${id}`, covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object, field: 'Name', expect: { read } });
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks: [c('typed', 'SfUiTyped__c', false), c('account', 'Account', true)] }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 2), [`PASS typed read SfUiTyped__c.Name (org, no read on SfUiTyped__c; ${NOTE})`, `PASS account read Account.Name (not permissionable, no field-level security applies; ${NOTE})`], r.out.join('\n'));
 });
 
 // ---- grants on a permission: a custom permission through SetupEntityAccess, a user permission through its column ----
