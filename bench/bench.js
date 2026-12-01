@@ -111,6 +111,8 @@ function caughtBy(results) {
   return err ? `error:${codeOf(err)}` : 'none';
 }
 
+// A tool's name without its MCP server prefix: the one rule for every count and time that names a tool.
+const bare = (name) => name.replace(/^mcp__(sf-tester|playwright)__/, '');
 // One run's numbers from its subagent transcript: turns are distinct assistant messages, tokens are summed per message.
 function run({ cell, file, defect, expected, org }) {
   if (!fs.existsSync(file)) return null;
@@ -133,7 +135,7 @@ function run({ cell, file, defect, expected, org }) {
     usage.set(e.message.id, e.message.usage || {});
     for (const c of e.message.content || []) {
       if (c.type === 'tool_use') calledAt.set(c.id, [c.name, Date.parse(e.timestamp)]);
-      if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(c.name.replace(/^mcp__(sf-tester|playwright)__/, '')); names.set(c.id, tools.at(-1)); }
+      if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(bare(c.name)); names.set(c.id, tools.at(-1)); }
       if (c.type === 'tool_use' && c.name === 'SubagentHandback') text += `${c.input?.message ?? ''}\n`; // the report the agent hands back
       if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org);
       if (c.type === 'tool_use' && c.name === 'Bash') {
@@ -167,7 +169,7 @@ function run({ cell, file, defect, expected, org }) {
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),
     cacheWrite: sum('cache_creation_input_tokens'), output: sum('output_tokens'), // priced apart from the rest of fresh
-    wallS, toolS, modelS: wallS - toolS, verifyS: secs(spans.filter(([n]) => n.endsWith('sf_verify_checks'))), // modelS is wall less tools
+    wallS, toolS, modelS: wallS - toolS, verifyS: secs(spans.filter(([n]) => bare(n) === 'sf_verify_checks')), // modelS is wall less tools
     otherOrgs: [...orgs].filter((o) => username(o) !== username(org)).join(','), // an alias and its username are one org
     tools: tools.join(' '), // another org: reviewed, never dropped
   };
