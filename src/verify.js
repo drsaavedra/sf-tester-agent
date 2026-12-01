@@ -1452,14 +1452,18 @@ async function fieldGrants(c, ctx, d, sobject, who) {
   const fieldXml = branchField(ctx.proj, c.object, c.field);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object} in the org or on the branch`);
   const exempt = unpermissionable(c, f, fieldXml);
+  const fromFile = fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
   const name = `${c.object}.${c.field}`;
   const out = [];
   for (const [verb, wanted] of Object.entries(c.expect)) {
+    // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
+    const locked = exempt && verb === 'edit' && !fromFile && !f.updateable && !f.createable;
     const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field } });
     // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
     const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
-    const ok = exempt || got.ok || Boolean(all);
-    const base = { check: c.id, name: `${verb} ${name}`, detail: `${exempt ? 'not permissionable, no field-level security applies' : all ?? got.from}; a grant read: it proves the grant, not that a save succeeds` };
+    const ok = !locked && (exempt || got.ok || Boolean(all));
+    const why = locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all ?? got.from;
+    const base = { check: c.id, name: `${verb} ${name}`, detail: `${why}; a grant read: it proves the grant, not that a save succeeds` };
     if (ok === wanted) out.push({ ...base, status: 'pass' });
     else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${name}, the requirement says not` : `${who} cannot ${verb} ${name}` });
   }

@@ -1972,7 +1972,7 @@ test('grants on a field: read and edit from the org FieldPermissions columns whe
 
 test('grants on a field: a not-permissionable field has no row and counts as granted; the persona still resolves', async (t) => {
   const p = project(t, [fgrants('g', { read: true, edit: true })]);
-  const r = await gog(p, org({ describe: { name: 'Size__c', permissionable: false }, fieldGrants: [] }));
+  const r = await gog(p, org({ describe: { name: 'Size__c', permissionable: false, updateable: true, createable: true }, fieldGrants: [] }));
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (not permissionable, no field-level security applies; ${NOTE})`);
   assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: [] }))).out[0], /^FAIL g read .* cannot read/, 'control: a permissionable field with no row');
@@ -1980,6 +1980,33 @@ test('grants on a field: a not-permissionable field has no row and counts as gra
   put(p, 'objects/SfUiProbe__c/fields/Size__c.field-meta.xml', '<CustomField><required>true</required></CustomField>');
   assert.equal((await gog(p, org({ describe: SIZE_F, fieldGrants: [] }))).code, 0, 'the branch file says first');
   assert.match((await gog(p, org({ describe: { name: 'Size__c', permissionable: false }, noProfile: true }))).out[0], /^ERROR g .*no profile Standard Platform User/, 'a misspelt profile does not pass behind the rule');
+});
+
+test('grants on a field: edit of a not-permissionable field needs the describe to call it updateable or createable', async (t) => {
+  const created = (expect) => project(t, [fgrants('g', expect, { field: 'CreatedDate' })]);
+  const CREATED = { name: 'CreatedDate', permissionable: false, updateable: false, createable: false };
+  const r = await gog(created({ read: true, edit: false }), org({ describe: CREATED, fieldGrants: [] }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[1], `PASS g edit SfUiProbe__c.CreatedDate (not permissionable, and the describe says the field is neither updateable nor createable; ${NOTE})`);
+  assert.match((await gog(created({ edit: true }), org({ describe: CREATED, fieldGrants: [] }))).out[0], /^FAIL g edit SfUiProbe__c.CreatedDate .* cannot edit/);
+  // A non-reparentable master-detail is createable only, and stays granted: "assumed to always be readable and writable".
+  const md = await gog(project(t, [fgrants('g', { edit: true })]), org({ describe: { name: 'Size__c', permissionable: false, updateable: false, createable: true }, fieldGrants: [] }));
+  assert.equal(md.out[0], `PASS g edit SfUiProbe__c.Size__c (not permissionable, no field-level security applies; ${NOTE})`, md.out.join('\n'));
+  const upd = await gog(project(t, [fgrants('g', { edit: true })]), org({ describe: { name: 'Size__c', permissionable: false, updateable: true, createable: false }, fieldGrants: [] }));
+  assert.equal(upd.code, 0, 'updateable alone grants edit: ' + upd.out.join('\n'));
+  // A required custom field on the branch is exempt by its file, and stays granted whatever the describe says.
+  const p = project(t, [fgrants('g', { edit: true })]);
+  put(p, 'objects/SfUiProbe__c/fields/Size__c.field-meta.xml', '<CustomField><required>true</required></CustomField>');
+  assert.equal((await gog(p, org({ describe: { name: 'Size__c', permissionable: true, updateable: false, createable: false }, fieldGrants: [] }))).code, 0, 'the branch file says first');
+});
+
+test('grants on a field, live: Account.CreatedDate is not permissionable and not writable, so Standard User cannot edit it', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-created-');
+  const checks = [{ id: 'created', kind: 'grants', requirement: 'Standard User cannot edit the account created date', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'Account', field: 'CreatedDate', expect: { read: true, edit: false } }];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[1], `PASS created edit Account.CreatedDate (not permissionable, and the describe says the field is neither updateable nor createable; ${NOTE})`, r.out.join('\n'));
 });
 
 test('grants on a field: a field neither the org nor the branch holds is an ERROR', async (t) => {
