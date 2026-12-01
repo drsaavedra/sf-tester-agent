@@ -1515,6 +1515,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       } catch (e) { log(`NOTE cascade MetadataComponentDependency could not be read: ${e.message}`); }
     }
     if (!items.size && !a.plan) {
+      // The git diff and the org reads took time though no check ran; before the line that stays last.
+      log(timeLine({ ...time, diff: Math.round(performance.now() - tDiff) }, Math.round(performance.now() - began)));
       log(`no checkable change since ${a.since}`);
       if (a.junit) fs.writeFileSync(a.junit, junit([], [], SUITE));
       return 0;
