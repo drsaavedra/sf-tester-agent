@@ -2881,11 +2881,12 @@ test('a FlexiPage, a layout or a class key the check does not read covers nothin
 });
 
 const SET_CP = (name, enabled = true) => `<PermissionSet><customPermissions><enabled>${enabled}</enabled><name>${name}</name></customPermissions></PermissionSet>`;
-const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => {
+const govApi = (o) => {
   const call = o.api.call;
   o.api.call = async (s, q) => (/FROM CustomPermission/.test(decodeURIComponent(q)) ? (o.asked.push(decodeURIComponent(q).split('q=')[1]), { records: [{ Id: '01qCP' }] }) : /FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(decodeURIComponent(q)) ? { records: o.std ? [{ Id: '0PS' }] : [] } : call(s, q));
-  return run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: o.api, sf: async () => assert.fail('a visibility check runs no sf'), ...more });
+  return o.api;
 };
+const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), sf: async () => assert.fail('a visibility check runs no sf'), ...more });
 
 test('componentVisible: BAD_CHECK without both arms, a plain page name, a boolean expectation', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
@@ -2985,6 +2986,26 @@ test('componentVisible: an input the case leaves out is a NEEDS BROWSER hand-off
   assert.equal((await gov(mixed)).code, 1);
   // Level Low settles the AND whatever the tab rule would read.
   assert.match(r.out[1], /^PASS u hidden/);
+});
+
+test('verify reports its counts, and takes parsed checks with their project root as it takes the file', async (t) => {
+  const checks = [vis('u', { cases: [{ name: 'no record', expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low' }, expect: { visible: false } }] })];
+  const p = project(t, checks);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const got = [];
+  const r = await gov(p, undefined, [], { counts: (c) => got.push(c) });
+  assert.deepEqual(got, [{ ran: 2, passed: 1 }], r.out.join('\n'));
+  // No file: the parsed checks and the root give the same lines and counts, and the caller's checks are not written on.
+  fs.rmSync(p.file);
+  const before = JSON.stringify(checks);
+  const out = [];
+  const parsed = [];
+  const code = await verify.main({ org: 'x', checks, project: p.dir }, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), api: govApi(org({ grantedBy: [] })), sf: async () => assert.fail('no sf'), counts: (c) => parsed.push(c) });
+  const notTime = (ls) => ls.filter((l) => !l.startsWith('time: '));
+  assert.equal(code, 0, out.join('\n'));
+  assert.deepEqual([notTime(out), parsed], [notTime(r.out), got]);
+  assert.equal(JSON.stringify(checks), before);
 });
 
 test('componentVisible: a custom permission the branch adds is read from the branch set, though the org has no row for it', async (t) => {

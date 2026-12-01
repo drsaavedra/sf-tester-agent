@@ -9,9 +9,10 @@ const path = require('node:path');
 const { run } = require('../src/access');
 
 const FILE = '/repo/verify-checks.json';
-const stub = (exit = 0, { lines = [], problems = [], seen } = {}) => {
+// passed is what verify's counts report; a run that never reaches its counts line reports none.
+const stub = (exit = 0, { lines = [], problems = [], passed } = {}) => {
   const calls = [];
-  const main = async (a, o) => { calls.push({ a, o, file: seen && JSON.parse(fs.readFileSync(a.checks, 'utf8')) }); lines.forEach(o.log); problems.forEach(o.warn); return exit; };
+  const main = async (a, o) => { calls.push({ a, o }); lines.forEach(o.log); problems.forEach(o.warn); if (passed != null) o.counts({ ran: passed, passed }); return exit; };
   return { calls, main };
 };
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-access-'));
@@ -40,51 +41,12 @@ test('one of checksFile and checks, and checks need the folder that holds sfdx-p
   assert.equal(calls.length, 0);
 });
 
-test('inline checks reach verify as a file of the tool\'s own in the project, gone after the run', async () => {
-  const { calls, main } = stub(0, { seen: true });
-  await run({ org: 'o', checks: CHECKS, project }, { main });
-  assert.deepEqual(calls[0].file, { checks: CHECKS });
-  assert.equal(path.dirname(path.dirname(calls[0].a.checks)), project, 'inside the project, so verify finds it');
-  assert.equal(fs.existsSync(calls[0].a.checks), false);
-  // A throw leaves no file behind either.
-  const boom = async (a) => { calls.push({ a }); throw new Error('boom'); };
-  await assert.rejects(run({ org: 'o', checks: CHECKS, project }, { main: boom }), /boom/);
-  assert.equal(fs.existsSync(path.dirname(calls[1].a.checks)), false);
-  assert.deepEqual(fs.readdirSync(project).filter((f) => f.startsWith('.sf-tester-checks-')), []);
-});
-
-test('a folder a dead run left is removed by the next run, and one a run still uses is kept', async () => {
-  const stale = path.join(project, '.sf-tester-checks-dead');
-  const live = path.join(project, '.sf-tester-checks-live');
-  fs.mkdirSync(stale); fs.mkdirSync(live);
-  const old = new Date(Date.now() - 3 * 60 * 60_000);
-  fs.utimesSync(stale, old, old);
-  await run({ org: 'o', checks: CHECKS, project }, { main: stub().main });
-  assert.deepEqual([fs.existsSync(stale), fs.existsSync(live)], [false, true]);
-  fs.rmSync(live, { recursive: true });
-});
-
-test('how old a folder must be to count as dead follows the validate\'s own time limit', async (t) => {
-  const { VALIDATE } = require('../src/cascade-log');
-  const was = VALIDATE.minutes;
-  t.after(() => { VALIDATE.minutes = was; });
-  VALIDATE.minutes = 60;
-  const dead = path.join(project, '.sf-tester-checks-3h');
-  fs.mkdirSync(dead);
-  t.after(() => fs.rmSync(dead, { recursive: true, force: true }));
-  const old = new Date(Date.now() - 3 * 60 * 60_000);
-  fs.utimesSync(dead, old, old);
-  await run({ org: 'o', checks: CHECKS, project }, { main: stub().main });
-  assert.equal(fs.existsSync(dead), true, 'a run may still use it under a 60 min validate');
-});
-
-test('a folder another run removes while this one sweeps does not stop this run', async () => {
-  // A dangling link is listed, then gone at the stat, as a parallel run's folder is when its run ends in between.
-  const gone = path.join(project, '.sf-tester-checks-gone');
-  fs.symlinkSync(path.join(project, 'no-such-folder'), gone);
-  try {
-    assert.equal((await run({ org: 'o', checks: CHECKS, project }, { main: stub(0, { lines: ['PASS a/b'] }).main })).verdict, 'green');
-  } finally { fs.rmSync(gone, { force: true }); }
+test('inline checks reach verify parsed, with their project, and no file is written in the project', async () => {
+  const { calls, main } = stub(0, { passed: 1 });
+  const before = fs.readdirSync(project);
+  assert.equal((await run({ org: 'o', checks: CHECKS, project }, { main })).verdict, 'green');
+  assert.deepEqual(calls[0].a, { org: 'o', checks: CHECKS, project, since: undefined, only: undefined });
+  assert.deepEqual(fs.readdirSync(project), before);
 });
 
 test('since is a ref, never a git option', async () => {
@@ -119,8 +81,14 @@ test('a problem about only names the ids sent, not the pattern made from them', 
 
 test('the exit code is the verdict, and verify\'s lines come back', async () => {
   assert.deepEqual(await run({ org: 'o', checksFile: FILE }, { main: stub(1, { lines: ['FAIL a/b x'] }).main }), { verdict: 'red', exit: 1, lines: ['FAIL a/b x'] });
-  assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['PASS a/b'] }).main })).verdict, 'green');
+  assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['PASS a/b'], passed: 1 }).main })).verdict, 'green');
   assert.equal((await run({ org: 'o', checksFile: FILE, since: 'x' }, { main: stub(0, { lines: ['since x, 2 files changed', 'no checkable change since x'] }).main })).verdict, 'nothing checked', 'exit 0 with no check run');
   const usage = `p is a production org\n${require('../src/verify').USAGE}`;
   assert.deepEqual(await run({ org: 'o', checksFile: FILE }, { main: stub(2, { problems: [usage] }).main }), { verdict: 'not run', exit: 2, lines: [], problems: ['p is a production org'] });
+});
+
+test('nothing checked comes from verify\'s count of passes, never from a PASS in its lines', async () => {
+  assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['changed 0, covered 0, uncovered 0, ran 0, passed 0, failed 0'], passed: 0 }).main })).verdict, 'nothing checked', 'checked 0');
+  assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['PASS a/b'], passed: 0 }).main })).verdict, 'nothing checked', 'a PASS line, checked 0');
+  assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['NEEDS BROWSER a/b'], passed: 1 }).main })).verdict, 'green', 'control: a pass counted');
 });

@@ -1553,7 +1553,8 @@ async function main(a, o = {}) {
     return 2;
   }
 }
-async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep } = {}) {
+// counts gets the last line's numbers, so a caller reads how many checks passed without parsing a line.
+async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, counts } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
   let proj;
@@ -1565,9 +1566,15 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (a.plan && a.matrix) throw new Usage('--plan and --matrix are mutually exclusive');
     if (a.cascade && (a.plan || a.matrix)) throw new Usage('--cascade runs the checks, so it cannot go with --plan or --matrix');
     if (!a.plan && !a.org) throw new Usage('verify needs --org, except with --plan');
-    if (!fs.existsSync(checks)) throw new Usage(`no check file at ${checks}`);
-    proj = loadProject(checks);
-    try { file = JSON.parse(fs.readFileSync(checks, 'utf8')); } catch (e) { throw new Usage(`${checks} is not JSON: ${e.message}`); }
+    // Parsed checks come with their project root (sf_verify_checks); a copy, as the run writes persona, keys and selects onto each.
+    if (a.project) {
+      proj = { root: a.project, ...readProject(path.join(a.project, 'sfdx-project.json')) };
+      file = JSON.parse(JSON.stringify({ checks }));
+    } else {
+      if (!fs.existsSync(checks)) throw new Usage(`no check file at ${checks}`);
+      proj = loadProject(checks);
+      try { file = JSON.parse(fs.readFileSync(checks, 'utf8')); } catch (e) { throw new Usage(`${checks} is not JSON: ${e.message}`); }
+    }
     const bad = badChecks(file, proj);
     if (bad.length) throw new Usage(bad.map((b) => `BAD_CHECK ${b}`).join('\n'));
     try { only = a.only && new RegExp(a.only); } catch { throw new Usage(`--only ${a.only} is not a regular expression`); }
@@ -1759,6 +1766,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     // Where the run's time went, before the counts so the counts stay the last line. total also holds what no stage names.
     time.report = Math.round(performance.now() - tReport);
     log(timeLine(time, Math.round(performance.now() - began)));
+    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass') });
     log(`changed ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
   }
   // Nothing ran is never green, unless --only or a deletion left a covered item with nothing to run, which was printed.
