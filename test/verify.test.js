@@ -1053,6 +1053,13 @@ test('pageRequired fails a field the persona cannot read, from the profile set, 
   assert.ok(asked.asked.some((q) => /FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix != null AND IsOwnedByProfile = false$/.test(q)), 'no dead Type filter: ' + asked.asked.join('\n'));
 });
 
+test('pageRequired reads a compound field\'s part by its compound\'s row', async (t) => {
+  const o = org({ readable: ['Whole__c'], describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false, compoundFieldName: 'Whole__c' } });
+  const r = await go(pageProject(t, LAYOUT_XML('Required')), o);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.ok(o.asked.some((q) => q.includes("Field = 'SfUiTyped__c.Whole__c'")), o.asked.join('\n'));
+});
+
 test('a field with no permissions to set is always readable, and a branch-added required field too', async (t) => {
   const p = pageProject(t, LAYOUT_XML('Required'));
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
@@ -2089,6 +2096,33 @@ test('grants on a field, live: Account.CreatedDate is not permissionable and not
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[1], `PASS created edit Account.CreatedDate (not permissionable, and the describe says the field is neither updateable nor createable; ${NOTE})`, r.out.join('\n'));
+});
+
+test('grants on a field: a compound field\'s part reads its compound\'s row, unless a branch set holds a row for the part', async (t) => {
+  const CITY = { name: 'BillingCity', permissionable: true, compoundFieldName: 'BillingAddress' };
+  const city = (expect) => fgrants('g', expect, { object: 'Account', field: 'BillingCity' });
+  const o = org({ describe: CITY, readable: ['BillingAddress'] });
+  const r = await gog(project(t, [city({ read: true })]), o);
+  assert.match(r.out[0], /^PASS g read Account.BillingCity \(org; /, r.out.join('\n'));
+  assert.ok(o.asked.some((q) => q.includes("Field = 'Account.BillingAddress'")), o.asked.join('\n'));
+  // A branch set file: its row for the part decides first, else its compound's row.
+  const row = (f, read) => `<fieldPermissions><editable>false</editable><field>Account.${f}</field><readable>${read}</readable></fieldPermissions>`;
+  const file = async (rows, expect) => {
+    const p = project(t, [city(expect)]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', `<PermissionSet>${rows}</PermissionSet>`);
+    return (await gog(p, org({ describe: CITY, readable: false }))).out[0];
+  };
+  assert.match(await file(row('BillingAddress', true), { read: true }), /^PASS g read Account.BillingCity \(branch permission set SfUi_Probe; /);
+  assert.match(await file(row('BillingCity', false) + row('BillingAddress', true), { read: false }), /^PASS g read Account.BillingCity /, 'the part row decides first');
+});
+
+test('grants on a field, live: Account.BillingCity has no row of its own, so Standard User reads it through BillingAddress', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-city-');
+  const checks = [{ id: 'city', kind: 'grants', requirement: 'Standard User can read the account billing city', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'Account', field: 'BillingCity', expect: { read: true } }];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS city read Account.BillingCity \(org; /, r.out.join('\n'));
 });
 
 test('grants on a field: a field neither the org nor the branch holds is an ERROR', async (t) => {
@@ -3577,6 +3611,9 @@ test('componentVisible: a field with no FLS for the persona is hidden, and a pat
   const cases = [{ name: 'high', record: HIGH_NOTE, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Note__c: null }, expect: { visible: false } }];
   assert.match((await f(['Level__c'], cases)).out[0], /^FAIL f high Note__c is hidden, the requirement says shown/);
   assert.match((await f(['Level__c', 'Note__c'], cases)).out[0], /^PASS f high/);
+  // A compound's part (Note__c standing in for BillingCity) is read by its compound's row.
+  const part = GATE_FIELDS.map((x) => (x.name === 'Note__c' ? { ...x, compoundFieldName: 'Whole__c' } : x));
+  assert.match((await flsRun(t, gateCheck('f', { component: undefined, action: undefined, field: 'Note__c', cases }), org({ readable: ['Level__c', 'Whole__c'], describe: part }))).out[0], /^PASS f high/);
   const cross = GATE.replace('{!Record.Level__c}</leftValue>\n                            <operator>NE</operator>', '{!Record.Owner.Name}</leftValue>\n                            <operator>NE</operator>');
   const p = project(t, [gateCheck('x', { component: undefined, action: undefined, field: 'Note__c', cases: [{ name: 'a', record: { ...HIGH_NOTE, Owner: { Name: 'x' } }, expect: { visible: true } }, { name: 'b', record: { ...HIGH_NOTE, Owner: { Name: 'x' } }, expect: { visible: false } }] })]);
   put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', cross);

@@ -943,10 +943,13 @@ async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
 }
 
 // Whether the persona can read (or edit) the field, and which source said so. ponytail: record type visibility is not read.
+// names.compound: a compound field's part (BillingCity) has no row of its own; its compound's row (BillingAddress) decides.
 async function canRead(c, { s, api, proj, names, verb = 'read' }) {
   const rest = queryOf(s, api);
   const own = (full) => ownName(proj.namespace, full, { object: true }).toLowerCase();
   const want = `${own(c.object)}.${own(c.field)}`;
+  const whole = names.compound && `${own(c.object)}.${own(names.compound)}`;
+  const field = names.compound ?? names.field;
   // inFile: a persona's branch set (not a muting one) holds a row for the field, so the branch decides it.
   let inFile = false;
   const got = await personaGrants(c, {
@@ -954,12 +957,15 @@ async function canRead(c, { s, api, proj, names, verb = 'read' }) {
     // A muting row takes Read only when it mutes readable and editable: readable alone stores no row (measured 2026-12-01).
     // ponytail: a mute of editable alone is unmeasured; it is read as taking Edit only.
     fileGrants: (xml, muting) => {
-      const rows = block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === want);
+      const named = (n) => block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === n);
+      // A set file's row for the part decides first, else its compound's row.
+      let rows = named(want);
+      if (!rows.length && whole) rows = named(whole);
       if (!muting) inFile ||= rows.length > 0;
       const on = (tag) => (b) => new RegExp(`<${tag}>true<`).test(b);
       return rows.some(verb === 'edit' ? on('editable') : muting ? (b) => on('readable')(b) && on('editable')(b) : on('(readable|editable)'));
     },
-    orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${names.field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
+    orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
   });
   return { ...got, inFile };
 }
@@ -1016,7 +1022,7 @@ async function pageCheck(c, ctx) {
   const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
   if (!exempt) {
-    const read = await canRead(c, { s, api, proj, names: { object: objectName, field: f?.name ?? c.field } });
+    const read = await canRead(c, { s, api, proj, names: { object: objectName, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
     // A field the org lacks has no org grants, and a profile file's name does not map from its label: not checkable.
     if (!read.ok && !f) throw new Error(`read access to ${c.field} is not checkable: the org lacks the field and no permission set on the branch grants it`);
     if (!read.ok) {
@@ -1218,7 +1224,7 @@ async function readAccess(c, rules, ctx, describe) {
     // ponytail: a standard field the admin cannot read is not found this way, and gives UNKNOWN.
     defs ??= (await toolingOf(s, api)(`SELECT DeveloperName, NamespacePrefix FROM CustomField WHERE EntityDefinition.QualifiedApiName = '${sq(sobject)}'`)).map((r) => `${r.NamespacePrefix ? `${r.NamespacePrefix}__` : ''}${r.DeveloperName}__c`);
     const real = f?.name ?? defs.find(is);
-    const got = await canRead({ ...c, field: name }, { s, api, proj, names: { object: sobject, field: real ?? name } });
+    const got = await canRead({ ...c, field: name }, { s, api, proj, names: { object: sobject, field: real ?? name, compound: f?.compoundFieldName } });
     fields[key] = got.ok ? 'read' : real ? 'none' : 'unknown';
   }
   return { object, fields, none: Object.keys(fields).filter((k) => fields[k] === 'none') };
@@ -1458,7 +1464,7 @@ async function allData(c, ctx, read) {
   return null;
 }
 // View All Fields on the object grants read of its fields: a branch set file's viewAllFields. The org writes a read row per
-// permissionable field for it (3 org sets, 2026-12-01), so canRead has already asked the org; its column needs API 63.0.
+// permissionable field (3 org sets, 2026-12-01) but a compound's part, which canRead reads by its compound's row; API 63.0.
 async function viewAllFields(c, ctx) {
   const { proj } = ctx;
   const got = await personaGrants(c, {
@@ -1484,7 +1490,7 @@ async function fieldGrants(c, ctx, d, sobject, who) {
   for (const [verb, wanted] of Object.entries(c.expect)) {
     // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
     const locked = exempt && verb === 'edit' && !fromFile && !f.updateable && !f.createable;
-    const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field } });
+    const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
     // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
     const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
     const fls = !locked && (exempt || got.ok || Boolean(all));
