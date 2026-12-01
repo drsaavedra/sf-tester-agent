@@ -48,7 +48,11 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       } catch (e) {
         // Two at the click and one at the count: no click ran, so look again a second later, once, as the footer does.
         if (/strict mode violation/.test(e.message)) {
-          if (strict) throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { recordId, label, lastClick: lastClickOf(e) });
+          if (strict) {
+            // Two still there: controls names each; fewer would name the one left, so lastClick names the two met.
+            const two = await button.count();
+            throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { recordId, label, ...(two > 1 ? { controls: await controlsOf(button) } : { lastClick: lastClickOf(e) }) });
+          }
           strict = true;
           await s.page.waitForTimeout(1_000);
           continue;

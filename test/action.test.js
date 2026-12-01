@@ -131,6 +131,13 @@ test('press ends AMBIGUOUS when its click meets two buttons twice, no org', { ti
 
 // Clicks scripted strict, then a timeout (nothing arrived), then strict again: not two in a row, so it looks again
 // and presses the one button left, where a flag never reset ended AMBIGUOUS.
+// Both clicks meet two and two are still there at the end: controls names each, as the footer press does.
+test('press names both buttons in controls when two are still there at the second strict click, no org', { timeout: 30_000 }, async (t) => {
+  const { s } = await twoButtons(t, { counts: [1, 1] });
+  await assert.rejects(action.press(s, 'Bump Flow'), (e) => e.code === 'AMBIGUOUS' && /at each press/.test(e.message) && !e.evidence.lastClick
+    && e.evidence.controls.map((c) => c.label).join('|') === 'Bump Flow|Bump Flow');
+});
+
 test('press counts only strict clicks in a row as AMBIGUOUS, no org', { timeout: 30_000 }, async (t) => {
   const { page, s } = await twoButtons(t, { redraw: true, clicks: ['strict', 'timeout', 'strict'] });
   await action.press(s, 'Bump Flow');
