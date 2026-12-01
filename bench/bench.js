@@ -157,8 +157,10 @@ function run({ cell, file, defect, expected, org }) {
   const result = verdict ? verdict[1] : 'NONE';
   for (const r of results) r.name = names.get(r.id);
   // A route's result times each step that ran (timings.stepMs, the failed step last); a refused route ran none.
-  const ranMs = (r) => { const b = body(r); const ms = b?.timings?.stepMs ?? b?.evidence?.timings?.stepMs; return Array.isArray(ms) ? ms : []; };
-  const routeRan = results.filter((r) => routeAccess.has(r.id)).flatMap((r) => { const ms = ranMs(r); return routeAccess.get(r.id).filter((i) => i < ms.length).map((i) => ms[i]); });
+  // A good result that is no JSON (the harness cut a large one) cannot say what ran: count the steps asked, with no time.
+  // An error that is no JSON is a call the server refused (bad arguments), so no step ran.
+  const ranMs = (r) => { const b = body(r); const ms = b?.timings?.stepMs ?? b?.evidence?.timings?.stepMs; return Array.isArray(ms) ? ms : b || r.error ? [] : null; };
+  const routeRan = results.filter((r) => routeAccess.has(r.id)).flatMap((r) => { const ms = ranMs(r); return ms ? routeAccess.get(r.id).filter((i) => i < ms.length).map((i) => ms[i]) : routeAccess.get(r.id).map(() => 0); });
   const routeVerify = routeRan.length;
   // Only an sf tool's error can be a catch or a refusal; ToolSearch, Read and the rest are the agent's plumbing.
   const sfResults = results.filter((r) => r.name?.startsWith('sf_'));

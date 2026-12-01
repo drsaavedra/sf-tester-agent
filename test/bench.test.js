@@ -483,6 +483,8 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   assert.equal(count([route({ code: 'BAD_ARGS' }, true)]), 0, 'refused before any step');
   assert.equal(count([route({ code: 'ROUTE_STEP_FAILED', evidence: { failedAt: 1, timings: { stepMs: [9000, 10] } } }, true)]), 1, 'red at step 1: step 0 ran, step 2 did not');
   assert.equal(count([route({ code: 'BAD_ARGS' }, true), route({ timings: { stepMs: [9000, 10, 8000] } })]), 2, 'a refusal and its retry are one run of the route');
+  assert.equal(count([{ name: sf('sf_run_route'), input: { steps }, raw: 'Output too large, saved to a file' }]), 2, 'a result that is no JSON: the steps asked, not a silent 0');
+  assert.equal(count([{ name: sf('sf_run_route'), input: { steps }, raw: 'MCP error -32602: Input validation error', error: true }]), 0, 'an error that is no JSON: the server refused the call');
   // A tool of another server that ends in the same words is no access step, in the count or in the seconds.
   const other = bench.run({ cell: 'e/A9', file: transcript(tr, 'agent-v9.jsonl', [{ name: 'mcp__other__sf_verify_checks', result: {} }], 'RESULT e/A9: PASS') });
   assert.deepEqual([other.verifyCalls, other.verifyS], [0, 0]);
