@@ -172,7 +172,7 @@ cover what changed, and exits 0 green, 1 red, 2 bad usage or an org it could not
 node path/to/sf-tester/src/cli.js verify --org my-scratch --checks verify-checks.json --since origin/main
 ```
 
-The line before the counts shows where the time of the run went, in milliseconds:
+The line before the last line shows where the time of the run went, in milliseconds:
 
 ```
 time: connect 812 ms, diff 40 ms, generate 6 ms, validate 11920 ms (queue 1000 ms, deploy 6000 ms, tests 4000 ms), report 1 ms, total 12790 ms
@@ -580,8 +580,9 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 6. Create the persona route's user ("Probe Standard", Standard User profile, no permission sets). The replay logs in as
    it for `case-persona-access@record-page~standard-user`.
 7. Create the S4Fix user: `sf org create user -o <alias> --definition-file config/s4fix-user-def.json` ("Probe S4Fix",
-   Standard Platform User profile, since a scratch org has two Salesforce licences and both are used, `S4Fix_Access` and `S4Fix_Ui`). The bench logs in as it to create an S4Fix Item in the
-   browser and to check that a non-admin cannot edit its Status.
+   Standard Platform User profile, `S4Fix_Access` and `S4Fix_Ui`). The bench logs in as it to create an S4Fix Item in the
+   browser and to check that a non-admin cannot edit its Status. It has the Platform profile because a scratch org has
+   two Salesforce licences, and the admin and "Probe Standard" use both.
 
 ## All tools
 
