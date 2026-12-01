@@ -1518,7 +1518,7 @@ async function runGrants(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.permission ?? c.object, status: 'error', error: e.message }); }
+    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.permission ?? (c.field ? `${c.object}.${c.field}` : c.object), status: 'error', error: e.message }); }
   }
   return out;
 }
