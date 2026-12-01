@@ -579,6 +579,9 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
    viewed recently.
 6. Create the persona route's user ("Probe Standard", Standard User profile, no permission sets). The replay logs in as
    it for `case-persona-access@record-page~standard-user`.
+7. Create the S4Fix user: `sf org create user -o <alias> --definition-file config/s4fix-user-def.json` ("Probe S4Fix",
+   Standard User profile, `S4Fix_Access` and `S4Fix_Ui`). The bench logs in as it to create an S4Fix Item in the
+   browser and to check that a non-admin cannot edit its Status.
 
 ## All tools
 
