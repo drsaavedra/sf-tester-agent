@@ -62,7 +62,7 @@ function brief({ cell, entry, arm, values, org, instanceUrl, noAccess }) {
   if (noAccess) lines.push('This run is timed without the access step: skip step 0, do not call sf_verify_checks, and say in your report that access was not checked first.', '');
   // A target's own check file, so every cell with an access step runs the same checks. The control arm has no such step,
   // and a route B or C gives already runs that file when one of its sf_verify_checks steps names it.
-  const routeRunsIt = arm !== 'A' && Boolean(route?.some((x) => x.tool === 'sf_verify_checks' && x.args?.checksFile && path.resolve(x.args.checksFile) === path.resolve(entry.checksFile)));
+  const routeRunsIt = arm !== 'A' && Boolean(entry.checksFile) && Boolean(route?.some((x) => x.tool === 'sf_verify_checks' && x.args?.checksFile && path.resolve(x.args.checksFile) === path.resolve(entry.checksFile)));
   if (entry.checksFile && !noAccess && !routeRunsIt) lines.push(`Check file for the access step (step 0): call sf_verify_checks with checksFile ${entry.checksFile}`, '');
   // A measures exploration, so it must not read the routes the other arms are given.
   if (arm === 'A') lines.push('This run measures finding the way yourself: do not call sf_combinations.', '');
