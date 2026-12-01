@@ -131,11 +131,14 @@ function run({ cell, file, defect, expected, org }) {
   }
   const first = es.find((x) => x.type === 'assistant')?.message.usage || {};
   let text = '';
+  let routeVerify = 0;
   for (const e of es.filter((x) => x.type === 'assistant')) {
     usage.set(e.message.id, e.message.usage || {});
     for (const c of e.message.content || []) {
       if (c.type === 'tool_use') calledAt.set(c.id, [c.name, Date.parse(e.timestamp)]);
       if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(bare(c.name)); names.set(c.id, tools.at(-1)); }
+      // A route runs its steps inside one call, so its access steps are counted from the call's own steps.
+      if (c.type === 'tool_use' && bare(c.name) === 'sf_run_route') routeVerify += (Array.isArray(c.input?.steps) ? c.input.steps : []).filter((x) => x?.tool === 'sf_verify_checks').length;
       if (c.type === 'tool_use' && c.name === 'SubagentHandback') text += `${c.input?.message ?? ''}\n`; // the report the agent hands back
       if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org);
       if (c.type === 'tool_use' && c.name === 'Bash') {
@@ -164,7 +167,7 @@ function run({ cell, file, defect, expected, org }) {
   return {
     cell, result, defect, expected, outcome: outcome(expected, result, sfRun && sfResults.some((r) => r.error && codeOf(body(r)) === 'UNSUPPORTED_LANGUAGE')),
     caughtBy: sfRun && result !== 'PASS' ? caughtBy(sfResults) : '', turns: usage.size, calls: tools.length, sfCalls: tools.filter((t) => t.startsWith('sf_')).length,
-    verifyCalls: tools.filter((t) => t === 'sf_verify_checks').length, // proves which access arm a cell ran
+    verifyCalls: tools.filter((t) => t === 'sf_verify_checks').length + routeVerify, // proves which access arm a cell ran
     screenshots: tools.filter((t) => /screenshot/.test(t)).length,
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),

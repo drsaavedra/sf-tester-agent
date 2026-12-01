@@ -469,6 +469,10 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   bench.metrics({ run: 'r', transcripts: tr });
   const [head, ...rows] = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
   assert.deepEqual(rows.map((r) => [r[0], r[head.indexOf('verifyCalls')]]), [['e/A0', '2'], ['e/A1', '0']]);
+  // A replay runs its access step inside sf_run_route: counted from the route's steps, with the direct call beside it.
+  const steps = [{ tool: 'sf_verify_checks', args: {} }, { tool: 'sf_wait', args: {} }, { tool: 'sf_verify_checks', args: {} }];
+  const routed = bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v8.jsonl', [{ name: sf('sf_run_route'), input: { steps }, result: {} }, v, { name: sf('sf_run_route'), input: {}, result: {} }], 'RESULT e/C0: PASS') });
+  assert.equal(routed.verifyCalls, 3);
   // A tool of another server that ends in the same words is no access step, in the count or in the seconds.
   const other = bench.run({ cell: 'e/A9', file: transcript(tr, 'agent-v9.jsonl', [{ name: 'mcp__other__sf_verify_checks', result: {} }], 'RESULT e/A9: PASS') });
   assert.deepEqual([other.verifyCalls, other.verifyS], [0, 0]);
