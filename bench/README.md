@@ -224,6 +224,8 @@ Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load th
 start, and sf-tester's is about 25 kB against pw-tester's 3 kB, so compare `startCtx` within a family. An arm A run
 starts at about 37.5k tokens on CLI 2.1.319 (55k before); a start near 55k means the deferral stopped working. B to E
 are not measured yet, so D and E have no such figure.
+In a config folder with no rules, memory or plugins (CLI 2.1.333, 2026-12-01, one requirement), the start was 19.0k tokens
+for A (n = 5), 19.2k for C (n = 5), 6.2k for D and 6.6k for E (n = 1 each). B is not measured.
 
 Since 2026-11-06 `seed` takes a patch defect out of the working tree, so a tester that reads `test/fixture` sees the
 source without the defect, and its git status does not name the file. Compare defect runs from before that date only
