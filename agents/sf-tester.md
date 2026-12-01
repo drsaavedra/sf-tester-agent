@@ -300,7 +300,8 @@ for the report, not an improvement. Record when:
 
 - `missing`: a step a user can do has no tool (an app from the App Launcher, a console subtab, a chart);
 - `broken`: a tool failed on a control the snapshot shows is there (NOT_FOUND, TIMEOUT, UNEXPECTED,
-  LOCATOR_TIMEOUT where a tool's own wait for that page or control ran out, a value that did not stick), or
+  LOCATOR_TIMEOUT where a tool's own wait for that page or control ran out, a value that did not stick,
+  `sf_search`'s AMBIGUOUS, since both its Search buttons are in Salesforce's own header), or
   returned text the page would not show (an empty error on a blocked save, a label glued onto a message): that is
   the tool's read, so record it as well as noting it;
 - `workaround`: you got there another way (`sf_api` to read what the page should show, several `sf_click` calls

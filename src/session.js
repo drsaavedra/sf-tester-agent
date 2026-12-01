@@ -227,6 +227,27 @@ async function apps(s) {
 
 const fold = (x) => String(x ?? '').toLowerCase();
 const distinct = (list, key) => list.filter((x, i) => list.findIndex((y) => fold(y[key]) === fold(x[key])) === i); // a repeated entry once, its first
+// Each match's label and the components (host tags) it sits in, for an AMBIGUOUS that names the controls.
+const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
+  const hosts = [];
+  for (let r = n.getRootNode(); r.host && hosts.length < 3; r = r.host.getRootNode()) hosts.push(r.host.localName);
+  return { label: (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120), hosts };
+}));
+// A strict-mode click error as its first line and each element it matched, by Playwright's short "aka" locator (an
+// SLDS button's HTML runs to hundreds of characters), for lastClick evidence. Playwright lists 10, then "...".
+const lastClickOf = (e) => {
+  const [head, ...rest] = String(e.message).split('\n');
+  // The locator starts at the first " aka " after the tag's end that a getBy/locator call follows: a name, or any
+  // attribute, can hold " aka getBy..." itself.
+  const items = rest.map((l) => l.match(/^\s*(\d+)\) (.*?[>…]) aka ((?:getBy|locator\(|frameLocator|internal:).*)$/)).filter(Boolean)
+    // A locator that is a position only (same-name buttons: .first(), .nth(1), past six a CSS :nth-child) keeps the
+    // start of the button's HTML too.
+    .map(([, i, html, aka]) => `${i}) ${aka.slice(0, 200)}${/\.(first|last)\(\)$|\.nth\(\d+\)$|:nth-(child|of-type)\(/.test(aka) ? ` ${html.slice(0, 120)}` : ''}`);
+  return [head.trim(), ...items, ...(rest.some((l) => l.trim() === '...') ? ['...'] : [])].join(' ');
+};
+
+// A redraw can show two of one control for a moment, so two or more are counted again a second later, once.
+const settledCount = async (page, loc) => { const n = await loc.count(); if (n < 2) return n; await page.waitForTimeout(1_000); return loc.count(); };
 
 // The name-wins warning: hit, plus the other entries (by name, not reference, each once) whose label is the typed value.
 function nameWins(hit, byLabel, typed, kind, key) {
@@ -323,4 +344,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };

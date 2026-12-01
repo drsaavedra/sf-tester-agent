@@ -412,6 +412,61 @@ test('createRecord ends AMBIGUOUS on two New controls and presses neither, no or
   await assert.rejects(form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Task', { timeout: 3_000 }), ambiguous);
   assert.equal(await pressed(), 0, 'no New Task was pressed');
 });
+// No org, X7: a home redraw that shows two New buttons for a moment is counted again a second later, finds one, and
+// presses it. The redraw ends in createRecord's own wait, not on a page timer.
+test('createRecord looks again when a redraw shows two New buttons for a moment, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ fields: [] }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Task', recordTypeInfos: {} }));
+  const by = (who) => `data-by="${who}" onclick="this.dataset.pressed=1; document.body.insertAdjacentHTML('beforeend', '<div role=dialog><button>Save</button></div>')"`;
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  const wait = async (ms) => { await page.evaluate(() => document.querySelector('[data-by=two]')?.remove()); return page.waitForTimeout(ms); };
+  const redraw = new Proxy(page, { get: (o, k) => (k === 'waitForTimeout' ? wait : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) });
+  await form.createRecord({ page: redraw, origin: 'http://127.0.0.1:1' }, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-by=one][data-pressed]').count(), 1, 'the one New left was pressed');
+});
+
+// No org: each redraw below runs in createRecord's own waits; the New it leaves is pressed, and a home left with
+// none is ACTION_NOT_AVAILABLE after the 10 s wait, not the whole timeout.
+test('createRecord picks again when its second look finds the other New or none, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ fields: [] }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Task', recordTypeInfos: {} }));
+  const by = (who) => `data-by="${who}" onclick="this.dataset.pressed=1; document.body.insertAdjacentHTML('beforeend', '<div role=dialog><button>Save</button></div>')"`;
+  let redraw;
+  const wait = async (ms) => { await page.evaluate(redraw, by('task')); return page.waitForTimeout(ms); };
+  const s = { page: new Proxy(page, { get: (o, k) => (k === 'waitForTimeout' ? wait : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) }), origin: 'http://127.0.0.1:1' };
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = (task) => { document.querySelector('main').innerHTML = `<button ${task}>New Task</button>`; };
+  await form.createRecord(s, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-pressed]').innerText(), 'New Task', 'the New Task the redraw left was pressed');
+  await page.setContent(`<main><button ${by('one')}>New Task</button><button ${by('two')}>New Task</button></main>`);
+  redraw = (task) => { document.querySelector('main').innerHTML = `<button ${task}>New Task</button><button ${task}>New</button>`; };
+  await form.createRecord(s, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-pressed]').innerText(), 'New', 'the exact New wins after the redraw');
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = (task) => { const m = document.querySelector('main'); m.innerHTML = ''; setTimeout(() => { m.innerHTML = `<button ${task}>New</button>`; }, 1_500); }; // after the second count
+  await form.createRecord(s, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-pressed]').innerText(), 'New', 'the New drawn after the second look was pressed');
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = (task) => { // gone, then two drawn back for a moment, then one: the two get a second look too
+    const m = document.querySelector('main');
+    if (m.dataset.drawn) m.querySelector('button').remove();
+    else { m.dataset.drawn = 1; m.innerHTML = ''; setTimeout(() => { m.innerHTML = `<button ${task}>New</button><button ${task}>New</button>`; }, 1_500); }
+  };
+  await form.createRecord(s, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-pressed]').count(), 1, 'the one New left after the second look was pressed');
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = () => document.querySelectorAll('main button').forEach((b) => b.remove());
+  const start = Date.now();
+  await assert.rejects(form.createRecord(s, 'Task', { timeout: 15_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE');
+  assert.ok(Date.now() - start < 12_500, `the wait is 10 s, not the 15 s timeout: took ${Date.now() - start} ms`);
+});
+
 // No org, F23: two footer buttons of one name end AMBIGUOUS naming each, not Playwright's raw strict-mode error; one presses.
 test('a footer press with two matches ends AMBIGUOUS naming the buttons, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
@@ -423,6 +478,63 @@ test('a footer press with two matches ends AMBIGUOUS naming the buttons, no org'
   await page.setContent(`<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button></div></article>`);
   await form.cancel(f); // control: one Cancel presses and the form closes
 });
+// The footer of `page` with its Cancel button's methods replaced: `over` maps a method name to a function given the
+// real method, to hold the footer at one moment or to count presses.
+const heldFooter = (page, over) => {
+  const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
+  const button = (l) => new Proxy(l, { get: (o, k) => (k in over ? over[k](bind(o, k)) : bind(o, k)) });
+  const footer = new Proxy(page.locator('#footer'), { get: (o, k) => (k === 'getByRole' ? (...a) => button(o.getByRole(...a)) : bind(o, k)) });
+  return { scope: page.locator('#panel'), footer, s: { page }, recordId: '001000000000001AAA' };
+};
+const TWO_CANCELS = `<article id="panel"><div id="footer"><button onclick="document.getElementById('panel').hidden=true">Cancel</button><button title="Cancel edit">Cancel</button></div></article>`;
+const pressCounter = () => { const c = { n: 0 }; c.click = (click) => (...a) => { c.n += 1; return click(...a); }; return c; };
+// The held footer `f` with its page's waitForTimeout running `redraw` once a press has happened: the redraw ends in
+// the press's own wait, not on a page timer a loaded runner can outrun, so a retry without the wait meets two again.
+const redrawInWait = (f, presses, redraw) => {
+  const { page } = f.s;
+  f.s = { page: new Proxy(page, { get: (o, k) => (k === 'waitForTimeout'
+    ? async (ms) => { if (presses.n) await page.evaluate(redraw); return o.waitForTimeout(ms); }
+    : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) }) };
+  return f;
+};
+
+// No org: a redraw that shows two Cancel buttons for a moment (the Fable review measured 400 ms ending AMBIGUOUS in
+// 25 ms) is pressed again a second later, finds one, and presses it: two presses.
+test('a footer press looks again when a redraw shows two for a moment, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(TWO_CANCELS);
+  const presses = pressCounter();
+  await form.cancel(redrawInWait(heldFooter(page, { click: presses.click }), presses, () => document.querySelector('[title="Cancel edit"]').remove()));
+  assert.equal(await page.locator('#panel').isHidden(), true, 'the one Cancel left was pressed');
+  assert.equal(presses.n, 2);
+});
+
+// No org: two Cancel buttons at both presses that count one end AMBIGUOUS with the click's lastClick naming each,
+// since controls would name the one left; no third press. The count is held where the footer settles.
+test('a footer that shows two buttons at both presses ends AMBIGUOUS, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(TWO_CANCELS);
+  const presses = pressCounter();
+  await assert.rejects(form.cancel(heldFooter(page, { click: presses.click, count: () => async () => 1 })),
+    (e) => e.code === 'AMBIGUOUS' && e.evidence.button === 'Cancel' && !e.evidence.controls && /Cancel edit/.test(e.evidence.lastClick));
+  assert.equal(presses.n, 2, 'one press, one look again');
+  assert.equal(await page.locator('#panel').isHidden(), false, 'neither was pressed');
+});
+
+// No org: a footer that loses both Cancel buttons during the second look finds none at the second press:
+// ACTION_NOT_AVAILABLE, the same as a footer with no Cancel, after two presses, not a raw error or a third press.
+test('a footer press whose second look finds no button is ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(TWO_CANCELS);
+  const presses = pressCounter();
+  const f = redrawInWait(heldFooter(page, { click: presses.click }), presses, () => document.querySelectorAll('#footer button').forEach((b) => b.remove()));
+  await assert.rejects(form.cancel(f), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.button === 'Cancel');
+  assert.equal(presses.n, 2);
+});
+
 test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

@@ -2,7 +2,7 @@
 
 // Navigation by URL; each function returns only once the page shows its loaded or its error state.
 const { SfUiError } = require('./errors');
-const { requireEnglish, nameWins, fold, distinct } = require('./session');
+const { requireEnglish, nameWins, fold, distinct, controlsOf, lastClickOf } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
@@ -253,12 +253,24 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   // Scoped to the header (D4): a page's own button named "Search" made two matches, a strict-mode error.
   const header = s.page.locator('#oneHeader');
   const button = header.getByRole('button', { name: /^Search(: .*)?$/ });
+  let twoBefore = false; // the last click met two Search buttons: a second in a row, a second later, is AMBIGUOUS
+  let lastClick; // the last click in the loop that met two, so a box that never opens still names them
   for (const boxEnd = Math.min(Date.now() + 20_000, end); !(await box.count()); await s.page.waitForTimeout(1_000)) {
     // header: how many #oneHeader the page has, so a 0 names the D4 scope as the cause.
-    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count() });
-    // A button not there yet, or covered, times out: the loop tries again. Any other error, two buttons say, is rethrown (DK12).
-    // floored, not left: the check above ends a spent deadline, so a box that never opens is never SEARCH_FAILED.
-    await button.click({ timeout: Math.min(1_000, floored(end)) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    if (Date.now() > boxEnd) throw new SfUiError('ACTION_NOT_AVAILABLE', 'the header search box did not open', { url: s.page.url(), header: await header.count(), ...(lastClick && { lastClick }) });
+    // A button not there yet, or covered, times out and the loop tries again; any other error but two buttons is
+    // rethrown. floored, not left: a spent deadline ends above.
+    await button.click({ timeout: Math.min(1_000, floored(end)) }).then(() => { twoBefore = false; }, async (e) => {
+      if (e.name === 'TimeoutError') { twoBefore = false; return; }
+      if (!/strict mode violation/.test(e.message)) throw e;
+      lastClick = lastClickOf(e);
+      // A redraw can show two for a moment, so two end AMBIGUOUS only at the second click in a row, a second apart,
+      // naming each as a form's two do: controls when they still count two, else the click's lastClick.
+      if (!twoBefore) { twoBefore = true; return; }
+      const n = await button.count();
+      throw new SfUiError('AMBIGUOUS', `the header showed more than one Search button at two clicks a second apart, so the press would be a guess`,
+        { url: s.page.url(), ...(n > 1 ? { controls: await controlsOf(button) } : { lastClick: lastClickOf(e) }) });
+    });
   }
   // Results open at /one/one.app#<base64 of {"componentDef":"forceSearch:searchPageDesktop",...}>.
   const isSearch = (u) => Buffer.from(u.hash.slice(1), 'base64').toString().includes('forceSearch');

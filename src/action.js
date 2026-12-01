@@ -7,6 +7,7 @@ const discover = require('./discover');
 const modal = require('./modal');
 const A = require('./anchors');
 const { armToasts, raised } = require('./act');
+const { settledCount, lastClickOf, controlsOf } = require('./session');
 
 // A click timeout also covers the wait after the click lands, so only the page can say whether it arrived. The listener
 // runs after Playwright's, which stops a swallowed click at the window. A page too busy to answer is 'busy', not a hang.
@@ -34,9 +35,10 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
   // The panel can draw its actions twice, quick actions first as buttons (a Developer Edition org, 2026-11-04), so a
   // button that leaves before the click, or a menu that lacks the action, means look again, not wait 30 s or give up.
   const end = Date.now() + settle;
+  let strict = false;
   for (;;) {
-    const n = await button.count();
-    if (n > 1) throw new SfUiError('AMBIGUOUS', `${n} ${label} buttons on this record`, { label });
+    const n = await settledCount(s.page, button);
+    if (n > 1) throw new SfUiError('AMBIGUOUS', `${n} ${label} buttons on this record`, { recordId, label, controls: await controlsOf(button) });
     if (n) {
       const url = s.page.url();
       await arm(s.page);
@@ -44,12 +46,25 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       try {
         return await button.click({ timeout: 2_000 });
       } catch (e) {
+        // Two at the click and one at the count: no click ran, so look again a second later, once, as the footer does.
+        if (/strict mode violation/.test(e.message)) {
+          if (strict) {
+            // Two still there: controls names each; fewer would name the one left, so lastClick names the two met.
+            const two = await button.count();
+            throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { recordId, label, ...(two > 1 ? { controls: await controlsOf(button) } : { lastClick: lastClickOf(e) }) });
+          }
+          strict = true;
+          await s.page.waitForTimeout(1_000);
+          continue;
+        }
         if (e.name !== 'TimeoutError') throw e;
         if (await arrived(s.page, url)) return undefined; // never press twice: a second press can create twice
         if (Date.now() > end) throw e;
+        strict = false; // only two strict clicks in a row are AMBIGUOUS
         continue;
       }
     }
+    strict = false; // a menu round between two strict clicks is a redraw between them
     await more.click();
     const item = s.page.getByRole('menuitem', { name: label, exact: true });
     await item.or(button).first().waitFor({ timeout: 5_000 }).catch(() => {});
