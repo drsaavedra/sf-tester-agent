@@ -215,9 +215,12 @@ function badChecks(file, proj = null) {
     }
     if (c.kind === 'grants') {
       const e = c.expect;
-      if (!e || typeof e !== 'object' || Array.isArray(e) || !Object.keys(e).length) return fail('expect needs one or more of read, create, edit, delete');
-      const odd = Object.keys(e).find((v) => !Object.hasOwn(VERBS, v));
-      if (odd) return fail(`expect.${odd}: a grants check asks read, create, edit or delete`);
+      // The field reaches a file path and SOQL; a field has only read and edit.
+      if (c.field != null && (typeof c.field !== 'string' || !FIELD.test(c.field))) return fail('field must be a plain API name');
+      const on = c.field != null;
+      if (!e || typeof e !== 'object' || Array.isArray(e) || !Object.keys(e).length) return fail(on ? 'expect needs read, edit or both' : 'expect needs one or more of read, create, edit, delete');
+      const odd = Object.keys(e).find((v) => !Object.hasOwn(VERBS, v) || (on && !['read', 'edit'].includes(v)));
+      if (odd) return fail(on ? `expect.${odd}: a grants check on a field asks read or edit` : `expect.${odd}: a grants check asks read, create, edit or delete`);
       const nb = Object.keys(e).find((v) => typeof e[v] !== 'boolean');
       if (nb) return fail(`expect.${nb} must be true or false`);
       return;
@@ -921,16 +924,16 @@ async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
   return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData };
 }
 
-// Whether the persona can read the field, and which source said so. ponytail: record type visibility is not read.
-async function canRead(c, { s, api, proj, names }) {
+// Whether the persona can read (or edit) the field, and which source said so. ponytail: record type visibility is not read.
+async function canRead(c, { s, api, proj, names, verb = 'read' }) {
   const rest = queryOf(s, api);
   const own = (full) => ownName(proj.namespace, full, { object: true }).toLowerCase();
   const want = `${own(c.object)}.${own(c.field)}`;
   return personaGrants(c, {
     rest, proj,
-    // A muting set's editable mutes Edit only: only its readable takes Read away.
-    fileGrants: (xml, muting) => block(xml, 'fieldPermissions').some((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === want && (muting ? /<readable>true</ : /<(readable|editable)>true</).test(b)),
-    orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${names.field}`)}' AND PermissionsRead = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
+    // A muting set mutes only the tag it names. ponytail: whether muting readable also takes Edit away is not measured.
+    fileGrants: (xml, muting) => block(xml, 'fieldPermissions').some((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === want && (verb === 'edit' ? /<editable>true</ : muting ? /<readable>true</ : /<(readable|editable)>true</).test(b)),
+    orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${names.field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
   });
 }
 
@@ -956,6 +959,10 @@ function namedType(c, rts, proj) {
   return found;
 }
 
+// A field nobody can set permissions on (Name, OwnerId, a required or master-detail field) has no row and is always granted.
+// A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
+const unpermissionable = (c, f, fieldXml) => (fieldXml && (c.field.toLowerCase().endsWith('__c') || !f) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
+
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
 async function pageCheck(c, ctx) {
@@ -978,10 +985,8 @@ async function pageCheck(c, ctx) {
     if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
   }
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object}`);
-  // A field nobody can set permissions on (Name, a required field) is always readable. A custom field's file says first,
-  // since it may change required; a standard field's file never carries required, so the org's describe says.
   const fromFile = fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
-  const exempt = fromFile ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false;
+  const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
   if (!exempt) {
     const read = await canRead(c, { s, api, proj, names: { object: objectName, field: f?.name ?? c.field } });
@@ -1375,6 +1380,7 @@ async function grantsCheck(c, ctx) {
   if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
   const sobject = d?.name ?? c.object;
   const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
+  if (c.field) return fieldGrants(c, ctx, d, sobject, who);
   const out = [];
   for (const [verb, want] of Object.entries(c.expect)) {
     const [col, tags] = VERBS[verb];
@@ -1388,6 +1394,25 @@ async function grantsCheck(c, ctx) {
     const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${got.from}; a grant read: it proves the grant, not that a save succeeds` };
     if (got.ok === want) out.push({ ...base, status: 'pass' });
     else out.push({ ...base, status: 'fail', error: got.ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
+  }
+  return out;
+}
+
+// Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
+async function fieldGrants(c, ctx, d, sobject, who) {
+  const want = c.field.toLowerCase();
+  const f = d?.fields.find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().endsWith(`__${want}`));
+  const fieldXml = branchField(ctx.proj, c.object, c.field);
+  if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object} in the org or on the branch`);
+  const exempt = unpermissionable(c, f, fieldXml);
+  const name = `${c.object}.${c.field}`;
+  const out = [];
+  for (const [verb, wanted] of Object.entries(c.expect)) {
+    const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field } });
+    const ok = exempt || got.ok;
+    const base = { check: c.id, name: `${verb} ${name}`, detail: `${exempt ? 'not permissionable, no field-level security applies' : got.from}; a grant read: it proves the grant, not that a save succeeds` };
+    if (ok === wanted) out.push({ ...base, status: 'pass' });
+    else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${name}, the requirement says not` : `${who} cannot ${verb} ${name}` });
   }
   return out;
 }

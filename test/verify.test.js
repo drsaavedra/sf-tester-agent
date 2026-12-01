@@ -509,7 +509,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, members = [], objectGrants = null } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, members = [], objectGrants = null, fieldGrants = null } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -521,6 +521,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // objectGrants: the verbs (Read, Create, Edit, Delete) the persona's org sets hold, asked by Permissions<Verb> = true.
     if (/FROM ObjectPermissions/.test(q) && objectGrants && /ParentId IN/.test(q)) return { records: objectGrants.some((v) => q.includes(`Permissions${v} = true`)) ? [{ Id: '0o' }] : [] };
     if (/FROM ObjectPermissions/.test(q)) return { records: (/ParentId IN/.test(q) ? objectReadable : objectRows) ? [{ Id: '0o' }] : [] };
+    // fieldGrants: the columns (Read, Edit) the persona's org sets hold for the field, asked by Permissions<Verb> = true.
+    if (/FROM FieldPermissions/.test(q) && fieldGrants) return { records: fieldGrants.some((v) => q.includes(`Permissions${v} = true`)) ? [{ Id: '01k' }] : [] };
     // readable: true, false, or the list of fields the persona can read.
     if (/FROM FieldPermissions/.test(q)) return { records: readable === true || (Array.isArray(readable) && readable.some((f) => q.includes(`.${f}'`))) ? [{ Id: '01k' }] : [] };
     if (/FROM ApexClass/.test(q)) return { records: apexClass ? [apexClass] : [] };
@@ -1855,6 +1857,72 @@ test('grants: an object neither the org nor the branch holds is an ERROR, not a 
   assert.match(r.out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/, r.out.join('\n'));
   put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
   assert.match((await gog(p, o)).out[0], /^PASS g read SfUiProbe__c \(org; /, 'control: an object the branch adds');
+});
+
+// ---- grants on a field: FieldPermissions read and edit ----
+const fgrants = (id, expect, extra = {}) => grants(id, expect, { field: 'Size__c', ...extra });
+const FLD_SET = (readable, editable) => `<PermissionSet><fieldPermissions><editable>${editable}</editable><field>SfUiProbe__c.Size__c</field><readable>${readable}</readable></fieldPermissions></PermissionSet>`;
+const SIZE_F = { name: 'Size__c', permissionable: true };
+
+test('grants on a field BAD_CHECK: field is a plain API name, and expect asks read or edit only', () => {
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.equal(bad(fgrants('a', { read: true, edit: false })), undefined, 'control: a good field check');
+  assert.match(bad(fgrants('a', { create: true })), /^a: expect.create: a grants check on a field asks read or edit/);
+  assert.match(bad(fgrants('a', { delete: false })), /^a: expect.delete: a grants check on a field asks read or edit/);
+  assert.match(bad(fgrants('a', {})), /^a: expect needs read, edit or both/);
+  assert.match(bad(fgrants('a', { read: true }, { field: "X' OR" })), /^a: field must be a plain API name/);
+});
+
+test('grants on a field: read from readable or editable, edit from editable only, in the branch file', async (t) => {
+  const go = async (readable, editable, expect) => {
+    const p = project(t, [fgrants('g', expect)]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FLD_SET(readable, editable));
+    return gog(p, org({ describe: SIZE_F, fieldGrants: [] }));
+  };
+  assert.deepEqual((await go(true, false, { read: true, edit: false })).out.slice(0, 2), [`PASS g read SfUiProbe__c.Size__c (branch permission set SfUi_Probe; ${NOTE})`, `PASS g edit SfUiProbe__c.Size__c (org; ${NOTE})`]);
+  // A readable-only set does not grant edit: the org's copy is not asked, the profile alone is.
+  const red = await go(true, false, { edit: true });
+  assert.equal(red.code, 1);
+  assert.match(red.out[0], /^FAIL g edit SfUiProbe__c.Size__c Standard Platform User \+ SfUi_Probe cannot edit SfUiProbe__c.Size__c \(org; /, red.out.join('\n'));
+  assert.equal((await go(false, true, { read: true, edit: true })).code, 0, 'editable grants read and edit');
+  assert.match((await go(false, false, { read: true })).out[0], /^FAIL g read SfUiProbe__c.Size__c .* cannot read/, 'neither tag grants read');
+});
+
+test('grants on a field: read and edit from the org FieldPermissions columns when no branch file holds the set', async (t) => {
+  const p = project(t, [fgrants('g', { read: true, edit: true })]);
+  const o = org({ describe: SIZE_F, fieldGrants: ['Read'] });
+  const r = await gog(p, o);
+  assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE})`, r.out.join('\n'));
+  assert.match(r.out[1], /^FAIL g edit SfUiProbe__c.Size__c .* cannot edit SfUiProbe__c.Size__c/, r.out.join('\n'));
+  assert.ok(o.asked.includes(`SELECT Id FROM FieldPermissions WHERE SobjectType = 'SfUiProbe__c' AND Field = 'SfUiProbe__c.Size__c' AND PermissionsEdit = true AND ParentId IN ('0PSprofile','0PSnamed') LIMIT 1`), o.asked.join('\n'));
+  assert.equal((await gog(p, org({ describe: SIZE_F, fieldGrants: ['Read', 'Edit'] }))).code, 0, 'the Edit column grants edit');
+  assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: ['Edit'] }))).out[0], /^FAIL g read /, 'the Read column alone answers read');
+});
+
+test('grants on a field: a not-permissionable field has no row and counts as granted; the persona still resolves', async (t) => {
+  const p = project(t, [fgrants('g', { read: true, edit: true })]);
+  const r = await gog(p, org({ describe: { name: 'Size__c', permissionable: false }, fieldGrants: [] }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (not permissionable, no field-level security applies; ${NOTE})`);
+  assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: [] }))).out[0], /^FAIL g read .* cannot read/, 'control: a permissionable field with no row');
+  // A required custom field on the branch is not permissionable, whatever the describe says.
+  put(p, 'objects/SfUiProbe__c/fields/Size__c.field-meta.xml', '<CustomField><required>true</required></CustomField>');
+  assert.equal((await gog(p, org({ describe: SIZE_F, fieldGrants: [] }))).code, 0, 'the branch file says first');
+  assert.match((await gog(p, org({ describe: { name: 'Size__c', permissionable: false }, noProfile: true }))).out[0], /^ERROR g .*no profile Standard Platform User/, 'a misspelt profile does not pass behind the rule');
+});
+
+test('grants on a field: a field neither the org nor the branch holds is an ERROR', async (t) => {
+  const p = project(t, [fgrants('g', { read: true }, { field: 'Gone__c' })]);
+  assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: ['Read'] }))).out[0], /^ERROR g SfUiProbe__c no field Gone__c on SfUiProbe__c in the org or on the branch/);
+});
+
+test('grants on a field, live: Case.OwnerId is not permissionable, so Standard User reads and edits it', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-owner-');
+  const checks = [{ id: 'owner', kind: 'grants', requirement: 'Standard User can read and edit the case owner', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'Case', field: 'OwnerId', expect: { read: true, edit: true } }];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 2), ['read', 'edit'].map((v) => `PASS owner ${v} Case.OwnerId (not permissionable, no field-level security applies; ${NOTE})`), r.out.join('\n'));
 });
 
 test('classAccess puts every SOQL value through sq', async (t) => {
