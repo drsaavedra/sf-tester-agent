@@ -35,7 +35,7 @@ test('a group aggregate set and its muting set', { skip, timeout: 120_000 }, asy
   console.log(JSON.stringify({ plain, muted }));
   assert.deepEqual(plain, { type: 'Group', object: [true, true, true, true], field: [true, true], classAccess: true, customPermission: true });
   // Measured 2026-12-01 on sfui-pool-1: muting removes the rows from the aggregate set (no row, not a row of false),
-  // and leaves what the muting set does not name (SfUi_See_More). No fixture set holds a user permission to measure.
+  // and leaves what the muting set does not name (SfUi_See_More). A user permission is measured in the last test.
   assert.deepEqual(muted, { type: 'Group', object: null, field: null, classAccess: false, customPermission: true });
 });
 
@@ -49,4 +49,33 @@ test('a muting set that mutes only a field read', { skip, timeout: 120_000 }, as
   // Measured 2026-12-01 on sfui-pool-1: the muting set holds no field row, and the aggregate keeps Read and Edit.
   assert.deepEqual(await rest(`SELECT Id FROM FieldPermissions WHERE ParentId = '${mute.Id}'`), []);
   assert.deepEqual(await aggregate(rest, 'SfUi_Probe_ReadMuted_Group'), { type: 'Group', object: [true, true, true, true], field: [true, true], classAccess: true, customPermission: true });
+});
+
+// A user permission column on the aggregate set: SfUi_Probe_UserPerm holds ViewHelpLink, which no PermissionDependency
+// row names. ApiEnabled was refused as a mute ("Permission ApiEnabled depends on permission(s): ManageSessionPermissionSets").
+async function userPerm(rest, group) {
+  let g;
+  for (let i = 0; i < 12; i++) {
+    [g] = await rest(`SELECT Id, Status FROM PermissionSetGroup WHERE DeveloperName = '${group}'`);
+    if (!g || g.Status === 'Updated') break;
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  if (!g) return undefined;
+  assert.equal(g.Status, 'Updated', `${group} is recalculated`);
+  const set = await rest(`SELECT PermissionsViewHelpLink FROM PermissionSet WHERE PermissionSetGroupId = '${g.Id}'`);
+  assert.equal(set.length, 1, `${group} has one aggregate set`);
+  return set[0].PermissionsViewHelpLink;
+}
+
+test('a group aggregate user permission and its muting set', { skip, timeout: 120_000 }, async (t) => {
+  const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
+  const rest = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
+  const plain = await userPerm(rest, 'SfUi_Probe_UserPerm_Group');
+  const muted = await userPerm(rest, 'SfUi_Probe_UserPerm_Muted_Group');
+  if (plain === undefined || muted === undefined) return t.skip('the SfUi_Probe_UserPerm groups are not on this org: deploy test/fixture');
+  console.log(JSON.stringify({ plain, muted }));
+  // Measured 2026-12-01 on sfui-pool-1: a muted user permission is a false column on the aggregate set, where a muted
+  // object or field leaves no row at all.
+  assert.equal(plain, true);
+  assert.equal(muted, false);
 });
