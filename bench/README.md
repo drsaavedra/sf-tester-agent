@@ -49,15 +49,33 @@ NOT RUN `test/server.test.js` ON THE ORG WHILE THE BENCHMARK RUNS.
    The command writes `~/.sf-tester/bench/<name>/cells.json` and one brief for each cell in `briefs/`. Each cell gets
    its own records, named with the random `key` that the command prints, never with the run name. `--only id,id` limits
    the targets. `--arms A,C` limits the arms.
-2. From a Claude Code session, start one tester subagent for each brief: `sf-tester` for arms A to C, `pw-tester` for D
+
+   `--no-access` makes the control arm of the access step. Each sf-tester brief (arms A, B and C) then tells the
+   tester to skip step 0, not to call `sf_verify_checks`, and to say in its report that it did not check access
+   first. The briefs of arms D, E and G do not change, because those testers have no access step. `cells.json`
+   records the flag as `noAccess`. Seed the run with the flag and the run without it under different names, on the
+   same org, with the same `--n`.
+2. If you measure the browser memory, start the RAM sampler in a second terminal before the first tester:
+
+   ```sh
+   node bench/ram.js --run <name>
+   ```
+
+   Each second, it adds up the resident memory of the browser processes that Playwright started, and adds the line
+   `<time><TAB><processes><TAB><rssMB>` to `~/.sf-tester/bench/<name>/ram.tsv`. It finds these processes by the
+   temporary profile that Playwright gives to each browser and helper process it starts. A Chrome that you have open
+   has no such profile, so it does not count. `--match <regex>` changes what it counts. The sum includes all the
+   browsers that run at the same time, so it is the memory of a batch, not of one cell. Stop it with Ctrl-C after
+   the last tester. It then prints the peak.
+3. From a Claude Code session, start one tester subagent for each brief: `sf-tester` for arms A to C, `pw-tester` for D
    and E, `pw-tester-cli` for G. Use the brief text as the prompt.
    Use the model and the effort of the agent file. Start a maximum of 4 at a time, because sf-tester has a limit of 4
    sessions. Mix the arms in each batch.
-3. For each subagent, add one line to `~/.sf-tester/bench/<name>/spawn.log` before you read its result:
+4. For each subagent, add one line to `~/.sf-tester/bench/<name>/spawn.log` before you read its result:
    `<cell> <agentId>`.
-4. If something outside the arm stops a run (for example, an expired session), put `#` at the start of its line.
+5. If something outside the arm stops a run (for example, an expired session), put `#` at the start of its line.
    Write the cause after the line. Then run the cell again and log the new agent.
-5. Read the metrics from the subagent transcripts:
+6. Read the metrics from the subagent transcripts:
 
    ```sh
    node bench/bench.js metrics --run <name> --transcripts ~/.claude/projects/<project>/<session>/subagents
@@ -65,9 +83,12 @@ NOT RUN `test/server.test.js` ON THE ORG WHILE THE BENCHMARK RUNS.
 
    With `CLAUDE_CONFIG_DIR` set, the transcripts are under `$CLAUDE_CONFIG_DIR/projects/` instead.
 
-   The command writes `metrics.tsv` (one row for each run) and `summary.tsv` (the mean for each target, defect
-   and arm, and for each arm; n and the means count only the cells that finished). It also lists the cells that have no `RESULT` line, except a `refused` cell (see below), which counts as finished with or without one.
-6. Delete the records:
+   The command writes `metrics.tsv` (one row for each run) and `summary.tsv` (one row for each target, defect and
+   arm, and one for each arm). For `turns`, `cacheRead`, `wallS`, `toolS`, `modelS` and `verifyS`, the summary gives
+   three columns: the mean, the median (`_med`) and the maximum (`_max`), so one slow cell shows. The median of an
+   even count is the mean of the two middle values. n and these values count only the cells that finished. With
+   fewer than about 20 cells in a row, do not calculate a 90th percentile. It also lists the cells that have no `RESULT` line, except a `refused` cell (see below), which counts as finished with or without one.
+7. Delete the records:
 
    ```sh
    node bench/bench.js cleanup --run <name>
@@ -189,9 +210,11 @@ the arm.
 - **wallS**: the time from the first to the last transcript line, in seconds. Parallel runs and the org change this
   value, so use it only as context.
 - **toolS**, **modelS** and **verifyS**: wallS split. toolS pairs each tool call with its result's timestamp and counts
-  parallel calls once; a call with no result counts nothing. modelS is wallS less toolS, so it holds harness time too.
+  parallel calls once; a call with no result counts nothing. Unlike calls, it includes the `ToolSearch` calls. modelS is wallS less toolS, so it holds harness time too.
   verifyS is the toolS of the `sf_verify_checks` calls alone.
 - **calls**: the tool calls of the run, less the `ToolSearch` calls that load a schema.
+- **verifyCalls**: the `sf_verify_checks` calls of the run. It shows which access arm a cell really ran: 0 in a
+  `--no-access` cell, 1 or more in an sf-tester cell that did the access step.
 
 Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load their tool schemas on demand through
 `ToolSearch`, so compare runs from before that date only with each other. Each agent's own prompt still loads at the
