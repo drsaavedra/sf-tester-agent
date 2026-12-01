@@ -364,8 +364,8 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual(rows[0].slice(0, 5), ['cell', 'defect', 'expected', 'outcome', 'caughtBy']);
   assert.deepEqual(rows.slice(1).map((r) => r[3]), ['caught', 'missed', 'unfinished', 'refused', 'false-fail', 'unfinished']);
   const sum = Object.fromEntries(m.summary.trim().split('\n').slice(1).map((l) => l.split('\t')).map((c) => [`${c[1]}/${c[2]}`, c]));
-  assert.equal(m.summary.split('\n')[0].split('\t').slice(5).join(), 'turns,turns_med,turns_max,cacheRead,cacheRead_med,cacheRead_max,wallS,wallS_med,wallS_max,out_caught,out_missed,out_refused,out_false-fail,out_pass,out_unfinished');
-  const nPassOut = (c) => [...c.slice(3, 5), ...c.slice(14)];
+  assert.equal(m.summary.split('\n')[0].split('\t').slice(5).join(), 'turns,turns_med,turns_max,cacheRead,cacheRead_med,cacheRead_max,wallS,wallS_med,wallS_max,toolS,toolS_med,toolS_max,modelS,modelS_med,modelS_max,verifyS,verifyS_med,verifyS_max,out_caught,out_missed,out_refused,out_false-fail,out_pass,out_unfinished');
+  const nPassOut = (c) => [...c.slice(3, 5), ...c.slice(23)];
   assert.deepEqual(nPassOut(sum['d/A']), ['2', '1', '1', '1', '0', '0', '0', '1'], 'the unfinished cell is out of n but in out_unfinished');
   assert.deepEqual(nPassOut(sum['u/C']), ['2', '0', '0', '0', '1', '1', '0', '0'], 'the refused cell has no verdict line yet stays in n');
   // The per-arm ALL rows: no entry key, an empty defect, then the same n and outcome counts over that arm's cells.
@@ -374,7 +374,7 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual(nPassOut(sum['/C']), ['2', '0', '0', '0', '1', '1', '0', '0']);
   assert.equal(Object.keys(sum).length, 5, 'three groups and two arms, none for an arm with no cells');
   assert.deepEqual(m.unfinished, ['e/A3', 'e/A6']);
-  assert.deepEqual([...sum['v/A'].slice(3, 14), ...sum['v/A'].slice(19)], ['0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '1'], 'a group with no finished cell shows n 0 and zero stats, not NaN');
+  assert.deepEqual([...sum['v/A'].slice(3, 23), ...sum['v/A'].slice(28)], [...Array(20).fill('0'), '1'], 'a group with no finished cell shows n 0 and zero stats, not NaN');
 });
 
 test('metrics prints the median and the maximum beside each mean, over finished cells, for odd and even n', () => {
@@ -441,6 +441,35 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   bench.metrics({ run: 'r', transcripts: tr });
   const [head, ...rows] = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
   assert.deepEqual(rows.map((r) => [r[0], r[head.indexOf('verifyCalls')]]), [['e/A0', '2'], ['e/A1', '0']]);
+});
+
+test('metrics splits wall time into tool, model and verify seconds by pairing each call with its result', () => {
+  const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  process.env.SF_TESTER_BENCH = bd;
+  const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  fs.mkdirSync(path.join(bd, 'r'));
+  const line = (o) => JSON.stringify(o);
+  const t = (n) => `2026-01-01T00:00:${String(n).padStart(2, '0')}.000Z`;
+  const use = (id, name) => ({ type: 'tool_use', id, name: sf(name), input: {} });
+  const res = (n, id) => line({ type: 'user', timestamp: t(n), message: { content: [{ type: 'tool_result', tool_use_id: id, content: '{}' }] } });
+  // Two calls in one turn: start 1 to 8, verify 1 to 6, so 7 s of tools, not 12. wait at 9 never answers; x answers nothing.
+  fs.writeFileSync(path.join(tr, 'agent-s0.jsonl'), [
+    line({ type: 'user', timestamp: t(0), message: { content: 'brief' } }),
+    line({ type: 'assistant', timestamp: t(1), message: { id: 'm1', content: [use('a', 'sf_start'), use('b', 'sf_verify_checks')], usage: {} } }),
+    res(6, 'b'), res(8, 'a'), res(8, 'x'),
+    line({ type: 'assistant', timestamp: t(9), message: { id: 'm2', content: [use('c', 'sf_wait')], usage: {} } }),
+    line({ type: 'assistant', timestamp: t(13), message: { id: 'm3', content: [{ type: 'text', text: 'RESULT e/A0: PASS' }], usage: {} } }),
+  ].join('\n'));
+  const r = bench.run({ cell: 'e/A0', file: path.join(tr, 'agent-s0.jsonl') });
+  assert.deepEqual([r.wallS, r.toolS, r.modelS, r.verifyS], [13, 7, 6, 5]);
+  fs.writeFileSync(path.join(bd, 'r', 'cells.json'), JSON.stringify({ cells: [{ cell: 'e/A0', entry: 'e', arm: 'A' }] }));
+  fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), 'e/A0 s0\n');
+  const m = bench.metrics({ run: 'r', transcripts: tr });
+  const [head, row] = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
+  assert.deepEqual(['toolS', 'modelS', 'verifyS'].map((k) => row[head.indexOf(k)]), ['7', '6', '5']);
+  const [sh, ...sl] = m.summary.trim().split('\n').map((l) => l.split('\t'));
+  const all = sl.find((l) => l[0] === 'ALL');
+  assert.deepEqual(['toolS', 'toolS_med', 'toolS_max', 'modelS', 'verifyS_max'].map((k) => all[sh.indexOf(k)]), ['7', '7', '7', '6', '5']);
 });
 
 // A git repo whose test/fixture/a.txt holds "one", committed: the stand-in for the fixture a patch defect changes.

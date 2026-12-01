@@ -113,12 +113,13 @@ function run({ cell, file, defect, expected, org }) {
   const usage = new Map();
   const tools = [];
   const names = new Map();
+  const calledAt = new Map(); // tool_use id -> [name, ms]: paired with its result for tool time
   const results = [];
   const orgs = new Set(); // every org the run named: sf_start's org, a Bash sf command's -o or --target-org
   for (const e of es.filter((x) => x.type === 'user' && Array.isArray(x.message?.content))) {
     for (const c of e.message.content.filter((x) => x.type === 'tool_result')) {
       const raw = typeof c.content === 'string' ? c.content : (c.content || []).map((x) => x.text || '').join('');
-      results.push({ id: c.tool_use_id, error: c.is_error, raw });
+      results.push({ id: c.tool_use_id, error: c.is_error, raw, at: Date.parse(e.timestamp) });
     }
   }
   const first = es.find((x) => x.type === 'assistant')?.message.usage || {};
@@ -126,6 +127,7 @@ function run({ cell, file, defect, expected, org }) {
   for (const e of es.filter((x) => x.type === 'assistant')) {
     usage.set(e.message.id, e.message.usage || {});
     for (const c of e.message.content || []) {
+      if (c.type === 'tool_use') calledAt.set(c.id, [c.name, Date.parse(e.timestamp)]);
       if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(c.name.replace(/^mcp__(sf-tester|playwright)__/, '')); names.set(c.id, tools.at(-1)); }
       if (c.type === 'tool_use' && c.name === 'SubagentHandback') text += `${c.input?.message ?? ''}\n`; // the report the agent hands back
       if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org);
@@ -148,6 +150,10 @@ function run({ cell, file, defect, expected, org }) {
   // Check records and tool errors exist only for a run that called an sf tool; D, E and G results are never parsed.
   // A run that ended PASS caught nothing, so its tool errors are slips, not a catch.
   const sfRun = tools.some((t) => t.startsWith('sf_'));
+  // Tool time as split_time.py takes it: each call to its result, overlaps counted once; a call with no result counts nothing.
+  const spans = results.map((r) => [calledAt.get(r.id), r.at]).filter(([c, at]) => c && at >= c[1]).map(([[n, a], b]) => [n, a, b]);
+  const toolS = secs(spans);
+  const wallS = Math.round((Date.parse(es.at(-1).timestamp) - Date.parse(es[0].timestamp)) / 1000);
   return {
     cell, result, defect, expected, outcome: outcome(expected, result, sfRun && sfResults.some((r) => r.error && codeOf(body(r)) === 'UNSUPPORTED_LANGUAGE')),
     caughtBy: sfRun && result !== 'PASS' ? caughtBy(sfResults) : '', turns: usage.size, calls: tools.length, sfCalls: tools.filter((t) => t.startsWith('sf_')).length,
@@ -156,10 +162,20 @@ function run({ cell, file, defect, expected, org }) {
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),
     cacheWrite: sum('cache_creation_input_tokens'), output: sum('output_tokens'), // priced apart from the rest of fresh
-    wallS: Math.round((Date.parse(es.at(-1).timestamp) - Date.parse(es[0].timestamp)) / 1000),
+    wallS, toolS, modelS: wallS - toolS, verifyS: secs(spans.filter(([n]) => n.endsWith('sf_verify_checks'))), // modelS is wall less tools
     otherOrgs: [...orgs].filter((o) => username(o) !== username(org)).join(','), // an alias and its username are one org
     tools: tools.join(' '), // another org: reviewed, never dropped
   };
+}
+
+// Seconds covered by [name, startMs, endMs] spans, an overlap counted once (parallel calls in one turn).
+function secs(spans) {
+  let ms = 0;
+  let end = -Infinity;
+  for (const [, a, b] of [...spans].sort((x, y) => x[1] - y[1])) {
+    if (b > end) { ms += b - Math.max(a, end); end = b; }
+  }
+  return Math.round(ms / 1000);
 }
 
 async function rest(org) {
@@ -402,13 +418,13 @@ function metrics({ run: name, transcripts }) {
   const rows = fs.readFileSync(path.join(dir, 'spawn.log'), 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#'))
     .map((l) => { const [cell, agent] = l.split(/\s+/); const c = byCell[cell]; return { ...run({ cell, file: path.join(transcripts, `agent-${agent}.jsonl`), defect: c?.defect, expected: c?.expected, org }), entry: c?.entry, arm: c?.arm }; })
     .filter((r) => r.turns !== undefined);
-  const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'verifyCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'otherOrgs', 'tools'];
+  const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'verifyCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'toolS', 'modelS', 'verifyS', 'otherOrgs', 'tools'];
   fs.writeFileSync(path.join(dir, 'metrics.tsv'), [cols.join('\t'), ...rows.map((r) => cols.map((c) => r[c]).join('\t'))].join('\n') + '\n');
   const mean = (rs, k) => (rs.length ? Math.round(rs.reduce((n, r) => n + r[k], 0) / rs.length) : 0);
   // Median and maximum beside each mean, so one slow cell shows; an even count takes the mean of the middle two.
   const median = (rs, k) => { const v = rs.map((r) => r[k]).sort((a, b) => a - b); const h = v.length >> 1; return v.length ? Math.round(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2) : 0; };
   const max = (rs, k) => (rs.length ? Math.max(...rs.map((r) => r[k])) : 0);
-  const STATS = ['turns', 'cacheRead', 'wallS'];
+  const STATS = ['turns', 'cacheRead', 'wallS', 'toolS', 'modelS', 'verifyS'];
   // n, pass and the means are over finished cells; the outcome counts are over all of a group's cells, so out_unfinished shows.
   const done = (x) => x.result !== 'NONE' || x.outcome === 'refused';
   const counts = (rs) => OUTCOMES.map((o) => rs.filter((r) => r.outcome === o).length).join('\t');

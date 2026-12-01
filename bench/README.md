@@ -188,6 +188,9 @@ the arm.
   `--target-org`. An alias and its username count as one org.
 - **wallS**: the time from the first to the last transcript line, in seconds. Parallel runs and the org change this
   value, so use it only as context.
+- **toolS**, **modelS** and **verifyS**: wallS split. toolS pairs each tool call with its result's timestamp and counts
+  parallel calls once; a call with no result counts nothing. modelS is wallS less toolS, so it holds harness time too.
+  verifyS is the toolS of the `sf_verify_checks` calls alone.
 - **calls**: the tool calls of the run, less the `ToolSearch` calls that load a schema.
 
 Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load their tool schemas on demand through
