@@ -9,8 +9,9 @@ const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { benchRoot } = require('./paths');
 
-// Playwright's own Chromium builds, headed and headless shell, as installed under ms-playwright.
-const DEFAULT_MATCH = 'ms-playwright/chromium';
+// The temp profile Playwright passes to every browser and helper it launches, Google Chrome or its own Chromium;
+// a Chrome the person has open has no such profile. playwright-core lib/server/browserType.js names it.
+const DEFAULT_MATCH = 'playwright_chromiumdev_profile-';
 
 // `ps -axo pid=,rss=,command=` text (rss in KB) to the count and summed MB of the rows whose command matches; own pid skipped.
 function sum(text, re, self = process.pid) {
