@@ -20,7 +20,7 @@ const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <g
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
 const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows']);
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
-const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'] };
+const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets'] };
 const KINDS_OF = Object.keys(COVERS);
 // An act asserts nothing and starts no test: the code writes the asserts from expect.
 // Judged on the act with its comments and string literals gone, so a string 'test.key' or a field wrapper.test is fine.
@@ -211,6 +211,15 @@ function badChecks(file, proj = null) {
       // Each check carries its own control arm: a case where the component shows and one where it does not.
       if (!ks.some((k) => k.expect.visible) || !ks.some((k) => !k.expect.visible)) return fail('needs a case where it shows and a case where it does not');
       if (ks.some((k) => ['record', 'user', 'customPermissions', 'standardPermissions'].some((f) => k[f] != null && (typeof k[f] !== 'object' || Array.isArray(k[f]))))) return fail('record, user, customPermissions and standardPermissions must be objects');
+      return;
+    }
+    if (c.kind === 'grants') {
+      const e = c.expect;
+      if (!e || typeof e !== 'object' || Array.isArray(e) || !Object.keys(e).length) return fail('expect needs one or more of read, create, edit, delete');
+      const odd = Object.keys(e).find((v) => !Object.hasOwn(VERBS, v));
+      if (odd) return fail(`expect.${odd}: a grants check asks read, create, edit or delete`);
+      const nb = Object.keys(e).find((v) => typeof e[v] !== 'boolean');
+      if (nb) return fail(`expect.${nb} must be true or false`);
       return;
     }
     // recordType and flexiPage reach a file path and SOQL, so they are plain API names.
@@ -1354,6 +1363,44 @@ async function classCheck(c, name, ctx) {
   return { ...base, status: 'fail', error: read.ok ? `${who} can call ${name}, the requirement says not` : `${who} cannot call ${name}` };
 }
 
+// A grants verb: its ObjectPermissions column and the branch file tags that grant it; View or Modify All on the object implies the lesser.
+const VERBS = { read: ['Read', 'allowRead|viewAllRecords|modifyAllRecords'], create: ['Create', 'allowCreate'], edit: ['Edit', 'allowEdit|modifyAllRecords'], delete: ['Delete', 'allowDelete|modifyAllRecords'] };
+// Whether the persona holds each object permission the check asks, from the branch set file else the org; no deploy, so no save is tried.
+// ponytail: an object no set holds rows for (Task, Event) reads as not granted; readAccess's 'unknown' rule is the upgrade.
+async function grantsCheck(c, ctx) {
+  const { s, api, proj } = ctx;
+  const rest = queryOf(s, api);
+  // In a namespaced org the describe holds the prefixed name the ObjectPermissions query needs; a 404 is an object only the branch may hold.
+  const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
+  const sobject = d?.name ?? c.object;
+  const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
+  const out = [];
+  for (const [verb, want] of Object.entries(c.expect)) {
+    const [col, tags] = VERBS[verb];
+    const mine = (xml) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
+    const got = await personaGrants(c, {
+      rest, proj,
+      // A muting set mutes only the permission it names.
+      fileGrants: (xml, muting) => mine(xml).some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)),
+      orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
+    });
+    const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${got.from}; a grant read: it proves the grant, not that a save succeeds` };
+    if (got.ok === want) out.push({ ...base, status: 'pass' });
+    else out.push({ ...base, status: 'fail', error: got.ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
+  }
+  return out;
+}
+
+async function runGrants(checks, ctx) {
+  const out = [];
+  for (const c of checks) {
+    if (ctx.signal?.aborted) break;
+    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
+  }
+  return out;
+}
+
 // One result per class: the check's own, else the entry classes its covered bundles import.
 async function runClasses(checks, ctx) {
   const out = [];
@@ -1391,7 +1438,7 @@ function accessChecks(c, proj, all = []) {
 }
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
-const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible };
+const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants };
 
 async function defaultConnect(org, api, signal) {
   const session = require('./session');

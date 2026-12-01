@@ -509,7 +509,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, members = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, members = [], objectGrants = null } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -518,6 +518,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM Profile WHERE Name/.test(q)) return { records: profileFullName ? [{ FullName: profileFullName }] : [] };
     if (/FROM CustomApplication/.test(q)) return { records: appMd ? [{ Metadata: appMd }] : [] };
     // objectReadable: the persona's sets hold a read grant; objectRows: any set holds a row for the object at all.
+    // objectGrants: the verbs (Read, Create, Edit, Delete) the persona's org sets hold, asked by Permissions<Verb> = true.
+    if (/FROM ObjectPermissions/.test(q) && objectGrants && /ParentId IN/.test(q)) return { records: objectGrants.some((v) => q.includes(`Permissions${v} = true`)) ? [{ Id: '0o' }] : [] };
     if (/FROM ObjectPermissions/.test(q)) return { records: (/ParentId IN/.test(q) ? objectReadable : objectRows) ? [{ Id: '0o' }] : [] };
     // readable: true, false, or the list of fields the persona can read.
     if (/FROM FieldPermissions/.test(q)) return { records: readable === true || (Array.isArray(readable) && readable.some((f) => q.includes(`.${f}'`))) ? [{ Id: '01k' }] : [] };
@@ -1763,6 +1765,98 @@ test('a classless check whose bundle is deleted or has no Apex import is an ERRO
   assert.match((await goc(p, org({}))).out[0], /^ERROR c c no class/);
 });
 
+// ---- grants: object permissions read, no deploy ----
+const grants = (id, expect, extra = {}) => ({ id, kind: 'grants', requirement: `req ${id}`, covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiProbe__c', expect, ...extra });
+const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(tags).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}<object>SfUiProbe__c</object></objectPermissions></PermissionSet>`;
+const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
+const NOTE = 'a grant read: it proves the grant, not that a save succeeds';
+
+test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets only', () => {
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.equal(bad(grants('a', { read: true, delete: false })), undefined, 'control: a good check');
+  assert.match(bad(grants('a', {})), /^a: expect needs one or more of read, create, edit, delete/);
+  assert.match(bad(grants('a', undefined)), /^a: expect needs one or more/);
+  assert.match(bad(grants('a', [true])), /^a: expect needs one or more/);
+  assert.match(bad(grants('a', { view: true })), /^a: expect.view: a grants check asks read, create, edit or delete/);
+  assert.match(bad(grants('a', { toString: true })), /^a: expect.toString: a grants check asks/);
+  assert.match(bad(grants('a', { edit: 'yes' })), /^a: expect.edit must be true or false/);
+  assert.match(bad(grants('a', { read: true }, { covers: [F_X] })), /^a: a grants check cannot cover objects\/SfUiProbe__c\/fields\/X__c; it covers permissionsets/);
+  assert.match(bad(grants('a', { read: true }, { object: undefined })), /^a: no object/);
+});
+
+test('grants: each verb from the branch permission set file, the org not asked; the pass says it proves the grant, not a save', async (t) => {
+  for (const [verb, tag] of [['read', 'allowRead'], ['create', 'allowCreate'], ['edit', 'allowEdit'], ['delete', 'allowDelete']]) {
+    const p = project(t, [grants('g', { [verb]: true })]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ [tag]: true }));
+    const o = org({ objectGrants: [] });
+    const r = await gog(p, o);
+    assert.equal(r.out[0], `PASS g ${verb} SfUiProbe__c (branch permission set SfUi_Probe; ${NOTE})`, r.out.join('\n'));
+    assert.ok(!o.asked.some((q) => /FROM ObjectPermissions/.test(q)), `${verb}: the org is not asked`);
+    // The branch set without the tag drops the grant, though the org's copy would give it: the profile alone is asked.
+    const off = project(t, [grants('g', { [verb]: true })]);
+    put(off, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ [tag]: false }));
+    const o2 = org({ objectGrants: [] });
+    const red = await gog(off, o2);
+    assert.equal(red.code, 1);
+    assert.equal(red.out[0], `FAIL g ${verb} SfUiProbe__c Standard Platform User + SfUi_Probe cannot ${verb} SfUiProbe__c (org; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
+    assert.ok(o2.asked.some((q) => q.includes(`Permissions${tag.slice(5)} = true AND ParentId IN ('0PSprofile')`)), o2.asked.join('\n'));
+  }
+});
+
+test('grants: Modify All on the object grants read, edit and delete in the branch file, View All grants read only', async (t) => {
+  const p = project(t, [grants('g', { read: true, create: false, edit: true, delete: true })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ modifyAllRecords: true }));
+  const r = await gog(p, org({ objectGrants: [] }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 4).map((l) => l.split(' (')[0]), ['PASS g read SfUiProbe__c', 'PASS g create SfUiProbe__c', 'PASS g edit SfUiProbe__c', 'PASS g delete SfUiProbe__c']);
+  const v = project(t, [grants('g', { read: true, edit: false, delete: false })]);
+  put(v, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ viewAllRecords: true }));
+  assert.equal((await gog(v, org({ objectGrants: [] }))).code, 0);
+});
+
+test('grants: each verb from the org ObjectPermissions column when no branch file holds the set', async (t) => {
+  for (const verb of ['Read', 'Create', 'Edit', 'Delete']) {
+    const p = project(t, [grants('g', { [verb.toLowerCase()]: true })]);
+    const o = org({ objectGrants: [verb] });
+    const r = await gog(p, o);
+    assert.equal(r.out[0], `PASS g ${verb.toLowerCase()} SfUiProbe__c (org; ${NOTE})`, r.out.join('\n'));
+    assert.ok(o.asked.some((q) => q === `SELECT Id FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' AND Permissions${verb} = true AND ParentId IN ('0PSprofile','0PSnamed') LIMIT 1`), o.asked.join('\n'));
+    // Another verb held does not grant this one.
+    const other = await gog(p, org({ objectGrants: ['Read', 'Create', 'Edit', 'Delete'].filter((x) => x !== verb) }));
+    assert.match(other.out[0], new RegExp(`^FAIL g ${verb.toLowerCase()} SfUiProbe__c .* cannot ${verb.toLowerCase()} SfUiProbe__c`), other.out.join('\n'));
+  }
+});
+
+test('grants: expect false is a requirement, and a held grant fails it', async (t) => {
+  const p = project(t, [grants('g', { delete: false })]);
+  const r = await gog(p, org({ objectGrants: ['Delete'] }));
+  assert.equal(r.code, 1);
+  assert.match(r.out[0], /^FAIL g delete SfUiProbe__c Standard Platform User \+ SfUi_Probe can delete SfUiProbe__c, the requirement says not/);
+  assert.match((await gog(p, org({ objectGrants: [] }))).out[0], /^PASS g delete SfUiProbe__c /);
+});
+
+test('grants: a group muting set mutes only the permission it names, so muting View All leaves read', async (t) => {
+  const p = project(t, [grants('g', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe'], ['Mute']));
+  put(p, 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml', OBJ_SET({ viewAllRecords: true }));
+  const r = await gog(p, org({ objectGrants: [] }));
+  assert.match(r.out[0], /^PASS g read SfUiProbe__c \(branch permission set SfUi_Probe in group Grp; /, r.out.join('\n'));
+  put(p, 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  assert.match((await gog(p, org({ objectGrants: [] }))).out[0], /^FAIL g read SfUiProbe__c .* cannot read/, 'control: muting allowRead takes read away');
+});
+
+test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', async (t) => {
+  const o = org({ objectGrants: ['Read'] });
+  const was = o.api.call;
+  o.api.call = async (s, p) => { if (p.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return was(s, p); };
+  const p = project(t, [grants('g', { read: true })]);
+  const r = await gog(p, o);
+  assert.match(r.out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/, r.out.join('\n'));
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
+  assert.match((await gog(p, o)).out[0], /^PASS g read SfUiProbe__c \(org; /, 'control: an object the branch adds');
+});
+
 test('classAccess puts every SOQL value through sq', async (t) => {
   const p = project(t, [klass('c', { class: 'ns__Cls', persona: { profile: "O'Brien\\", permissionSets: ["Se'x"] } })]);
   const o = org({ apexClass: CLS });
@@ -2324,7 +2418,7 @@ test('generated classAccess checks are STOPPED and skipped in JUnit after a stop
 });
 
 test('one runner per kind, for every kind a check can have, drives the run loop', () => {
-  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'pageRequired', 'record']);
+  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'grants', 'pageRequired', 'record']);
   assert.equal(verify.RUNNERS.apex, verify.RUNNERS.record, 'apex rides in the record validate');
   assert.equal(verify.RUNNERS.flow, verify.RUNNERS.record, 'a flow check is generated as apex, in the same validate');
 });
