@@ -116,6 +116,15 @@ test('press counts again when its click meets two buttons, not a raw strict-mode
   assert.equal(await page.title(), 'first', 'the one left was pressed');
 });
 
+// Two at both clicks that count one: AMBIGUOUS with lastClick naming each, a second after the first, not a 30 s spin.
+test('press ends AMBIGUOUS when its click meets two buttons twice, no org', { timeout: 30_000 }, async (t) => {
+  const { page, s } = await twoButtons(t, { counts: Array(10_000).fill(1) }); // the count never sees the second
+  const start = Date.now();
+  await assert.rejects(action.press(s, 'Bump Flow', { settle: 4_000 }), (e) => e.code === 'AMBIGUOUS' && /#two/.test(e.evidence.lastClick));
+  assert.ok(Date.now() - start < 3_000, `took ${Date.now() - start} ms`);
+  assert.equal(await page.title(), '', 'neither was pressed');
+});
+
 // No browser: a new document has no flag, so the URL decides between a click that navigated and a reload that was not ours.
 test('arrived reads a missing flag by whether the URL moved', async () => {
   const page = (said, url) => ({ evaluate: async () => said, url: () => url });

@@ -35,6 +35,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
   // The panel can draw its actions twice, quick actions first as buttons (a Developer Edition org, 2026-11-04), so a
   // button that leaves before the click, or a menu that lacks the action, means look again, not wait 30 s or give up.
   const end = Date.now() + settle;
+  let strict = false;
   for (;;) {
     const n = await settledCount(s.page, button);
     if (n > 1) throw new SfUiError('AMBIGUOUS', `${n} ${label} buttons on this record`, { label });
@@ -45,9 +46,11 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       try {
         return await button.click({ timeout: 2_000 });
       } catch (e) {
-        // Two at the click and one at the count: no click ran, so count again, with its second look.
+        // Two at the click and one at the count: no click ran, so look again a second later, once, as the footer does.
         if (/strict mode violation/.test(e.message)) {
-          if (Date.now() > end) throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { label, lastClick: lastClickOf(e) });
+          if (strict) throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { label, lastClick: lastClickOf(e) });
+          strict = true;
+          await s.page.waitForTimeout(1_000);
           continue;
         }
         if (e.name !== 'TimeoutError') throw e;
