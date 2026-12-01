@@ -179,21 +179,22 @@ function run({ cell, file, defect, expected, org }) {
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),
     cacheWrite: sum('cache_creation_input_tokens'), output: sum('output_tokens'), // priced apart from the rest of fresh
-    wallS, toolS, modelS: wallS - toolS, verifyS: secs(spans.filter(([n]) => bare(n) === 'sf_verify_checks')) + Math.round(routeRan.reduce((n, ms) => n + ms, 0) / 1000), // direct calls, and the access steps a route timed; modelS is wall less tools
+    wallS, toolS, modelS: wallS - toolS, verifyS: Math.round((spanMs(spans.filter(([n]) => bare(n) === 'sf_verify_checks')) + routeRan.reduce((n, ms) => n + ms, 0)) / 1000), // direct calls and the access steps a route timed, rounded once; modelS is wall less tools
     otherOrgs: [...orgs].filter((o) => username(o) !== username(org)).join(','), // an alias and its username are one org
     tools: tools.join(' '), // another org: reviewed, never dropped
   };
 }
 
 // Seconds covered by [name, startMs, endMs] spans, an overlap counted once (parallel calls in one turn).
-function secs(spans) {
+function spanMs(spans) {
   let ms = 0;
   let end = -Infinity;
   for (const [, a, b] of [...spans].sort((x, y) => x[1] - y[1])) {
     if (b > end) { ms += b - Math.max(a, end); end = b; }
   }
-  return Math.round(ms / 1000);
+  return ms;
 }
+const secs = (spans) => Math.round(spanMs(spans) / 1000);
 
 async function rest(org) {
   const a = await session.fromAlias(org);

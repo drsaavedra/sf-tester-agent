@@ -480,6 +480,13 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   assert.equal(count([route({ timings: { stepMs: [9000, 10, 8000] } }), v, { name: sf('sf_run_route'), input: {}, result: {} }]), 3, 'both steps ran, and one direct call');
   const timed = bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v7.jsonl', [route({ timings: { stepMs: [9000, 10, 8400] } }), v], 'RESULT e/C0: PASS') });
   assert.equal(timed.verifyS, 18, 'the two route steps as the route timed them (17.4 s), and the 1 s direct call');
+  // 0.6 s direct and 0.6 s in the route are 1.2 s: 1, not the 1 + 1 of two roundings.
+  const at = (ms) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
+  const use = (id, name, input) => ({ type: 'assistant', timestamp: at(id * 1000), message: { id: `m${id}`, content: [{ type: 'tool_use', id: `u${id}`, name: sf(name), input }], usage: {} } });
+  const got = (id, ms, body) => ({ type: 'user', timestamp: at(id * 1000 + ms), message: { content: [{ type: 'tool_result', tool_use_id: `u${id}`, content: JSON.stringify(body) }] } });
+  fs.writeFileSync(path.join(tr, 'agent-v6.jsonl'), [{ type: 'user', timestamp: at(0), message: { content: 'brief' } }, use(1, 'sf_verify_checks', {}), got(1, 600, {}),
+    use(2, 'sf_run_route', { steps: [steps[0]] }), got(2, 900, { timings: { stepMs: [600] } }), { type: 'assistant', timestamp: at(4000), message: { id: 'end', content: [{ type: 'text', text: 'RESULT e/C0: PASS' }], usage: {} } }].map((l) => JSON.stringify(l)).join('\n'));
+  assert.equal(bench.run({ cell: 'e/C0', file: path.join(tr, 'agent-v6.jsonl') }).verifyS, 1);
   // Only a step the result shows ran is an access step: a refused route ran none, a route red at step 1 ran its first.
   assert.equal(count([route({ code: 'BAD_ARGS' }, true)]), 0, 'refused before any step');
   assert.equal(count([route({ code: 'ROUTE_STEP_FAILED', evidence: { failedAt: 1, timings: { stepMs: [9000, 10] } } }, true)]), 1, 'red at step 1: step 0 ran, step 2 did not');
