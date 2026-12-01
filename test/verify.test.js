@@ -1804,7 +1804,7 @@ const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(ta
 const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
 const NOTE = 'a grant read: it proves the grant, not that a save succeeds';
 
-test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets only', () => {
+test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets, fields and custom permissions', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(grants('a', { read: true, delete: false })), undefined, 'control: a good check');
   assert.match(bad(grants('a', {})), /^a: expect needs one or more of read, create, edit, delete/);
@@ -1813,8 +1813,19 @@ test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, 
   assert.match(bad(grants('a', { view: true })), /^a: expect.view: a grants check asks read, create, edit or delete/);
   assert.match(bad(grants('a', { toString: true })), /^a: expect.toString: a grants check asks/);
   assert.match(bad(grants('a', { edit: 'yes' })), /^a: expect.edit must be true or false/);
-  assert.match(bad(grants('a', { read: true }, { covers: [F_X] })), /^a: a grants check cannot cover objects\/SfUiProbe__c\/fields\/X__c; it covers permissionsets/);
+  assert.equal(bad(grants('a', { read: true }, { covers: [F_X, 'customPermissions/P'] })), undefined, 'a field and a custom permission are covers');
+  assert.match(bad(grants('a', { read: true }, { covers: ['classes/C'] })), /^a: a grants check cannot cover classes\/C; it covers permissionsets, fields, customPermissions/);
   assert.match(bad(grants('a', { read: true }, { object: undefined })), /^a: no object/);
+});
+
+test('--since selects a grants check through the field or custom permission it names, not an object or other permission check', async (t) => {
+  const PERM = 'customPermissions/Probe_Perm';
+  const checks = [grants('fg', { read: true }, { field: 'X__c', covers: [F_X] }), grants('og', { read: true }, { covers: [F_X] }),
+    grants('pc', { held: true }, { object: undefined, permission: 'Probe_Perm', covers: [PERM] }), grants('po', { held: true }, { object: undefined, permission: 'Other_Perm', covers: [PERM] })];
+  const out = await coverPlan(t, checks, [`${F_X}.field-meta.xml`, `${PERM}.customPermission-meta.xml`]);
+  assert.ok(out.includes(`${F_X} fg`), 'the field check only: ' + out.join('\n'));
+  assert.ok(out.includes(`${PERM} pc`), 'the permission check only: ' + out.join('\n'));
+  assert.equal(out.at(-1), 'would run: fg, pc');
 });
 
 test('grants: each verb from the branch permission set file, the org not asked; the pass says it proves the grant, not a save', async (t) => {

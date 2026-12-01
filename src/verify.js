@@ -20,7 +20,7 @@ const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <g
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
 const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows']);
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
-const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets'] };
+const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'] };
 const KINDS_OF = Object.keys(COVERS);
 // An act asserts nothing and starts no test: the code writes the asserts from expect.
 // Judged on the act with its comments and string literals gone, so a string 'test.key' or a field wrapper.test is fine.
@@ -291,7 +291,9 @@ const reads = (c, k, proj) => {
   const same = (a, b, o) => sameName(proj.namespace, a, b, o);
   const [, obj, , fld] = k.split('/');
   const type = keyType(k);
-  if (type === 'fields' && c.kind === 'pageRequired') return same(obj, c.object, { object: true }) && same(fld, c.field, { object: true });
+  // A grants check reads its own field (an object check none) and its own custom permission: the grant only, not what the field does.
+  if (type === 'fields' && ['pageRequired', 'grants'].includes(c.kind)) return same(obj, c.object, { object: true }) && same(fld, c.field, { object: true });
+  if (type === 'customPermissions') return same(obj, c.permission);
   // A member of a group the persona names counts too: personaGrants reads its branch file.
   if (type === 'permissionsets') return [...c.persona.permissionSets, ...(c.members ?? [])].some((n) => same(obj, n));
   // A page check reads its own FlexiPage only, and a pageRequired check with one reads no layout.
