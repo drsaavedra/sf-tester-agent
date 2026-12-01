@@ -434,7 +434,12 @@ test('a target with a check file names it in the sf-tester brief, and not in a n
   assert.match(of('A'), line);
   assert.doesNotMatch(of('A', { noAccess: true }), line, 'the control arm has no access step');
   assert.doesNotMatch(of('D'), line, 'a Playwright tester has no sf_verify_checks');
-  assert.doesNotMatch(of('C', { route: [{ tool: 'sf_verify_checks', args: {} }] }), line, 'a given route holds its own access step');
+  const wait = { tool: 'sf_wait', args: { ms: 1 } };
+  for (const arm of ['B', 'C']) {
+    assert.doesNotMatch(of(arm, { route: [{ tool: 'sf_verify_checks', args: {} }, wait] }), line, `${arm}: the given route holds its own access step`);
+    assert.match(of(arm, { route: [wait] }), line, `${arm}: a route with no access step leaves the step to the brief`);
+  }
+  assert.match(of('A', { route: [{ tool: 'sf_verify_checks', args: {} }] }), line, 'arm A is not given the route, so its brief names the file');
   assert.doesNotMatch(of('A', { checksFile: undefined }), /checksFile/, 'no file, no line');
 });
 
