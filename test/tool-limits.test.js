@@ -178,6 +178,9 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(said, /grants \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \}.*or permission .* with expect: \{ held \} \}/);
   assert.match(said, /only asks whether the persona can read, create, edit or delete an object or field, or holds a permission, is a grants check; one about what a save, a call or a flow does is a record, apex or flow check, run under runAs/);
   assert.match(said, /a grants green proves the grant, not that a save succeeds/);
+  // The budget counts every call (charge in src/server.js), so no description may say a validate is why.
+  assert.match(said, /a session's budget counts every call, one whose checks run no validate too/);
+  assert.doesNotMatch(listed.find((t) => t.name === 'sf_start').description, /sf_verify_checks, which runs a validate/);
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /holds a custom or user permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run under `runAs`/);
   assert.match(agent, /A `grants` PASS proves the grant, not that a save succeeds/);
