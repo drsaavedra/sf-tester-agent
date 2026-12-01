@@ -70,10 +70,11 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   // pressed are AMBIGUOUS naming each (F23): pressing the first would be a guess.
   const news = (at, role) => ({ exact: at.getByRole(role, { name: 'New', exact: true }), named: at.getByRole(role, { name: new RegExp(`^New${label ? ` ${label}` : ''}$`) }) });
   const pressNew = async ({ exact, named }) => {
-    let pick = (await exact.count()) ? exact : named;
-    let n = await settledCount(s.page, pick);
-    // The second look can find the other New, or none: a stale pick would wait out the timeout for a control gone.
-    if (!n) { pick = (await exact.count()) ? exact : named; n = await pick.count(); }
+    let n = await settledCount(s.page, (await exact.count()) ? exact : named);
+    // The second look can find none for a moment: wait for a New, then pick again, as both may have changed.
+    if (!n) await exact.or(named).first().waitFor({ timeout: Math.min(timeout, 10_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; throw none(); });
+    const pick = (await exact.count()) ? exact : named;
+    n = await pick.count();
     if (!n) throw none();
     if (n > 1) throw new SfUiError('AMBIGUOUS', `the ${objectApiName} home shows ${n} New controls, so the press would be a guess. No tool opens this form from one of them (a New pressed with sf_click leaves no form for sf_set_fields or sf_save), so end BLOCKED and name both controls`, { objectApiName, controls: await controlsOf(pick) });
     return pick.first().click({ timeout });
