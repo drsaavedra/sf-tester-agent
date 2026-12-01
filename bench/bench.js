@@ -42,7 +42,7 @@ function loadCorpus(file, { patches = true } = {}) {
 }
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function brief({ cell, entry, arm, values, org, instanceUrl }) {
+function brief({ cell, entry, arm, values, org, instanceUrl, noAccess }) {
   const route = entry.route && combinations.fill(entry.route, values); // a corpus target has none until a first run saves one
   const task = combinations.fill(entry.task, values);
   // A persona is reached the same way in every arm, as a person would: start as the alias owner, then Login As.
@@ -56,6 +56,8 @@ function brief({ cell, entry, arm, values, org, instanceUrl }) {
     `App: ${entry.app ?? 'none to pick: start with no app and test in the one the session opens'}`, '',
     // A timed cell measures; saving its route would grow the user's catalogue and add calls to the timing.
     'Do not save a route with sf_save_route.', ''];
+  // The control arm of the access step: the same requirement, timed without sf_verify_checks.
+  if (noAccess) lines.push('This run is timed without the access step: skip step 0, do not call sf_verify_checks, and say in your report that access was not checked first.', '');
   // A measures exploration, so it must not read the routes the other arms are given.
   if (arm === 'A') lines.push('This run measures finding the way yourself: do not call sf_combinations.', '');
   // B is one call per step; without saying so, the agent doc folds a listed route into sf_run_route, which is C.
@@ -149,6 +151,7 @@ function run({ cell, file, defect, expected, org }) {
   return {
     cell, result, defect, expected, outcome: outcome(expected, result, sfRun && sfResults.some((r) => r.error && codeOf(body(r)) === 'UNSUPPORTED_LANGUAGE')),
     caughtBy: sfRun && result !== 'PASS' ? caughtBy(sfResults) : '', turns: usage.size, calls: tools.length, sfCalls: tools.filter((t) => t.startsWith('sf_')).length,
+    verifyCalls: tools.filter((t) => t === 'sf_verify_checks').length, // proves which access arm a cell ran
     screenshots: tools.filter((t) => /screenshot/.test(t)).length,
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),
@@ -206,7 +209,7 @@ function revertPatch(id, org, defects = corpus(), root = path.join(__dirname, '.
   return `${id}: reverted in the working tree, so no tester's git status names it; the org keeps it if you deployed it first`;
 }
 
-async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked_, defect, call: given, instanceUrl: url, applied, defects, root, spec, targets }) {
+async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked_, defect, call: given, instanceUrl: url, applied, defects, root, spec, targets, noAccess = false }) {
   const { only, tag } = scope(defect, asked_, defects || corpus());
   const asked = (c) => (only ? only.includes(c.id) : !c.sideEffects || process.env.SF_TESTER_REPLAY_SIDE_EFFECTS === '1'); // a side effect runs only when named
   const entries = (targets || combinations.list()).filter((c) => c.status === 'tested' && asked(c));
@@ -267,12 +270,12 @@ async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked
           if (!fs.existsSync(values.uploadFile)) { fs.mkdirSync(path.dirname(values.uploadFile), { recursive: true }); fs.writeFileSync(values.uploadFile, 'bench upload'); }
         }
         const file = path.join(dir, 'briefs', `${cell.replace(/[/@]/g, '_')}.txt`);
-        fs.writeFileSync(file, brief({ cell, entry, arm, values, org, instanceUrl }));
+        fs.writeFileSync(file, brief({ cell, entry, arm, values, org, instanceUrl, noAccess }));
         cells.push({ cell, entry: entry.id, arm, ...tag, brief: file, records });
       }
     }
   }
-  fs.writeFileSync(path.join(dir, 'cells.json'), JSON.stringify({ org, run: name, key, createdAt: new Date().toISOString(), cells }, null, 2));
+  fs.writeFileSync(path.join(dir, 'cells.json'), JSON.stringify({ org, run: name, key, noAccess, createdAt: new Date().toISOString(), cells }, null, 2));
   return { dir, key, cells: cells.length, entries: entries.length, ...(reverted && { reverted }) }; // key: what the run's record names carry, to find them in the org
 }
 
@@ -399,7 +402,7 @@ function metrics({ run: name, transcripts }) {
   const rows = fs.readFileSync(path.join(dir, 'spawn.log'), 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#'))
     .map((l) => { const [cell, agent] = l.split(/\s+/); const c = byCell[cell]; return { ...run({ cell, file: path.join(transcripts, `agent-${agent}.jsonl`), defect: c?.defect, expected: c?.expected, org }), entry: c?.entry, arm: c?.arm }; })
     .filter((r) => r.turns !== undefined);
-  const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'otherOrgs', 'tools'];
+  const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'verifyCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'otherOrgs', 'tools'];
   fs.writeFileSync(path.join(dir, 'metrics.tsv'), [cols.join('\t'), ...rows.map((r) => cols.map((c) => r[c]).join('\t'))].join('\n') + '\n');
   const mean = (rs, k) => (rs.length ? Math.round(rs.reduce((n, r) => n + r[k], 0) / rs.length) : 0);
   // Median and maximum beside each mean, so one slow cell shows; an even count takes the mean of the middle two.
@@ -421,7 +424,7 @@ function metrics({ run: name, transcripts }) {
 }
 
 // Strict, as src/cli.js: an unknown option or a missing value throws. apply and revert are flags; a value may not be empty and --n is a positive integer.
-const OPTIONS = { apply: { type: 'boolean' }, revert: { type: 'boolean' }, n: { type: 'string' } };
+const OPTIONS = { apply: { type: 'boolean' }, revert: { type: 'boolean' }, 'no-access': { type: 'boolean' }, n: { type: 'string' } };
 for (const k of ['org', 'run', 'arms', 'only', 'defect', 'transcripts', 'out', 'id', 'corpus']) OPTIONS[k] = { type: 'string' };
 function parseArgs(args) {
   const { values } = parseUtil({ args, options: OPTIONS, strict: true, allowPositionals: false });
@@ -466,7 +469,7 @@ function unguarded(arms, dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.j
 
 module.exports = { brief, run, unguarded, wiresGuard, scope, appliedIds, spawned, seed, cleanup, metrics, auth, defect, parseArgs, cliOk, corpus, loadCorpus, runDir, stateDir, ARMS };
 
-const USAGE = 'usage: bench.js seed --org <alias> --run <name> [--n 3] [--arms A,B,C,D,E,G] [--only id,id] [--defect <id|none>] [--corpus <file>] | metrics --run <name> --transcripts <dir> | cleanup --run <name> | auth --org <alias> --out <file> | defect --id <id> --apply|--revert [--org <alias>, required for a user defect] [--corpus <file>]';
+const USAGE = 'usage: bench.js seed --org <alias> --run <name> [--n 3] [--arms A,B,C,D,E,G] [--only id,id] [--defect <id|none>] [--corpus <file>] [--no-access] | metrics --run <name> --transcripts <dir> | cleanup --run <name> | auth --org <alias> --out <file> | defect --id <id> --apply|--revert [--org <alias>, required for a user defect] [--corpus <file>]';
 
 if (require.main === module) {
   const [cmd, ...rest_] = process.argv.slice(2);
@@ -484,7 +487,7 @@ if (require.main === module) {
     if (unknown.length) throw new Error(`no such arm ${unknown.join(', ')}: the arms are ${ARMS.join(', ')}`);
     const open = unguarded(arms);
     if (open.length) throw new Error(`testers can read the answer key: ${open.join(', ')} as installed runs no agents/guard.js; link it from a checkout that has the guard (README.md, Setup)`);
-    return seed({ org: opt.org, run: opt.run, n: Number(opt.n || 3), arms, only: opt.only && opt.only.split(','), defect: opt.defect, ...opt.loaded });
+    return seed({ org: opt.org, run: opt.run, n: Number(opt.n || 3), arms, only: opt.only && opt.only.split(','), defect: opt.defect, noAccess: Boolean(opt['no-access']), ...opt.loaded });
   },
     cleanup: () => cleanup({ run: opt.run }), metrics: () => metrics({ run: opt.run, transcripts: opt.transcripts }),
     auth: () => auth({ org: opt.org, out: opt.out }),

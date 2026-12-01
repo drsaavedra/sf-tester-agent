@@ -395,6 +395,43 @@ test('metrics prints the median and the maximum beside each mean, over finished 
   assert.deepEqual(at(arm('C'), 'turns'), ['4', '3', '2', '7'], 'even n: the mean of the middle two');
 });
 
+test('seed --no-access tells each sf-tester brief to skip the access step and records the flag; without it neither', async () => {
+  process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  let n = 0;
+  const call = async () => ({ id: `001${(n += 1)}` });
+  const seeded = async (run, noAccess) => {
+    const { dir } = await bench.seed({ org: 'x', run, n: 1, arms: ['A', 'B', 'C'], only: ['record-picker@sidebar'], call, instanceUrl: 'https://x.test', ...(noAccess !== undefined && { noAccess }) });
+    const briefs = fs.readdirSync(path.join(dir, 'briefs')).map((f) => fs.readFileSync(path.join(dir, 'briefs', f), 'utf8'));
+    return { briefs, flag: JSON.parse(fs.readFileSync(path.join(dir, 'cells.json'), 'utf8')).noAccess };
+  };
+  const skip = /skip step 0, do not call sf_verify_checks, and say in your report that access was not checked first/;
+  const off = await seeded('na', true);
+  assert.equal(off.briefs.length, 3, `checked ${off.briefs.length} briefs`);
+  assert.ok(off.briefs.every((b) => skip.test(b)), 'every A, B and C brief holds the line');
+  assert.equal(off.flag, true);
+  const on = await seeded('a');
+  assert.ok(on.briefs.length === 3 && on.briefs.every((b) => !skip.test(b)), 'the default brief keeps the access step');
+  assert.equal(on.flag, false);
+  assert.equal(bench.parseArgs(['--no-access'])['no-access'], true, 'the command line takes the flag');
+});
+
+test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls column', () => {
+  const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  process.env.SF_TESTER_BENCH = bd;
+  const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  fs.mkdirSync(path.join(bd, 'r'));
+  const v = { name: sf('sf_verify_checks'), result: {} };
+  const w = { name: sf('sf_wait'), result: {} };
+  const runs = [[v, w, v], [w]];
+  const cells = runs.map((_, i) => ({ cell: `e/A${i}`, entry: 'e', arm: 'A' }));
+  fs.writeFileSync(path.join(bd, 'r', 'cells.json'), JSON.stringify({ cells }));
+  runs.forEach((calls, i) => transcript(tr, `agent-v${i}.jsonl`, calls, `RESULT ${cells[i].cell}: PASS`));
+  fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), cells.map((c, i) => `${c.cell} v${i}`).join('\n') + '\n');
+  bench.metrics({ run: 'r', transcripts: tr });
+  const [head, ...rows] = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
+  assert.deepEqual(rows.map((r) => [r[0], r[head.indexOf('verifyCalls')]]), [['e/A0', '2'], ['e/A1', '0']]);
+});
+
 // A git repo whose test/fixture/a.txt holds "one", committed: the stand-in for the fixture a patch defect changes.
 function fixtureRepo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-defect-'));
