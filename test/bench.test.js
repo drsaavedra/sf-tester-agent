@@ -415,6 +415,18 @@ test('seed --no-access tells each sf-tester brief to skip the access step and re
   assert.equal(bench.parseArgs(['--no-access'])['no-access'], true, 'the command line takes the flag');
 });
 
+test('seed --no-access refuses a routed arm whose route holds its own sf_verify_checks step', async () => {
+  process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  const target = (route) => [{ id: 't', status: 'tested', needs: [], task: 'x', route }];
+  const verify = [{ tool: 'sf_verify_checks', args: { checksFile: '/abs/c.json' } }, { tool: 'sf_wait', args: { ms: 1 } }];
+  const seeded = (arms, noAccess, route = verify) => bench.seed({ org: 'x', run: `own-${arms}-${noAccess}-${route.length}`, n: 1, arms, call: async () => ({ id: '001' }), instanceUrl: 'https://x.test', targets: target(route), noAccess });
+  await assert.rejects(seeded(['C'], true), /--no-access, but the route of t holds an sf_verify_checks step/);
+  await assert.rejects(seeded(['A', 'B'], true), /seed arms B without it/);
+  assert.equal((await seeded(['C'], false)).cells, 1, 'with the access step, the route runs as it is');
+  assert.equal((await seeded(['A'], true)).cells, 1, 'arm A gives no route');
+  assert.equal((await seeded(['C'], true, [verify[1]])).cells, 1, 'a route with no verify step has nothing to contradict');
+});
+
 test('a target with a check file names it in the sf-tester brief, and not in a no-access or a Playwright brief', () => {
   const entry = { id: 't', task: 'x', checksFile: '/repo/test/fixture/t-checks.json' };
   const of = (arm, extra) => bench.brief({ cell: `t/${arm}1`, entry: { ...entry, ...extra }, arm, values: {}, org: 'o', instanceUrl: 'https://x.test', ...extra });

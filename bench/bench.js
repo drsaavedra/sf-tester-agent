@@ -42,6 +42,8 @@ function loadCorpus(file, { patches = true } = {}) {
 }
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// A route that runs the access step itself, as its own sf_verify_checks step.
+const ownAccess = (route) => Boolean(route?.some((s) => s.tool === 'sf_verify_checks'));
 function brief({ cell, entry, arm, values, org, instanceUrl, noAccess }) {
   const route = entry.route && combinations.fill(entry.route, values); // a corpus target has none until a first run saves one
   const task = combinations.fill(entry.task, values);
@@ -236,6 +238,9 @@ async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked
   const routeless = entries.filter((e) => !e.route).map((e) => e.id);
   const routed = arms.filter((a) => ['B', 'C', 'E'].includes(a));
   if (routeless.length && routed.length) throw new Error(`arms ${routed.join(', ')} give a route, and ${routeless.join(', ')} has none: seed it with --arms A,D,G, or add its saved route to the target`);
+  // A no-access brief that gives such a route would say both: skip the access step, and run it.
+  const own = noAccess && routed.length ? entries.filter((e) => ownAccess(e.route)).map((e) => e.id) : [];
+  if (own.length) throw new Error(`--no-access, but the route of ${own.join(', ')} holds an sf_verify_checks step: seed arms ${routed.join(', ')} without it (--only), or seed it with --arms A`);
   let reverted;
   // A cell's expected verdict holds only if that defect, and no other, is in place; a wrong tag would score a setup error as a tester miss.
   if (defect) {
