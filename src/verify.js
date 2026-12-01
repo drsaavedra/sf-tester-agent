@@ -786,7 +786,7 @@ const memberName = (ps) => (ps.NamespacePrefix ? `${ps.NamespacePrefix}__${ps.Na
 const sq = (v) => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 const inList = (xs) => xs.map((x) => `'${sq(x)}'`).join(',');
 // A permission set by name under nsRule's name rule, the unprefixed one first; a muting set is never one.
-const setQuery = (full, proj) => { const [p, n] = splitNs(full); return `SELECT Id, Type FROM PermissionSet WHERE Name = '${sq(n)}'${nsRule('NamespacePrefix', p, proj)} AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`; };
+const setQuery = (full, proj) => { const [p, n] = splitNs(full); return `SELECT Id, Type, PermissionSetGroup.Status FROM PermissionSet WHERE Name = '${sq(n)}'${nsRule('NamespacePrefix', p, proj)} AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`; };
 
 // An unprefixed name stays exact; a managed set or group of that name is only named back, never taken.
 async function didYouMean(rest, name) {
@@ -911,7 +911,12 @@ async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
     if (filed || set[0]?.Type === 'Group') {
       const parts = await groupOf(full, proj, rest);
       // An org group with no branch file in it: its own set holds the org's grants less its muting.
-      if (!filed && !(parts && [...parts.members, ...parts.mutes].some((r) => r.xml))) { ids.push(set[0].Id); continue; }
+      if (!filed && !(parts && [...parts.members, ...parts.mutes].some((r) => r.xml))) {
+        // Only a recalculated group's set is its grants less its muting: any other status gives no answer.
+        const status = set[0].PermissionSetGroup?.Status;
+        if (status !== 'Updated') throw new Error(`group ${full} has Status ${status ?? 'unknown'}, not Updated: its own set is not recalculated, so it gives no answer`);
+        ids.push(set[0].Id); continue;
+      }
       const lost = [...parts.members, ...parts.mutes].find((r) => !r.xml && !r.id);
       if (lost) throw new Error(`group ${full} on the branch holds ${lost.name}, which is neither on the branch nor in the org`);
       const g = await groupGrant(parts.members, parts.mutes, fileGrants, orgGrants);

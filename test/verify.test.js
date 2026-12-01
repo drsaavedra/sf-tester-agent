@@ -509,7 +509,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, members = [], objectGrants = null, fieldGrants = null } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -537,8 +537,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSetGroupComponent/.test(q) && /PermissionSet\.Name/.test(q)) return { records: members.flatMap(([g, n], i) => (!q.includes(`'${g}'`) ? [] : [{ PermissionSetGroup: { DeveloperName: g, NamespacePrefix: null }, PermissionSetId: n ? `0PSm${i}` : `0QMm${i}`, PermissionSet: n && { Name: n, NamespacePrefix: null } }])) };
     // allData: the profile's set holds 'view' (View All Data) or 'modify' (Modify All Data).
     if (/FROM PermissionSet WHERE Profile.Name/.test(q)) return { records: noProfile ? [] : [{ Id: '0PSprofile', PermissionsViewAllData: allData === 'view', PermissionsModifyAllData: allData === 'modify' }] };
-    // groupSet: the name is a group, found as its own set of Type Group.
-    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular' }] : [] };
+    // groupSet: the name is a group, found as its own set of Type Group; groupStatus is the group's recalculation Status.
+    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
     if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd', Metadata: { actionOverrides: [] } }] };
     // typed: the object has record types (Beta_Type, or the names listed), active unless typeActive is false. Master has no RecordType row.
     if (/FROM RecordType/.test(q)) return { records: typed ? [].concat(typed === true ? 'Beta_Type' : typed).map((DeveloperName) => ({ Id: '0129H000000beta', DeveloperName, NamespacePrefix: null, IsActive: typeActive })) : [] };
@@ -1359,7 +1359,7 @@ test('classAccess: the profile grants in the org; an org group grants through it
   // A direct set still grants when a group mutes it: muting is per group.
   const o = org({ apexClass: CLS, grantedBy: ['0PSdirect'] });
   const call = o.api.call;
-  o.api.call = async (s, q) => { const d = decodeURIComponent(q); return /FROM PermissionSet WHERE Name = 'Direct'/.test(d) ? { records: [{ Id: '0PSdirect', Type: 'Regular' }] } : /FROM PermissionSet WHERE Name = 'Grp'/.test(d) ? { records: [{ Id: '0PSgrp', Type: 'Group' }] } : call(s, q); };
+  o.api.call = async (s, q) => { const d = decodeURIComponent(q); return /FROM PermissionSet WHERE Name = 'Direct'/.test(d) ? { records: [{ Id: '0PSdirect', Type: 'Regular' }] } : /FROM PermissionSet WHERE Name = 'Grp'/.test(d) ? { records: [{ Id: '0PSgrp', Type: 'Group', PermissionSetGroup: { Status: 'Updated' } }] } : call(s, q); };
   assert.match((await grp(['Direct', 'Grp'], o)).out[0], /^PASS g /, 'the direct set grants although the group is muted');
 });
 
@@ -1850,6 +1850,36 @@ test('grants: a group muting set mutes only the permission it names, so muting V
   assert.match((await gog(p, org({ objectGrants: [] }))).out[0], /^FAIL g read SfUiProbe__c .* cannot read/, 'control: muting allowRead takes read away');
 });
 
+// ---- grants through an org group's own set (Type Group): only a recalculated group answers ----
+const grpGrants = (id, expect) => grants(id, expect, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } });
+// holds: the set ids whose ObjectPermissions row grants the verb asked.
+const byId = (o, holds) => {
+  const call = o.api.call;
+  o.api.call = async (s, q) => { const d = decodeURIComponent(q); return /FROM ObjectPermissions/.test(d) && /ParentId IN/.test(d) ? (o.asked.push(d), { records: holds.some((x) => d.includes(`'${x}'`)) ? [{ Id: '0o' }] : [] }) : call(s, q); };
+  return o;
+};
+
+test('grants: an org group with Status Updated answers from its own set, muting applied', async (t) => {
+  const p = project(t, [grpGrants('g', { read: true })]);
+  const r = await gog(p, byId(org({ groupSet: true, members: [['Grp', 'Other']] }), ['0PSnamed']));
+  assert.match(r.out[0], /^PASS g read SfUiProbe__c \(org; /, r.out.join('\n'));
+  // Muted: the member set holds the row, the group's own set, recalculated less its muting, does not.
+  const muted = await gog(p, byId(org({ groupSet: true, members: [['Grp', 'Other'], ['Grp', null]] }), ['0PSm0']));
+  assert.match(muted.out[0], /^FAIL g read SfUiProbe__c .* cannot read/, muted.out.join('\n'));
+});
+
+test('grants: an org group whose Status is not Updated gives no answer, an ERROR that names the status', async (t) => {
+  for (const status of ['Outdated', 'Updating', 'Failed']) {
+    // Its own set holds no row, so read it anyway and a stale group would pass expect read false.
+    const p = project(t, [grpGrants('g', { read: false })]);
+    const o = byId(org({ groupSet: true, groupStatus: status }), []);
+    const r = await gog(p, o);
+    assert.notEqual(r.code, 0, r.out.join('\n'));
+    assert.match(r.out[0], new RegExp(`^ERROR g SfUiProbe__c group Grp has Status ${status}, not Updated: its own set is not recalculated, so it gives no answer`), r.out.join('\n'));
+    assert.ok(!o.asked.some((q) => /FROM ObjectPermissions/.test(q)), `${status}: no grant is read: ${o.asked.join('\n')}`);
+  }
+});
+
 test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', async (t) => {
   const o = org({ objectGrants: ['Read'] });
   const was = o.api.call;
@@ -2063,6 +2093,19 @@ test('grants, live: the System Administrator profile can do every verb on a fixt
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(r.out.slice(0, 6).map((l) => l.split(' (')[0]), ['PASS obj read SfUiTyped__c', 'PASS obj create SfUiTyped__c', 'PASS obj edit SfUiTyped__c', 'PASS obj delete SfUiTyped__c', 'PASS fld read SfUiTyped__c.Grade__c', 'PASS fld edit SfUiTyped__c.Grade__c'], r.out.join('\n'));
+});
+
+test('grants, live: an org group answers through its own set, and SfUi_Probe_Muted_Group less its muting', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-group-');
+  // No group, muting or member file on the branch, so each group is read through its own set in the org.
+  for (const f of ['permissionsetgroups', 'mutingpermissionsets', 'permissionsets/SfUi_Probe.permissionset-meta.xml']) fs.rmSync(path.join(dir, 'force-app/main/default', f), { recursive: true });
+  const c = (id, group, extra) => ({ id, kind: 'grants', requirement: `req ${id}`, covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [group] }, ...extra });
+  const checks = [c('plain-obj', 'SfUi_Probe_Group', { object: 'SfUiDyn__c', expect: { read: true } }), c('muted-obj', 'SfUi_Probe_Muted_Group', { object: 'SfUiDyn__c', expect: { read: false } }),
+    c('plain-fld', 'SfUi_Probe_Group', { object: 'SfUiTyped__c', field: 'Grade__c', expect: { read: true } }), c('muted-fld', 'SfUi_Probe_Muted_Group', { object: 'SfUiTyped__c', field: 'Grade__c', expect: { read: false } })];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 4).map((l) => l.split('; ')[0]), ['PASS plain-obj read SfUiDyn__c (org', 'PASS muted-obj read SfUiDyn__c (org', 'PASS plain-fld read SfUiTyped__c.Grade__c (org', 'PASS muted-fld read SfUiTyped__c.Grade__c (org'], r.out.join('\n'));
 });
 
 test('classAccess puts every SOQL value through sq', async (t) => {
