@@ -992,9 +992,20 @@ function namedType(c, rts, proj) {
   return found;
 }
 
+// The persona as its profile and sets, for a result's message.
+const whoOf = (c) => [c.persona.profile, ...c.persona.permissionSets].join(' + ');
+// A set file's objectPermissions rows for the check's object.
+const objectRows = (xml, c, proj) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
+// Whether the branch's field file speaks for the field: a custom field's file, or any file for a field the org lacks.
+const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
 // A field nobody can set permissions on (Name, OwnerId, a required or master-detail field) has no row and is always granted.
 // A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
-const unpermissionable = (c, f, fieldXml) => (fieldXml && (c.field.toLowerCase().endsWith('__c') || !f) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
+const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
+// A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
+const grantResult = (c, name, from, ok, want, [can, cannot], proves = 'a save') => {
+  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds` };
+  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not` : `${whoOf(c)} ${cannot}` };
+};
 
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
@@ -1018,17 +1029,14 @@ async function pageCheck(c, ctx) {
     if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
   }
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object}`);
-  const fromFile = fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
+  const fromFile = fieldFromFile(c, f, fieldXml);
   const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
   if (!exempt) {
     const read = await canRead(c, { s, api, proj, names: { object: objectName, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
     // A field the org lacks has no org grants, and a profile file's name does not map from its label: not checkable.
     if (!read.ok && !f) throw new Error(`read access to ${c.field} is not checkable: the org lacks the field and no permission set on the branch grants it`);
-    if (!read.ok) {
-      const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
-      return { check: c.id, name: c.field, status: 'fail', error: `${who} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
-    }
+    if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
     security = `; readable from ${read.from}`;
   }
   let landed = '';
@@ -1173,7 +1181,7 @@ async function personaPage(c, ctx) {
 // The page the persona is given in the check's app must be the one the check reads, else an ERROR naming both.
 async function personaLands(c, ctx) {
   const got = await personaPage(c, ctx);
-  if (!sameName(ctx.proj.namespace, got.page ?? '', c.flexiPage)) throw new Error(`${[c.persona.profile, ...c.persona.permissionSets].join(' + ')} (profile ${got.profile}) gets ${got.page ?? "Lightning's own page"} (${got.level}) for ${c.object}${c.recordType ? ` ${c.recordType}` : ''} in ${c.app}, not ${c.flexiPage}`);
+  if (!sameName(ctx.proj.namespace, got.page ?? '', c.flexiPage)) throw new Error(`${whoOf(c)} (profile ${got.profile}) gets ${got.page ?? "Lightning's own page"} (${got.level}) for ${c.object}${c.recordType ? ` ${c.recordType}` : ''} in ${c.app}, not ${c.flexiPage}`);
   return got;
 }
 
@@ -1198,7 +1206,7 @@ async function readAccess(c, rules, ctx, describe) {
     rest, proj,
     // A muting set's View All or Modify All mutes only that: only its allowRead takes Read away, and its row says nothing of inFile.
     fileGrants: (xml, muting) => {
-      const mine = block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
+      const mine = objectRows(xml, c, proj);
       if (muting) return mine.some((b) => /<allowRead>true</.test(b));
       inFile ||= mine.length > 0;
       return mine.some((b) => /<(allowRead|viewAllRecords|modifyAllRecords)>true</.test(b));
@@ -1402,10 +1410,9 @@ async function classCheck(c, name, ctx) {
       block(xml, 'userPermissions').some((b) => /<name>AuthorApex<\/name>/.test(b) && /<enabled>true</.test(b)) && AUTHOR],
   });
   const detail = `${read.from}; ${apiNote}`;
-  const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
   const base = { check: c.id, name, detail };
   if (read.ok === c.expect.access) return { ...base, status: 'pass' };
-  return { ...base, status: 'fail', error: read.ok ? `${who} can call ${name}, the requirement says not` : `${who} cannot call ${name}` };
+  return { ...base, status: 'fail', error: read.ok ? `${whoOf(c)} can call ${name}, the requirement says not` : `${whoOf(c)} cannot call ${name}` };
 }
 
 // A grants verb: its ObjectPermissions column and the branch file tags that grant it; View or Modify All on the object implies the lesser.
@@ -1419,15 +1426,12 @@ async function grantsCheck(c, ctx) {
   const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
   if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
   const sobject = d?.name ?? c.object;
-  const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
-  if (c.field) return fieldGrants(c, ctx, d, sobject, who);
+  if (c.field) return fieldGrants(c, ctx, d, sobject);
   const out = [];
   const memo = {};
   for (const [verb, want] of Object.entries(c.expect)) {
     const got = await objectGrant(c, ctx, sobject, verb, memo);
-    const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${got.from}; a grant read: it proves the grant, not that a save succeeds` };
-    if (got.ok === want) out.push({ ...base, status: 'pass' });
-    else out.push({ ...base, status: 'fail', error: got.ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
+    out.push(grantResult(c, `${verb} ${c.object}`, got.from, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`]));
   }
   return out;
 }
@@ -1439,11 +1443,10 @@ async function objectGrant(c, ctx, sobject, verb, memo = {}) {
   const rest = queryOf(ctx.s, ctx.api);
   const [col, tags] = VERBS[verb];
   let inFile = false;
-  const mine = (xml) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
   const got = await personaGrants(c, {
     rest, proj,
     // A muting set mutes only the permission it names, and its row decides nothing.
-    fileGrants: (xml, muting) => { const m = mine(xml); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
+    fileGrants: (xml, muting) => { const m = objectRows(xml, c, proj); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   const all = got.ok ? null : await allData(c, ctx, verb === 'read');
@@ -1469,7 +1472,7 @@ async function viewAllFields(c, ctx) {
   const { proj } = ctx;
   const got = await personaGrants(c, {
     rest: queryOf(ctx.s, ctx.api), proj,
-    fileGrants: (xml) => block(xml, 'objectPermissions').some((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }) && /<viewAllFields>true</.test(b)),
+    fileGrants: (xml) => objectRows(xml, c, proj).some((b) => /<viewAllFields>true</.test(b)),
     orgGrants: async () => false,
   });
   return got.ok ? `${got.from}, View All Fields` : null;
@@ -1477,13 +1480,13 @@ async function viewAllFields(c, ctx) {
 
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
 // Either verb also needs that verb on the object: read needs object read, edit object edit.
-async function fieldGrants(c, ctx, d, sobject, who) {
+async function fieldGrants(c, ctx, d, sobject) {
   const want = c.field.toLowerCase();
   const f = d?.fields.find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().endsWith(`__${want}`));
   const fieldXml = branchField(ctx.proj, c.object, c.field);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object} in the org or on the branch`);
   const exempt = unpermissionable(c, f, fieldXml);
-  const fromFile = fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
+  const fromFile = fieldFromFile(c, f, fieldXml);
   const name = `${c.object}.${c.field}`;
   const out = [];
   const memo = {};
@@ -1500,9 +1503,7 @@ async function fieldGrants(c, ctx, d, sobject, who) {
     const obj = fls ? await objectGrant(c, ctx, sobject, verb, memo) : null;
     const ok = fls && obj.ok;
     const why = obj && !obj.ok ? `${obj.from}, no ${verb} on ${c.object}` : locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all ?? got.from;
-    const base = { check: c.id, name: `${verb} ${name}`, detail: `${why}; a grant read: it proves the grant, not that a save succeeds` };
-    if (ok === wanted) out.push({ ...base, status: 'pass' });
-    else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${name}, the requirement says not` : `${who} cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}` });
+    out.push(grantResult(c, `${verb} ${name}`, why, ok, wanted, [`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`]));
   }
   return out;
 }
@@ -1516,10 +1517,7 @@ async function permissionGrant(c, ctx, rest) {
   // A misspelt name must be an ERROR, never a held: false pass: a user permission is a column of PermissionSet.
   if (!custom && !(await describeSet(ctx)).has(`permissions${c.permission.toLowerCase()}`)) throw new Error(`no custom permission or user permission ${c.permission} in the org or on the branch`);
   const got = await personaHold(c, custom ? 'CustomPermission' : 'UserPermission', c.permission, ctx);
-  const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
-  const base = { check: c.id, name: `held ${c.permission}`, detail: `${got.from}; a grant read: it proves the grant, not that an action succeeds` };
-  if (got.ok === c.expect.held) return { ...base, status: 'pass' };
-  return { ...base, status: 'fail', error: got.ok ? `${who} holds ${c.permission}, the requirement says not` : `${who} does not hold ${c.permission}` };
+  return grantResult(c, `held ${c.permission}`, got.from, got.ok, c.expect.held, [`holds ${c.permission}`, `does not hold ${c.permission}`], 'an action');
 }
 // The PermissionSet describe's field names in lower case, once per run; a failed describe is not kept.
 const describeSet = (ctx) => (ctx.setFields ??= ctx.api.call(ctx.s, '/sobjects/PermissionSet/describe', { as: 'admin' }).then((d) => new Set(d.fields.map((f) => f.name.toLowerCase()))).catch((e) => { ctx.setFields = undefined; throw e; }));
