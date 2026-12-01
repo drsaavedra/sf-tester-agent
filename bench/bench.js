@@ -160,7 +160,7 @@ function run({ cell, file, defect, expected, org }) {
   // Check records and tool errors exist only for a run that called an sf tool; D, E and G results are never parsed.
   // A run that ended PASS caught nothing, so its tool errors are slips, not a catch.
   const sfRun = tools.some((t) => t.startsWith('sf_'));
-  // Tool time as split_time.py takes it: each call to its result, overlaps counted once; a call with no result counts nothing.
+  // Tool time: each call to its result, overlaps counted once; a call with no result counts nothing.
   const spans = results.map((r) => [calledAt.get(r.id), r.at]).filter(([c, at]) => c && at >= c[1]).map(([[n, a], b]) => [n, a, b]);
   const toolS = secs(spans);
   const wallS = Math.round((Date.parse(es.at(-1).timestamp) - Date.parse(es[0].timestamp)) / 1000);
