@@ -29,11 +29,12 @@ module.exports = { sum, DEFAULT_MATCH };
 
 if (require.main === module) {
   let opt;
+  let re;
   try {
     ({ values: opt } = parseArgs({ options: { run: { type: 'string' }, match: { type: 'string' } }, strict: true }));
     if (!opt.run) throw new Error('--run is required');
+    re = new RegExp(opt.match ?? DEFAULT_MATCH); // a bad --match is bad usage too
   } catch (e) { console.error(`${e.message}\nusage: ram.js --run <name> [--match <regex>]`); process.exit(2); }
-  const re = new RegExp(opt.match ?? DEFAULT_MATCH);
   const file = path.join(benchRoot(), opt.run, 'ram.tsv');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let peak = { processes: 0, rssMB: 0 };
