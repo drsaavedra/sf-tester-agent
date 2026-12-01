@@ -161,6 +161,7 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_run_route'), /counts against the session's budget as a direct call does/);
   assert.match(said('sf_start'), /a route is one call, plus one for each sf_verify_checks step/);
   assert.match(said('sf_verify_checks'), /takes no since \(a call with since is not captured\)/);
+  assert.match(said('sf_verify_checks'), /a grants check for a persona with no permission set runs only when the field or custom permission it names and covers changed/);
   assert.match(said('sf_scenario'), /a green verdict and no since is kept where it ran/);
   assert.match(said('sf_run_route'), /takes an absolute checksFile or project and meets the call's own argument rules \(BAD_ARGS before any step otherwise/);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
