@@ -161,6 +161,9 @@ not read this repo: 10 defects, 5 of them persona defects, each with a harmless 
                    "persona": { "name": "Val Viewer", "username": "<username>" } }] }
    ```
 
+   A target can carry `"checksFile": "<absolute path>"`, a check file kept in the app's project. The sf-tester brief
+   (arms A to C) then names it for the access step, so every cell runs the same checks. A `--no-access` brief does
+   not name it.
    A patch path is relative to the corpus file. A control is one more defect entry on the same target, with
    `"expected": "PASS"`. A target makes no records: the app has its own data.
 2. Add `--corpus <file>` to every `seed` and `defect` command. `defect` then applies the patch in `root`, and the clean

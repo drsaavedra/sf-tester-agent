@@ -415,6 +415,16 @@ test('seed --no-access tells each sf-tester brief to skip the access step and re
   assert.equal(bench.parseArgs(['--no-access'])['no-access'], true, 'the command line takes the flag');
 });
 
+test('a target with a check file names it in the sf-tester brief, and not in a no-access or a Playwright brief', () => {
+  const entry = { id: 't', task: 'x', checksFile: '/repo/test/fixture/t-checks.json' };
+  const of = (arm, extra) => bench.brief({ cell: `t/${arm}1`, entry: { ...entry, ...extra }, arm, values: {}, org: 'o', instanceUrl: 'https://x.test', ...extra });
+  const line = /call sf_verify_checks with checksFile \/repo\/test\/fixture\/t-checks\.json/;
+  assert.match(of('A'), line);
+  assert.doesNotMatch(of('A', { noAccess: true }), line, 'the control arm has no access step');
+  assert.doesNotMatch(of('D'), line, 'a Playwright tester has no sf_verify_checks');
+  assert.doesNotMatch(of('A', { checksFile: undefined }), /checksFile/, 'no file, no line');
+});
+
 test('seed --no-access leaves the Playwright arms D, E and G briefs without the access line', async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   let n = 0;
