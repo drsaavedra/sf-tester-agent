@@ -58,8 +58,9 @@ function brief({ cell, entry, arm, values, org, instanceUrl, noAccess }) {
     'Do not save a route with sf_save_route.', ''];
   // The control arm of the access step: the same requirement, timed without sf_verify_checks.
   if (noAccess) lines.push('This run is timed without the access step: skip step 0, do not call sf_verify_checks, and say in your report that access was not checked first.', '');
-  // A target's own check file, so the access arm runs the same checks in every cell; the control arm has no access step.
-  if (entry.checksFile && !noAccess) lines.push(`Check file for the access step (step 0): call sf_verify_checks with checksFile ${entry.checksFile}`, '');
+  // A target's own check file, so the access arm runs the same checks in every cell; the control arm has no access step,
+  // and the route B and C give holds its own sf_verify_checks step.
+  if (entry.checksFile && !noAccess && arm === 'A') lines.push(`Check file for the access step (step 0): call sf_verify_checks with checksFile ${entry.checksFile}`, '');
   // A measures exploration, so it must not read the routes the other arms are given.
   if (arm === 'A') lines.push('This run measures finding the way yourself: do not call sf_combinations.', '');
   // B is one call per step; without saying so, the agent doc folds a listed route into sf_run_route, which is C.

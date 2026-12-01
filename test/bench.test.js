@@ -422,6 +422,7 @@ test('a target with a check file names it in the sf-tester brief, and not in a n
   assert.match(of('A'), line);
   assert.doesNotMatch(of('A', { noAccess: true }), line, 'the control arm has no access step');
   assert.doesNotMatch(of('D'), line, 'a Playwright tester has no sf_verify_checks');
+  assert.doesNotMatch(of('C', { route: [{ tool: 'sf_verify_checks', args: {} }] }), line, 'a given route holds its own access step');
   assert.doesNotMatch(of('A', { checksFile: undefined }), /checksFile/, 'no file, no line');
 });
 
