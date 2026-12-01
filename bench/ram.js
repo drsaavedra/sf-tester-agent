@@ -39,17 +39,18 @@ if (require.main === module) {
   const file = path.join(benchRoot(), opt.run, 'ram.tsv');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let peak = { processes: 0, rssMB: 0 };
+  let skipped = 0; // samples ps did not answer: a peak over no samples is not a measurement
   const tick = () => {
     let text;
     // A Ctrl-C reaches ps too and can end it first: skip that sample, so the handler still prints the peak.
-    try { text = execFileSync('ps', ['-axo', 'pid=,rss=,command='], { encoding: 'utf8' }); } catch (e) { console.error(`ps gave no list, sample skipped: ${e.message.split('\n')[0]}`); return; }
+    try { text = execFileSync('ps', ['-axo', 'pid=,rss=,command='], { encoding: 'utf8' }); } catch (e) { skipped++; console.error(`ps gave no list, sample skipped: ${e.message.split('\n')[0]}`); return; }
     const s = sum(text, re);
     fs.appendFileSync(file, `${new Date().toISOString()}\t${s.processes}\t${s.rssMB}\n`);
     if (s.rssMB > peak.rssMB) peak = s;
   };
   tick();
   const timer = setInterval(tick, 1000);
-  const stop = () => { clearInterval(timer); console.log(`peak ${peak.rssMB} MB over ${peak.processes} processes; ${file}`); process.exit(0); };
+  const stop = () => { clearInterval(timer); console.log(`peak ${peak.rssMB} MB over ${peak.processes} processes${skipped ? `, ${skipped} samples skipped` : ''}; ${file}`); process.exit(0); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }
