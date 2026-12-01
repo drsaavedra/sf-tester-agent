@@ -507,6 +507,16 @@ test('before the page opens, a verify call repeated with the same args is kept o
   assert.deepEqual(saved()[0].route.map((x) => x.args.checksFile), ['b.json', 'a.json', undefined, undefined]);
 });
 
+test('before the page opens, a verify call repeated with the same args in another key order is kept once', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), '{}');
+  const a = { org: 'stub', project: dir, checks: [{ id: 'c', kind: 'record' }] };
+  const b = { checks: [{ kind: 'record', id: 'c' }], project: dir, org: 'stub' }; // the same call, keys in another order at every level
+  const end = await run(call, 'Verify reordered', 'PASS', [['sf_verify_checks', a], ['sf_verify_checks', b], open, ['sf_api', check]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route.map((x) => x.tool), ['sf_verify_checks', 'sf_open_tab', 'sf_api'], JSON.stringify(saved()[0].route));
+});
+
 test('a failed sf_run_route leaves none of its steps behind', async (t) => {
   const { call, saved } = await serve(t);
   await call('sf_scenario', { plan: [{ title: 'Retry', kind: 'positive' }] });

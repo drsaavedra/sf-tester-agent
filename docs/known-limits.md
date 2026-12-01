@@ -155,3 +155,4 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F45** `sf_set_fields`, `sf_save` and `sf_assert_field` refuse a date or an instant that is not on the calendar, for example 30 February or `T24:00:00` (`INVALID_VALUE`).
 - **F46** `sf_assert_field` with `via: "ui"` passes on a Date, a Date/Time or a Time when the expected value is the ISO value.
 - **F47** `sf_api` encodes a SOQL or SOSL query, thus `%`, `+` and `&` in a literal work. A `+` in a query is now a literal plus: `SELECT+Id+FROM` gives `MALFORMED_QUERY`.
+- **F48** Before the page opens, `sf_scenario` end keeps two `sf_verify_checks` calls once when their arguments differ only in key order, at any level.
