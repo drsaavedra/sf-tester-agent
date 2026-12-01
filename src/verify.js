@@ -238,6 +238,8 @@ function badChecks(file, proj = null) {
     if (c.kind === 'pageRequired') {
       // The field reaches a file path and SOQL, so it is a plain API name like recordType and flexiPage.
       if (typeof c.field !== 'string' || !FIELD.test(c.field)) return fail('field must be a plain API name');
+      // The app decides which record page the persona gets, which must be the named flexiPage.
+      if (c.flexiPage != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('a check that names a flexiPage needs app, a plain API name: the app decides the persona\'s page');
       if (typeof c.expect?.required !== 'boolean') return fail('expect.required must be true or false');
       return;
     }
@@ -1012,9 +1014,10 @@ async function pageCheck(c, ctx) {
     }
     security = `; readable from ${read.from}`;
   }
+  let landed = '';
   if (c.flexiPage) {
-    // A named record type must exist and be active. ponytail: whether the persona gets this page is not read.
-    if (c.recordType) namedType(c, await recordTypes(ctx, objectName), proj);
+    // The persona must get this page in the app; that also checks the named record type exists and is active.
+    landed = `; the persona gets it from ${(await personaLands(c, ctx)).level}`;
     label = `page ${c.flexiPage}`;
     const { xml, md } = await flexiPageOf(c, proj, q);
     from = xml ? 'branch file' : 'org';
@@ -1044,9 +1047,9 @@ async function pageCheck(c, ctx) {
   const base = { check: c.id, name: c.field };
   // API names are case-insensitive: a layout may spell the field differently from the check.
   const hit = Object.keys(items).find((k) => k.toLowerCase() === c.field.toLowerCase());
-  if (!hit) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}` };
+  if (!hit) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${landed}` };
   const onForm = items[hit].toLowerCase() === 'required';
-  let detail = `${label} from ${from}: ${items[hit]}${security}`;
+  let detail = `${label} from ${from}: ${items[hit]}${security}${landed}`;
   let actual = onForm;
   if (!onForm) {
     // Required on the field counts on the form too: the branch's field file first, else the org describe.
@@ -1150,6 +1153,13 @@ async function personaPage(c, ctx) {
   return { profile, describe: d, ...got };
 }
 
+// The page the persona is given in the check's app must be the one the check reads, else an ERROR naming both.
+async function personaLands(c, ctx) {
+  const got = await personaPage(c, ctx);
+  if (!sameName(ctx.proj.namespace, got.page ?? '', c.flexiPage)) throw new Error(`${[c.persona.profile, ...c.persona.permissionSets].join(' + ')} (profile ${got.profile}) gets ${got.page ?? "Lightning's own page"} (${got.level}) for ${c.object}${c.recordType ? ` ${c.recordType}` : ''} in ${c.app}, not ${c.flexiPage}`);
+  return got;
+}
+
 // Which kind of rule a rule is: an action's own, the target's own, or the kind of container it sits on (its componentName). The org counts a
 // field the persona cannot read as null in each kind below (test/visible-org.test.js scores them against the rendered page); any other is UNKNOWN on such a field.
 const ruleKind = (c, r) => (r.action ? 'action' : r.own ? (c.field ? 'field' : 'component') : r.kind);
@@ -1207,9 +1217,7 @@ async function readAccess(c, rules, ctx, describe) {
 // The persona's permissions are read; its user fields, the record state and the form factor come from the case.
 async function visibleVerdicts(c, ctx) {
   const { s, api, proj } = ctx;
-  // The page the persona is given in the app must be the one the check reads.
-  const got = await personaPage(c, ctx);
-  if (!sameName(proj.namespace, got.page ?? '', c.flexiPage)) throw new Error(`${[c.persona.profile, ...c.persona.permissionSets].join(' + ')} (profile ${got.profile}) gets ${got.page ?? "Lightning's own page"} (${got.level}) for ${c.object}${c.recordType ? ` ${c.recordType}` : ''} in ${c.app}, not ${c.flexiPage}`);
+  const got = await personaLands(c, ctx);
   const landed = `page ${got.page} from ${got.level}; `;
   const { xml, md } = await flexiPageOf(c, proj, toolingOf(s, api));
   if (!xml && !md) throw new Error(`no FlexiPage ${c.flexiPage} on the branch or in the org`);

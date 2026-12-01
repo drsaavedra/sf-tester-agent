@@ -508,7 +508,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 
 // The app the org's Tooling API gives by default: it sends the gate and dynamic objects to the pages the componentVisible tests read.
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
-const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c')], profileActionOverrides: [] };
+const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
 function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null } = {}) {
   const asked = [];
@@ -679,20 +679,20 @@ test('a field not on the layout is FAIL whatever the expectation says; field-lev
 });
 
 test('a check that names a flexiPage reads that page: its uiBehavior on the branch, else in the org', async (t) => {
-  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', recordType: undefined }]);
+  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const org1 = org({ flexi: { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] } });
   const r = await go(p, org1);
-  assert.equal(r.out[0], 'PASS dyn Size__c (page SfUi_Dyn_Typed from org: required; readable from org)');
+  assert.equal(r.out[0], 'PASS dyn Size__c (page SfUi_Dyn_Typed from org: required; readable from org; the persona gets it from app)');
   const f = path.join(p.dir, D, 'flexipages/SfUi_Dyn_Typed.flexipage-meta.xml');
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, FLEXI_XML('readonly'));
   const b = await go(p, org1);
-  assert.match(b.out[0], /^FAIL dyn Size__c required is false, the requirement says true \(page SfUi_Dyn_Typed from branch file: readonly; readable from org; field required false from org\)/);
+  assert.match(b.out[0], /^FAIL dyn Size__c required is false, the requirement says true \(page SfUi_Dyn_Typed from branch file: readonly; readable from org; the persona gets it from app; field required false from org\)/);
 });
 
 test('a flexiPage check that names a record type the object lacks, or one inactive, is an ERROR; a real one or Master passes', async (t) => {
   const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
-  const once = (recordType, o = {}) => go(project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', recordType }]), org({ flexi, typed: true, ...o }));
+  const once = (recordType, o = {}) => go(project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType }]), org({ flexi, typed: true, ...o }));
   const none = await once('No_Such_Type');
   assert.equal(none.code, 1, none.out.join('\n'));
   assert.match(none.out[0], /^ERROR dyn Size__c no record type No_Such_Type on SfUiTyped__c/);
@@ -701,7 +701,7 @@ test('a flexiPage check that names a record type the object lacks, or one inacti
 
   // A record type only the branch adds is read from its file: active passes, inactive is an ERROR, whatever the org lacks.
   const branchRt = async (active) => {
-    const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', recordType: 'New_RT' }]);
+    const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'New_RT' }]);
     put(p, 'objects/SfUiTyped__c/recordTypes/New_RT.recordType-meta.xml', `<RecordType><active>${active}</active><label>New</label></RecordType>`);
     return (await go(p, org({ flexi, typed: true }))).out[0];
   };
@@ -710,12 +710,24 @@ test('a flexiPage check that names a record type the object lacks, or one inacti
 });
 
 test('a page check that names its flexiPage with the own namespace prefix reads the unprefixed branch file', async (t) => {
-  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'ns__SfUi_Dyn_Typed', recordType: undefined }]);
+  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'ns__SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   inNamespace(p, 'ns');
   const f = path.join(p.dir, D, 'flexipages/SfUi_Dyn_Typed.flexipage-meta.xml');
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, FLEXI_XML('required'));
   assert.match((await go(p, org({}))).out[0], /^PASS dyn Size__c \(page ns__SfUi_Dyn_Typed from branch file: required;/);
+});
+
+test('pageRequired on a flexiPage is an ERROR naming both pages when the persona gets another page in the app', async (t) => {
+  const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
+  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App' }]);
+  // The persona's profile row sends Beta_Type to another page; the control's row sends it to the named one.
+  const appMd = (content) => ({ actionOverrides: [view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [{ ...view(content, 'SfUiTyped__c'), profile: 'StandardAul', recordType: 'SfUiTyped__c.Beta_Type' }] });
+  const other = await go(p, org({ flexi, typed: true, appMd: appMd('SfUi_Typed_AppRtProfile_Page') }));
+  assert.equal(other.code, 1);
+  assert.match(other.out[0], /^ERROR dyn Size__c Standard Platform User \(profile StandardAul\) gets SfUi_Typed_AppRtProfile_Page \(appProfile\) for SfUiTyped__c Beta_Type in SfUi_App, not SfUi_Dyn_Typed$/, other.out.join('\n'));
+  const same = await go(p, org({ flexi, typed: true, appMd: appMd('SfUi_Dyn_Typed') }));
+  assert.equal(same.out[0], 'PASS dyn Size__c (page SfUi_Dyn_Typed from org: required; readable from org; the persona gets it from appProfile)');
 });
 
 test('the fixture check file is valid and every item it covers is a file in the fixture', () => {
@@ -1125,7 +1137,11 @@ test('BAD_CHECK for two cases with one name, and for a recordType or flexiPage t
   assert.match(bad({ ...page('p', [F_X]), recordType: '../x' }), /^p: recordType must be a plain API name/);
   assert.match(bad({ ...page('p', [F_X]), flexiPage: "A' OR Id != '" }), /flexiPage must be a plain API name/);
   assert.match(bad({ ...page('p', [F_X]), flexiPage: 5 }), /flexiPage must be/);
-  assert.equal(bad({ ...page('p', [F_X]), flexiPage: 'SfUi_Dyn_Record_Page', recordType: 'Beta_Type' }), undefined);
+  assert.equal(bad({ ...page('p', [F_X]), flexiPage: 'SfUi_Dyn_Record_Page', app: 'SfUi_App', recordType: 'Beta_Type' }), undefined);
+  // The app decides the persona's page: a flexiPage check needs one, a plain API name; a layout check does not.
+  assert.match(bad({ ...page('p', [F_X]), flexiPage: 'SfUi_Dyn_Record_Page' }), /^p: a check that names a flexiPage needs app/);
+  assert.match(bad({ ...page('p', [F_X]), flexiPage: 'SfUi_Dyn_Record_Page', app: '../x' }), /^p: a check that names a flexiPage needs app/);
+  assert.equal(bad(page('p', [F_X])), undefined);
 });
 
 test('two deleted items of one check have different case names, and replay.junit keeps its own suite and error name', async (t) => {
@@ -1169,7 +1185,7 @@ test('the stop signal reaches sf, and a stopped validate removes the temp folder
 });
 
 test('a FlexiPage check does not look up the custom object, which only a layout needs', async (t) => {
-  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', recordType: undefined }]);
+  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const o = org({ flexi: { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] } });
   assert.equal((await go(p, o)).code, 0);
   assert.ok(!o.asked.some((q) => /FROM CustomObject/.test(q)), o.asked.join('\n'));
@@ -1223,7 +1239,7 @@ test('a check that covers a deleted item and a live one is dropped; the live ite
 
 test('a describe 404: a FlexiPage check carries on from the branch, a layout check needs the object deployed, a wrong name is ERROR', async (t) => {
   const o404 = (extra = {}) => { const o = org({ noObject: true, ...extra }); const was = o.api.call; o.api.call = async (s, p) => { if (p.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return was(s, p); }; return o; };
-  const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', recordType: undefined }]);
+  const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const put = (p, rel, text) => { const f = path.join(p.dir, D, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
   put(fx, 'flexipages/SfUi_Dyn_Typed.flexipage-meta.xml', FLEXI_XML('required'));
   put(fx, 'objects/SfUiTyped__c/fields/Size__c.field-meta.xml', '<CustomField><required>true</required></CustomField>');
@@ -2299,11 +2315,11 @@ test('every branch lookup matches its path in any case: layout, permission set, 
   fs.writeFileSync(p.file, JSON.stringify(c));
   const r = await go(p, org({ readable: false, describe: { name: 'Other__c' } }));
   assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Required; readable from branch permission set SfUi_Probe\)/, r.out.join('\n'));
-  const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', recordType: undefined }]);
+  const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   put(fx, 'FlexiPages/SFUI_DYN_TYPED.flexipage-meta.xml', FLEXI_XML('required'));
   const o = org({ describe: { name: 'Size__c', permissionable: false } });
   const rx = await go(fx, o);
-  assert.match(rx.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from branch file: required\)/, rx.out.join('\n'));
+  assert.match(rx.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from branch file: required; the persona gets it from app\)/, rx.out.join('\n'));
   assert.ok(!o.asked.some((q) => /FROM FlexiPage/.test(q)));
 });
 
@@ -2846,7 +2862,7 @@ const vis = (id, extra = {}) => ({ id, kind: 'componentVisible', requirement: `r
 test('a FlexiPage, a layout or a class key the check does not read covers nothing: --plan names it UNCOVERED', async (t) => {
   const fp = (n) => `flexipages/${n}`;
   const p = project(t, [vis('v', { covers: [fp('SfUi_Dyn_Gated_Page'), fp('Other_Page')] }),
-    { ...page('pr', [fp('P_Page'), LAYOUT, fp('Q_Page')]), flexiPage: 'P_Page' }, page('lay', [LAYOUT, fp('R_Page')]),
+    { ...page('pr', [fp('P_Page'), LAYOUT, fp('Q_Page')]), flexiPage: 'P_Page', app: 'SfUi_App' }, page('lay', [LAYOUT, fp('R_Page')]),
     klass('k', { class: undefined, covers: ['lwc/a', 'classes/First', 'classes/Other'] })]);
   const AURA = (n) => `public class ${n} { @AuraEnabled public static void go() {} }`;
   put(p, 'lwc/a/a.js', "import x from '@salesforce/apex/First.go';");
