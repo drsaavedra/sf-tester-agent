@@ -83,9 +83,8 @@ test('press returns from a landed click whose page never yields', { timeout: 30_
   assert.ok(Date.now() - start < 12_000, `took ${Date.now() - start} ms`);
 });
 
-// No org, X7: two Bump Flow buttons, the second `#two`. A redraw ends in press's own wait (as the footer tests do), not
-// on a page timer; `counts` replaces the button's first counts, so the click can meet two where the count saw one, and
-// `clicks` fails the first clicks as 'strict' or 'timeout'.
+// No org, X7: two Bump Flow buttons, the second `#two`, removed by a redraw in press's own wait. `counts` replaces the
+// first counts, so a click can meet two where the count saw one; `clicks` fails the first clicks, 'strict' or 'timeout'.
 async function twoButtons(t, { redraw = false, counts = [], clicks = [] } = {}) {
   const page = await localPage(t);
   page.setDefaultTimeout(8_000);
