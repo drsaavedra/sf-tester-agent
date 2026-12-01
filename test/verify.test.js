@@ -101,8 +101,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page and class catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 6);
+  // The visible, page, class and grants catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 7);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -1834,6 +1834,16 @@ test('grants: each verb from the branch permission set file, the org not asked; 
     assert.equal(red.out[0], `FAIL g ${verb} SfUiProbe__c Standard Platform User + SfUi_Probe cannot ${verb} SfUiProbe__c (org; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
     assert.ok(o2.asked.some((q) => q.includes(`Permissions${tag.slice(5)} = true AND ParentId IN ('0PSprofile')`)), o2.asked.join('\n'));
   }
+});
+
+test('a grants check whose branch permission set file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [grants('g', { read: true })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  assert.equal((await gog(p, org({ objectGrants: [] }))).code, 0, 'control: the check runs with no link into the key');
+  const set = path.join(p.dir, D, 'permissionsets/SfUi_Probe.permissionset-meta.xml');
+  intoKey(key, set);
+  refused(await gog(p, org({ objectGrants: [] })), set);
 });
 
 test('grants: Modify All on the object grants read, edit and delete in the branch file, View All grants read only', async (t) => {
