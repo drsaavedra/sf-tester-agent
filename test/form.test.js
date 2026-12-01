@@ -428,6 +428,29 @@ test('createRecord looks again when a redraw shows two New buttons for a moment,
   assert.equal(await page.locator('[data-by=one][data-pressed]').count(), 1, 'the one New left was pressed');
 });
 
+// No org: a redraw that leaves New Task in place of two New buttons presses New Task, and one that leaves none is
+// ACTION_NOT_AVAILABLE at once, not a wait for a New that is gone.
+test('createRecord picks again when its second look finds the other New or none, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ fields: [] }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Task', recordTypeInfos: {} }));
+  const by = (who) => `data-by="${who}" onclick="this.dataset.pressed=1; document.body.insertAdjacentHTML('beforeend', '<div role=dialog><button>Save</button></div>')"`;
+  let redraw;
+  const wait = async (ms) => { await page.evaluate(redraw, by('task')); return page.waitForTimeout(ms); };
+  const s = { page: new Proxy(page, { get: (o, k) => (k === 'waitForTimeout' ? wait : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) }), origin: 'http://127.0.0.1:1' };
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = (task) => { document.querySelector('main').innerHTML = `<button ${task}>New Task</button>`; };
+  await form.createRecord(s, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-pressed]').innerText(), 'New Task', 'the New Task the redraw left was pressed');
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = () => document.querySelectorAll('main button').forEach((b) => b.remove());
+  const start = Date.now();
+  await assert.rejects(form.createRecord(s, 'Task', { timeout: 10_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE');
+  assert.ok(Date.now() - start < 5_000, `took ${Date.now() - start} ms`);
+});
+
 // No org, F23: two footer buttons of one name end AMBIGUOUS naming each, not Playwright's raw strict-mode error; one presses.
 test('a footer press with two matches ends AMBIGUOUS naming the buttons, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
