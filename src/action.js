@@ -64,6 +64,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
         continue;
       }
     }
+    strict = false; // a menu round between two strict clicks is a redraw between them
     await more.click();
     const item = s.page.getByRole('menuitem', { name: label, exact: true });
     await item.or(button).first().waitFor({ timeout: 5_000 }).catch(() => {});

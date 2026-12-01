@@ -129,8 +129,6 @@ test('press ends AMBIGUOUS when its click meets two buttons twice, no org', { ti
   assert.equal(await page.title(), '', 'neither was pressed');
 });
 
-// Clicks scripted strict, then a timeout (nothing arrived), then strict again: not two in a row, so it looks again
-// and presses the one button left, where a flag never reset ended AMBIGUOUS.
 // Both clicks meet two and two are still there at the end: controls names each, as the footer press does.
 test('press names both buttons in controls when two are still there at the second strict click, no org', { timeout: 30_000 }, async (t) => {
   const { s } = await twoButtons(t, { counts: [1, 1] });
@@ -138,10 +136,15 @@ test('press names both buttons in controls when two are still there at the secon
     && e.evidence.controls.map((c) => c.label).join('|') === 'Bump Flow|Bump Flow');
 });
 
+// Strict, then a timeout or a menu round (the action left for the menu and came back), then strict: not two in a
+// row, so it looks again and presses the one button left.
 test('press counts only strict clicks in a row as AMBIGUOUS, no org', { timeout: 30_000 }, async (t) => {
   const { page, s } = await twoButtons(t, { redraw: true, clicks: ['strict', 'timeout', 'strict'] });
   await action.press(s, 'Bump Flow');
   assert.equal(await page.title(), 'first', 'the one left was pressed');
+  const menu = await twoButtons(t, { redraw: true, counts: [1, 0, 1], clicks: ['strict', 'strict'] });
+  await action.press(menu.s, 'Bump Flow');
+  assert.equal(await menu.page.title(), 'first', 'after a menu round, the one left was pressed');
 });
 
 // No browser: a new document has no flag, so the URL decides between a click that navigated and a reload that was not ours.
