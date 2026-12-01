@@ -35,3 +35,15 @@ test('a group aggregate set and its muting set', { skip, timeout: 120_000 }, asy
   // Measured 2026-12-01 on sfui-pool-1: muting removes the rows from the aggregate set (no row, not a row of false).
   assert.deepEqual(muted, { type: 'Group', object: null, field: null, classAccess: false });
 });
+
+// A muting set cannot take Read alone: deploying allowRead by itself is refused ("To mute Read, first mute Create, Edit,
+// Delete, View All Records, and Modify All Records."), and a field's readable alone deploys but stores no row, so it mutes nothing.
+test('a muting set that mutes only a field read', { skip, timeout: 120_000 }, async (t) => {
+  const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
+  const rest = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
+  const [mute] = await rest(`SELECT Id FROM MutingPermissionSet WHERE DeveloperName = 'SfUi_Probe_Mute_Read'`);
+  if (!mute) return t.skip('SfUi_Probe_Mute_Read is not on this org: deploy test/fixture');
+  // Measured 2026-12-01 on sfui-pool-1: the muting set holds no field row, and the aggregate keeps Read and Edit.
+  assert.deepEqual(await rest(`SELECT Id FROM FieldPermissions WHERE ParentId = '${mute.Id}'`), []);
+  assert.deepEqual(await aggregate(rest, 'SfUi_Probe_ReadMuted_Group'), { type: 'Group', object: [true, true, true, true], field: [true, true], classAccess: true });
+});

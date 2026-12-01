@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSetGroup xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>A group whose muting set mutes only Read, to measure what a member's Edit keeps.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>SF UI Probe Read Muted Group</label>
+    <mutingPermissionSets>SfUi_Probe_Mute_Read</mutingPermissionSets>
+    <permissionSets>SfUi_Probe</permissionSets>
+    <status>Updated</status>
+</PermissionSetGroup>
