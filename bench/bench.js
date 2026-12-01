@@ -131,14 +131,14 @@ function run({ cell, file, defect, expected, org }) {
   }
   const first = es.find((x) => x.type === 'assistant')?.message.usage || {};
   let text = '';
-  let routeVerify = 0;
+  const routeAccess = new Map(); // sf_run_route tool_use id -> the indexes of its sf_verify_checks steps
   for (const e of es.filter((x) => x.type === 'assistant')) {
     usage.set(e.message.id, e.message.usage || {});
     for (const c of e.message.content || []) {
       if (c.type === 'tool_use') calledAt.set(c.id, [c.name, Date.parse(e.timestamp)]);
       if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(bare(c.name)); names.set(c.id, tools.at(-1)); }
-      // A route runs its steps inside one call, so its access steps are counted from the call's own steps.
-      if (c.type === 'tool_use' && bare(c.name) === 'sf_run_route') routeVerify += (Array.isArray(c.input?.steps) ? c.input.steps : []).filter((x) => x?.tool === 'sf_verify_checks').length;
+      // A route runs its steps inside one call: where its access steps sit, to count the ones its result shows ran.
+      if (c.type === 'tool_use' && bare(c.name) === 'sf_run_route') routeAccess.set(c.id, (Array.isArray(c.input?.steps) ? c.input.steps : []).flatMap((x, i) => (x?.tool === 'sf_verify_checks' ? [i] : [])));
       if (c.type === 'tool_use' && c.name === 'SubagentHandback') text += `${c.input?.message ?? ''}\n`; // the report the agent hands back
       if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org);
       if (c.type === 'tool_use' && c.name === 'Bash') {
@@ -155,6 +155,9 @@ function run({ cell, file, defect, expected, org }) {
   const verdict = [...text.matchAll(new RegExp(`^[\\s>*_\`#-]*RESULT ${escape(cell)}: (PASS|FAIL)(?!\\s*(?:or|/)\\s*RESULT)`, 'gm'))].at(-1);
   const result = verdict ? verdict[1] : 'NONE';
   for (const r of results) r.name = names.get(r.id);
+  // A route's result times each step that ran (timings.stepMs, the failed step last); a refused route ran none.
+  const ranMs = (r) => { const b = body(r); const ms = b?.timings?.stepMs ?? b?.evidence?.timings?.stepMs; return Array.isArray(ms) ? ms : []; };
+  const routeVerify = results.filter((r) => routeAccess.has(r.id)).reduce((n, r) => n + routeAccess.get(r.id).filter((i) => i < ranMs(r).length).length, 0);
   // Only an sf tool's error can be a catch or a refusal; ToolSearch, Read and the rest are the agent's plumbing.
   const sfResults = results.filter((r) => r.name?.startsWith('sf_'));
   // Check records and tool errors exist only for a run that called an sf tool; D, E and G results are never parsed.

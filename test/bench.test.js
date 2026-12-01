@@ -471,8 +471,13 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   assert.deepEqual(rows.map((r) => [r[0], r[head.indexOf('verifyCalls')]]), [['e/A0', '2'], ['e/A1', '0']]);
   // A replay runs its access step inside sf_run_route: counted from the route's steps, with the direct call beside it.
   const steps = [{ tool: 'sf_verify_checks', args: {} }, { tool: 'sf_wait', args: {} }, { tool: 'sf_verify_checks', args: {} }];
-  const routed = bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v8.jsonl', [{ name: sf('sf_run_route'), input: { steps }, result: {} }, v, { name: sf('sf_run_route'), input: {}, result: {} }], 'RESULT e/C0: PASS') });
-  assert.equal(routed.verifyCalls, 3);
+  const route = (result, error) => ({ name: sf('sf_run_route'), input: { steps }, result, error });
+  const count = (calls) => bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v8.jsonl', calls, 'RESULT e/C0: PASS') }).verifyCalls;
+  assert.equal(count([route({ timings: { stepMs: [9000, 10, 8000] } }), v, { name: sf('sf_run_route'), input: {}, result: {} }]), 3, 'both steps ran, and one direct call');
+  // Only a step the result shows ran is an access step: a refused route ran none, a route red at step 1 ran its first.
+  assert.equal(count([route({ code: 'BAD_ARGS' }, true)]), 0, 'refused before any step');
+  assert.equal(count([route({ code: 'ROUTE_STEP_FAILED', evidence: { failedAt: 1, timings: { stepMs: [9000, 10] } } }, true)]), 1, 'red at step 1: step 0 ran, step 2 did not');
+  assert.equal(count([route({ code: 'BAD_ARGS' }, true), route({ timings: { stepMs: [9000, 10, 8000] } })]), 2, 'a refusal and its retry are one run of the route');
   // A tool of another server that ends in the same words is no access step, in the count or in the seconds.
   const other = bench.run({ cell: 'e/A9', file: transcript(tr, 'agent-v9.jsonl', [{ name: 'mcp__other__sf_verify_checks', result: {} }], 'RESULT e/A9: PASS') });
   assert.deepEqual([other.verifyCalls, other.verifyS], [0, 0]);
