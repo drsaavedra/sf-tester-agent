@@ -474,6 +474,8 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   const route = (result, error) => ({ name: sf('sf_run_route'), input: { steps }, result, error });
   const count = (calls) => bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v8.jsonl', calls, 'RESULT e/C0: PASS') }).verifyCalls;
   assert.equal(count([route({ timings: { stepMs: [9000, 10, 8000] } }), v, { name: sf('sf_run_route'), input: {}, result: {} }]), 3, 'both steps ran, and one direct call');
+  const timed = bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v7.jsonl', [route({ timings: { stepMs: [9000, 10, 8400] } }), v], 'RESULT e/C0: PASS') });
+  assert.equal(timed.verifyS, 18, 'the two route steps as the route timed them (17.4 s), and the 1 s direct call');
   // Only a step the result shows ran is an access step: a refused route ran none, a route red at step 1 ran its first.
   assert.equal(count([route({ code: 'BAD_ARGS' }, true)]), 0, 'refused before any step');
   assert.equal(count([route({ code: 'ROUTE_STEP_FAILED', evidence: { failedAt: 1, timings: { stepMs: [9000, 10] } } }, true)]), 1, 'red at step 1: step 0 ran, step 2 did not');

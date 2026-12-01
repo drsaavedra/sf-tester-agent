@@ -217,12 +217,12 @@ the arm.
   value, so use it only as context.
 - **toolS**, **modelS** and **verifyS**: wallS split. toolS pairs each tool call with its result's timestamp and counts
   parallel calls once; a call with no result counts nothing. Unlike calls, it includes the `ToolSearch` calls. modelS is wallS less toolS, so it holds harness time too.
-  verifyS is the toolS of the `sf_verify_checks` calls alone.
+  verifyS is the toolS of the `sf_verify_checks` calls alone, plus the time `sf_run_route` gives for each `sf_verify_checks`
+  step of a route (`timings.stepMs`).
 - **calls**: the tool calls of the run, less the `ToolSearch` calls that load a schema.
 - **verifyCalls**: the `sf_verify_checks` calls of the run, and the `sf_verify_checks` steps of each route it ran with
   `sf_run_route`. It shows which access arm a cell really ran: 0 in a `--no-access` cell, 1 or more in an sf-tester
-  cell that did the access step. **verifyS** has no time for a step inside a route: that time is in toolS, as part
-  of the `sf_run_route` call.
+  cell that did the access step. A step counts only when the route's result shows that it ran.
 
 Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load their tool schemas on demand through
 `ToolSearch`, so compare runs from before that date only with each other. Each agent's own prompt still loads at the

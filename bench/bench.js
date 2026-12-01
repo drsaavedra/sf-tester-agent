@@ -157,7 +157,8 @@ function run({ cell, file, defect, expected, org }) {
   for (const r of results) r.name = names.get(r.id);
   // A route's result times each step that ran (timings.stepMs, the failed step last); a refused route ran none.
   const ranMs = (r) => { const b = body(r); const ms = b?.timings?.stepMs ?? b?.evidence?.timings?.stepMs; return Array.isArray(ms) ? ms : []; };
-  const routeVerify = results.filter((r) => routeAccess.has(r.id)).reduce((n, r) => n + routeAccess.get(r.id).filter((i) => i < ranMs(r).length).length, 0);
+  const routeRan = results.filter((r) => routeAccess.has(r.id)).flatMap((r) => { const ms = ranMs(r); return routeAccess.get(r.id).filter((i) => i < ms.length).map((i) => ms[i]); });
+  const routeVerify = routeRan.length;
   // Only an sf tool's error can be a catch or a refusal; ToolSearch, Read and the rest are the agent's plumbing.
   const sfResults = results.filter((r) => r.name?.startsWith('sf_'));
   // Check records and tool errors exist only for a run that called an sf tool; D, E and G results are never parsed.
@@ -175,7 +176,7 @@ function run({ cell, file, defect, expected, org }) {
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),
     cacheWrite: sum('cache_creation_input_tokens'), output: sum('output_tokens'), // priced apart from the rest of fresh
-    wallS, toolS, modelS: wallS - toolS, verifyS: secs(spans.filter(([n]) => bare(n) === 'sf_verify_checks')), // modelS is wall less tools
+    wallS, toolS, modelS: wallS - toolS, verifyS: secs(spans.filter(([n]) => bare(n) === 'sf_verify_checks')) + Math.round(routeRan.reduce((n, ms) => n + ms, 0) / 1000), // direct calls, and the access steps a route timed; modelS is wall less tools
     otherOrgs: [...orgs].filter((o) => username(o) !== username(org)).join(','), // an alias and its username are one org
     tools: tools.join(' '), // another org: reviewed, never dropped
   };
