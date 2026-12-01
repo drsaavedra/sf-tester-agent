@@ -428,10 +428,9 @@ test('createRecord looks again when a redraw shows two New buttons for a moment,
   assert.equal(await page.locator('[data-by=one][data-pressed]').count(), 1, 'the one New left was pressed');
 });
 
-// No org: a redraw that leaves New Task in place of two New buttons presses New Task; one that leaves New beside
-// New Task presses New; one that brings New back after the second look presses it; one that leaves none is
-// ACTION_NOT_AVAILABLE within the wait, not the whole timeout on a New that is gone.
-test('createRecord picks again when its second look finds the other New or none, no org', { timeout: 30_000 }, async (t) => {
+// No org: each redraw below runs in createRecord's own waits; the New it leaves is pressed, and a home left with
+// none is ACTION_NOT_AVAILABLE after the 10 s wait, not the whole timeout.
+test('createRecord picks again when its second look finds the other New or none, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   t.mock.method(nav, 'openList', async () => {});
@@ -454,10 +453,18 @@ test('createRecord picks again when its second look finds the other New or none,
   await form.createRecord(s, 'Task', { timeout: 3_000 });
   assert.equal(await page.locator('[data-pressed]').innerText(), 'New', 'the New drawn after the second look was pressed');
   await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  redraw = (task) => { // gone, then two drawn back for a moment, then one: the two get a second look too
+    const m = document.querySelector('main');
+    if (m.dataset.drawn) m.querySelector('button').remove();
+    else { m.dataset.drawn = 1; m.innerHTML = ''; setTimeout(() => { m.innerHTML = `<button ${task}>New</button><button ${task}>New</button>`; }, 1_500); }
+  };
+  await form.createRecord(s, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-pressed]').count(), 1, 'the one New left after the second look was pressed');
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
   redraw = () => document.querySelectorAll('main button').forEach((b) => b.remove());
   const start = Date.now();
-  await assert.rejects(form.createRecord(s, 'Task', { timeout: 2_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE');
-  assert.ok(Date.now() - start < 6_000, `took ${Date.now() - start} ms`);
+  await assert.rejects(form.createRecord(s, 'Task', { timeout: 15_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE');
+  assert.ok(Date.now() - start < 12_500, `the wait is 10 s, not the 15 s timeout: took ${Date.now() - start} ms`);
 });
 
 // No org, F23: two footer buttons of one name end AMBIGUOUS naming each, not Playwright's raw strict-mode error; one presses.
