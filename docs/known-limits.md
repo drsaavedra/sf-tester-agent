@@ -10,9 +10,9 @@ The 93 findings have these classes: 13 false green, 39 false red, 19 unclear err
 
 - 55 findings are in 42 fix-list entries. They are the false greens, the false reds and one crash or hang defect of `sf_list`.
 - 38 findings are in 29 limits.
-- 7 fix-list entries came after the break run: 4 from a time zone test, 1 about `sf_api` queries and 2 from the access checks.
+- 13 fix-list entries came after the break run: 4 from a time zone test, 1 about `sf_api` queries and 8 from the access checks.
 
-The fix list thus has 49 entries. This preview corrects 46 entries. It corrects 3 entries in part: F37, F38 and F39.
+The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 3 entries in part: F37, F38 and F39.
 
 How to read the classes and the ids:
 
@@ -161,3 +161,9 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F47** `sf_api` encodes a SOQL or SOSL query, thus `%`, `+` and `&` in a literal work. A `+` in a query is now a literal plus: `SELECT+Id+FROM` gives `MALFORMED_QUERY`.
 - **F48** Before the page opens, `sf_scenario` end keeps two `sf_verify_checks` calls once when their arguments differ only in key order, at any level.
 - **F49** The tester now checks access for a persona that holds a permission set group: verify reads the group, its muting included.
+- **F50** A `grants` check of edit on a field that is not permissionable, for example `CreatedDate`, reads the describe. Edit is granted only when the field is `updateable` or `createable`. Before, edit was granted for each such field.
+- **F51** A `grants` check on an object that no permission set in the org holds rows for, for example Task or Event, gives an ERROR, not a verdict. An object that only the branch holds gives the same ERROR when no persona set on the branch holds a row for it.
+- **F52** A `grants` check on a field also reads the same verb on the object. Before, a persona with no read on the object passed a read of a field that is not permissionable, for example `Name`.
+- **F53** A `grants` check on a field that only the branch holds gives an ERROR when no persona set on the branch holds a row for it. Before, the check gave a verdict from the org, which has no row for the field.
+- **F54** `pageRequired`, `componentVisible` and `grants` checks read a field row of a branch muting set as a mute of Read only when the row mutes `readable` and `editable`. A row that mutes only `readable` takes nothing away in the org. Before, the checks said that the persona cannot read the field.
+- **F55** `pageRequired`, `componentVisible` and `grants` checks read a part of a compound field, for example `BillingCity`, through the row of its compound field. Before, the checks said that no persona can read the part, because the org holds no row for it.
