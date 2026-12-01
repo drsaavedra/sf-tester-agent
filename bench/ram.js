@@ -13,12 +13,13 @@ const { benchRoot } = require('./paths');
 // a Chrome the person has open has no such profile. playwright-core lib/server/browserType.js names it.
 const DEFAULT_MATCH = 'playwright_chromiumdev_profile-';
 
-// `ps -axo pid=,rss=,command=` text (rss in KB) to the count and summed MB of the rows whose command matches; own pid skipped.
-function sum(text, re, self = process.pid) {
+// `ps -axo pid=,rss=,command=` text (rss in KB) to the count and summed MB of the rows whose command matches.
+// The sampler and the process that started it are skipped: with --match, their command lines can hold the pattern.
+function sum(text, re, skip = [process.pid, process.ppid]) {
   let processes = 0, kb = 0;
   for (const line of text.split('\n')) {
     const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
-    if (!m || Number(m[1]) === self || !re.test(m[3])) continue;
+    if (!m || skip.includes(Number(m[1])) || !re.test(m[3])) continue;
     processes++;
     kb += Number(m[2]);
   }
