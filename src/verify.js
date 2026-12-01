@@ -1401,11 +1401,34 @@ async function grantsCheck(c, ctx) {
       fileGrants: (xml, muting) => mine(xml).some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)),
       orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
     });
-    const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${got.from}; a grant read: it proves the grant, not that a save succeeds` };
-    if (got.ok === want) out.push({ ...base, status: 'pass' });
-    else out.push({ ...base, status: 'fail', error: got.ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
+    const all = got.ok ? null : await allData(c, ctx, verb === 'read');
+    const ok = got.ok || Boolean(all);
+    const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${all ?? got.from}; a grant read: it proves the grant, not that a save succeeds` };
+    if (ok === want) out.push({ ...base, status: 'pass' });
+    else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
   }
   return out;
+}
+
+// Modify All Data grants every object verb with no row of its own (the org's are 000 Ids, a branch file has none); View All Data grants read.
+// Read as user permissions, so a set, a group and its muting count as for any other; returns where it came from, or null.
+async function allData(c, ctx, read) {
+  for (const [p, label] of [['ModifyAllData', 'Modify All Data'], ...(read ? [['ViewAllData', 'View All Data']] : [])]) {
+    const h = await personaHold(c, 'UserPermission', p, ctx);
+    if (h.ok) return `${h.from}, ${label}`;
+  }
+  return null;
+}
+// View All Fields on the object grants read of its fields: a branch set file's viewAllFields. The org writes a read row per
+// permissionable field for it (3 org sets, 2026-12-01), so canRead has already asked the org; its column needs API 63.0.
+async function viewAllFields(c, ctx) {
+  const { proj } = ctx;
+  const got = await personaGrants(c, {
+    rest: queryOf(ctx.s, ctx.api), proj,
+    fileGrants: (xml) => block(xml, 'objectPermissions').some((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }) && /<viewAllFields>true</.test(b)),
+    orgGrants: async () => false,
+  });
+  return got.ok ? `${got.from}, View All Fields` : null;
 }
 
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
@@ -1419,8 +1442,10 @@ async function fieldGrants(c, ctx, d, sobject, who) {
   const out = [];
   for (const [verb, wanted] of Object.entries(c.expect)) {
     const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field } });
-    const ok = exempt || got.ok;
-    const base = { check: c.id, name: `${verb} ${name}`, detail: `${exempt ? 'not permissionable, no field-level security applies' : got.from}; a grant read: it proves the grant, not that a save succeeds` };
+    // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
+    const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
+    const ok = exempt || got.ok || Boolean(all);
+    const base = { check: c.id, name: `${verb} ${name}`, detail: `${exempt ? 'not permissionable, no field-level security applies' : all ?? got.from}; a grant read: it proves the grant, not that a save succeeds` };
     if (ok === wanted) out.push({ ...base, status: 'pass' });
     else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${name}, the requirement says not` : `${who} cannot ${verb} ${name}` });
   }

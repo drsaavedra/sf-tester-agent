@@ -530,6 +530,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM MutingPermissionSet WHERE DeveloperName/.test(q)) return { records: mutingSet ? [{ Id: '0QMm' }] : [] };
     if (/NamespacePrefix != null/.test(q)) return { records: (/FROM PermissionSetGroup /.test(q) ? managed.groups : managed.sets).map((NamespacePrefix) => ({ NamespacePrefix })) };
     if (/PermissionsAuthorApex = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => authorApex.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
+    // allData also answers the profile set's View All Data or Modify All Data column, asked as a user permission.
+    if (/Permissions(ModifyAllData|ViewAllData) = true/.test(q)) return { records: q.includes("'0PSprofile'") && q.includes(`Permissions${allData === 'modify' ? 'Modify' : 'View'}AllData = true`) && allData ? [{ Id: '0PS' }] : [] };
     // members: a group's components as [group, set name] pairs, a null set name for a muting set (named by a third item, else Mute); asked by PermissionSet.Name.
     if (/FROM MutingPermissionSet WHERE Id IN/.test(q)) return { records: members.flatMap(([, n, m], i) => (n ? [] : [{ Id: `0QMm${i}`, DeveloperName: m ?? 'Mute' }])) };
     if (/FROM PermissionSetGroupComponent/.test(q) && /PermissionSet\.Name/.test(q)) return { records: members.flatMap(([g, n], i) => (!q.includes(`'${g}'`) ? [] : [{ PermissionSetGroup: { DeveloperName: g, NamespacePrefix: null }, PermissionSetId: n ? `0PSm${i}` : `0QMm${i}`, PermissionSet: n && { Name: n, NamespacePrefix: null } }])) };
@@ -2012,6 +2014,55 @@ test('grants on a permission, live: Standard User holds View Setup, not Modify A
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(r.out.slice(0, 4), [`PASS setup held ViewSetup (org; ${PNOTE})`, `PASS mad held ModifyAllData (org; ${PNOTE})`, `PASS more-alone held SfUi_See_More (org; ${PNOTE})`, `PASS more-probe held SfUi_See_More (branch permission set SfUi_Probe; ${PNOTE})`], r.out.join('\n'));
+});
+
+// ---- grants with no ordinary row: Modify All Data, View All Data, View All Fields ----
+test('grants: Modify All Data grants every object verb with no object row, from the org or a branch set', async (t) => {
+  const p = project(t, [grants('g', { read: true, create: true, edit: true, delete: true })]);
+  const r = await gog(p, org({ objectGrants: [], allData: 'modify' }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 4), ['read', 'create', 'edit', 'delete'].map((v) => `PASS g ${v} SfUiProbe__c (org, Modify All Data; ${NOTE})`));
+  assert.match((await gog(p, org({ objectGrants: [] }))).out[0], /^FAIL g read SfUiProbe__c .* cannot read/, 'control: no row and no Modify All Data');
+  const b = project(t, [grants('g', { create: true })]);
+  put(b, 'permissionsets/SfUi_Probe.permissionset-meta.xml', USER_SET('ModifyAllData'));
+  assert.equal((await gog(b, org({ objectGrants: [] }))).out[0], `PASS g create SfUiProbe__c (branch permission set SfUi_Probe, Modify All Data; ${NOTE})`);
+  // A held grant fails expect false.
+  const no = await gog(project(t, [grants('g', { delete: false })]), org({ objectGrants: [], allData: 'modify' }));
+  assert.match(no.out[0], /^FAIL g delete SfUiProbe__c .* can delete SfUiProbe__c, the requirement says not/, no.out.join('\n'));
+});
+
+test('grants: View All Data grants object read only', async (t) => {
+  const r = await gog(project(t, [grants('g', { read: true, edit: false, delete: false })]), org({ objectGrants: [], allData: 'view' }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], `PASS g read SfUiProbe__c (org, View All Data; ${NOTE})`);
+  const red = await gog(project(t, [grants('g', { edit: true })]), org({ objectGrants: [], allData: 'view' }));
+  assert.match(red.out[0], /^FAIL g edit SfUiProbe__c .* cannot edit/, red.out.join('\n'));
+});
+
+test('grants on a field: Modify All Data and View All Data do not override field-level security', async (t) => {
+  const p = project(t, [fgrants('g', { read: false, edit: false })]);
+  for (const allData of ['modify', 'view']) assert.equal((await gog(p, org({ describe: SIZE_F, fieldGrants: [], allData }))).code, 0, allData);
+});
+
+test('grants on a field: View All Fields on the object in a branch set grants read of its fields, not edit', async (t) => {
+  const p = project(t, [fgrants('g', { read: true, edit: false })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true, viewAllFields: true }));
+  const r = await gog(p, org({ describe: SIZE_F, fieldGrants: [] }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (branch permission set SfUi_Probe, View All Fields; ${NOTE})`);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true, viewAllFields: false }));
+  assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: [] }))).out[0], /^FAIL g read .* cannot read/, 'control: viewAllFields false');
+});
+
+test('grants, live: the System Administrator profile can do every verb on a fixture object, but has no field-level security on its fields', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-all-');
+  const admin = { profile: 'System Administrator', permissionSets: [] };
+  const c = (id, extra) => ({ id, kind: 'grants', requirement: `req ${id}`, covers: ['permissionsets/SfUi_Probe'], persona: admin, object: 'SfUiTyped__c', ...extra });
+  const checks = [c('obj', { expect: { read: true, create: true, edit: true, delete: true } }), c('fld', { field: 'Grade__c', expect: { read: false, edit: false } })];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 6).map((l) => l.split(' (')[0]), ['PASS obj read SfUiTyped__c', 'PASS obj create SfUiTyped__c', 'PASS obj edit SfUiTyped__c', 'PASS obj delete SfUiTyped__c', 'PASS fld read SfUiTyped__c.Grade__c', 'PASS fld edit SfUiTyped__c.Grade__c'], r.out.join('\n'));
 });
 
 test('classAccess puts every SOQL value through sq', async (t) => {
