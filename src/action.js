@@ -56,6 +56,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
         if (e.name !== 'TimeoutError') throw e;
         if (await arrived(s.page, url)) return undefined; // never press twice: a second press can create twice
         if (Date.now() > end) throw e;
+        strict = false; // only two strict clicks in a row are AMBIGUOUS
         continue;
       }
     }

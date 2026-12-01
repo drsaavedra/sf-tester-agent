@@ -84,14 +84,17 @@ test('press returns from a landed click whose page never yields', { timeout: 30_
 });
 
 // No org, X7: two Bump Flow buttons, the second `#two`. A redraw ends in press's own wait (as the footer tests do), not
-// on a page timer; `counts` replaces the button's first counts, so the click can meet two where the count saw one.
-async function twoButtons(t, { redraw = false, counts = [] } = {}) {
+// on a page timer; `counts` replaces the button's first counts, so the click can meet two where the count saw one, and
+// `clicks` fails the first clicks as 'strict' or 'timeout'.
+async function twoButtons(t, { redraw = false, counts = [], clicks = [] } = {}) {
   const page = await localPage(t);
   page.setDefaultTimeout(8_000);
   await page.setContent(`<records-highlights2><button onclick="document.title='first'">Bump Flow</button><button id="two" onclick="document.title='second'">Bump Flow</button>
     <button aria-haspopup="true">Show more actions</button></records-highlights2>`);
   const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
-  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' && counts.length ? async () => counts.shift() : bind(o, k)) });
+  const fail = (c) => Object.assign(new Error(c === 'strict' ? 'locator.click: Error: strict mode violation: resolved to 2 elements' : 'locator.click: Timeout 2000ms exceeded.'), c === 'timeout' ? { name: 'TimeoutError' } : {});
+  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' && counts.length ? async () => counts.shift()
+    : k === 'click' && clicks.length ? async () => { throw fail(clicks.shift()); } : bind(o, k)) });
   const bar = (l) => new Proxy(l, { get: (o, k) => (k === 'getByRole' ? (role, opts) => (opts?.name === 'Bump Flow' ? button(o.getByRole(role, opts)) : o.getByRole(role, opts)) : bind(o, k)) });
   const wait = async (ms) => { if (redraw) await page.evaluate(() => document.getElementById('two')?.remove()); return page.waitForTimeout(ms); };
   return { page, s: { page: new Proxy(page, { get: (o, k) => (k === 'waitForTimeout' ? wait : k === 'locator' ? (...a) => bar(o.locator(...a)) : bind(o, k)) }) } };
@@ -124,6 +127,14 @@ test('press ends AMBIGUOUS when its click meets two buttons twice, no org', { ti
   await assert.rejects(action.press(s, 'Bump Flow', { settle: 4_000, recordId: 'a01000000000001AAA' }), (e) => e.code === 'AMBIGUOUS' && e.evidence.recordId === 'a01000000000001AAA' && /#two/.test(e.evidence.lastClick));
   assert.ok(Date.now() - start < 3_000, `took ${Date.now() - start} ms`);
   assert.equal(await page.title(), '', 'neither was pressed');
+});
+
+// Clicks scripted strict, then a timeout (nothing arrived), then strict again: not two in a row, so it looks again
+// and presses the one button left, where a flag never reset ended AMBIGUOUS.
+test('press counts only strict clicks in a row as AMBIGUOUS, no org', { timeout: 30_000 }, async (t) => {
+  const { page, s } = await twoButtons(t, { redraw: true, clicks: ['strict', 'timeout', 'strict'] });
+  await action.press(s, 'Bump Flow');
+  assert.equal(await page.title(), 'first', 'the one left was pressed');
 });
 
 // No browser: a new document has no flag, so the URL decides between a click that navigated and a reload that was not ours.
