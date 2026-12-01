@@ -39,7 +39,10 @@ if (require.main === module) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let peak = { processes: 0, rssMB: 0 };
   const tick = () => {
-    const s = sum(execFileSync('ps', ['-axo', 'pid=,rss=,command='], { encoding: 'utf8' }), re);
+    let text;
+    // A Ctrl-C reaches ps too and can end it first: skip that sample, so the handler still prints the peak.
+    try { text = execFileSync('ps', ['-axo', 'pid=,rss=,command='], { encoding: 'utf8' }); } catch (e) { console.error(`ps gave no list, sample skipped: ${e.message.split('\n')[0]}`); return; }
+    const s = sum(text, re);
     fs.appendFileSync(file, `${new Date().toISOString()}\t${s.processes}\t${s.rssMB}\n`);
     if (s.rssMB > peak.rssMB) peak = s;
   };
