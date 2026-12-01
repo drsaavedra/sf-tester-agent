@@ -246,7 +246,7 @@ const lastClickOf = (e) => {
   return [head.trim(), ...items, ...(rest.some((l) => l.trim() === '...') ? ['...'] : [])].join(' ');
 };
 
-// A redraw can show two of one control for a moment (F23), so two or more are counted again a second later, once.
+// A redraw can show two of one control for a moment, so two or more are counted again a second later, once.
 const settledCount = async (page, loc) => { const n = await loc.count(); if (n < 2) return n; await page.waitForTimeout(1_000); return loc.count(); };
 
 // The name-wins warning: hit, plus the other entries (by name, not reference, each once) whose label is the typed value.
