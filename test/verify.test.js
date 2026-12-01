@@ -1919,15 +1919,50 @@ test('grants: an org group whose Status is not Updated gives no answer, an ERROR
   }
 });
 
+const NO_ROWS = (o) => new RegExp(`^ERROR g ${o} no permission set in the org holds a row for ${o}, so permission rows do not decide its access: no answer`);
+const gone = (o) => { const call = o.api.call; o.api.call = async (s, q) => { if (q.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return call(s, q); }; return o; };
+
 test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', async (t) => {
-  const o = org({ objectGrants: ['Read'] });
-  const was = o.api.call;
-  o.api.call = async (s, p) => { if (p.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return was(s, p); };
+  const o = gone(org({ objectGrants: [], objectRows: false }));
   const p = project(t, [grants('g', { read: true })]);
   const r = await gog(p, o);
   assert.match(r.out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/, r.out.join('\n'));
+  // The org lacks the object, so it holds no row for it: the branch set's row is what grants.
   put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
-  assert.match((await gog(p, o)).out[0], /^PASS g read SfUiProbe__c \(org; /, 'control: an object the branch adds');
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  assert.match((await gog(p, o)).out[0], /^PASS g read SfUiProbe__c \(branch permission set SfUi_Probe; /, 'control: an object the branch adds, granted by a branch set');
+});
+
+test('grants: an object no org set holds a row for (Task) is an ERROR, never a verdict', async (t) => {
+  const p = project(t, [grants('g', { read: false }, { object: 'Task' })]);
+  const r = await gog(p, org({ objectGrants: [], objectRows: false, objectName: 'Task' }));
+  assert.notEqual(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], NO_ROWS('Task'), r.out.join('\n'));
+  assert.match((await gog(p, org({ objectGrants: [], objectName: 'Task' }))).out[0], /^PASS g read Task \(org; /, 'control: an org set holds a row for it');
+});
+
+test('grants: an object only on the branch, its persona sets all in the org, is an ERROR', async (t) => {
+  const p = project(t, [grants('g', { read: false })]);
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
+  const r = await gog(p, gone(org({ objectGrants: [], objectRows: false })));
+  assert.match(r.out[0], NO_ROWS('SfUiProbe__c'), r.out.join('\n'));
+});
+
+test('grants: a group muting set row alone does not decide the object, so no org row is still an ERROR', async (t) => {
+  const p = project(t, [grants('g', { read: false }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet/>');
+  put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe'], ['Mute']));
+  put(p, 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  const r = await gog(p, org({ objectGrants: [], objectRows: false }));
+  assert.match(r.out[0], NO_ROWS('SfUiProbe__c'), r.out.join('\n'));
+});
+
+test('grants: a persona branch set row for the object decides it, though no org set holds one', async (t) => {
+  const p = project(t, [grants('g', { read: true })]);
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: false }));
+  const r = await gog(p, gone(org({ objectGrants: [], objectRows: false })));
+  assert.match(r.out[0], /^FAIL g read SfUiProbe__c .* cannot read SfUiProbe__c/, r.out.join('\n'));
 });
 
 // ---- grants on a field: FieldPermissions read and edit ----
@@ -2172,6 +2207,15 @@ test('grants, live: an org group answers through its own set, and SfUi_Probe_Mut
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(r.out.slice(0, 4).map((l) => l.split('; ')[0]), ['PASS plain-obj read SfUiDyn__c (org', 'PASS muted-obj read SfUiDyn__c (org', 'PASS plain-fld read SfUiTyped__c.Grade__c (org', 'PASS muted-fld read SfUiTyped__c.Grade__c (org'], r.out.join('\n'));
+});
+
+test('grants, live: no org set holds a row for Task, so read for Standard User is an ERROR, not a PASS of read false', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-task-');
+  const checks = [{ id: 'g', kind: 'grants', requirement: 'req g', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'Task', expect: { read: false } }];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.notEqual(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], NO_ROWS('Task'), r.out.join('\n'));
 });
 
 test('classAccess puts every SOQL value through sq', async (t) => {

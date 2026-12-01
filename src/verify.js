@@ -1394,7 +1394,6 @@ async function classCheck(c, name, ctx) {
 // A grants verb: its ObjectPermissions column and the branch file tags that grant it; View or Modify All on the object implies the lesser.
 const VERBS = { read: ['Read', 'allowRead|viewAllRecords|modifyAllRecords'], create: ['Create', 'allowCreate'], edit: ['Edit', 'allowEdit|modifyAllRecords'], delete: ['Delete', 'allowDelete|modifyAllRecords'] };
 // Whether the persona holds each object permission the check asks, from the branch set file else the org; no deploy, so no save is tried.
-// ponytail: an object no set holds rows for (Task, Event) reads as not granted; readAccess's 'unknown' rule is the upgrade.
 async function grantsCheck(c, ctx) {
   const { s, api, proj } = ctx;
   const rest = queryOf(s, api);
@@ -1406,17 +1405,23 @@ async function grantsCheck(c, ctx) {
   const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
   if (c.field) return fieldGrants(c, ctx, d, sobject, who);
   const out = [];
+  // A persona's branch set row for the object decides it; else an object no org set holds a row for (Task, Event) has none to read.
+  let inFile = false;
+  let rows;
   for (const [verb, want] of Object.entries(c.expect)) {
     const [col, tags] = VERBS[verb];
     const mine = (xml) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
     const got = await personaGrants(c, {
       rest, proj,
-      // A muting set mutes only the permission it names.
-      fileGrants: (xml, muting) => mine(xml).some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)),
+      // A muting set mutes only the permission it names, and its row decides nothing.
+      fileGrants: (xml, muting) => { const m = mine(xml); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
       orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
     });
     const all = got.ok ? null : await allData(c, ctx, verb === 'read');
     const ok = got.ok || Boolean(all);
+    if (!ok && !inFile && !(rows ??= (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length > 0)) {
+      throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
+    }
     const base = { check: c.id, name: `${verb} ${c.object}`, detail: `${all ?? got.from}; a grant read: it proves the grant, not that a save succeeds` };
     if (ok === want) out.push({ ...base, status: 'pass' });
     else out.push({ ...base, status: 'fail', error: ok ? `${who} can ${verb} ${c.object}, the requirement says not` : `${who} cannot ${verb} ${c.object}` });
