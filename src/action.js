@@ -7,6 +7,7 @@ const discover = require('./discover');
 const modal = require('./modal');
 const A = require('./anchors');
 const { armToasts, raised } = require('./act');
+const { settledCount, lastClickOf } = require('./session');
 
 // A click timeout also covers the wait after the click lands, so only the page can say whether it arrived. The listener
 // runs after Playwright's, which stops a swallowed click at the window. A page too busy to answer is 'busy', not a hang.
@@ -35,7 +36,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
   // button that leaves before the click, or a menu that lacks the action, means look again, not wait 30 s or give up.
   const end = Date.now() + settle;
   for (;;) {
-    const n = await button.count();
+    const n = await settledCount(s.page, button);
     if (n > 1) throw new SfUiError('AMBIGUOUS', `${n} ${label} buttons on this record`, { label });
     if (n) {
       const url = s.page.url();
@@ -44,6 +45,11 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       try {
         return await button.click({ timeout: 2_000 });
       } catch (e) {
+        // Two at the click and one at the count: no click ran, so count again, with its second look.
+        if (/strict mode violation/.test(e.message)) {
+          if (Date.now() > end) throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { label, lastClick: lastClickOf(e) });
+          continue;
+        }
         if (e.name !== 'TimeoutError') throw e;
         if (await arrived(s.page, url)) return undefined; // never press twice: a second press can create twice
         if (Date.now() > end) throw e;

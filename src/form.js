@@ -8,7 +8,7 @@ const api = require('./api');
 const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
-const { requireEnglish, controlsOf, lastClickOf } = require('./session');
+const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
 const { sameValue, multiSet } = require('./assert');
 const { dateOk, instantOf } = require('./iso');
 const A = require('./anchors');
@@ -71,7 +71,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   const news = (at, role) => ({ exact: at.getByRole(role, { name: 'New', exact: true }), named: at.getByRole(role, { name: new RegExp(`^New${label ? ` ${label}` : ''}$`) }) });
   const pressNew = async ({ exact, named }) => {
     const pick = (await exact.count()) ? exact : named;
-    const n = await pick.count();
+    const n = await settledCount(s.page, pick);
     if (n > 1) throw new SfUiError('AMBIGUOUS', `the ${objectApiName} home shows ${n} New controls, so the press would be a guess. No tool opens this form from one of them (a New pressed with sf_click leaves no form for sf_set_fields or sf_save), so end BLOCKED and name both controls`, { objectApiName, controls: await controlsOf(pick) });
     return pick.first().click({ timeout });
   };

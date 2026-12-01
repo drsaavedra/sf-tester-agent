@@ -412,6 +412,22 @@ test('createRecord ends AMBIGUOUS on two New controls and presses neither, no or
   await assert.rejects(form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Task', { timeout: 3_000 }), ambiguous);
   assert.equal(await pressed(), 0, 'no New Task was pressed');
 });
+// No org, X7: a home redraw that shows two New buttons for a moment is counted again a second later, finds one, and
+// presses it. The redraw ends in createRecord's own wait, not on a page timer.
+test('createRecord looks again when a redraw shows two New buttons for a moment, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ fields: [] }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Task', recordTypeInfos: {} }));
+  const by = (who) => `data-by="${who}" onclick="this.dataset.pressed=1; document.body.insertAdjacentHTML('beforeend', '<div role=dialog><button>Save</button></div>')"`;
+  await page.setContent(`<main><button ${by('one')}>New</button><button ${by('two')}>New</button></main>`);
+  const wait = async (ms) => { await page.evaluate(() => document.querySelector('[data-by=two]')?.remove()); return page.waitForTimeout(ms); };
+  const redraw = new Proxy(page, { get: (o, k) => (k === 'waitForTimeout' ? wait : (typeof o[k] === 'function' ? o[k].bind(o) : o[k])) });
+  await form.createRecord({ page: redraw, origin: 'http://127.0.0.1:1' }, 'Task', { timeout: 3_000 });
+  assert.equal(await page.locator('[data-by=one][data-pressed]').count(), 1, 'the one New left was pressed');
+});
+
 // No org, F23: two footer buttons of one name end AMBIGUOUS naming each, not Playwright's raw strict-mode error; one presses.
 test('a footer press with two matches ends AMBIGUOUS naming the buttons, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');

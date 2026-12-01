@@ -83,6 +83,39 @@ test('press returns from a landed click whose page never yields', { timeout: 30_
   assert.ok(Date.now() - start < 12_000, `took ${Date.now() - start} ms`);
 });
 
+// No org, X7: two Bump Flow buttons, the second `#two`. A redraw ends in press's own wait (as the footer tests do), not
+// on a page timer; `counts` replaces the button's first counts, so the click can meet two where the count saw one.
+async function twoButtons(t, { redraw = false, counts = [] } = {}) {
+  const page = await localPage(t);
+  page.setDefaultTimeout(8_000);
+  await page.setContent(`<records-highlights2><button onclick="document.title='first'">Bump Flow</button><button id="two" onclick="document.title='second'">Bump Flow</button>
+    <button aria-haspopup="true">Show more actions</button></records-highlights2>`);
+  const bind = (o, k) => (typeof o[k] === 'function' ? o[k].bind(o) : o[k]);
+  const button = (l) => new Proxy(l, { get: (o, k) => (k === 'count' && counts.length ? async () => counts.shift() : bind(o, k)) });
+  const bar = (l) => new Proxy(l, { get: (o, k) => (k === 'getByRole' ? (role, opts) => (opts?.name === 'Bump Flow' ? button(o.getByRole(role, opts)) : o.getByRole(role, opts)) : bind(o, k)) });
+  const wait = async (ms) => { if (redraw) await page.evaluate(() => document.getElementById('two')?.remove()); return page.waitForTimeout(ms); };
+  return { page, s: { page: new Proxy(page, { get: (o, k) => (k === 'waitForTimeout' ? wait : k === 'locator' ? (...a) => bar(o.locator(...a)) : bind(o, k)) }) } };
+}
+
+test('press ends AMBIGUOUS on two buttons at a second look and presses neither, no org', { timeout: 30_000 }, async (t) => {
+  const { page, s } = await twoButtons(t);
+  await assert.rejects(action.press(s, 'Bump Flow'), (e) => e.code === 'AMBIGUOUS' && e.evidence.label === 'Bump Flow');
+  assert.equal(await page.title(), '', 'neither was pressed');
+});
+
+test('press looks again when a redraw shows two buttons for a moment, no org', { timeout: 30_000 }, async (t) => {
+  const { page, s } = await twoButtons(t, { redraw: true });
+  await action.press(s, 'Bump Flow');
+  assert.equal(await page.title(), 'first', 'the one left was pressed');
+});
+
+// The click meets two where the count saw one: Playwright's strict-mode error, which pressed nothing, so count again.
+test('press counts again when its click meets two buttons, not a raw strict-mode error, no org', { timeout: 30_000 }, async (t) => {
+  const { page, s } = await twoButtons(t, { redraw: true, counts: [1] });
+  await action.press(s, 'Bump Flow');
+  assert.equal(await page.title(), 'first', 'the one left was pressed');
+});
+
 // No browser: a new document has no flag, so the URL decides between a click that navigated and a reload that was not ours.
 test('arrived reads a missing flag by whether the URL moved', async () => {
   const page = (said, url) => ({ evaluate: async () => said, url: () => url });

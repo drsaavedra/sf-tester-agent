@@ -246,6 +246,9 @@ const lastClickOf = (e) => {
   return [head.trim(), ...items, ...(rest.some((l) => l.trim() === '...') ? ['...'] : [])].join(' ');
 };
 
+// A redraw can show two of one control for a moment (F23), so two or more are counted again a second later, once.
+const settledCount = async (page, loc) => { const n = await loc.count(); if (n < 2) return n; await page.waitForTimeout(1_000); return loc.count(); };
+
 // The name-wins warning: hit, plus the other entries (by name, not reference, each once) whose label is the typed value.
 function nameWins(hit, byLabel, typed, kind, key) {
   const others = byLabel.filter((x) => fold(x[key]) !== fold(hit[key]));
@@ -341,4 +344,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, lastClickOf, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
