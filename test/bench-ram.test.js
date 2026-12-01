@@ -38,8 +38,9 @@ test('ram: a bad --match is bad usage, exit 2 with the usage line', () => {
   assert.match(r.stderr, /usage: ram\.js --run <name>/);
 });
 
-test('ram: a ps that does not answer skips the sample, and the peak line says how many', async () => {
+test('ram: a ps that does not answer skips the sample, and the peak line says how many', async (t) => {
   const bench = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-ram-'));
+  t.after(() => fs.rmSync(bench, { recursive: true, force: true }));
   // No ps on an empty PATH: every sample fails, and the sampler must still end on its peak line.
   const p = spawn(process.execPath, [RAM, '--run', 'r'], { env: { SF_TESTER_BENCH: bench, PATH: '' } });
   let out = '';
@@ -48,5 +49,5 @@ test('ram: a ps that does not answer skips the sample, and the peak line says ho
   p.stderr.on('data', (d) => { err += d; if (/sample skipped/.test(err)) p.kill('SIGINT'); });
   const code = await new Promise((done) => { p.on('exit', done); });
   assert.equal(code, 0, err);
-  assert.match(out, /^peak 0 MB over 0 processes, [1-9]\d* samples skipped; /);
+  assert.match(out, /^peak 0 MB over 0 processes, (\d+) of \1 samples skipped; /);
 });
