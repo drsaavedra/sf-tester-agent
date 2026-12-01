@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
-- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the six check kinds, `--matrix`, `--cascade` and the cascade map
+- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the seven check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
@@ -194,15 +194,41 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
   layout, or a FlexiPage the check names, from the branch's file, else from the org. They save nothing: a field
   required only on a layout is enforced only by the UI. An object with active record types needs one named, and a
-  record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid.
+  record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. A check that
+  names a `flexiPage` must also name the `app`, or it is `BAD_CHECK`, because the app decides which page the persona
+  gets. The check finds the persona's page in that app as a `componentVisible` check does. When that page is not the
+  named `flexiPage`, the check is an ERROR that names the two pages.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
   `System.runAs` ignores class access. A permission set file on the branch decides for itself (its `<classAccesses>`
   block), else the org's `SetupEntityAccess` for the profile, the named sets and a group's component sets, less what the
-  group's muting set mutes, one permission at a time. Name the `class`, or leave it out and the classes are the ones the covered LWC bundles import
+  group's muting set mutes, one permission at a time. A group whose file and sets are not on the branch is read
+  through the group's own set (`Type` `Group`), which holds the grants less the muting. Name the `class`, or leave it out and the classes are the ones the covered LWC bundles import
   with `@salesforce/apex` or `@salesforce/apexContinuation`, in `.js` and `.ts` files; an LWC checks only its entry
   class. The result names the class's API version, as from 67.0 Apex runs in user mode by default. Author Apex on the
   profile or a set reaches every class, as Salesforce Help says; Modify All Data and View All Data are not modelled, as
   no page checked says what they do to class access.
+- **`grants` checks** say whether the persona holds a grant, with no deploy, so the `time:` line shows no `validate`.
+  Give an `object` and `expect` with one or more of `read`, `create`, `edit` and `delete`; or an `object`, a `field` and
+  `expect` with `read`, `edit` or both; or a `permission` (a custom permission or a user permission, with no object)
+  and `expect.held`. Each verb gives one result. A permission set file on the branch decides for itself, else the org's
+  `ObjectPermissions`, `FieldPermissions` or `SetupEntityAccess` for the profile, the named sets and the groups decide,
+  as for `classAccess`. View All and Modify All on the object grant the verbs they include. Modify All Data grants
+  each object verb, and View All Data grants read of each object. Neither grants a field: Salesforce Help says that
+  they "don't override field-level security". View All Fields on the object grants read of its fields. A field that is
+  not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted. A permission name
+  that is neither a custom permission nor a user permission is an ERROR. Each result says that it proves the grant,
+  not that a save succeeds: a save that a validation rule, a trigger or a flow stops still has the grant. To check
+  what a save does, write a `record`, `apex` or `flow` check. An object that no permission set holds rows for (Task,
+  Event) reads as not granted. A `grants` check covers only `permissionsets` keys, and only the persona's own sets.
+  Thus a persona with a profile and no permission sets covers nothing. Its check still needs a `permissionsets` key,
+  and it runs without `--since`. With `--since`, it never runs, because no changed item selects it.
+
+  ```json
+  { "id": "standard-user-case-access", "kind": "grants",
+    "requirement": "A Standard User can read and create a Case but cannot delete it",
+    "covers": ["permissionsets/SfUi_Probe"], "persona": { "profile": "Standard User", "permissionSets": [] },
+    "object": "Case", "expect": { "read": true, "create": true, "delete": false } }
+  ```
 - **`apex` checks** call Apex as the persona. You write only `act`, a snippet of Apex that ends in `return` and reads
   the case's `input` map; code generates the call under `System.runAs`, records the return or the exception, and writes
   the asserts from each case's `expect`: `returns` (any JSON value, compared after a JSON round trip) or `throws` (text the
@@ -258,7 +284,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   states and nine targets, and prints `checked 270, matched 270, unknown 0`; it fails if any cell is UNKNOWN. So an administrator with no FLS on the field loses the action. A rule of any other kind (a tab or section holding
   a field or an action) that reads such a field gives `UNKNOWN`, as it was not measured. A field that is in no describe and
   not in the org's custom field list, a `{!Record.a.b}` path across objects, or an object that no permission set holds a row
-  for (Task, Event, User) is not decided and gives `UNKNOWN`. Modify All Data, View All Data and muting sets are not read.
+  for (Task, Event, User) is not decided and gives `UNKNOWN`. Modify All Data and View All Data are not read.
   The `app` is required (a check without it is `BAD_CHECK`). The
   persona's record page in that app is resolved from the persona's Profile as the org names it, for the `recordType` the
   check names; an object with active record types needs one named, and a record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. When the page is not the named `flexiPage`, the check is an
@@ -305,7 +331,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
-  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
+  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
   Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For three kinds of key the item must also be one the check reads, or it stays
   `UNCOVERED`: a `fields` key on a `pageRequired` check names that check's object and field, a `permissionsets` key is one
   of the persona's permission sets, and a `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not another class or a bundle with no Apex. Names
@@ -314,7 +340,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
   When none exists, the error lists the managed sets and groups of that name, muting sets left out (`did you mean
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set
-  named directly is not found, and the error says it is a muting set.
+  named directly is not found, and the error says it is a muting set. A group whose file and sets are not on the branch gives
+  an answer only when its `Status` is `Updated`. With a different status, the group's own set is not recalculated, so
+  the check is an ERROR that names the status, for each kind that reads the group.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
@@ -352,7 +380,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `sfdx-project.json` directly.
 - Limits: the layout assignment is read from the org, so a branch that changes a profile's layout assignments is
   checked against the old one. A page check reads the persona's profile, permission sets and permission set groups for
-  field read access, but not record type visibility or muting sets. A file the branch adds but has not committed or staged is not in the diff.
+  field read access, a group's muting included, but not record type visibility. A file the branch adds but has not committed or staged is not in the diff.
 
 `test/fixture/verify-checks.json` is a worked check file.
 

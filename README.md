@@ -4,7 +4,7 @@
 
 > **Preview.** This is a working proof of concept, not a finished tool. What it gets wrong is listed below and in [docs/known-limits.md](docs/known-limits.md).
 
-**Access first**: Apex under `System.runAs` in a check-only deploy, nothing stays in the org · **Then the page**: 51 MCP tools built for Lightning, driven by Playwright, proved from the saved data · **Then replay**: a saved route took 4 model turns where finding it took 10, and in CI it needs no model at all
+**Access first**: a read of each user's grants, or Apex under `System.runAs` in a check-only deploy, nothing stays in the org · **Then the page**: 51 MCP tools built for Lightning, driven by Playwright, proved from the saved data · **Then replay**: a saved route took 4 model turns where finding it took 10, and in CI it needs no model at all
 
 [Install](#install) · [Use](#use) · [How it works](#how-it-works) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
 
@@ -74,12 +74,14 @@ same route, check flipped to delete true    FAIL at step 0  VERIFY_NOT_GREEN
 same route, run as the admin                FAIL at step 3  VALUE_MISMATCH: deletable is true, not false
 ```
 
+Step 0 is now a `grants` check, which reads the grants and deploys nothing. On 2026-12-01 it gave 3 PASS in 3 s on a scratch org, and its flipped copy gave FAIL.
+
 Without the users, it stops and asks. A missing permission or a component not on the page comes back as a FAIL with its cause. It never fixes the org to make a test pass.
 
 ## How it works
 
 1. **Maps from metadata.** The route comes from the org's metadata, not from the screen: the FlexiPage says where a component is, the layout says which fields are required, the permission sets say what each user can do.
-2. **Checks access first, with no browser.** Six check kinds (`record`, `pageRequired`, `classAccess`, `apex`, `flow`, `componentVisible`). The Apex ones run as the persona in a generated test inside a check-only validate, so nothing stays in the org. `runAs` does not check Apex class access or layout-required fields, so those are read from metadata instead.
+2. **Checks access first, with no browser.** Seven check kinds (`record`, `pageRequired`, `classAccess`, `apex`, `flow`, `componentVisible`, `grants`). `grants` reads whether the user can read, create, edit or delete an object or field, or holds a permission, with no deploy. It proves the grant, not that a save works. The Apex ones run as the persona in a generated test inside a check-only validate, so nothing stays in the org. `runAs` does not check Apex class access or layout-required fields, so those are read from metadata instead.
 3. **Then tests the page as that user.** Each Lightning action (open a record, set fields, save, click) is one MCP tool, so a test is built from small known pieces. Playwright clicks in a real Chrome. The proof is the saved data, not what the page seemed to show.
 4. **Saves the route and replays it.** A passing scenario saves its route with the persona it ran as. Once it is promoted, a replay runs in CI with no model, as a regression test. Before it runs, it checks the route against the org (app, page, permissions). If the org changed, it refuses the route and names what changed.
 
@@ -103,7 +105,7 @@ All three passed 18 of 18. The Lightning tools alone barely beat the generic age
 - **Lightning Experience only.** Every tool opens a `/lightning/` page. No Experience Cloud sites yet, and no Setup pages, because it never changes org settings. For Setup automation, see [sfdx-browserforce-plugin](https://github.com/amtrack/sfdx-browserforce-plugin).
 - **English Lightning UI only.** It finds Lightning's own controls by their English names.
 - **Screen flows** come back as `NEEDS BROWSER` from the access check: Salesforce refuses to start a screen flow from Apex.
-- **Access first is not enforced yet.** The agent skips the access check, and says so in its report, when it has no project to read, on a production org, or for a user whose access comes from a permission set group.
+- **Access first is not enforced yet.** The agent skips the access check, and says so in its report, when it has no project to read or on a production org.
 - **The tester never deploys, edits metadata or edits code.** A tester that can fix the build can also hide what is wrong with it.
 
 ## Roadmap
