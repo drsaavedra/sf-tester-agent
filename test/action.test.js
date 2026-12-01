@@ -99,7 +99,8 @@ async function twoButtons(t, { redraw = false, counts = [] } = {}) {
 
 test('press ends AMBIGUOUS on two buttons at a second look and presses neither, no org', { timeout: 30_000 }, async (t) => {
   const { page, s } = await twoButtons(t);
-  await assert.rejects(action.press(s, 'Bump Flow'), (e) => e.code === 'AMBIGUOUS' && e.evidence.label === 'Bump Flow');
+  await assert.rejects(action.press(s, 'Bump Flow', { recordId: 'a01000000000001AAA' }), (e) => e.code === 'AMBIGUOUS' && e.evidence.label === 'Bump Flow'
+    && e.evidence.recordId === 'a01000000000001AAA' && e.evidence.controls.map((c) => c.label).join('|') === 'Bump Flow|Bump Flow');
   assert.equal(await page.title(), '', 'neither was pressed');
 });
 
@@ -120,7 +121,7 @@ test('press counts again when its click meets two buttons, not a raw strict-mode
 test('press ends AMBIGUOUS when its click meets two buttons twice, no org', { timeout: 30_000 }, async (t) => {
   const { page, s } = await twoButtons(t, { counts: Array(10_000).fill(1) }); // the count never sees the second
   const start = Date.now();
-  await assert.rejects(action.press(s, 'Bump Flow', { settle: 4_000 }), (e) => e.code === 'AMBIGUOUS' && /#two/.test(e.evidence.lastClick));
+  await assert.rejects(action.press(s, 'Bump Flow', { settle: 4_000, recordId: 'a01000000000001AAA' }), (e) => e.code === 'AMBIGUOUS' && e.evidence.recordId === 'a01000000000001AAA' && /#two/.test(e.evidence.lastClick));
   assert.ok(Date.now() - start < 3_000, `took ${Date.now() - start} ms`);
   assert.equal(await page.title(), '', 'neither was pressed');
 });

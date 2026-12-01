@@ -7,7 +7,7 @@ const discover = require('./discover');
 const modal = require('./modal');
 const A = require('./anchors');
 const { armToasts, raised } = require('./act');
-const { settledCount, lastClickOf } = require('./session');
+const { settledCount, lastClickOf, controlsOf } = require('./session');
 
 // A click timeout also covers the wait after the click lands, so only the page can say whether it arrived. The listener
 // runs after Playwright's, which stops a swallowed click at the window. A page too busy to answer is 'busy', not a hang.
@@ -38,7 +38,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
   let strict = false;
   for (;;) {
     const n = await settledCount(s.page, button);
-    if (n > 1) throw new SfUiError('AMBIGUOUS', `${n} ${label} buttons on this record`, { label });
+    if (n > 1) throw new SfUiError('AMBIGUOUS', `${n} ${label} buttons on this record`, { recordId, label, controls: await controlsOf(button) });
     if (n) {
       const url = s.page.url();
       await arm(s.page);
@@ -48,7 +48,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       } catch (e) {
         // Two at the click and one at the count: no click ran, so look again a second later, once, as the footer does.
         if (/strict mode violation/.test(e.message)) {
-          if (strict) throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { label, lastClick: lastClickOf(e) });
+          if (strict) throw new SfUiError('AMBIGUOUS', `more than one ${label} button on this record at each press`, { recordId, label, lastClick: lastClickOf(e) });
           strict = true;
           await s.page.waitForTimeout(1_000);
           continue;
