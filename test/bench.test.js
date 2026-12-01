@@ -415,6 +415,17 @@ test('seed --no-access tells each sf-tester brief to skip the access step and re
   assert.equal(bench.parseArgs(['--no-access'])['no-access'], true, 'the command line takes the flag');
 });
 
+test('seed --no-access leaves the Playwright arms D, E and G briefs without the access line', async () => {
+  process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  let n = 0;
+  const call = async () => ({ id: `001${(n += 1)}` });
+  const { dir } = await bench.seed({ org: 'x', run: 'nag', n: 1, arms: ['D', 'E', 'G'], only: ['record-picker@sidebar'], call, instanceUrl: 'https://x.test', noAccess: true });
+  const briefs = fs.readdirSync(path.join(dir, 'briefs')).map((f) => fs.readFileSync(path.join(dir, 'briefs', f), 'utf8'));
+  assert.equal(briefs.length, 3, `checked ${briefs.length} briefs`);
+  assert.ok(briefs.every((b) => !/sf_verify_checks|skip step 0/.test(b)), 'a pw-tester has no step 0 and no sf_verify_checks');
+  assert.ok(briefs.every((b) => /browser_close/.test(b)), 'control: each is a generic Playwright brief');
+});
+
 test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls column', () => {
   const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   process.env.SF_TESTER_BENCH = bd;
