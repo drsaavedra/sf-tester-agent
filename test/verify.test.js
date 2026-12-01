@@ -2005,6 +2005,20 @@ test('grants on a field: read from readable or editable, edit from editable only
   assert.match((await go(false, false, { read: true })).out[0], /^FAIL g read SfUiProbe__c.Size__c .* cannot read/, 'neither tag grants read');
 });
 
+test('grants on a field: a group muting row takes Read only when it mutes readable and editable', async (t) => {
+  const go = async (readable, editable, expect) => {
+    const p = project(t, [fgrants('g', expect, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FLD_SET(true, true));
+    put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe'], ['Mute']));
+    put(p, 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml', FLD_SET(readable, editable));
+    return gog(p, org({ describe: SIZE_F, fieldGrants: [] }));
+  };
+  // Measured 2026-12-01 on sfui-pool-1: readable alone stores no row, and the group keeps Read and Edit.
+  assert.match((await go(true, false, { read: true, edit: true })).out.join('\n'), /^PASS g read SfUiProbe__c.Size__c \(branch permission set SfUi_Probe in group Grp; [^\n]*\nPASS g edit /, 'a readable-only mute leaves read');
+  assert.match((await go(true, true, { read: true })).out[0], /^FAIL g read SfUiProbe__c.Size__c .* cannot read/, 'control: muting both takes read away');
+  assert.match((await go(false, true, { edit: true })).out[0], /^FAIL g edit SfUiProbe__c.Size__c .* cannot edit/, 'control: muting editable takes edit away');
+});
+
 test('grants on a field: read and edit from the org FieldPermissions columns when no branch file holds the set', async (t) => {
   const p = project(t, [fgrants('g', { read: true, edit: true })]);
   const o = org({ describe: SIZE_F, fieldGrants: ['Read'] });
@@ -2282,6 +2296,16 @@ test('grants, live: an org group answers through its own set, and SfUi_Probe_Mut
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(r.out.slice(0, 4).map((l) => l.split('; ')[0]), ['PASS plain-obj read SfUiDyn__c (org', 'PASS muted-obj read SfUiDyn__c (org', 'PASS plain-fld read SfUiTyped__c.Grade__c (org', 'PASS muted-fld read SfUiTyped__c.Grade__c (org'], r.out.join('\n'));
+});
+
+test('grants, live: a branch muting file that mutes only Grade__c read leaves read, as the org does', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-readmute-');
+  if (!fs.existsSync(path.join(dir, D, 'mutingpermissionsets/SfUi_Probe_Mute_Read.mutingpermissionset-meta.xml'))) return t.skip('the fixture lacks SfUi_Probe_Mute_Read');
+  const checks = [{ id: 'g', kind: 'grants', requirement: 'req g', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: ['SfUi_Probe_ReadMuted_Group'] }, object: 'SfUiTyped__c', field: 'Grade__c', expect: { read: true } }];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS g read SfUiTyped__c.Grade__c \(branch permission set SfUi_Probe in group SfUi_Probe_ReadMuted_Group; /, r.out.join('\n'));
 });
 
 test('grants, live: no org set holds a row for Task, so read for Standard User is an ERROR, not a PASS of read false', live, async (t) => {
@@ -3261,7 +3285,8 @@ test('componentVisible and pageRequired: a group\'s muting set takes away a stan
     put(p, 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml', muteXml(fls));
     return go(p, org({ readable: false, groupSet: true, members: [['Grp', 'SfUi_Probe'], ['Grp', null]] }));
   };
-  assert.match((await page((f) => `<MutingPermissionSet>${f}</MutingPermissionSet>`)).out[0], /^FAIL size Size__c Standard Platform User \+ Grp cannot read Size__c/);
+  // A field read mute needs editable muted too: readable alone stores no row (measured 2026-12-01).
+  assert.match((await page((f) => `<MutingPermissionSet>${f.replace('<editable>false<', '<editable>true<')}</MutingPermissionSet>`)).out[0], /^FAIL size Size__c Standard Platform User \+ Grp cannot read Size__c/);
   assert.match((await page(() => '<MutingPermissionSet/>')).out[0], /^PASS size Size__c .*readable from branch permission set SfUi_Probe in group Grp\)/, 'control: nothing muted');
 });
 

@@ -951,11 +951,13 @@ async function canRead(c, { s, api, proj, names, verb = 'read' }) {
   let inFile = false;
   const got = await personaGrants(c, {
     rest, proj,
-    // A muting set mutes only the tag it names. ponytail: whether muting readable also takes Edit away is not measured.
+    // A muting row takes Read only when it mutes readable and editable: readable alone stores no row (measured 2026-12-01).
+    // ponytail: a mute of editable alone is unmeasured; it is read as taking Edit only.
     fileGrants: (xml, muting) => {
       const rows = block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === want);
       if (!muting) inFile ||= rows.length > 0;
-      return rows.some((b) => (verb === 'edit' ? /<editable>true</ : muting ? /<readable>true</ : /<(readable|editable)>true</).test(b));
+      const on = (tag) => (b) => new RegExp(`<${tag}>true<`).test(b);
+      return rows.some(verb === 'edit' ? on('editable') : muting ? (b) => on('readable')(b) && on('editable')(b) : on('(readable|editable)'));
     },
     orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${names.field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
   });
