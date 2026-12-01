@@ -3365,7 +3365,8 @@ test('--since: a change to the bundle of a componentVisible check, or to a permi
     assert.match(r.out.at(-1), /^changed 1, covered 1, uncovered 0, ran 2/);
   }
   const unrelated = await since('lwc/other/other.js', 'customPermissions/Other.customPermission-meta.xml');
-  assert.deepEqual(unrelated.out, ['since main, 2 files changed', 'not checkable yet: lwc/other, customPermissions/Other', 'no checkable change since main']);
+  assert.deepEqual(unrelated.out.filter((l) => !l.startsWith('time: ')), ['since main, 2 files changed', 'not checkable yet: lwc/other, customPermissions/Other', 'no checkable change since main']);
+  assert.match(unrelated.out.at(-2), /^time: .*diff \d+ ms, total \d+ ms$/, 'a run that checks nothing still says where its time went');
 });
 
 test('--since: deleting the custom permission a covered bundle imports fails the check that selects it', async (t) => {

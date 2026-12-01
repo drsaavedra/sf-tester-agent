@@ -42,7 +42,9 @@ function loadCorpus(file, { patches = true } = {}) {
 }
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function brief({ cell, entry, arm, values, org, instanceUrl }) {
+// A route that runs the access step itself, as its own sf_verify_checks step.
+const ownAccess = (route) => Boolean(route?.some((s) => s.tool === 'sf_verify_checks'));
+function brief({ cell, entry, arm, values, org, instanceUrl, noAccess }) {
   const route = entry.route && combinations.fill(entry.route, values); // a corpus target has none until a first run saves one
   const task = combinations.fill(entry.task, values);
   // A persona is reached the same way in every arm, as a person would: start as the alias owner, then Login As.
@@ -56,6 +58,12 @@ function brief({ cell, entry, arm, values, org, instanceUrl }) {
     `App: ${entry.app ?? 'none to pick: start with no app and test in the one the session opens'}`, '',
     // A timed cell measures; saving its route would grow the user's catalogue and add calls to the timing.
     'Do not save a route with sf_save_route.', ''];
+  // The control arm of the access step: the same requirement, timed without sf_verify_checks.
+  if (noAccess) lines.push('This run is timed without the access step: skip step 0, do not call sf_verify_checks, and say in your report that access was not checked first.', '');
+  // A target's own check file, so every cell with an access step runs the same checks. The control arm has no such step,
+  // and a route B or C gives already runs that file when one of its sf_verify_checks steps names it.
+  const routeRunsIt = arm !== 'A' && Boolean(entry.checksFile) && Boolean(route?.some((x) => x.tool === 'sf_verify_checks' && x.args?.checksFile && path.resolve(x.args.checksFile) === path.resolve(entry.checksFile)));
+  if (entry.checksFile && !noAccess && !routeRunsIt) lines.push(`Check file for the access step (step 0): call sf_verify_checks with checksFile ${entry.checksFile}`, '');
   // A measures exploration, so it must not read the routes the other arms are given.
   if (arm === 'A') lines.push('This run measures finding the way yourself: do not call sf_combinations.', '');
   // B is one call per step; without saying so, the agent doc folds a listed route into sf_run_route, which is C.
@@ -104,6 +112,9 @@ function caughtBy(results) {
   return err ? `error:${codeOf(err)}` : 'none';
 }
 
+// A tool's name without its MCP server prefix: the one rule for every count and time that names a tool. The org audit
+// (otherOrgs) alone matches sf_start by its ending, since a miss there hides a run on another org.
+const bare = (name) => name.replace(/^mcp__(sf-tester|playwright)__/, '');
 // One run's numbers from its subagent transcript: turns are distinct assistant messages, tokens are summed per message.
 function run({ cell, file, defect, expected, org }) {
   if (!fs.existsSync(file)) return null;
@@ -111,22 +122,27 @@ function run({ cell, file, defect, expected, org }) {
   const usage = new Map();
   const tools = [];
   const names = new Map();
+  const calledAt = new Map(); // tool_use id -> [name, ms]: paired with its result for tool time
   const results = [];
   const orgs = new Set(); // every org the run named: sf_start's org, a Bash sf command's -o or --target-org
   for (const e of es.filter((x) => x.type === 'user' && Array.isArray(x.message?.content))) {
     for (const c of e.message.content.filter((x) => x.type === 'tool_result')) {
       const raw = typeof c.content === 'string' ? c.content : (c.content || []).map((x) => x.text || '').join('');
-      results.push({ id: c.tool_use_id, error: c.is_error, raw });
+      results.push({ id: c.tool_use_id, error: c.is_error, raw, at: Date.parse(e.timestamp) });
     }
   }
   const first = es.find((x) => x.type === 'assistant')?.message.usage || {};
   let text = '';
+  const routeAccess = new Map(); // sf_run_route tool_use id -> the indexes of its sf_verify_checks steps
   for (const e of es.filter((x) => x.type === 'assistant')) {
     usage.set(e.message.id, e.message.usage || {});
     for (const c of e.message.content || []) {
-      if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(c.name.replace(/^mcp__(sf-tester|playwright)__/, '')); names.set(c.id, tools.at(-1)); }
+      if (c.type === 'tool_use') calledAt.set(c.id, [c.name, Date.parse(e.timestamp)]);
+      if (c.type === 'tool_use' && c.name !== 'ToolSearch') { tools.push(bare(c.name)); names.set(c.id, tools.at(-1)); }
+      // A route runs its steps inside one call: where its access steps sit, to count the ones its result shows ran.
+      if (c.type === 'tool_use' && bare(c.name) === 'sf_run_route') routeAccess.set(c.id, (Array.isArray(c.input?.steps) ? c.input.steps : []).flatMap((x, i) => (x?.tool === 'sf_verify_checks' ? [i] : [])));
       if (c.type === 'tool_use' && c.name === 'SubagentHandback') text += `${c.input?.message ?? ''}\n`; // the report the agent hands back
-      if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org);
+      if (c.type === 'tool_use' && c.name.endsWith('__sf_start') && c.input?.org) orgs.add(c.input.org); // wider than bare() on purpose: the org audit must not miss a server under another name
       if (c.type === 'tool_use' && c.name === 'Bash') {
         // Read as the sf read guard reads it; a command it cannot split is one the guard refused, so it reached no org.
         let w = [];
@@ -141,23 +157,45 @@ function run({ cell, file, defect, expected, org }) {
   const verdict = [...text.matchAll(new RegExp(`^[\\s>*_\`#-]*RESULT ${escape(cell)}: (PASS|FAIL)(?!\\s*(?:or|/)\\s*RESULT)`, 'gm'))].at(-1);
   const result = verdict ? verdict[1] : 'NONE';
   for (const r of results) r.name = names.get(r.id);
+  // A route's result times each step that ran (timings.stepMs, the failed step last); a refused route ran none.
+  // A good result that is no JSON (the harness cut a large one) cannot say what ran: count the steps asked, with no time.
+  // An error that is no JSON is a call the server refused (bad arguments), so no step ran.
+  const ranMs = (r) => { const b = body(r); const ms = b?.timings?.stepMs ?? b?.evidence?.timings?.stepMs; return Array.isArray(ms) ? ms : b || r.error ? [] : null; };
+  const routeRan = results.filter((r) => routeAccess.has(r.id)).flatMap((r) => { const ms = ranMs(r); return ms ? routeAccess.get(r.id).filter((i) => i < ms.length).map((i) => ms[i]) : routeAccess.get(r.id).map(() => 0); });
+  const routeVerify = routeRan.length;
   // Only an sf tool's error can be a catch or a refusal; ToolSearch, Read and the rest are the agent's plumbing.
   const sfResults = results.filter((r) => r.name?.startsWith('sf_'));
   // Check records and tool errors exist only for a run that called an sf tool; D, E and G results are never parsed.
   // A run that ended PASS caught nothing, so its tool errors are slips, not a catch.
   const sfRun = tools.some((t) => t.startsWith('sf_'));
+  // Tool time: each call to its result, overlaps counted once; a call with no result counts nothing.
+  const spans = results.map((r) => [calledAt.get(r.id), r.at]).filter(([c, at]) => c && at >= c[1]).map(([[n, a], b]) => [n, a, b]);
+  const toolS = secs(spans);
+  const wallS = Math.round((Date.parse(es.at(-1).timestamp) - Date.parse(es[0].timestamp)) / 1000);
   return {
     cell, result, defect, expected, outcome: outcome(expected, result, sfRun && sfResults.some((r) => r.error && codeOf(body(r)) === 'UNSUPPORTED_LANGUAGE')),
     caughtBy: sfRun && result !== 'PASS' ? caughtBy(sfResults) : '', turns: usage.size, calls: tools.length, sfCalls: tools.filter((t) => t.startsWith('sf_')).length,
+    verifyCalls: tools.filter((t) => t === 'sf_verify_checks').length + routeVerify, // proves which access arm a cell ran
     screenshots: tools.filter((t) => /screenshot/.test(t)).length,
     startCtx: (first.input_tokens || 0) + (first.cache_read_input_tokens || 0) + (first.cache_creation_input_tokens || 0),
     cacheRead: sum('cache_read_input_tokens'), fresh: sum('input_tokens') + sum('cache_creation_input_tokens'),
     cacheWrite: sum('cache_creation_input_tokens'), output: sum('output_tokens'), // priced apart from the rest of fresh
-    wallS: Math.round((Date.parse(es.at(-1).timestamp) - Date.parse(es[0].timestamp)) / 1000),
+    wallS, toolS, modelS: wallS - toolS, verifyS: Math.round((spanMs(spans.filter(([n]) => bare(n) === 'sf_verify_checks')) + routeRan.reduce((n, ms) => n + ms, 0)) / 1000), // direct calls and the access steps a route timed, rounded once; modelS is wall less tools
     otherOrgs: [...orgs].filter((o) => username(o) !== username(org)).join(','), // an alias and its username are one org
     tools: tools.join(' '), // another org: reviewed, never dropped
   };
 }
+
+// Seconds covered by [name, startMs, endMs] spans, an overlap counted once (parallel calls in one turn).
+function spanMs(spans) {
+  let ms = 0;
+  let end = -Infinity;
+  for (const [, a, b] of [...spans].sort((x, y) => x[1] - y[1])) {
+    if (b > end) { ms += b - Math.max(a, end); end = b; }
+  }
+  return ms;
+}
+const secs = (spans) => Math.round(spanMs(spans) / 1000);
 
 async function rest(org) {
   const a = await session.fromAlias(org);
@@ -206,7 +244,7 @@ function revertPatch(id, org, defects = corpus(), root = path.join(__dirname, '.
   return `${id}: reverted in the working tree, so no tester's git status names it; the org keeps it if you deployed it first`;
 }
 
-async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked_, defect, call: given, instanceUrl: url, applied, defects, root, spec, targets }) {
+async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked_, defect, call: given, instanceUrl: url, applied, defects, root, spec, targets, noAccess = false }) {
   const { only, tag } = scope(defect, asked_, defects || corpus());
   const asked = (c) => (only ? only.includes(c.id) : !c.sideEffects || process.env.SF_TESTER_REPLAY_SIDE_EFFECTS === '1'); // a side effect runs only when named
   const entries = (targets || combinations.list()).filter((c) => c.status === 'tested' && asked(c));
@@ -214,6 +252,11 @@ async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked
   const routeless = entries.filter((e) => !e.route).map((e) => e.id);
   const routed = arms.filter((a) => ['B', 'C', 'E'].includes(a));
   if (routeless.length && routed.length) throw new Error(`arms ${routed.join(', ')} give a route, and ${routeless.join(', ')} has none: seed it with --arms A,D,G, or add its saved route to the target`);
+  // A no-access brief that gives such a route would say both: skip the access step, and run it.
+  // Only B and C: arm E's brief has no no-access line, and its tester has no sf_verify_checks.
+  const told = arms.filter((a) => ['B', 'C'].includes(a));
+  const own = noAccess && told.length ? entries.filter((e) => ownAccess(e.route)).map((e) => e.id) : [];
+  if (own.length) throw new Error(`--no-access, but the route of ${own.join(', ')} holds an sf_verify_checks step: seed arms ${told.join(', ')} without it (--only), or seed it with arms A, D, E or G`);
   let reverted;
   // A cell's expected verdict holds only if that defect, and no other, is in place; a wrong tag would score a setup error as a tester miss.
   if (defect) {
@@ -267,12 +310,12 @@ async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked
           if (!fs.existsSync(values.uploadFile)) { fs.mkdirSync(path.dirname(values.uploadFile), { recursive: true }); fs.writeFileSync(values.uploadFile, 'bench upload'); }
         }
         const file = path.join(dir, 'briefs', `${cell.replace(/[/@]/g, '_')}.txt`);
-        fs.writeFileSync(file, brief({ cell, entry, arm, values, org, instanceUrl }));
+        fs.writeFileSync(file, brief({ cell, entry, arm, values, org, instanceUrl, noAccess }));
         cells.push({ cell, entry: entry.id, arm, ...tag, brief: file, records });
       }
     }
   }
-  fs.writeFileSync(path.join(dir, 'cells.json'), JSON.stringify({ org, run: name, key, createdAt: new Date().toISOString(), cells }, null, 2));
+  fs.writeFileSync(path.join(dir, 'cells.json'), JSON.stringify({ org, run: name, key, noAccess, createdAt: new Date().toISOString(), cells }, null, 2));
   return { dir, key, cells: cells.length, entries: entries.length, ...(reverted && { reverted }) }; // key: what the run's record names carry, to find them in the org
 }
 
@@ -399,25 +442,29 @@ function metrics({ run: name, transcripts }) {
   const rows = fs.readFileSync(path.join(dir, 'spawn.log'), 'utf8').split('\n').filter((l) => l.trim() && !l.startsWith('#'))
     .map((l) => { const [cell, agent] = l.split(/\s+/); const c = byCell[cell]; return { ...run({ cell, file: path.join(transcripts, `agent-${agent}.jsonl`), defect: c?.defect, expected: c?.expected, org }), entry: c?.entry, arm: c?.arm }; })
     .filter((r) => r.turns !== undefined);
-  const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'otherOrgs', 'tools'];
+  const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'verifyCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'toolS', 'modelS', 'verifyS', 'otherOrgs', 'tools'];
   fs.writeFileSync(path.join(dir, 'metrics.tsv'), [cols.join('\t'), ...rows.map((r) => cols.map((c) => r[c]).join('\t'))].join('\n') + '\n');
   const mean = (rs, k) => (rs.length ? Math.round(rs.reduce((n, r) => n + r[k], 0) / rs.length) : 0);
+  // Median and maximum beside each mean, so one slow cell shows; an even count takes the mean of the middle two.
+  const median = (rs, k) => { const v = rs.map((r) => r[k]).sort((a, b) => a - b); const h = v.length >> 1; return v.length ? Math.round(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2) : 0; };
+  const max = (rs, k) => (rs.length ? Math.max(...rs.map((r) => r[k])) : 0);
+  const STATS = ['turns', 'cacheRead', 'wallS', 'toolS', 'modelS', 'verifyS'];
   // n, pass and the means are over finished cells; the outcome counts are over all of a group's cells, so out_unfinished shows.
   const done = (x) => x.result !== 'NONE' || x.outcome === 'refused';
   const counts = (rs) => OUTCOMES.map((o) => rs.filter((r) => r.outcome === o).length).join('\t');
-  const line = (k, rs) => { const fin = rs.filter(done); return `${k}\t${fin.length}\t${fin.filter((r) => r.result === 'PASS').length}\t${mean(fin, 'turns')}\t${mean(fin, 'cacheRead')}\t${mean(fin, 'wallS')}\t${counts(rs)}`; };
+  const line = (k, rs) => { const fin = rs.filter(done); return `${k}\t${fin.length}\t${fin.filter((r) => r.result === 'PASS').length}\t${STATS.map((s) => `${mean(fin, s)}\t${median(fin, s)}\t${max(fin, s)}`).join('\t')}\t${counts(rs)}`; };
   const groups = {};
   for (const r of rows) (groups[`${r.entry}\t${r.defect || ''}\t${r.arm}`] ||= []).push(r);
   const summary = Object.entries(groups).sort().map(([k, rs]) => line(k, rs));
   const arms = ARMS.map((arm) => { const rs = rows.filter((r) => r.arm === arm); return rs.length ? line(`ALL\t\t${arm}`, rs) : null; }).filter(Boolean);
-  const out = [`entry\tdefect\tarm\tn\tpass\tturns\tcacheRead\twallS\t${OUTCOMES.map((o) => `out_${o}`).join('\t')}`, ...summary, ...arms].join('\n') + '\n';
+  const out = [`entry\tdefect\tarm\tn\tpass\t${STATS.map((s) => `${s}\t${s}_med\t${s}_max`).join('\t')}\t${OUTCOMES.map((o) => `out_${o}`).join('\t')}`, ...summary, ...arms].join('\n') + '\n';
   fs.writeFileSync(path.join(dir, 'summary.tsv'), out);
   const elsewhere = rows.filter((r) => r.otherOrgs);
   return { runs: rows.length, unfinished: rows.filter((r) => !done(r)).map((r) => r.cell), otherOrg: `${elsewhere.length} of ${rows.length}`, otherOrgCells: elsewhere.map((r) => r.cell), summary: out };
 }
 
 // Strict, as src/cli.js: an unknown option or a missing value throws. apply and revert are flags; a value may not be empty and --n is a positive integer.
-const OPTIONS = { apply: { type: 'boolean' }, revert: { type: 'boolean' }, n: { type: 'string' } };
+const OPTIONS = { apply: { type: 'boolean' }, revert: { type: 'boolean' }, 'no-access': { type: 'boolean' }, n: { type: 'string' } };
 for (const k of ['org', 'run', 'arms', 'only', 'defect', 'transcripts', 'out', 'id', 'corpus']) OPTIONS[k] = { type: 'string' };
 function parseArgs(args) {
   const { values } = parseUtil({ args, options: OPTIONS, strict: true, allowPositionals: false });
@@ -462,7 +509,7 @@ function unguarded(arms, dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.j
 
 module.exports = { brief, run, unguarded, wiresGuard, scope, appliedIds, spawned, seed, cleanup, metrics, auth, defect, parseArgs, cliOk, corpus, loadCorpus, runDir, stateDir, ARMS };
 
-const USAGE = 'usage: bench.js seed --org <alias> --run <name> [--n 3] [--arms A,B,C,D,E,G] [--only id,id] [--defect <id|none>] [--corpus <file>] | metrics --run <name> --transcripts <dir> | cleanup --run <name> | auth --org <alias> --out <file> | defect --id <id> --apply|--revert [--org <alias>, required for a user defect] [--corpus <file>]';
+const USAGE = 'usage: bench.js seed --org <alias> --run <name> [--n 3] [--arms A,B,C,D,E,G] [--only id,id] [--defect <id|none>] [--corpus <file>] [--no-access] | metrics --run <name> --transcripts <dir> | cleanup --run <name> | auth --org <alias> --out <file> | defect --id <id> --apply|--revert [--org <alias>, required for a user defect] [--corpus <file>]';
 
 if (require.main === module) {
   const [cmd, ...rest_] = process.argv.slice(2);
@@ -480,7 +527,7 @@ if (require.main === module) {
     if (unknown.length) throw new Error(`no such arm ${unknown.join(', ')}: the arms are ${ARMS.join(', ')}`);
     const open = unguarded(arms);
     if (open.length) throw new Error(`testers can read the answer key: ${open.join(', ')} as installed runs no agents/guard.js; link it from a checkout that has the guard (README.md, Setup)`);
-    return seed({ org: opt.org, run: opt.run, n: Number(opt.n || 3), arms, only: opt.only && opt.only.split(','), defect: opt.defect, ...opt.loaded });
+    return seed({ org: opt.org, run: opt.run, n: Number(opt.n || 3), arms, only: opt.only && opt.only.split(','), defect: opt.defect, noAccess: Boolean(opt['no-access']), ...opt.loaded });
   },
     cleanup: () => cleanup({ run: opt.run }), metrics: () => metrics({ run: opt.run, transcripts: opt.transcripts }),
     auth: () => auth({ org: opt.org, out: opt.out }),

@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "id": "baseline-s4fix-status", "kind": "apex", "requirement": "When the user creates an S4Fix Item, Status becomes Seen, and the user cannot edit Status",
+      "covers": ["classes/S4Fix_Stamp"],
+      "persona": { "profile": "Standard Platform User", "permissionSets": ["S4Fix_Access", "S4Fix_Ui"] },
+      "act": "String op = (String) input.get('op');\nif (op == 'edit') return Schema.sObjectType.S4Fix_Item__c.fields.Status__c.isUpdateable();\nif (op != 'create') throw new IllegalArgumentException('unknown op ' + op);\nS4Fix_Item__c r = new S4Fix_Item__c(Name = 'item');\ninsert as user r;\nreturn [SELECT Status__c FROM S4Fix_Item__c WHERE Id = :r.Id].Status__c;",
+      "cases": [
+        { "name": "a created item is Seen", "input": { "op": "create" }, "expect": { "returns": "Seen" } },
+        { "name": "cannot edit Status", "input": { "op": "edit" }, "expect": { "returns": false } },
+        { "name": "an unknown op throws", "input": { "op": "delete" }, "expect": { "throws": "unknown op delete" } }
+      ]
+    }
+  ]
+}

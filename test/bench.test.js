@@ -321,7 +321,8 @@ test('metrics flags a cell that reached an org other than its own: sf_start for 
   transcript(tr, 'agent-a1.jsonl', [bash('sf data query -q x -o other'), bash("sf data query -q y --target-org='own'"),
     // Not orgs: another tool's -o, an -o inside a quoted query, and a quoted flag the shell joins, as the guard does.
     bash('grep -o Price snap.yml'), bash("sf data query -q \"SELECT Id FROM X WHERE Name = 'a -o b'\" -o own"), bash('sf data query -q x "-o" own')], 'RESULT e/G1: PASS');
-  transcript(tr, 'agent-a2.jsonl', [{ name: sf('sf_start'), input: { org: 'elsewhere' }, result: {} }], 'RESULT e/A2: PASS');
+  // The server under a plugin's name: the audit still sees its sf_start.
+  transcript(tr, 'agent-a2.jsonl', [{ name: 'mcp__plugin_x_sf-tester__sf_start', input: { org: 'elsewhere' }, result: {} }], 'RESULT e/A2: PASS');
   fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), cells.map((c, i) => `${c.cell} a${i}`).join('\n') + '\n');
   const m = bench.metrics({ run: 'r', transcripts: tr });
   const rows = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
@@ -364,8 +365,8 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual(rows[0].slice(0, 5), ['cell', 'defect', 'expected', 'outcome', 'caughtBy']);
   assert.deepEqual(rows.slice(1).map((r) => r[3]), ['caught', 'missed', 'unfinished', 'refused', 'false-fail', 'unfinished']);
   const sum = Object.fromEntries(m.summary.trim().split('\n').slice(1).map((l) => l.split('\t')).map((c) => [`${c[1]}/${c[2]}`, c]));
-  assert.equal(m.summary.split('\n')[0].split('\t').slice(8).join(), 'out_caught,out_missed,out_refused,out_false-fail,out_pass,out_unfinished');
-  const nPassOut = (c) => [...c.slice(3, 5), ...c.slice(8)];
+  assert.equal(m.summary.split('\n')[0].split('\t').slice(5).join(), 'turns,turns_med,turns_max,cacheRead,cacheRead_med,cacheRead_max,wallS,wallS_med,wallS_max,toolS,toolS_med,toolS_max,modelS,modelS_med,modelS_max,verifyS,verifyS_med,verifyS_max,out_caught,out_missed,out_refused,out_false-fail,out_pass,out_unfinished');
+  const nPassOut = (c) => [...c.slice(3, 5), ...c.slice(23)];
   assert.deepEqual(nPassOut(sum['d/A']), ['2', '1', '1', '1', '0', '0', '0', '1'], 'the unfinished cell is out of n but in out_unfinished');
   assert.deepEqual(nPassOut(sum['u/C']), ['2', '0', '0', '0', '1', '1', '0', '0'], 'the refused cell has no verdict line yet stays in n');
   // The per-arm ALL rows: no entry key, an empty defect, then the same n and outcome counts over that arm's cells.
@@ -374,7 +375,158 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual(nPassOut(sum['/C']), ['2', '0', '0', '0', '1', '1', '0', '0']);
   assert.equal(Object.keys(sum).length, 5, 'three groups and two arms, none for an arm with no cells');
   assert.deepEqual(m.unfinished, ['e/A3', 'e/A6']);
-  assert.deepEqual([...sum['v/A'].slice(3, 8), ...sum['v/A'].slice(13)], ['0', '0', '0', '0', '0', '1'], 'a group with no finished cell shows n 0 and zero means, not NaN');
+  assert.deepEqual([...sum['v/A'].slice(3, 23), ...sum['v/A'].slice(28)], [...Array(20).fill('0'), '1'], 'a group with no finished cell shows n 0 and zero stats, not NaN');
+});
+
+test('metrics prints the median and the maximum beside each mean, over finished cells, for odd and even n', () => {
+  const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  process.env.SF_TESTER_BENCH = bd;
+  const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  fs.mkdirSync(path.join(bd, 'r'));
+  // Turns are tool calls plus the report. A: 1, 2, 6 and an unfinished 10; C: 1, 1, 3, 7.
+  const runs = [['A', 0], ['A', 1], ['A', 5], ['A', 9, 'no verdict'], ['C', 0], ['C', 0], ['C', 2], ['C', 6]];
+  const cells = runs.map(([arm], i) => ({ cell: `e/${arm}${i}`, entry: 'e', arm }));
+  fs.writeFileSync(path.join(bd, 'r', 'cells.json'), JSON.stringify({ cells }));
+  runs.forEach(([, k, report], i) => transcript(tr, `agent-a${i}.jsonl`, Array.from({ length: k }, () => ({ name: sf('sf_wait'), result: {} })), report || `RESULT ${cells[i].cell}: PASS`));
+  fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), cells.map((c, i) => `${c.cell} a${i}`).join('\n') + '\n');
+  const [head, ...lines] = bench.metrics({ run: 'r', transcripts: tr }).summary.trim().split('\n').map((l) => l.split('\t'));
+  const at = (row, k) => ['n', k, `${k}_med`, `${k}_max`].map((c) => row[head.indexOf(c)]);
+  const arm = (a) => lines.find((l) => l[0] === 'ALL' && l[2] === a);
+  assert.deepEqual(at(arm('A'), 'turns'), ['3', '3', '2', '6'], 'odd n: the middle value; the unfinished cell is in neither');
+  assert.deepEqual(at(arm('C'), 'turns'), ['4', '3', '2', '7'], 'even n: the mean of the middle two');
+});
+
+test('seed --no-access tells each sf-tester brief to skip the access step and records the flag; without it neither', async () => {
+  process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  let n = 0;
+  const call = async () => ({ id: `001${(n += 1)}` });
+  const seeded = async (run, noAccess) => {
+    const { dir } = await bench.seed({ org: 'x', run, n: 1, arms: ['A', 'B', 'C'], only: ['record-picker@sidebar'], call, instanceUrl: 'https://x.test', ...(noAccess !== undefined && { noAccess }) });
+    const briefs = fs.readdirSync(path.join(dir, 'briefs')).map((f) => fs.readFileSync(path.join(dir, 'briefs', f), 'utf8'));
+    return { briefs, flag: JSON.parse(fs.readFileSync(path.join(dir, 'cells.json'), 'utf8')).noAccess };
+  };
+  const skip = /skip step 0, do not call sf_verify_checks, and say in your report that access was not checked first/;
+  const off = await seeded('na', true);
+  assert.equal(off.briefs.length, 3, `checked ${off.briefs.length} briefs`);
+  assert.ok(off.briefs.every((b) => skip.test(b)), 'every A, B and C brief holds the line');
+  assert.equal(off.flag, true);
+  const on = await seeded('a');
+  assert.ok(on.briefs.length === 3 && on.briefs.every((b) => !skip.test(b)), 'the default brief keeps the access step');
+  assert.equal(on.flag, false);
+  assert.equal(bench.parseArgs(['--no-access'])['no-access'], true, 'the command line takes the flag');
+});
+
+test('seed --no-access refuses a routed arm whose route holds its own sf_verify_checks step', async () => {
+  process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  const target = (route) => [{ id: 't', status: 'tested', needs: [], task: 'x', route }];
+  const verify = [{ tool: 'sf_verify_checks', args: { checksFile: '/abs/c.json' } }, { tool: 'sf_wait', args: { ms: 1 } }];
+  const seeded = (arms, noAccess, route = verify) => bench.seed({ org: 'x', run: `own-${arms}-${noAccess}-${route.length}`, n: 1, arms, call: async () => ({ id: '001' }), instanceUrl: 'https://x.test', targets: target(route), noAccess });
+  await assert.rejects(seeded(['C'], true), /--no-access, but the route of t holds an sf_verify_checks step/);
+  await assert.rejects(seeded(['A', 'B'], true), /seed arms B without it/);
+  await assert.rejects(seeded(['B', 'E'], true), /seed arms B without it/, 'E is not one of the arms the line is told to');
+  assert.equal((await seeded(['C'], false)).cells, 1, 'with the access step, the route runs as it is');
+  assert.equal((await seeded(['A'], true)).cells, 1, 'arm A gives no route');
+  assert.equal((await seeded(['E'], true)).cells, 1, 'arm E gets the route as a guide and no no-access line');
+  assert.equal((await seeded(['C'], true, [verify[1]])).cells, 1, 'a route with no verify step has nothing to contradict');
+});
+
+test('a target with a check file names it in the sf-tester brief, and not in a no-access or a Playwright brief', () => {
+  const entry = { id: 't', task: 'x', checksFile: '/repo/test/fixture/t-checks.json' };
+  const of = (arm, extra) => bench.brief({ cell: `t/${arm}1`, entry: { ...entry, ...extra }, arm, values: {}, org: 'o', instanceUrl: 'https://x.test', ...extra });
+  const line = /call sf_verify_checks with checksFile \/repo\/test\/fixture\/t-checks\.json/;
+  assert.match(of('A'), line);
+  assert.doesNotMatch(of('A', { noAccess: true }), line, 'the control arm has no access step');
+  assert.doesNotMatch(of('D'), line, 'a Playwright tester has no sf_verify_checks');
+  const wait = { tool: 'sf_wait', args: { ms: 1 } };
+  for (const arm of ['B', 'C']) {
+    assert.doesNotMatch(of(arm, { route: [{ tool: 'sf_verify_checks', args: { checksFile: entry.checksFile } }, wait] }), line, `${arm}: the given route runs the same file`);
+    assert.doesNotMatch(of(arm, { route: [{ tool: 'sf_verify_checks', args: { checksFile: '/repo/test/./fixture/../fixture/t-checks.json' } }] }), line, `${arm}: the same file written another way`);
+    assert.match(of(arm, { route: [{ tool: 'sf_verify_checks', args: { checksFile: '/repo/other.json' } }, wait] }), line, `${arm}: a route step with other checks does not stand in for the target's file`);
+    assert.match(of(arm, { route: [wait] }), line, `${arm}: a route with no access step leaves the step to the brief`);
+  }
+  assert.match(of('A', { route: [{ tool: 'sf_verify_checks', args: {} }] }), line, 'arm A is not given the route, so its brief names the file');
+  assert.doesNotMatch(of('A', { checksFile: undefined }), /checksFile/, 'no file, no line');
+});
+
+test('seed --no-access leaves the Playwright arms D, E and G briefs without the access line', async () => {
+  process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  let n = 0;
+  const call = async () => ({ id: `001${(n += 1)}` });
+  const { dir } = await bench.seed({ org: 'x', run: 'nag', n: 1, arms: ['D', 'E', 'G'], only: ['record-picker@sidebar'], call, instanceUrl: 'https://x.test', noAccess: true });
+  const briefs = fs.readdirSync(path.join(dir, 'briefs')).map((f) => fs.readFileSync(path.join(dir, 'briefs', f), 'utf8'));
+  assert.equal(briefs.length, 3, `checked ${briefs.length} briefs`);
+  assert.ok(briefs.every((b) => !/sf_verify_checks|skip step 0/.test(b)), 'a pw-tester has no step 0 and no sf_verify_checks');
+  assert.ok(briefs.every((b) => /browser_close/.test(b)), 'control: each is a generic Playwright brief');
+});
+
+test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls column', () => {
+  const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  process.env.SF_TESTER_BENCH = bd;
+  const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  fs.mkdirSync(path.join(bd, 'r'));
+  const v = { name: sf('sf_verify_checks'), result: {} };
+  const w = { name: sf('sf_wait'), result: {} };
+  const runs = [[v, w, v], [w]];
+  const cells = runs.map((_, i) => ({ cell: `e/A${i}`, entry: 'e', arm: 'A' }));
+  fs.writeFileSync(path.join(bd, 'r', 'cells.json'), JSON.stringify({ cells }));
+  runs.forEach((calls, i) => transcript(tr, `agent-v${i}.jsonl`, calls, `RESULT ${cells[i].cell}: PASS`));
+  fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), cells.map((c, i) => `${c.cell} v${i}`).join('\n') + '\n');
+  bench.metrics({ run: 'r', transcripts: tr });
+  const [head, ...rows] = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
+  assert.deepEqual(rows.map((r) => [r[0], r[head.indexOf('verifyCalls')]]), [['e/A0', '2'], ['e/A1', '0']]);
+  // A replay runs its access step inside sf_run_route: counted from the route's steps, with the direct call beside it.
+  const steps = [{ tool: 'sf_verify_checks', args: {} }, { tool: 'sf_wait', args: {} }, { tool: 'sf_verify_checks', args: {} }];
+  const route = (result, error) => ({ name: sf('sf_run_route'), input: { steps }, result, error });
+  const count = (calls) => bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v8.jsonl', calls, 'RESULT e/C0: PASS') }).verifyCalls;
+  assert.equal(count([route({ timings: { stepMs: [9000, 10, 8000] } }), v, { name: sf('sf_run_route'), input: {}, result: {} }]), 3, 'both steps ran, and one direct call');
+  const timed = bench.run({ cell: 'e/C0', file: transcript(tr, 'agent-v7.jsonl', [route({ timings: { stepMs: [9000, 10, 8400] } }), v], 'RESULT e/C0: PASS') });
+  assert.equal(timed.verifyS, 18, 'the two route steps as the route timed them (17.4 s), and the 1 s direct call');
+  // 0.6 s direct and 0.6 s in the route are 1.2 s: 1, not the 1 + 1 of two roundings.
+  const at = (ms) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
+  const use = (id, name, input) => ({ type: 'assistant', timestamp: at(id * 1000), message: { id: `m${id}`, content: [{ type: 'tool_use', id: `u${id}`, name: sf(name), input }], usage: {} } });
+  const got = (id, ms, body) => ({ type: 'user', timestamp: at(id * 1000 + ms), message: { content: [{ type: 'tool_result', tool_use_id: `u${id}`, content: JSON.stringify(body) }] } });
+  fs.writeFileSync(path.join(tr, 'agent-v6.jsonl'), [{ type: 'user', timestamp: at(0), message: { content: 'brief' } }, use(1, 'sf_verify_checks', {}), got(1, 600, {}),
+    use(2, 'sf_run_route', { steps: [steps[0]] }), got(2, 900, { timings: { stepMs: [600] } }), { type: 'assistant', timestamp: at(4000), message: { id: 'end', content: [{ type: 'text', text: 'RESULT e/C0: PASS' }], usage: {} } }].map((l) => JSON.stringify(l)).join('\n'));
+  assert.equal(bench.run({ cell: 'e/C0', file: path.join(tr, 'agent-v6.jsonl') }).verifyS, 1);
+  // Only a step the result shows ran is an access step: a refused route ran none, a route red at step 1 ran its first.
+  assert.equal(count([route({ code: 'BAD_ARGS' }, true)]), 0, 'refused before any step');
+  assert.equal(count([route({ code: 'ROUTE_STEP_FAILED', evidence: { failedAt: 1, timings: { stepMs: [9000, 10] } } }, true)]), 1, 'red at step 1: step 0 ran, step 2 did not');
+  assert.equal(count([route({ code: 'BAD_ARGS' }, true), route({ timings: { stepMs: [9000, 10, 8000] } })]), 2, 'a refusal and its retry are one run of the route');
+  assert.equal(count([{ name: sf('sf_run_route'), input: { steps }, raw: 'Output too large, saved to a file' }]), 2, 'a result that is no JSON: the steps asked, not a silent 0');
+  assert.equal(count([{ name: sf('sf_run_route'), input: { steps }, raw: 'MCP error -32602: Input validation error', error: true }]), 0, 'an error that is no JSON: the server refused the call');
+  // A tool of another server that ends in the same words is no access step, in the count or in the seconds.
+  const other = bench.run({ cell: 'e/A9', file: transcript(tr, 'agent-v9.jsonl', [{ name: 'mcp__other__sf_verify_checks', result: {} }], 'RESULT e/A9: PASS') });
+  assert.deepEqual([other.verifyCalls, other.verifyS], [0, 0]);
+  assert.equal(bench.run({ cell: 'e/A0', file: path.join(tr, 'agent-v0.jsonl') }).verifyS, 2, 'the control: two 1 s calls of the real tool');
+});
+
+test('metrics splits wall time into tool, model and verify seconds by pairing each call with its result', () => {
+  const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  process.env.SF_TESTER_BENCH = bd;
+  const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  fs.mkdirSync(path.join(bd, 'r'));
+  const line = (o) => JSON.stringify(o);
+  const t = (n) => `2026-01-01T00:00:${String(n).padStart(2, '0')}.000Z`;
+  const use = (id, name) => ({ type: 'tool_use', id, name: sf(name), input: {} });
+  const res = (n, id) => line({ type: 'user', timestamp: t(n), message: { content: [{ type: 'tool_result', tool_use_id: id, content: '{}' }] } });
+  // Two calls in one turn: start 1 to 8, verify 1 to 6, so 7 s of tools, not 12. wait at 9 never answers; x answers nothing.
+  fs.writeFileSync(path.join(tr, 'agent-s0.jsonl'), [
+    line({ type: 'user', timestamp: t(0), message: { content: 'brief' } }),
+    line({ type: 'assistant', timestamp: t(1), message: { id: 'm1', content: [use('a', 'sf_start'), use('b', 'sf_verify_checks')], usage: {} } }),
+    res(6, 'b'), res(8, 'a'), res(8, 'x'),
+    line({ type: 'assistant', timestamp: t(9), message: { id: 'm2', content: [use('c', 'sf_wait')], usage: {} } }),
+    line({ type: 'assistant', timestamp: t(13), message: { id: 'm3', content: [{ type: 'text', text: 'RESULT e/A0: PASS' }], usage: {} } }),
+  ].join('\n'));
+  const r = bench.run({ cell: 'e/A0', file: path.join(tr, 'agent-s0.jsonl') });
+  assert.deepEqual([r.wallS, r.toolS, r.modelS, r.verifyS], [13, 7, 6, 5]);
+  fs.writeFileSync(path.join(bd, 'r', 'cells.json'), JSON.stringify({ cells: [{ cell: 'e/A0', entry: 'e', arm: 'A' }] }));
+  fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), 'e/A0 s0\n');
+  const m = bench.metrics({ run: 'r', transcripts: tr });
+  const [head, row] = fs.readFileSync(path.join(bd, 'r', 'metrics.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
+  assert.deepEqual(['toolS', 'modelS', 'verifyS'].map((k) => row[head.indexOf(k)]), ['7', '6', '5']);
+  const [sh, ...sl] = m.summary.trim().split('\n').map((l) => l.split('\t'));
+  const all = sl.find((l) => l[0] === 'ALL');
+  assert.deepEqual(['toolS', 'toolS_med', 'toolS_max', 'modelS', 'verifyS_max'].map((k) => all[sh.indexOf(k)]), ['7', '7', '7', '6', '5']);
 });
 
 // A git repo whose test/fixture/a.txt holds "one", committed: the stand-in for the fixture a patch defect changes.

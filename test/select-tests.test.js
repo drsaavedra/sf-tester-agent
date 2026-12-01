@@ -84,7 +84,7 @@ test('the command prints one file a line, ALL, or nothing, from argv or stdin', 
 
 // This repo: every test file reaches some src file, else it is listed here as self-contained, so a new test that
 // no src change would select is noticed. The one dynamic require loads the sf CLI's @salesforce/core, not repo code.
-const SELF_CONTAINED = [];
+const SELF_CONTAINED = ['test/bench-ram.test.js'];
 test('in this repo every test file is reached from src, and the dynamic requires are known', () => {
   const real = graph();
   assert.ok(real.tests.length > 50, `${real.tests.length} test files`);

@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "id": "baseline-dyn-stage-read", "kind": "apex", "requirement": "Probe Platform can read Stage on an SF UI Dyn record, but the record page in SF UI Console does not show it",
+      "covers": ["classes/SfUiProbeController"],
+      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Probe_Read"] },
+      "act": "Schema.DescribeFieldResult f = Schema.sObjectType.SfUiDyn__c.fields.Stage__c;\nString op = (String) input.get('op');\nif (op == 'read') return f.isAccessible();\nif (op != 'edit') throw new IllegalArgumentException('unknown op ' + op);\nreturn f.isUpdateable();",
+      "cases": [
+        { "name": "can read Stage", "input": { "op": "read" }, "expect": { "returns": true } },
+        { "name": "cannot edit Stage", "input": { "op": "edit" }, "expect": { "returns": false } },
+        { "name": "an unknown op throws", "input": { "op": "delete" }, "expect": { "throws": "unknown op delete" } }
+      ]
+    }
+  ]
+}
