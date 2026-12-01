@@ -422,8 +422,10 @@ test('seed --no-access refuses a routed arm whose route holds its own sf_verify_
   const seeded = (arms, noAccess, route = verify) => bench.seed({ org: 'x', run: `own-${arms}-${noAccess}-${route.length}`, n: 1, arms, call: async () => ({ id: '001' }), instanceUrl: 'https://x.test', targets: target(route), noAccess });
   await assert.rejects(seeded(['C'], true), /--no-access, but the route of t holds an sf_verify_checks step/);
   await assert.rejects(seeded(['A', 'B'], true), /seed arms B without it/);
+  await assert.rejects(seeded(['B', 'E'], true), /seed arms B without it/, 'E is not one of the arms the line is told to');
   assert.equal((await seeded(['C'], false)).cells, 1, 'with the access step, the route runs as it is');
   assert.equal((await seeded(['A'], true)).cells, 1, 'arm A gives no route');
+  assert.equal((await seeded(['E'], true)).cells, 1, 'arm E gets the route as a guide and no no-access line');
   assert.equal((await seeded(['C'], true, [verify[1]])).cells, 1, 'a route with no verify step has nothing to contradict');
 });
 

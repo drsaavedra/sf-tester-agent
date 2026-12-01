@@ -248,8 +248,10 @@ async function seed({ org, run: name, n = 3, arms = ['A', 'B', 'C'], only: asked
   const routed = arms.filter((a) => ['B', 'C', 'E'].includes(a));
   if (routeless.length && routed.length) throw new Error(`arms ${routed.join(', ')} give a route, and ${routeless.join(', ')} has none: seed it with --arms A,D,G, or add its saved route to the target`);
   // A no-access brief that gives such a route would say both: skip the access step, and run it.
-  const own = noAccess && routed.length ? entries.filter((e) => ownAccess(e.route)).map((e) => e.id) : [];
-  if (own.length) throw new Error(`--no-access, but the route of ${own.join(', ')} holds an sf_verify_checks step: seed arms ${routed.join(', ')} without it (--only), or seed it with --arms A`);
+  // Only B and C: arm E's brief has no no-access line, and its tester has no sf_verify_checks.
+  const told = arms.filter((a) => ['B', 'C'].includes(a));
+  const own = noAccess && told.length ? entries.filter((e) => ownAccess(e.route)).map((e) => e.id) : [];
+  if (own.length) throw new Error(`--no-access, but the route of ${own.join(', ')} holds an sf_verify_checks step: seed arms ${told.join(', ')} without it (--only), or seed it with arms A, D, E or G`);
   let reverted;
   // A cell's expected verdict holds only if that defect, and no other, is in place; a wrong tag would score a setup error as a tester miss.
   if (defect) {
