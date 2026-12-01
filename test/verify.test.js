@@ -1925,6 +1925,95 @@ test('grants on a field, live: Case.OwnerId is not permissionable, so Standard U
   assert.deepEqual(r.out.slice(0, 2), ['read', 'edit'].map((v) => `PASS owner ${v} Case.OwnerId (not permissionable, no field-level security applies; ${NOTE})`), r.out.join('\n'));
 });
 
+// ---- grants on a permission: a custom permission through SetupEntityAccess, a user permission through its column ----
+const pgrants = (id, permission, held, extra = {}) => grants(id, { held }, { object: undefined, permission, ...extra });
+const PNOTE = 'a grant read: it proves the grant, not that an action succeeds';
+// cps: the custom permissions the org holds; cols: PermissionSet's Permissions<X> columns; std: the set ids holding the asked column.
+const porg = ({ cps = ['SfUi_Gate_Perm'], cols = ['ViewSetup', 'ModifyAllData'], std = [], ...o } = {}) => {
+  const r = org(o);
+  const call = r.api.call;
+  r.api.call = async (s, p) => {
+    const q = decodeURIComponent(p.split('q=')[1] || '');
+    if (p === '/sobjects/PermissionSet/describe') return (r.asked.push(p), { fields: ['Id', 'Name', ...cols.map((c) => `Permissions${c}`)].map((name) => ({ name })) });
+    if (/FROM CustomPermission/.test(q)) return (r.asked.push(q), { records: cps.some((n) => q.includes(`DeveloperName = '${n}'`)) ? [{ Id: '01qCP' }] : [] });
+    if (/FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(q)) return (r.asked.push(q), { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => std.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] });
+    return call(s, p);
+  };
+  return r;
+};
+const USER_SET = (name, enabled = true) => `<PermissionSet><userPermissions><enabled>${enabled}</enabled><name>${name}</name></userPermissions></PermissionSet>`;
+
+test('grants on a permission BAD_CHECK: no object, a plain permission name, expect.held alone', () => {
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.equal(bad(pgrants('a', 'SfUi_Gate_Perm', true)), undefined, 'control: a good check names no object');
+  assert.match(bad(pgrants('a', "X' OR", true)), /^a: permission must be a plain API name/);
+  assert.match(bad(pgrants('a', 'ViewSetup', true, { object: 'Account' })), /^a: a grants check on a permission names no object or field/);
+  assert.match(bad(pgrants('a', 'ViewSetup', true, { field: 'Name' })), /^a: a grants check on a permission names no object or field/);
+  assert.match(bad(pgrants('a', 'ViewSetup', 'yes')), /^a: expect.held must be true or false, and alone/);
+  assert.match(bad(grants('a', { held: true, read: true }, { object: undefined, permission: 'ViewSetup' })), /^a: expect.held must be true or false, and alone/);
+  assert.match(bad(grants('a', { read: true }, { object: undefined, permission: 'ViewSetup' })), /^a: expect.held must be true or false, and alone/);
+});
+
+test('grants on a custom permission: the branch set file decides, else SetupEntityAccess in the org', async (t) => {
+  const p = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm'));
+  const o = porg();
+  const r = await gog(p, o);
+  assert.equal(r.out[0], `PASS g held SfUi_Gate_Perm (branch permission set SfUi_Probe; ${PNOTE})`, r.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM SetupEntityAccess/.test(q)), 'the org is not asked');
+  // The branch set without it: the profile alone is asked, and does not grant.
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm', false));
+  const o2 = porg({ grantedBy: ['0PSnamed'] });
+  const red = await gog(p, o2);
+  assert.equal(red.out[0], `FAIL g held SfUi_Gate_Perm Standard Platform User + SfUi_Probe does not hold SfUi_Gate_Perm (org; ${PNOTE}) (requirement: req g)`, red.out.join('\n'));
+  assert.ok(o2.asked.some((q) => q === "SELECT Id FROM SetupEntityAccess WHERE SetupEntityId = '01qCP' AND ParentId IN ('0PSprofile') LIMIT 1"), o2.asked.join('\n'));
+  // No branch file: the org's sets answer.
+  const q = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
+  assert.equal((await gog(q, porg({ grantedBy: ['0PSnamed'] }))).out[0], `PASS g held SfUi_Gate_Perm (org; ${PNOTE})`);
+  assert.match((await gog(q, porg({ grantedBy: [] }))).out[0], /^FAIL g held SfUi_Gate_Perm .* does not hold SfUi_Gate_Perm/);
+  const held = await gog(project(t, [pgrants('g', 'SfUi_Gate_Perm', false)]), porg({ grantedBy: ['0PSprofile'] }));
+  assert.match(held.out[0], /^FAIL g held SfUi_Gate_Perm Standard Platform User \+ SfUi_Probe holds SfUi_Gate_Perm, the requirement says not/, held.out.join('\n'));
+});
+
+test('grants on a custom permission the branch adds: its file makes it custom, and an org without it holds it nowhere', async (t) => {
+  const p = project(t, [pgrants('g', 'New_Perm', false)]);
+  put(p, 'customPermissions/New_Perm.customPermission-meta.xml', '<CustomPermission><label>n</label></CustomPermission>');
+  const r = await gog(p, porg({ cps: [], cols: [] }));
+  assert.equal(r.out[0], `PASS g held New_Perm (org; ${PNOTE})`, r.out.join('\n'));
+});
+
+test('grants on a user permission: the branch set file decides, else the set column in the org', async (t) => {
+  const p = project(t, [pgrants('g', 'ViewSetup', true)]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', USER_SET('ViewSetup'));
+  assert.equal((await gog(p, porg())).out[0], `PASS g held ViewSetup (branch permission set SfUi_Probe; ${PNOTE})`);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', USER_SET('ViewSetup', false));
+  assert.match((await gog(p, porg({ std: ['0PSnamed'] }))).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup \(org; /, 'the branch set drops it, whatever the org copy holds');
+  const q = project(t, [pgrants('g', 'ViewSetup', true)]);
+  const o = porg({ std: ['0PSprofile'] });
+  assert.equal((await gog(q, o)).out[0], `PASS g held ViewSetup (org; ${PNOTE})`);
+  assert.ok(o.asked.includes("SELECT Id FROM PermissionSet WHERE Id IN ('0PSprofile','0PSnamed') AND PermissionsViewSetup = true LIMIT 1"), o.asked.join('\n'));
+  assert.match((await gog(q, porg({ std: [] }))).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup/);
+});
+
+test('grants on a permission neither the org nor the branch knows is an ERROR, even when it asks held false', async (t) => {
+  const p = project(t, [pgrants('g', 'ViewSetpu', false)]);
+  const r = await gog(p, porg());
+  assert.equal(r.code, 1);
+  assert.match(r.out[0], /^ERROR g ViewSetpu no custom permission or user permission ViewSetpu in the org or on the branch/, r.out.join('\n'));
+  assert.equal((await gog(project(t, [pgrants('g', 'ViewSetup', false)]), porg())).code, 0, 'control: a real column, not held');
+});
+
+test('grants on a permission, live: Standard User holds View Setup, not Modify All Data, and SfUi_See_More only through SfUi_Probe', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-grants-perm-');
+  const alone = { profile: 'Standard User', permissionSets: [] };
+  const c = (id, permission, held, persona = alone) => ({ id, kind: 'grants', requirement: `req ${id}`, covers: ['permissionsets/SfUi_Probe'], persona, permission, expect: { held } });
+  const checks = [c('setup', 'ViewSetup', true), c('mad', 'ModifyAllData', false), c('more-alone', 'SfUi_See_More', false), c('more-probe', 'SfUi_See_More', true, { profile: 'Standard User', permissionSets: ['SfUi_Probe'] })];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 4), [`PASS setup held ViewSetup (org; ${PNOTE})`, `PASS mad held ModifyAllData (org; ${PNOTE})`, `PASS more-alone held SfUi_See_More (org; ${PNOTE})`, `PASS more-probe held SfUi_See_More (branch permission set SfUi_Probe; ${PNOTE})`], r.out.join('\n'));
+});
+
 test('classAccess puts every SOQL value through sq', async (t) => {
   const p = project(t, [klass('c', { class: 'ns__Cls', persona: { profile: "O'Brien\\", permissionSets: ["Se'x"] } })]);
   const o = org({ apexClass: CLS });

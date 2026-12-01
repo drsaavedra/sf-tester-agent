@@ -118,7 +118,8 @@ function badChecks(file, proj = null) {
     const sets = c.persona.permissionSets ?? [];
     if (!Array.isArray(sets) || sets.some((p) => typeof p !== 'string' || !p)) return fail('persona.permissionSets must be a list of names');
     // A classAccess or apex check names no object; a flow check names one only when a case uses record, checked in its own branch.
-    if (c.kind !== 'classAccess' && c.kind !== 'apex' && c.kind !== 'flow' && (typeof c.object !== 'string' || !FIELD.test(c.object))) return fail('no object');
+    // A grants check on a permission names no object either.
+    if (c.kind !== 'classAccess' && c.kind !== 'apex' && c.kind !== 'flow' && !(c.kind === 'grants' && c.permission != null) && (typeof c.object !== 'string' || !FIELD.test(c.object))) return fail('no object');
     if (!Array.isArray(c.covers) || !c.covers.length || c.covers.some((x) => typeof x !== 'string')) return fail('no covers');
     // The class name reaches a RegExp and a file lookup.
     const odd = c.covers.find((k) => k.startsWith('classes/') && !FIELD.test(classOf(k)));
@@ -215,6 +216,13 @@ function badChecks(file, proj = null) {
     }
     if (c.kind === 'grants') {
       const e = c.expect;
+      // A custom or user permission name reaches a file path and SOQL; it asks held only, and an object beside it would be ignored.
+      if (c.permission != null) {
+        if (typeof c.permission !== 'string' || !FIELD.test(c.permission)) return fail('permission must be a plain API name');
+        if (c.object != null || c.field != null) return fail('a grants check on a permission names no object or field');
+        if (!e || typeof e !== 'object' || Object.keys(e).join() !== 'held' || typeof e.held !== 'boolean') return fail('expect.held must be true or false, and alone');
+        return;
+      }
       // The field reaches a file path and SOQL; a field has only read and edit.
       if (c.field != null && (typeof c.field !== 'string' || !FIELD.test(c.field))) return fail('field must be a plain API name');
       const on = c.field != null;
@@ -1048,7 +1056,8 @@ async function pageCheck(c, ctx) {
 
 // Whether the persona holds each permission a rule names: a custom one through SetupEntityAccess, a standard one through the
 // set's Permissions column (a muting set's own columns), each from a branch set file else the org.
-async function personaHas(c, kind, name, { s, api, proj }) {
+const personaHas = async (...a) => (await personaHold(...a)).ok;
+async function personaHold(c, kind, name, { s, api, proj }) {
   const rest = queryOf(s, api);
   const mine = name.toLowerCase();
   if (kind === 'CustomPermission') {
@@ -1066,7 +1075,7 @@ async function personaHas(c, kind, name, { s, api, proj }) {
       rest, proj,
       fileGrants: (xml) => block(xml, 'customPermissions').some((b) => sameName(proj.namespace, unxml(b.match(/<name>([^<]*)<\/name>/)?.[1] ?? ''), name) && /<enabled>true</.test(b)),
       orgGrants: access,
-    })).ok;
+    }));
   }
   if (!/^[A-Za-z]+$/.test(name)) throw new Error(`${name} is not a standard permission name`);
   return (await personaGrants(c, {
@@ -1074,7 +1083,7 @@ async function personaHas(c, kind, name, { s, api, proj }) {
     fileGrants: (xml) => block(xml, 'userPermissions').some((b) => (b.match(/<name>([^<]*)<\/name>/)?.[1] ?? '').toLowerCase() === mine && /<enabled>true</.test(b)),
     // A muting set's standard permissions are columns of MutingPermissionSet.
     orgGrants: (xs, muting) => rest(`SELECT Id FROM ${muting ? 'MutingPermissionSet' : 'PermissionSet'} WHERE Id IN (${inList(xs)}) AND Permissions${name} = true LIMIT 1`).then((r) => r.length > 0),
-  })).ok;
+  }));
 }
 
 const target = (c) => c.field ?? c.component;
@@ -1375,6 +1384,7 @@ const VERBS = { read: ['Read', 'allowRead|viewAllRecords|modifyAllRecords'], cre
 async function grantsCheck(c, ctx) {
   const { s, api, proj } = ctx;
   const rest = queryOf(s, api);
+  if (c.permission) return [await permissionGrant(c, ctx, rest)];
   // In a namespaced org the describe holds the prefixed name the ObjectPermissions query needs; a 404 is an object only the branch may hold.
   const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
   if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
@@ -1417,11 +1427,28 @@ async function fieldGrants(c, ctx, d, sobject, who) {
   return out;
 }
 
+// Whether the persona holds a custom permission (a branch file or an org row by that name) or else a user permission.
+async function permissionGrant(c, ctx, rest) {
+  const { proj } = ctx;
+  const [ns, bare] = splitNs(c.permission);
+  const custom = ownFile(proj, (n) => `customPermissions/${n}.customPermission-meta.xml`, c.permission) != null
+    || (await rest(`SELECT Id FROM CustomPermission WHERE DeveloperName = '${sq(bare)}'${nsRule('NamespacePrefix', ns, proj)} LIMIT 1`)).length > 0;
+  // A misspelt name must be an ERROR, never a held: false pass: a user permission is a column of PermissionSet.
+  if (!custom && !(await describeSet(ctx)).has(`permissions${c.permission.toLowerCase()}`)) throw new Error(`no custom permission or user permission ${c.permission} in the org or on the branch`);
+  const got = await personaHold(c, custom ? 'CustomPermission' : 'UserPermission', c.permission, ctx);
+  const who = [c.persona.profile, ...c.persona.permissionSets].join(' + ');
+  const base = { check: c.id, name: `held ${c.permission}`, detail: `${got.from}; a grant read: it proves the grant, not that an action succeeds` };
+  if (got.ok === c.expect.held) return { ...base, status: 'pass' };
+  return { ...base, status: 'fail', error: got.ok ? `${who} holds ${c.permission}, the requirement says not` : `${who} does not hold ${c.permission}` };
+}
+// The PermissionSet describe's field names in lower case, once per run.
+const describeSet = (ctx) => (ctx.setFields ??= ctx.api.call(ctx.s, '/sobjects/PermissionSet/describe', { as: 'admin' }).then((d) => new Set(d.fields.map((f) => f.name.toLowerCase()))));
+
 async function runGrants(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
+    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.permission ?? c.object, status: 'error', error: e.message }); }
   }
   return out;
 }
