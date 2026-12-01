@@ -394,7 +394,8 @@ test('a permission set name is a set first, else a group, else a named failure; 
   assert.ok(apex.includes("String projNs = null;"));
   assert.ok(apex.includes("String nsFilter = ns != null ? ' AND NamespacePrefix = :ns' : projNs == null ? ' AND NamespacePrefix = null' : ' AND (NamespacePrefix = null OR NamespacePrefix = :projNs)';"));
   assert.ok(verify.generate([rec('g', [F_K])], "o'ns").apex.includes("String projNs = 'o\\'ns';"), 'the project namespace is passed in, escaped');
-  assert.ok(apex.includes("'SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
+  // A group's own set has the group's name and Type Group: the set lookup skips it, so the group assigns by PermissionSetGroupId.
+  assert.ok(apex.includes("'SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false AND Type != \\'Group\\' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
   assert.ok(apex.includes("'SELECT Id FROM PermissionSetGroup WHERE DeveloperName = :nm' + nsFilter + ' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
   assert.doesNotMatch(apex, /NamespacePrefix = :ns AND/);
   assert.match(apex, /PermissionSetGroupId = groups\[0\]\.Id/);
@@ -759,6 +760,18 @@ test('a persona that names a muting set is an ERROR that says so, from the gener
   const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
   assert.equal(r.code, 1, r.out.join('\n'));
   assert.ok(r.out.some((l) => /^ERROR probe-count-rule .*not found: SfUi_Probe_Mute; it is a muting set, name its group/.test(l)), r.out.join('\n'));
+});
+
+// A group's own set (Type Group) carries the group's name; the setup assigns the group itself, by PermissionSetGroupId.
+// Not a red proof: assigning the group's own set also passed here (sfui-pool-1, 2026-12-01); the generated-text test is.
+test('a persona that names a group runs a record check as a member of the group', live, async (t) => {
+  const dir = fixtureCopy(t, 'verify-group-persona-');
+  const base = JSON.parse(fs.readFileSync(path.join(dir, 'verify-checks.json'), 'utf8')).checks;
+  const checks = [{ ...base.find((c) => c.id === 'probe-count-rule'), persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe_Group'] } }];
+  fs.writeFileSync(path.join(dir, 'verify-checks.json'), JSON.stringify({ checks }));
+  const r = await run(['verify', '--org', ORG, '--checks', path.join(dir, 'verify-checks.json')], { sf: undefined, connect: undefined });
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith('PASS probe-count-rule')), r.out.join('\n'));
 });
 
 // The fixture in a temp dir, less its .sf and .sfdx state, removed when the test ends.

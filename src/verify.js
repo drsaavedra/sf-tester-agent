@@ -420,6 +420,7 @@ function flowCheck(c, proj, items) {
 
 // The one test class a run deploys: a method per case, each building its persona and saving as it, or calling the act, under runAs.
 // A permission set name is a PermissionSet first, else a PermissionSetGroup; a name found in neither fails, named.
+// A group's own set (Type Group) shares the group's name and is not assignable, so the set lookup skips it.
 function generate(checks, namespace = null) {
   const methods = new Map();
   const body = [];
@@ -518,7 +519,7 @@ private class SfTesterVerifyTest {
                 Integer i = full.indexOf('__');
                 if (i > 0) { ns = full.substring(0, i); nm = full.substring(i + 2); }
                 String nsFilter = ns != null ? ' AND NamespacePrefix = :ns' : projNs == null ? ' AND NamespacePrefix = null' : ' AND (NamespacePrefix = null OR NamespacePrefix = :projNs)';
-                List<PermissionSet> sets = Database.query('SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1', AccessLevel.SYSTEM_MODE);
+                List<PermissionSet> sets = Database.query('SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false AND Type != \\'Group\\' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1', AccessLevel.SYSTEM_MODE);
                 if (!sets.isEmpty()) { a.add(new PermissionSetAssignment(AssigneeId = usr.Id, PermissionSetId = sets[0].Id)); continue; }
                 List<PermissionSetGroup> groups = Database.query('SELECT Id FROM PermissionSetGroup WHERE DeveloperName = :nm' + nsFilter + ' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1', AccessLevel.SYSTEM_MODE);
                 // An unprefixed name stays exact; a managed set or group of that name is only named back, once.
