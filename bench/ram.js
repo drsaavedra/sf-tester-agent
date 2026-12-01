@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+'use strict';
+
+// Browser RAM for a bench run: samples `ps` once a second and appends the summed resident memory of the matching
+// processes to <bench>/<run>/ram.tsv. Stop it with Ctrl-C; it prints the peak on exit.
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { parseArgs } = require('node:util');
+const { benchRoot } = require('./paths');
+
+// Playwright's own Chromium builds, headed and headless shell, as installed under ms-playwright.
+const DEFAULT_MATCH = 'ms-playwright/chromium';
+
+// `ps -axo pid=,rss=,command=` text (rss in KB) to the count and summed MB of the rows whose command matches; own pid skipped.
+function sum(text, re, self = process.pid) {
+  let processes = 0, kb = 0;
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m || Number(m[1]) === self || !re.test(m[3])) continue;
+    processes++;
+    kb += Number(m[2]);
+  }
+  return { processes, rssMB: Math.round(kb / 1024) };
+}
+
+module.exports = { sum, DEFAULT_MATCH };
+
+if (require.main === module) {
+  let opt;
+  try {
+    ({ values: opt } = parseArgs({ options: { run: { type: 'string' }, match: { type: 'string' } }, strict: true }));
+    if (!opt.run) throw new Error('--run is required');
+  } catch (e) { console.error(`${e.message}\nusage: ram.js --run <name> [--match <regex>]`); process.exit(2); }
+  const re = new RegExp(opt.match ?? DEFAULT_MATCH);
+  const file = path.join(benchRoot(), opt.run, 'ram.tsv');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let peak = { processes: 0, rssMB: 0 };
+  const tick = () => {
+    const s = sum(execFileSync('ps', ['-axo', 'pid=,rss=,command='], { encoding: 'utf8' }), re);
+    fs.appendFileSync(file, `${new Date().toISOString()}\t${s.processes}\t${s.rssMB}\n`);
+    if (s.rssMB > peak.rssMB) peak = s;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  const stop = () => { clearInterval(timer); console.log(`peak ${peak.rssMB} MB over ${peak.processes} processes; ${file}`); process.exit(0); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
