@@ -64,7 +64,9 @@ NOT RUN `test/server.test.js` ON THE ORG WHILE THE BENCHMARK RUNS.
    Each second, it adds up the resident memory of the browser processes that Playwright started, and adds the line
    `<time><TAB><processes><TAB><rssMB>` to `~/.sf-tester/bench/<name>/ram.tsv`. It finds these processes by the
    temporary profile that Playwright gives to each browser and helper process it starts. A Chrome that you have open
-   has no such profile, so it does not count. `--match <regex>` changes what it counts. The sum includes all the
+   has no such profile, so it does not count. `--match <regex>` changes what it counts. For arms D, E and G, start the
+   Playwright MCP server with `--isolated`: without it, the server keeps a profile of its own, which the sampler does
+   not find, so use `--match` then. The sum includes all the
    browsers that run at the same time, so it is the memory of a batch, not of one cell. Stop it with Ctrl-C after
    the last tester. It then prints the peak.
 3. From a Claude Code session, start one tester subagent for each brief: `sf-tester` for arms A to C, `pw-tester` for D
@@ -226,7 +228,7 @@ Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load th
 `ToolSearch`, so compare runs from before that date only with each other. Each agent's own prompt still loads at the
 start, and sf-tester's is about 25 kB against pw-tester's 3 kB, so compare `startCtx` within a family. An arm A run
 starts at about 37.5k tokens on CLI 2.1.319 (55k before); a start near 55k means the deferral stopped working. B to E
-are not measured yet, so D and E have no such figure.
+are not measured in a full config.
 In a config folder with no rules, memory or plugins (CLI 2.1.333, 2026-12-01, one requirement), the start was 19.0k tokens
 for A (n = 5), 19.2k for C (n = 5), 6.2k for D and 6.6k for E (n = 1 each). B is not measured.
 
