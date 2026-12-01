@@ -1,6 +1,6 @@
 {
   "FirstName": "Probe",
   "LastName": "S4Fix",
-  "profileName": "Standard User",
+  "profileName": "Standard Platform User",
   "permsets": ["S4Fix_Access", "S4Fix_Ui"]
 }
