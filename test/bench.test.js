@@ -364,8 +364,8 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual(rows[0].slice(0, 5), ['cell', 'defect', 'expected', 'outcome', 'caughtBy']);
   assert.deepEqual(rows.slice(1).map((r) => r[3]), ['caught', 'missed', 'unfinished', 'refused', 'false-fail', 'unfinished']);
   const sum = Object.fromEntries(m.summary.trim().split('\n').slice(1).map((l) => l.split('\t')).map((c) => [`${c[1]}/${c[2]}`, c]));
-  assert.equal(m.summary.split('\n')[0].split('\t').slice(8).join(), 'out_caught,out_missed,out_refused,out_false-fail,out_pass,out_unfinished');
-  const nPassOut = (c) => [...c.slice(3, 5), ...c.slice(8)];
+  assert.equal(m.summary.split('\n')[0].split('\t').slice(5).join(), 'turns,turns_med,turns_max,cacheRead,cacheRead_med,cacheRead_max,wallS,wallS_med,wallS_max,out_caught,out_missed,out_refused,out_false-fail,out_pass,out_unfinished');
+  const nPassOut = (c) => [...c.slice(3, 5), ...c.slice(14)];
   assert.deepEqual(nPassOut(sum['d/A']), ['2', '1', '1', '1', '0', '0', '0', '1'], 'the unfinished cell is out of n but in out_unfinished');
   assert.deepEqual(nPassOut(sum['u/C']), ['2', '0', '0', '0', '1', '1', '0', '0'], 'the refused cell has no verdict line yet stays in n');
   // The per-arm ALL rows: no entry key, an empty defect, then the same n and outcome counts over that arm's cells.
@@ -374,7 +374,25 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual(nPassOut(sum['/C']), ['2', '0', '0', '0', '1', '1', '0', '0']);
   assert.equal(Object.keys(sum).length, 5, 'three groups and two arms, none for an arm with no cells');
   assert.deepEqual(m.unfinished, ['e/A3', 'e/A6']);
-  assert.deepEqual([...sum['v/A'].slice(3, 8), ...sum['v/A'].slice(13)], ['0', '0', '0', '0', '0', '1'], 'a group with no finished cell shows n 0 and zero means, not NaN');
+  assert.deepEqual([...sum['v/A'].slice(3, 14), ...sum['v/A'].slice(19)], ['0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '0', '1'], 'a group with no finished cell shows n 0 and zero stats, not NaN');
+});
+
+test('metrics prints the median and the maximum beside each mean, over finished cells, for odd and even n', () => {
+  const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  process.env.SF_TESTER_BENCH = bd;
+  const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
+  fs.mkdirSync(path.join(bd, 'r'));
+  // Turns are tool calls plus the report. A: 1, 2, 6 and an unfinished 10; C: 1, 1, 3, 7.
+  const runs = [['A', 0], ['A', 1], ['A', 5], ['A', 9, 'no verdict'], ['C', 0], ['C', 0], ['C', 2], ['C', 6]];
+  const cells = runs.map(([arm], i) => ({ cell: `e/${arm}${i}`, entry: 'e', arm }));
+  fs.writeFileSync(path.join(bd, 'r', 'cells.json'), JSON.stringify({ cells }));
+  runs.forEach(([, k, report], i) => transcript(tr, `agent-a${i}.jsonl`, Array.from({ length: k }, () => ({ name: sf('sf_wait'), result: {} })), report || `RESULT ${cells[i].cell}: PASS`));
+  fs.writeFileSync(path.join(bd, 'r', 'spawn.log'), cells.map((c, i) => `${c.cell} a${i}`).join('\n') + '\n');
+  const [head, ...lines] = bench.metrics({ run: 'r', transcripts: tr }).summary.trim().split('\n').map((l) => l.split('\t'));
+  const at = (row, k) => ['n', k, `${k}_med`, `${k}_max`].map((c) => row[head.indexOf(c)]);
+  const arm = (a) => lines.find((l) => l[0] === 'ALL' && l[2] === a);
+  assert.deepEqual(at(arm('A'), 'turns'), ['3', '3', '2', '6'], 'odd n: the middle value; the unfinished cell is in neither');
+  assert.deepEqual(at(arm('C'), 'turns'), ['4', '3', '2', '7'], 'even n: the mean of the middle two');
 });
 
 // A git repo whose test/fixture/a.txt holds "one", committed: the stand-in for the fixture a patch defect changes.

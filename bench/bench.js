@@ -402,15 +402,19 @@ function metrics({ run: name, transcripts }) {
   const cols = ['cell', 'defect', 'expected', 'outcome', 'caughtBy', 'result', 'turns', 'calls', 'sfCalls', 'screenshots', 'startCtx', 'cacheRead', 'fresh', 'cacheWrite', 'output', 'wallS', 'otherOrgs', 'tools'];
   fs.writeFileSync(path.join(dir, 'metrics.tsv'), [cols.join('\t'), ...rows.map((r) => cols.map((c) => r[c]).join('\t'))].join('\n') + '\n');
   const mean = (rs, k) => (rs.length ? Math.round(rs.reduce((n, r) => n + r[k], 0) / rs.length) : 0);
+  // Median and maximum beside each mean, so one slow cell shows; an even count takes the mean of the middle two.
+  const median = (rs, k) => { const v = rs.map((r) => r[k]).sort((a, b) => a - b); const h = v.length >> 1; return v.length ? Math.round(v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2) : 0; };
+  const max = (rs, k) => (rs.length ? Math.max(...rs.map((r) => r[k])) : 0);
+  const STATS = ['turns', 'cacheRead', 'wallS'];
   // n, pass and the means are over finished cells; the outcome counts are over all of a group's cells, so out_unfinished shows.
   const done = (x) => x.result !== 'NONE' || x.outcome === 'refused';
   const counts = (rs) => OUTCOMES.map((o) => rs.filter((r) => r.outcome === o).length).join('\t');
-  const line = (k, rs) => { const fin = rs.filter(done); return `${k}\t${fin.length}\t${fin.filter((r) => r.result === 'PASS').length}\t${mean(fin, 'turns')}\t${mean(fin, 'cacheRead')}\t${mean(fin, 'wallS')}\t${counts(rs)}`; };
+  const line = (k, rs) => { const fin = rs.filter(done); return `${k}\t${fin.length}\t${fin.filter((r) => r.result === 'PASS').length}\t${STATS.map((s) => `${mean(fin, s)}\t${median(fin, s)}\t${max(fin, s)}`).join('\t')}\t${counts(rs)}`; };
   const groups = {};
   for (const r of rows) (groups[`${r.entry}\t${r.defect || ''}\t${r.arm}`] ||= []).push(r);
   const summary = Object.entries(groups).sort().map(([k, rs]) => line(k, rs));
   const arms = ARMS.map((arm) => { const rs = rows.filter((r) => r.arm === arm); return rs.length ? line(`ALL\t\t${arm}`, rs) : null; }).filter(Boolean);
-  const out = [`entry\tdefect\tarm\tn\tpass\tturns\tcacheRead\twallS\t${OUTCOMES.map((o) => `out_${o}`).join('\t')}`, ...summary, ...arms].join('\n') + '\n';
+  const out = [`entry\tdefect\tarm\tn\tpass\t${STATS.map((s) => `${s}\t${s}_med\t${s}_max`).join('\t')}\t${OUTCOMES.map((o) => `out_${o}`).join('\t')}`, ...summary, ...arms].join('\n') + '\n';
   fs.writeFileSync(path.join(dir, 'summary.tsv'), out);
   const elsewhere = rows.filter((r) => r.otherOrgs);
   return { runs: rows.length, unfinished: rows.filter((r) => !done(r)).map((r) => r.cell), otherOrg: `${elsewhere.length} of ${rows.length}`, otherOrgCells: elsewhere.map((r) => r.cell), summary: out };
