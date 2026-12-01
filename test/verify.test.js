@@ -2071,6 +2071,28 @@ test('grants on a field: a field neither the org nor the branch holds is an ERRO
   assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: ['Read'] }))).out[0], /^ERROR g SfUiProbe__c no field Gone__c on SfUiProbe__c in the org or on the branch/);
 });
 
+test('grants on a field: a field only on the branch, its persona sets all in the org, is an ERROR', async (t) => {
+  const go = async (expect, set) => {
+    const p = project(t, [fgrants('g', expect)]);
+    put(p, 'objects/SfUiProbe__c/fields/Size__c.field-meta.xml', '<CustomField><type>Text</type></CustomField>');
+    if (set) put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', set);
+    return gog(p, org({ describe: { name: 'Other__c', permissionable: true }, objectGrants: ['Read', 'Edit'], fieldGrants: [] }));
+  };
+  const r = await go({ read: false });
+  assert.notEqual(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], /^ERROR g SfUiProbe__c read access to SfUiProbe__c.Size__c is not checkable: the org lacks the field and no permission set on the branch holds a row for it/, r.out.join('\n'));
+  assert.match((await go({ edit: false }, '<PermissionSet/>')).out[0], /^ERROR g SfUiProbe__c edit access .* not checkable/, 'a branch set with no row for the field decides nothing');
+  assert.match((await go({ read: true }, FLD_SET(true, false))).out[0], /^PASS g read SfUiProbe__c.Size__c \(branch permission set SfUi_Probe; /, 'control: a branch set row grants it');
+  assert.match((await go({ edit: true }, FLD_SET(true, false))).out[0], /^FAIL g edit SfUiProbe__c.Size__c .* cannot edit/, 'control: a branch set row decides a no');
+  // A group muting set's row for the field decides nothing either.
+  const p = project(t, [fgrants('g', { read: false }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+  put(p, 'objects/SfUiProbe__c/fields/Size__c.field-meta.xml', '<CustomField><type>Text</type></CustomField>');
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet/>');
+  put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe'], ['Mute']));
+  put(p, 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml', FLD_SET(true, false));
+  assert.match((await gog(p, org({ describe: { name: 'Other__c', permissionable: true }, objectGrants: ['Read'], fieldGrants: [] }))).out[0], /^ERROR g SfUiProbe__c read access .* not checkable/, 'a muting set row alone');
+});
+
 test('grants on a field, live: Case.OwnerId is not permissionable, so Standard User reads and edits it', live, async (t) => {
   const dir = fixtureCopy(t, 'verify-grants-owner-');
   const checks = [{ id: 'owner', kind: 'grants', requirement: 'Standard User can read and edit the case owner', covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'Case', field: 'OwnerId', expect: { read: true, edit: true } }];

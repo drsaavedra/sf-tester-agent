@@ -945,12 +945,19 @@ async function canRead(c, { s, api, proj, names, verb = 'read' }) {
   const rest = queryOf(s, api);
   const own = (full) => ownName(proj.namespace, full, { object: true }).toLowerCase();
   const want = `${own(c.object)}.${own(c.field)}`;
-  return personaGrants(c, {
+  // inFile: a persona's branch set (not a muting one) holds a row for the field, so the branch decides it.
+  let inFile = false;
+  const got = await personaGrants(c, {
     rest, proj,
     // A muting set mutes only the tag it names. ponytail: whether muting readable also takes Edit away is not measured.
-    fileGrants: (xml, muting) => block(xml, 'fieldPermissions').some((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === want && (verb === 'edit' ? /<editable>true</ : muting ? /<readable>true</ : /<(readable|editable)>true</).test(b)),
+    fileGrants: (xml, muting) => {
+      const rows = block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === want);
+      if (!muting) inFile ||= rows.length > 0;
+      return rows.some((b) => (verb === 'edit' ? /<editable>true</ : muting ? /<readable>true</ : /<(readable|editable)>true</).test(b));
+    },
     orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${names.field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
   });
+  return { ...got, inFile };
 }
 
 // The object's record types, one query per run and object; a failed query is not kept.
@@ -1477,6 +1484,8 @@ async function fieldGrants(c, ctx, d, sobject, who) {
     // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
     const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
     const fls = !locked && (exempt || got.ok || Boolean(all));
+    // A field the org lacks has no org rows: only a branch set's row for it decides, as pageCheck says.
+    if (!fls && !f && !got.inFile) throw new Error(`${verb} access to ${name} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
     // A field verb needs the same verb on its object, asked only when the field grants: no is no whatever the object says.
     const obj = fls ? await objectGrant(c, ctx, sobject, verb, memo) : null;
     const ok = fls && obj.ok;
