@@ -2189,6 +2189,17 @@ test('grants on a permission neither the org nor the branch knows is an ERROR, e
   assert.equal((await gog(project(t, [pgrants('g', 'ViewSetup', false)]), porg())).code, 0, 'control: a real column, not held');
 });
 
+test('grants on a permission: a describe that fails is not kept, so the next check in the run asks again', async (t) => {
+  const p = project(t, [pgrants('a', 'ViewSetup', false), pgrants('b', 'ViewSetup', false)]);
+  const o = porg();
+  const call = o.api.call;
+  let fails = 1;
+  o.api.call = async (s, p2, ...r) => (p2 === '/sobjects/PermissionSet/describe' && fails-- > 0 ? Promise.reject(new Error('describe down')) : call(s, p2, ...r));
+  const r = await gog(p, o);
+  assert.match(r.out[0], /^ERROR a ViewSetup describe down/, r.out.join('\n'));
+  assert.equal(r.out[1], `PASS b held ViewSetup (org; ${PNOTE})`, r.out.join('\n'));
+});
+
 test('grants on a permission, live: Standard User holds View Setup, not Modify All Data, and SfUi_See_More only through SfUi_Probe', live, async (t) => {
   const dir = fixtureCopy(t, 'verify-grants-perm-');
   const alone = { profile: 'Standard User', permissionSets: [] };

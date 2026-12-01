@@ -1511,8 +1511,8 @@ async function permissionGrant(c, ctx, rest) {
   if (got.ok === c.expect.held) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: got.ok ? `${who} holds ${c.permission}, the requirement says not` : `${who} does not hold ${c.permission}` };
 }
-// The PermissionSet describe's field names in lower case, once per run.
-const describeSet = (ctx) => (ctx.setFields ??= ctx.api.call(ctx.s, '/sobjects/PermissionSet/describe', { as: 'admin' }).then((d) => new Set(d.fields.map((f) => f.name.toLowerCase()))));
+// The PermissionSet describe's field names in lower case, once per run; a failed describe is not kept.
+const describeSet = (ctx) => (ctx.setFields ??= ctx.api.call(ctx.s, '/sobjects/PermissionSet/describe', { as: 'admin' }).then((d) => new Set(d.fields.map((f) => f.name.toLowerCase()))).catch((e) => { ctx.setFields = undefined; throw e; }));
 
 async function runGrants(checks, ctx) {
   const out = [];
