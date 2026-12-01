@@ -35,14 +35,23 @@ test('all-data permissions as the org stores them', { skip, timeout: 120_000 }, 
     assert.deepEqual(fields.map((r) => r.Field), []);
   });
 
-  await t.test('View All Fields: the set still holds a read row for each field', async () => {
+  await t.test('View All Fields: the set holds a read row for each permissionable field, a compound part on its compound', async (tt) => {
     const vaf = await rest('SELECT ParentId, Parent.Name, SobjectType FROM ObjectPermissions WHERE PermissionsViewAllFields = true AND Parent.IsOwnedByProfile = false');
-    assert.ok(vaf.length, 'no permission set on this org holds View All Fields');
+    if (!vaf.length) return tt.skip('no permission set on this org holds View All Fields');
+    let checked = 0;
     for (const v of vaf) {
-      const fields = await rest(`SELECT Field, PermissionsRead FROM FieldPermissions WHERE ParentId = '${v.ParentId}' AND SobjectType = '${v.SobjectType}'`);
-      console.log(`${v.Parent.Name} ${v.SobjectType}: field rows ${fields.length}, read ${fields.filter((r) => r.PermissionsRead).length}`);
-      assert.ok(fields.length, `${v.Parent.Name} ${v.SobjectType}`);
-      assert.deepEqual(fields.filter((r) => !r.PermissionsRead).map((r) => r.Field), []);
+      const rows = await rest(`SELECT Field, PermissionsRead FROM FieldPermissions WHERE ParentId = '${v.ParentId}' AND SobjectType = '${v.SobjectType}'`);
+      const read = new Set(rows.filter((r) => r.PermissionsRead).map((r) => r.Field));
+      const perm = (await api.call(s, `/sobjects/${v.SobjectType}/describe`, { as: 'admin' })).fields.filter((f) => f.permissionable);
+      const key = (n) => `${v.SobjectType}.${n}`;
+      checked += perm.length;
+      console.log(`${v.Parent.Name} ${v.SobjectType}: permissionable ${perm.length}, read rows ${read.size}, rows for fields the admin describe lacks ${[...read].filter((r) => !perm.some((f) => key(f.name) === r)).length}`);
+      assert.deepEqual(rows.filter((r) => !r.PermissionsRead).map((r) => r.Field), []);
+      // Measured 2026-12-01 on sfui-pool-3: a compound part (BillingCity) has no row of its own, only its compound
+      // (BillingAddress), so "a read row per permissionable field" (src/verify.js viewAllFields) does not hold for it.
+      const rowless = perm.filter((f) => !read.has(key(f.name)));
+      assert.deepEqual(rowless.filter((f) => !f.compoundFieldName || !read.has(key(f.compoundFieldName))).map((f) => f.name), [], `${v.Parent.Name} ${v.SobjectType}`);
     }
+    console.log(`checked ${vaf.length} sets, ${checked} permissionable fields`);
   });
 });
