@@ -123,6 +123,12 @@ test('sf_login_as and sf_start drop the page the last scenario left', async (t) 
   await call('sf_start', { org: 'stub' });
   assert.deepEqual((await run(call, 'Restarted', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
 });
+test('a scenario after one that created a record keeps no page, so its route never writes again', async (t) => {
+  const { call } = await serve(t);
+  const made = await run(call, 'Creates', 'PASS', [['sf_create_record', { objectApiName: 'Stub__c' }], ['sf_api', check]]);
+  assert.equal(made.body.route.saved, true, JSON.stringify(made.body)); // the create itself counted as its entry
+  assert.deepEqual((await run(call, 'After create', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+});
 test('an id an earlier step returned is saved as a {{stepN.recordId}} reference, and the id itself is not stored', async (t) => {
   const { call, saved } = await serve(t);
   const echo = { path: '/echo/001STUB', expect: { path: 'echo', equals: '/echo/001STUB' } };
