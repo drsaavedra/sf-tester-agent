@@ -1722,10 +1722,9 @@ async function flowField(c, ctx, o, field, verb) {
 // The data lines: per Get, Create, Update and Delete element, its object verb and the fields it names; one pass line when nothing is found.
 async function flowData(c, ctx, xml) {
   const out = [];
-  // Per object: its describe and objectGrant's memo, whose row query is the object's own.
+  // Per object: its describe, once per run, and objectGrant's memo for this check, whose row query is the object's own.
   const objects = new Map();
-  const objectOf = (o) => objects.get(o) ?? objects.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; })
-    .then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
+  const objectOf = (o) => objects.get(o) ?? objects.set(o, describeOf(ctx, o).then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
   const elements = dataElements(xml);
   for (const [tag, b] of elements) {
     const verb = FLOW_VERBS[tag];
@@ -1760,6 +1759,13 @@ async function flowData(c, ctx, xml) {
     : 'no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read';
   if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail }, 'predicted'));
   return out;
+}
+
+// An object's describe, undefined for a 404, once per run; a failed one is not kept, so a later check asks again.
+function describeOf(ctx, o) {
+  const m = (ctx.describes ??= new Map());
+  if (!m.has(o)) m.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status === 404) return undefined; m.delete(o); throw e; }));
+  return m.get(o);
 }
 
 async function runFlowAccess(checks, ctx) {

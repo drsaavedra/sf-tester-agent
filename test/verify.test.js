@@ -5025,6 +5025,20 @@ test('flowAccess data: each object keeps its own permission-row memo', async (t)
     `ERROR f ${FA} Get_Task no permission set in the org holds a row for Task, so permission rows do not decide its access: no answer (requirement: req f)`], r.out.join('\n'));
 });
 
+test('flowAccess data: an object\'s describe is read once per run, and a failed one is asked again by the next check', async (t) => {
+  const o = faOrg();
+  const call = o.api.call;
+  let fail = 1, reads = 0;
+  o.api.call = async (x, p, opts) => { if (p.startsWith('/sobjects/SfUiProbe__c/describe') && (reads += 1) && fail-- > 0) throw new Error('describe down'); return call(x, p, opts); };
+  const p = project(t, [fa('a'), fa('b'), fa('c')]);
+  put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW());
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FA_SET());
+  const r = await gofa(p, o);
+  assert.ok(r.out.some((l) => l.startsWith(`ERROR a ${FA} Get_Kind describe down`)), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith(`PASS b ${FA} data`)) && r.out.some((l) => l.startsWith(`PASS c ${FA} data`)), r.out.join('\n'));
+  assert.equal(reads, 2, 'the failed read, then one read for b and c');
+});
+
 test('a flowAccess check whose flow file, or a field file one element reads, resolves into the bench key at read time is refused, not an ERROR line', async (t) => {
   const key = benchKey(t);
   const p = faProject(t, fa('f'));
