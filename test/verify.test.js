@@ -4857,7 +4857,7 @@ test('flowAccess data: Create and Delete need their object verb, a Get its objec
   assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Add_Probe cannot create SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`,
     `FAIL f ${FA} Drop_Probe cannot delete SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`], r.out.join('\n'));
   const read = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ read: false, edit: false })));
-  assert.equal(read.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, read.out.join('\n'));
+  assert.equal(read.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`, read.out.join('\n'));
   const vaf = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false }).replace('<object>SfUiProbe__c</object>', '<viewAllFields>true</viewAllFields><object>SfUiProbe__c</object>')));
   assert.equal(vaf.out[1], FA_DATA, 'View All Fields reads Kind__c: ' + vaf.out.join('\n'));
   const locked = FA_FLOW({ body: el('recordUpdates', 'Set_Auto', '<inputAssignments><field>Auto__c</field></inputAssignments>') });
@@ -4945,7 +4945,7 @@ test('flowAccess data: each object keeps its own permission-row memo', async (t)
   o.api.call = async (x, q) => (/FROM ObjectPermissions WHERE SobjectType = 'Task' LIMIT 1/.test(decodeURIComponent(q)) ? { records: [] } : call(x, q));
   const body = '<recordLookups><name>Get_Probe</name><object>SfUiProbe__c</object></recordLookups><recordLookups><name>Get_Task</name><object>Task</object></recordLookups>';
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), null), o);
-  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_Probe cannot read SfUiProbe__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_Probe cannot read SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`,
     `ERROR f ${FA} Get_Task no permission set in the org holds a row for Task, so permission rows do not decide its access: no answer (requirement: req f)`], r.out.join('\n'));
 });
 
