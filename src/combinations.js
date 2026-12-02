@@ -9,7 +9,7 @@ const { SfUiError } = require('./errors');
 const validity = require('./validity');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
-// The run's own catalogue, set by sf_start's catalogue, read before SF_TESTER_COMBINATIONS by every reader and writer.
+// The run's own catalogue, set by sf_start's catalogue, read instead of SF_TESTER_COMBINATIONS by every reader and writer.
 // ponytail: one per server process, so parallel testers on two tickets share the last one set; per session when that happens.
 let chosen;
 const use = (file) => { chosen = file; };
