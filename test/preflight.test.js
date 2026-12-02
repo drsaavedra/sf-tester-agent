@@ -269,6 +269,12 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
   const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC] });
   assert.equal(out.users[0].items.find((i) => i.item === 'record').status, 'ok', JSON.stringify(out));
   assert.ok(asked.find((q) => /FROM UserRecordAccess/.test(q)).includes(`UserId = '${USERS[0].Id}'`), asked.join('\n'));
+  // The named user past the page userFor reads: unknown, never another user's answer.
+  PEERS.pop();
+  const past = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC] });
+  const rec = past.users[0].items.find((i) => i.item === 'record');
+  assert.equal(rec.status, 'unknown', JSON.stringify(past));
+  assert.match(rec.detail, /another user's access would answer/);
 });
 
 test('the arguments refuse an object or a record id that is not a plain name or an id', () => {

@@ -1871,6 +1871,8 @@ async function recordAccessCheck(c, ctx) {
   // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.
   // ctx.self: the user a caller names (sf_preflight), read when it has the persona; verify names none.
   const user = await validity.userFor(rest, c.persona, ctx.self, (a, b) => sameName(ctx.proj.namespace, a, b));
+  // userFor falls back to another match (one page, or a set name paired otherwise): never answer for the named user with it.
+  if (ctx.self && user !== ctx.self) throw new Error(`the named user ${ctx.self} is not among the users read for this persona, so another user's access would answer`);
   const [who] = await rest(`SELECT Username FROM User WHERE Id = '${sq(user)}'`);
   // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
