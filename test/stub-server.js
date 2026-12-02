@@ -162,7 +162,7 @@ lib.discover.actions = async () => []; // the real one opens the record page; th
 lib.assert.fieldValue = async () => ({}); // sf_assert_field passes
 lib.discover.formModel = async () => ({ fields: [] }); // the New form: the layout, no page
 // sf_form_model with a recordId, or a scoped tool given only one, opens the record page: an id moves the page to it.
-lib.nav.openRecord = async (s, recordId) => { if (lib.nav.isId(recordId)) { const to = `https://x/lightning/r/Stub__c/${recordId}/view`; s.page.url = () => to; } };
+lib.nav.openRecord = async (s, recordId) => { if (lib.nav.isId(recordId)) { const to = `https://x/lightning/r/Stub__c/${recordId}/view`; s.page.url = () => to; return { recordId, objectApiName: 'Stub__c', url: to }; } }; // nav.openRecord's own shape
 lib.discover.renderedPage = async () => undefined;
 lib.session.resize = async (s, { width, height = 956 }) => (s.size = { width, height });
 lib.session.viewportOf = (s) => s.size ?? { width: 1470, height: 956 }; // sf_viewport reflows nothing
