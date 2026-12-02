@@ -139,7 +139,8 @@ async function accessItems(p, { objects = [], records = [], components = [] }, {
       // componentVisible finds the persona's page in the app, not whether the persona can open the app (finding 2026-12-02).
       // An app not in the org, or not Lightning, already has its setup line on the app item: a non-missing answer is unknown.
       if (it.status === 'missing' || appOk) return it;
-      return appWhy ? { ...it, status: 'unknown', detail: appWhy } : { ...it, status: 'missing', setup: [`${what}: it is in app ${app}, which the user cannot open`] };
+      const { evidence, detail, ...own } = it; // a pass's evidence does not go on an unknown; the check's own reason stays
+      return appWhy ? { ...own, status: 'unknown', detail: detail ? `${appWhy} (${detail})` : appWhy } : { ...it, status: 'missing', setup: [`${what}: it is in app ${app}, which the user cannot open`] };
     }),
   ];
 }

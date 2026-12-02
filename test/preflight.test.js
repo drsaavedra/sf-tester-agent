@@ -282,9 +282,11 @@ test('an app not in the org, or Classic, gives its own setup line, no join line,
   for (const [o, why] of [[org({ app: null }), 'there is no app My_App in the org: deploy it'], [org({ app: { UiType: 'Aloha', NavType: 'Standard' } }), 'My_App is a Aloha app: sf-tester opens Lightning apps only']]) {
     const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', components: [COMP] });
     assert.deepEqual(out.setup, [`ok@x.org: ${why}`]);
-    const { status, detail } = items(out, 'ok@x.org').component;
-    assert.deepEqual([status, detail], ['unknown', why], 'the check passed, the app cannot be opened');
+    const { status, detail, evidence } = items(out, 'ok@x.org').component;
+    assert.deepEqual([status, detail, evidence], ['unknown', why, undefined], 'the check passed, the app cannot be opened');
   }
+  const failed = await preflight(org({ app: null, results: { 'c:card shown': { status: 'error', error: 'no app My_App on the branch or in the org' } } }), { users: ['ok@x.org'], app: 'My_App', components: [COMP] });
+  assert.equal(items(failed, 'ok@x.org').component.detail, 'there is no app My_App in the org: deploy it (no app My_App on the branch or in the org)', 'the check\'s own reason stays');
 });
 
 test('recordAccess through verify\'s runner reads the named user, not the first user of the persona', async () => {
