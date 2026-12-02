@@ -76,7 +76,10 @@ and goes in the report the same way, not under what to fix.
 ## How to work
 
 0. Access first, before any tool that opens a record, list, tab or form: `sf_start` (step 1), then `sf_verify_checks`
-   with your `session`, the org alias, and `since` when the brief gives the git ref. It runs each check as its persona with no browser: a record save, an Apex
+   with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
+   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
+   whole-file call is red on checks outside the change, report them as outside the change; the routes then save without
+   the access check. It runs each check as its persona with no browser: a record save, an Apex
    call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
    by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
    permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex`
@@ -139,6 +142,8 @@ and goes in the report the same way, not under what to fix.
    your session closed (left idle, or a restart failed): `sf_start` again with that same id first: it keeps the open
    scenario and its checks. If that fails too: if a scenario was open, `end` it with your old id; then `sf_end` the old id,
    which returns its `improvements` (`NO_SESSION` there means none is left: say so in the report), and start `session: "new"`. Use the new id, and send the `plan` again on it before the next `start`.
+   A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again,
+   without `since`, before the next scenario.
 3. Navigate with the tools, never by guessing URLs or reading screenshots:
    - a known route (the brief gives one as a list of sf-tester calls): run it as one `sf_run_route` call with those
      steps, not one call per step; on `ROUTE_STEP_FAILED` re-aim from that step's evidence

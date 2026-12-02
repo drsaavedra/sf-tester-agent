@@ -18,7 +18,7 @@ const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.wea
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
 // cannot lose them. checks holds only the open scenario's records; begin and finish swap in a new array, which is what names an instance.
-const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, checks: [], steps: [], kinds: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
+const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, gen: 0, checks: [], steps: [], kinds: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
 // The tool errors a run met, newest 20 and a count of older ones, so sf_end can ask for each one to be accounted for.
 const ERRORS_KEPT = 20;
 const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one
@@ -54,7 +54,8 @@ function finish(led, title, result) {
     if (!led.checks.length) throw new SfUiError('BAD_ARGS', `no scenario named "${title}" is open on this session`, { end: title });
   }
   const checks = led.checks;
-  Object.assign(led, { checks: [], open: null, used: Date.now() });
+  // gen moves: a verify that ran across a scenario is not the run's access check (one still open is refused by open).
+  Object.assign(led, { checks: [], open: null, gen: led.gen + 1, used: Date.now() });
   const verdict = decide(checks, led.kinds.get(title), result);
   // unplanned: no plan on this session named the title (a recovered session starts with none), so it was judged as positive.
   return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };

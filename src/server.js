@@ -91,16 +91,27 @@ const codeOf = (e) => e instanceof lib.SfUiError ? e.code : e.name === 'TimeoutE
 const isEntry = (x) => ENTRY.includes(x.tool) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
 // A step given the record the page shows reuses that page; a look (sf_whoami) or an API-only assert never does.
 const reuses = (name, args, url) => !!url && lib.nav.isId(args.recordId) && args.via !== 'api' && !LOOKS.includes(name) && lib.nav.showsRecord(url, args.recordId);
+// The username an alias or username names, lower case as Salesforce compares them; undefined when the alias cannot be read.
+const usernameOf = async (org) => (await lib.session.aliasUsername(org).catch(() => undefined))?.toLowerCase();
+// Whether org names the org a start resolved to user; an alias that cannot be read never does.
+const sameOrg = async (org, user) => !!user && (await usernameOf(org)) === user;
+// A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
+const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   const steps = led?.kinds.size && led.steps;
+  const user = led?.user;
+  const gen = led?.gen; // a scenario end, or a start that drops the check, moves it while the call runs
   const out = await run(args, extra);
   if (led && isEntry({ tool: name, args })) led.readings = []; // a new page: a look at the last one is not one an expect copies
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
-  if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || (out?.verdict === 'green' && args.since === undefined))) {
-    const { session, ...own } = args;
-    if (name === 'sf_verify_checks') delete own.org; // a route runs it on the route session's org
+  const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
+  // The last green whole-file verify made outside any scenario leads every route the session saves, plan or none, until
+  // sf_end or an sf_start that is not a live restart on the same org drops it.
+  if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
+  if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
+    const own = stored(name, args);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
     const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
@@ -294,14 +305,17 @@ async function saveRun(led, title, steps, weak) {
     steps.slice(0, at).forEach((y, k) => { if (y.tool === 'sf_api' && y.recordId && !first.has(y.recordId)) first.set(y.recordId, k); });
     const lead = [];
     const verified = new Set(); // a retried verify keeps its last run only, so a replay runs each validate once
+    // Keys sorted at every level, and only and each persona's permissionSets (sets, not lists), so another order is one call.
+    const keyOf = (x) => {
+      const sorted = (a) => (Array.isArray(a) ? [...a].sort() : a);
+      const { only, checks } = x.args ?? {};
+      const args = { ...x.args, only: sorted(only), checks: Array.isArray(checks) ? checks.map((c) => (c?.persona ? { ...c, persona: { ...c.persona, permissionSets: sorted(c.persona.permissionSets) } } : c)) : checks };
+      return JSON.stringify(args, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+    };
     for (let i = at - 1; i >= 0; i -= 1) {
       const x = steps[i];
       if (x.tool === 'sf_verify_checks') {
-        // Keys sorted at every level, and only and each persona's permissionSets (sets, not lists), so another order is one call.
-        const sorted = (a) => (Array.isArray(a) ? [...a].sort() : a);
-        const { only, checks } = x.args ?? {};
-        const args = { ...x.args, only: sorted(only), checks: Array.isArray(checks) ? checks.map((c) => (c?.persona ? { ...c, persona: { ...c.persona, permissionSets: sorted(c.persona.permissionSets) } } : c)) : checks };
-        const key = JSON.stringify(args, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+        const key = keyOf(x);
         if (verified.has(key)) continue;
         verified.add(key);
       } else {
@@ -312,6 +326,8 @@ async function saveRun(led, title, steps, weak) {
       lead.unshift(x);
       later.push(strings(x.args));
     }
+    // The session's access check leads the route, unless the route already runs the same call.
+    if (led.verify && !steps.some((x) => x.tool === 'sf_verify_checks' && keyOf(x) === keyOf(led.verify))) lead.unshift(led.verify);
     // A route must open its own page to replay alone: the first step that is not a look opens it.
     if (!rest[0] || !isEntry(rest[0])) return no('NO_ENTRY');
     // The route's own check comes after its page opens.
@@ -353,7 +369,7 @@ async function saveRun(led, title, steps, weak) {
   }
 }
 
-tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the transcript shows each one under its requirement and `end` can judge it. plan lists them before the first step, each with its requirement, its source (requirement, brief or org rule) and a technique where one applies. start names the one you begin; end with result closes one: PASS or FAIL, with reason on a FAIL. One call can end one scenario and start the next; start a scenario before ending it, and one call with the same start and end does both. end returns checks, the typed records its session made since start; verdict, PASS or FAIL by code (on a positive scenario any check whose last record failed makes it FAIL whatever result says; a negative keeps result); overruled: true when verdict differs from result; unplanned: true when no plan on this session named the scenario, so it was judged as positive; and weak: true on a PASS whose checks are all missing or marked weak (a layout check whose expect copied a px number from an earlier reading of the same aim carries weak: true and a reason, and counts as no check). On a session that sent a plan (steps are captured only after one, else end gives NO_STEPS), a PASS verdict whose steps open a page and then hold a check also saves them as a candidate route in the SF_TESTER_COMBINATIONS catalogue (looks before the page opens are left out, except the first sf_api that returned an id a later step uses; an sf_verify_checks call with a green verdict and no since is kept where it ran, before the page opens too (there, a call repeated with the same arguments once, the last), with no org and its checksFile or project stored relative to the catalogue\'s folder; a route needs a check that is not marked weak after its page opens). A route that holds an sf_measure or sf_on_top with expect also gets an sf_viewport step you never ran, at the size live when its first such check ran. End returns route, { saved: true, id, file, replay } with replay the command that runs it once sf_promote_route has made it tested, or { saved: false, reason } (NO_CATALOGUE, DUPLICATE_ID, NO_CHECK, NEGATIVE, NO_ENTRY, BAD_ARGS, NO_STEPS, SAVE_ROUTES_OFF when sf_start\'s saveRoutes is off, or the code of the error that stopped the save, with its message); a FAIL has no route. Pass the session the checks ran on; with no session a plan, start or end is refused while a named session is open, and "default" names the default one. Changes nothing in the org.',
+tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the transcript shows each one under its requirement and `end` can judge it. plan lists them before the first step, each with its requirement, its source (requirement, brief or org rule) and a technique where one applies. start names the one you begin; end with result closes one: PASS or FAIL, with reason on a FAIL. One call can end one scenario and start the next; start a scenario before ending it, and one call with the same start and end does both. end returns checks, the typed records its session made since start; verdict, PASS or FAIL by code (on a positive scenario any check whose last record failed makes it FAIL whatever result says; a negative keeps result); overruled: true when verdict differs from result; unplanned: true when no plan on this session named the scenario, so it was judged as positive; and weak: true on a PASS whose checks are all missing or marked weak (a layout check whose expect copied a px number from an earlier reading of the same aim carries weak: true and a reason, and counts as no check). On a session that sent a plan (steps are captured only after one, else end gives NO_STEPS), a PASS verdict whose steps open a page and then hold a check also saves them as a candidate route in the SF_TESTER_COMBINATIONS catalogue (looks before the page opens are left out, except the first sf_api that returned an id a later step uses; an sf_verify_checks call with a green verdict and no since is kept where it ran, before the page opens too (there, a call repeated with the same arguments once, the last), with no org and its checksFile or project stored relative to the catalogue\'s folder; the session\'s last such call on its own org, outside a scenario and with no only, before the plan too, leads every route end saves until sf_end, or an sf_start that is not a restart of the live session on the same org, unless the route holds the same call; a route needs a check that is not marked weak after its page opens). A route that holds an sf_measure or sf_on_top with expect also gets an sf_viewport step you never ran, at the size live when its first such check ran. End returns route, { saved: true, id, file, replay } with replay the command that runs it once sf_promote_route has made it tested, or { saved: false, reason } (NO_CATALOGUE, DUPLICATE_ID, NO_CHECK, NEGATIVE, NO_ENTRY, BAD_ARGS, NO_STEPS, SAVE_ROUTES_OFF when sf_start\'s saveRoutes is off, or the code of the error that stopped the save, with its message); a FAIL has no route. Pass the session the checks ran on; with no session a plan, start or end is refused while a named session is open, and "default" names the default one. Changes nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -406,7 +422,7 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
   });
 
 const MIN_APP_MS = 5_000; // the least time worth giving openApp
-tool('sf_start', 'Start a browser session logged into Lightning as the owner of an sf CLI alias, ending that session first if open. With session "new" it opens another browser beside the others (a parallel tester) and returns its id to pass as session on every later call. serverSkewMs is the org clock minus the one every at uses, to about 1 s. timings is the milliseconds each stage of the start took, also in a failure\'s evidence, where failed is the stage that threw. At SF_TESTER_MAX_SESSIONS (default 4) it first closes the "new" session idle longest past SF_TESTER_CAP_IDLE_MS (default 2 min), then throws TOO_MANY_SESSIONS if none is. With app it opens that Lightning app (record pages, layouts and components can differ by app); without, the page is in the user\'s last-used app. Returns app, the app the page is in (a developer name that is also another app\'s label opens the one it names, with warning on app; with no app asked for, null and appReason when it cannot be read), headed, whether the browser shows a window, and production: true on a production org: edit or delete only test records and ones the brief names there. saveRoutes says whether sf_scenario end saves a passing scenario\'s route (reason SAVE_ROUTES_OFF when not): off by default on a production org. Throws APP_UNAVAILABLE, listing the apps the user can open, AMBIGUOUS for a label two apps share, and APP_NOT_OPENED when the app\'s page never loads. The whole call has one 150 s deadline, covering the browser launch, the login, the page\'s user and app reads, opening app and the Login As policy read: START_TIMEOUT when any of them runs past it, or when under 5 s is left to open app. headed: true on a host with no display throws NO_DISPLAY. budget is the tool calls this session may make (none by default, and 0 is none; a restart that leaves it out keeps it). A call past it throws BUDGET_SPENT, a restart of the same session included (a restart with a new budget too); the server cannot tie a new session to the run, so a tester must not start one after it; sf_scenario, sf_end, the tools that need no session (bar sf_verify_checks, which is counted) and up to five admin sf_api reads of /queryAll are never refused, and a route is one call, plus one for each sf_verify_checks step. The first sf_start of a session is not counted.',
+tool('sf_start', 'Start a browser session logged into Lightning as the owner of an sf CLI alias, ending that session first if open. With session "new" it opens another browser beside the others (a parallel tester) and returns its id to pass as session on every later call. serverSkewMs is the org clock minus the one every at uses, to about 1 s. timings is the milliseconds each stage of the start took, also in a failure\'s evidence, where failed is the stage that threw. At SF_TESTER_MAX_SESSIONS (default 4) it first closes the "new" session idle longest past SF_TESTER_CAP_IDLE_MS (default 2 min), then throws TOO_MANY_SESSIONS if none is. With app it opens that Lightning app (record pages, layouts and components can differ by app); without, the page is in the user\'s last-used app. Returns app, the app the page is in (a developer name that is also another app\'s label opens the one it names, with warning on app; with no app asked for, null and appReason when it cannot be read), headed, whether the browser shows a window, and production: true on a production org: edit or delete only test records and ones the brief names there. saveRoutes says whether sf_scenario end saves a passing scenario\'s route (reason SAVE_ROUTES_OFF when not): off by default on a production org. A start on the same org keeps the open scenario, and keeps the access check that leads saved routes (the last green whole-file sf_verify_checks) only when it restarts a live browser; a start on another org drops both: after a start that was not a live restart, run sf_verify_checks again. Throws APP_UNAVAILABLE, listing the apps the user can open, AMBIGUOUS for a label two apps share, and APP_NOT_OPENED when the app\'s page never loads. The whole call has one 150 s deadline, covering the browser launch, the login, the page\'s user and app reads, opening app and the Login As policy read: START_TIMEOUT when any of them runs past it, or when under 5 s is left to open app. headed: true on a host with no display throws NO_DISPLAY. budget is the tool calls this session may make (none by default, and 0 is none; a restart that leaves it out keeps it). A call past it throws BUDGET_SPENT, a restart of the same session included (a restart with a new budget too); the server cannot tie a new session to the run, so a tester must not start one after it; sf_scenario, sf_end, the tools that need no session (bar sf_verify_checks, which is counted) and up to five admin sf_api reads of /queryAll are never refused, and a route is one call, plus one for each sf_verify_checks step. The first sf_start of a session is not counted.',
   {
     org: z.string().min(1).describe('sf CLI alias or username'),
     session: z.string().min(1).optional().describe('"new" for a session of your own; an id sf_start returned to restart it; leave out for the default session'),
@@ -424,7 +440,12 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const show = headed ?? ledgers.get(id)?.headed ?? false;
     // No default: calls per run differ by org, so only a stated budget caps a run (2026-11-11); the bench states none.
     const limit = budget ?? ledgers.get(id)?.budget ?? 0;
-    const routesAsked = saveRoutes ?? (ledgers.get(id)?.org === org ? ledgers.get(id)?.routesAsked : undefined); // kept on the same org only
+    const user = await usernameOf(org); // unread: never the same org
+    const sameUser = !!user && ledgers.get(id)?.user === user; // the org of the last start on this id, by username
+    const routesAsked = saveRoutes ?? (sameUser ? ledgers.get(id).routesAsked : undefined); // kept on the same org only
+    // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
+    const was = sessions.get(id)?.s;
+    const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
     await close(id);
     const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
     await Promise.all(idle.map((e) => reap(e.id)));
@@ -463,7 +484,11 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       // The caller gave up (a client timeout, an interrupt): nobody learns this id, so free it now.
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
-      Object.assign(checks.ledger(ledgers, id), { headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
+      const led = checks.ledger(ledgers, id);
+      // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
+      if (!sameUser) Object.assign(led, { verify: undefined, open: null, gen: led.gen + 1 });
+      else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
+      Object.assign(led, { user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
       // A failed start says where its time went too: failed is the stage that threw, marked before the cleanup.

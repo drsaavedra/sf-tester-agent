@@ -160,9 +160,11 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_run_route'), /VERIFY_NOT_RUN for not run or nothing checked/);
   assert.match(said('sf_run_route'), /counts against the session's budget as a direct call does/);
   assert.match(said('sf_start'), /a route is one call, plus one for each sf_verify_checks step/);
+  assert.match(said('sf_start'), /keeps the access check that leads saved routes \(the last green whole-file sf_verify_checks\) only when it restarts a live browser; a start on another org drops both: after a start that was not a live restart, run sf_verify_checks again/);
   assert.match(said('sf_verify_checks'), /takes no since \(a call with since is not captured\)/);
   assert.match(said('sf_verify_checks'), /a grants check for a persona with no permission set runs only when the field or custom permission it names and covers changed/);
   assert.match(said('sf_scenario'), /a green verdict and no since is kept where it ran/);
+  assert.match(said('sf_scenario'), /the session's last such call on its own org, outside a scenario and with no only, before the plan too, leads every route end saves until sf_end, or an sf_start that is not a restart of the live session on the same org, unless the route holds the same call/);
   assert.match(said('sf_run_route'), /takes an absolute checksFile or project and meets the call's own argument rules \(BAD_ARGS before any step otherwise/);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(said('sf_scenario'), /an sf_verify_checks call with a green verdict and no since is kept where it ran, before the page opens too \(there, a call repeated with the same arguments once, the last\)/);

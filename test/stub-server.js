@@ -10,6 +10,8 @@ const TOKEN = '00Dstub!tok-secret';
 const timeout = (url) => Object.assign(new Error(`page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to "${url}"`), { name: 'TimeoutError' });
 const frontdoor = `https://x/secur/frontdoor.jsp?sid=${TOKEN}&retURL=%2F`;
 if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_START_MS); // a short start deadline
+// stub-alias, closed-stub and shut-stub (a dead browser, as closed and shut) are aliases of the username stub; unresolvable is an alias whose file cannot be read.
+lib.session.aliasUsername = async (alias) => { if (alias === 'unresolvable') throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
 // alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast.
@@ -30,7 +32,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
-  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias === 'closed' ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias === 'shut', url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
+  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
 let reads = 0;
@@ -51,8 +53,14 @@ lib.validity.readParts = async (...a) => { const out = await readParts(...a); re
 lib.session.end = async (s) => { if (s.alias === 'noquit') throw new Error('stub: Chrome would not quit'); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
+// held.json writes held.json.started, then answers once the test writes held.json.go.
 require('../src/access').run = async ({ org, checksFile, project }) => {
   if (/slow\.json$/.test(checksFile ?? '')) await new Promise((r) => setTimeout(r, 1000));
+  if (/held\.json$/.test(checksFile ?? '')) {
+    const fs = require('node:fs');
+    fs.writeFileSync(`${checksFile}.started`, '');
+    while (!fs.existsSync(`${checksFile}.go`)) await new Promise((r) => setTimeout(r, 10));
+  }
   if (/notrun\.json$/.test(checksFile ?? '')) return { verdict: 'not run', exit: 2, lines: [], problems: ['stub: git diffs past 60 s'] };
   if (/timed\.json$/.test(checksFile ?? '')) return { verdict: 'not run', exit: 2, lines: ['time: connect 1 ms, total 2 ms', 'changed 0, covered 0'], problems: ['no check ran'] };
   if (/none\.json$/.test(checksFile ?? '')) return { verdict: 'nothing checked', exit: 0, lines: [] };
