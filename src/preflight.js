@@ -78,8 +78,13 @@ async function grantsOf(query, def, setIds) {
 function loginItem(p, policy, owner) {
   const { Username: name, IsActive } = p.user;
   if (owner && fold(name) === fold(owner)) return { item: 'loginAs', status: 'ok', detail: 'the alias\'s own user: no Login As' };
-  if (policy.error) return { item: 'loginAs', status: 'unknown', detail: `the Login As policy could not be read: ${policy.error}` };
-  const setup = [...(IsActive ? [] : ['activate the user']), ...(p.frozen ? ['unfreeze the user (Setup > Users)'] : []), ...(policy.loginAs ? [] : [POLICY])];
+  const user = [...(IsActive ? [] : ['activate the user']), ...(p.frozen ? ['unfreeze the user (Setup > Users)'] : [])];
+  // An unread policy leaves the user's own state known: inactive or frozen is still missing.
+  if (policy.error) {
+    const detail = `the Login As policy could not be read: ${policy.error}`;
+    return user.length ? { item: 'loginAs', status: 'missing', detail, setup: user } : { item: 'loginAs', status: 'unknown', detail };
+  }
+  const setup = [...user, ...(policy.loginAs ? [] : [POLICY])];
   // With the org setting off, only a grant the user gave would let an admin in; it is not read.
   return { item: 'loginAs', status: setup.length ? 'missing' : 'ok', ...(!policy.loginAs && { grant: 'unknown' }), ...(setup.length && { setup }) };
 }

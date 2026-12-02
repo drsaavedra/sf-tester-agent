@@ -154,6 +154,17 @@ test('a policy the alias cannot read makes Login As unknown, and a bug in the re
   await assert.rejects(preflight(o, { users: ['ok@x.org'], app: 'My_App' }), TypeError);
 });
 
+test('an unread policy still reports an inactive or frozen user as missing', async () => {
+  const { SfUiError } = require('../src/errors');
+  const o = org();
+  o.policy = async () => { throw new SfUiError('API_ERROR', 'readMetadata SecuritySettings answered 500'); };
+  const out = await preflight(o, { users: ['gone@x.org', 'frozen@x.org'], app: 'My_App' });
+  assert.equal(items(out, 'gone@x.org').loginAs.status, 'missing');
+  assert.equal(items(out, 'frozen@x.org').loginAs.status, 'missing');
+  assert.deepEqual(items(out, 'gone@x.org').loginAs.setup, ['activate the user']);
+  assert.deepEqual(items(out, 'frozen@x.org').loginAs.setup, ['unfreeze the user (Setup > Users)']);
+});
+
 test('a username matches its user in any case', async () => {
   const out = await preflight(org(), { users: ['OK@X.org'], app: 'My_App' });
   assert.equal(items(out, 'OK@X.org').app.status, 'ok');
