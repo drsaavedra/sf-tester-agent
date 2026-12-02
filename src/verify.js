@@ -1621,8 +1621,8 @@ const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map
 // A body or rule with only whitespace inside reads as text, not an element, so it holds no rules.
 const rulesOf = (o) => new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${r.fullName}`, r])));
 // Each branch rule is in the org, and each key it sets, but label and description, has its value in the org's rule.
-// A key only the org sets (a nil, a newer API's) is no difference: canon reads missing, nil and empty alike.
-const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(org.get(n)[k]) === canon(r[k])));
+// An empty or nil key sets nothing, so it decides on neither side; a key only the org sets (a newer API's) is no difference.
+const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(r[k]) === '""' || canon(org.get(n)[k]) === canon(r[k])));
 const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
 // Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.

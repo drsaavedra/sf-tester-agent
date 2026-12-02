@@ -3195,6 +3195,12 @@ test('recordAccess sharing: each key the branch rule sets must hold its value in
   assert.match(verdict(more), /^PASS ra /, more.out.join('\n'));
   const emptyFilter = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter></booleanFilter><accessLevel>') });
   assert.match(verdict(emptyFilter), /^PASS ra /, emptyFilter.out.join('\n'));
+  // A key the branch sets empty sets nothing, though the org holds a value for it.
+  const orgFilter = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter></booleanFilter><accessLevel>') }, { orgRules: PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter>1</booleanFilter><accessLevel>') });
+  assert.match(verdict(orgFilter), /^PASS ra /, orgFilter.out.join('\n'));
+  // A rule element with only whitespace inside is no rule.
+  const blankRule = await sharedRun(t, { [RULE_FILE]: '<SharingRules><sharingCriteriaRules>\n  </sharingCriteriaRules></SharingRules>' }, { soap: soapRules('<SharingRules></SharingRules>') });
+  assert.match(verdict(blankRule), /^PASS ra /, blankRule.out.join('\n'));
   // A key the branch sets that the org holds nil, or another value of, still differs.
   const filter = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter>1</booleanFilter><accessLevel>') }, { orgRules: orgMore });
   assert.ok(filter.out.some((l) => l.startsWith(DIFFERS(SHARE))), filter.out.join('\n'));
