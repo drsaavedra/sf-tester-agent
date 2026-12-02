@@ -3057,6 +3057,16 @@ test('recordAccess with timeoutMs reads again every 500 ms until the answer matc
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 3);
 });
 
+test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', async (t) => {
+  const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
+  // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.
+  let clock = 0;
+  const o = org({ access: [URA(false)] });
+  const r = await gora(q, o, { sleep: async (ms) => { clock += ms + 1000; }, now: () => clock });
+  assert.equal(r.code, 1, r.out.join('\n'));
+  assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 2);
+});
+
 test('a recordAccess check covers its own object\'s changed sharing rule; any other sharing or object file stays not checkable yet', async (t) => {
   const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'sharingRules/Case'] })]);
   const git = gitOf([`${D}${SHARE}.sharingRules-meta.xml`, `${D}sharingRules/Case.sharingRules-meta.xml`, `${D}sharingRules/Account.sharingRules-meta.xml`, `${D}objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml`, `${D}objects/SfUiPrivate__c/listViews/All.listView-meta.xml`]);

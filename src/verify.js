@@ -1612,7 +1612,7 @@ const soqlValue = (v) => (typeof v === 'string' ? `'${sq(v)}'` : String(v));
 const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
-  const { s, api, sleep = nap } = ctx;
+  const { s, api, sleep = nap, now = () => performance.now() } = ctx;
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
   const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
@@ -1624,12 +1624,13 @@ async function recordAccessCheck(c, ctx) {
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
   const asked = Object.keys(c.expect);
   // With timeoutMs, a differing answer is read again every 500 ms, for sharing an async job writes.
-  // ponytail: counts the naps, not the clock, so slow reads stretch the wait past timeoutMs.
+  // It stops when the naps or the clock reach timeoutMs, so slow reads cannot stretch the wait.
   let got;
+  const end = now() + (c.timeoutMs ?? 0);
   for (let left = c.timeoutMs ?? 0; ; left -= 500) {
     [got] = await rest(q);
     if (!got) throw new Error(`UserRecordAccess has no row for ${who?.Username ?? user} on ${found[0].Id}`);
-    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || ctx.signal?.aborted) break;
+    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || now() >= end || ctx.signal?.aborted) break;
     await sleep(500);
   }
   // A covered sharing key the branch changes is not in the org yet, and this reads the org.
@@ -1713,7 +1714,7 @@ async function main(a, o = {}) {
   }
 }
 // counts gets the last line's numbers, so a caller reads how many checks passed without parsing a line.
-async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, counts } = {}) {
+async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
   let proj;
@@ -1887,7 +1888,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => RUNNERS[c.kind] === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, now, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);
