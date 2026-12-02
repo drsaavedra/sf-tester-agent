@@ -149,6 +149,15 @@ test('the agent passes a brief\'s Catalogue line to sf_start', () => {
   assert.match(agent, /Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`/);
 });
 
+// A PASS with no typed check saves no route (NO_CHECK), so the agent text asks for one and a redo on weak: true.
+test('the agent asks a PASS for one typed check', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`/);
+  assert.match(agent, /`sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check/);
+  assert.match(agent, /On `weak: true`, `start` the scenario again in the same session, add the check and `end` it again before you report it/);
+  assert.doesNotMatch(agent, /report that pass as weak/);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', async () => {
   const { tools: listed } = await client.listTools();
