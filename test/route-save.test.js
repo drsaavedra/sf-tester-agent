@@ -1232,7 +1232,7 @@ test('on a production org a PASS saves no route unless sf_start asks with saveRo
   assert.equal((await other.call('sf_start', { org: 'stub-alias' })).body.saveRoutes, false, 'the org is compared by username');
 });
 
-test('sf_start\'s catalogue is the one every reader and writer uses, before SF_TESTER_COMBINATIONS', async (t) => {
+test('sf_start\'s catalogue is the one every reader and writer uses, instead of SF_TESTER_COMBINATIONS', async (t) => {
   const { call, dir, file: env } = await serve(t, { started: false }); // SF_TESTER_COMBINATIONS names env
   const ticket = path.join(dir, 'ticket', 'routes.json');
   fs.mkdirSync(path.dirname(ticket));
