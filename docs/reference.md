@@ -337,8 +337,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
       describe does not, the line is NEEDS BROWSER and names the missing flag. On an object that only the branch
       holds, a standard field (not `__c` or `__s`) in the `inputAssignments` is NEEDS BROWSER: the org does not have
       the object, so the check cannot read the describe flags.
-    - On an object that only the branch holds, a compound field part (`__s`, for example `Geo__Latitude__s`) is NEEDS
-      BROWSER for read, for edit, and as a filter or sort field. The check does not read it.
+    - A compound field part ends in `__s`, for example `Geo__Latitude__s`. On an object that only the branch holds,
+      such a part is NEEDS BROWSER for read, for edit, and as a filter or sort field. The check does not read it.
     - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
     - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
       branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
@@ -492,8 +492,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   - A `sharingRules` or `objects` key on a `recordAccess` check names the check's `object`.
   - A `fields` key on a `pageRequired` or `grants` check names that check's object and field.
   - A `fields` key on a `flowAccess` check names a field that a data element of its flow names, on that element's
-    object. It does not count when `expect.run` is false, when the flow's `runInMode` is not `DefaultMode` or
-    `UserMode` (no value is `DefaultMode`), or when the flow file's `<status>` is not `Active` (no status is `Draft`).
+    object. It does not count when `expect.run` is false, or when the flow file's `<status>` is not `Active` (no
+    status is `Draft`). It also does not count when the flow's `runInMode` is not `DefaultMode` or `UserMode`. No
+    value is `DefaultMode`.
   - A `flows` key on a `flowAccess` check names its `flow`.
   - A `customPermissions` key on a `grants` check names its `permission`.
   - A `permissionsets` key is one of the persona's permission sets, or a set in a group that the persona names.
