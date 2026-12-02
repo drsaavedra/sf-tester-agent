@@ -154,15 +154,15 @@ async function admin(org, connect = (o, signal) => require('./verify').defaultCo
 // Past the SDK's 60 s default: the longest tested route's UI waits add to 90 s, and sf_start launches a browser.
 // ponytail: fixed ceilings, not each route's summed timeoutMs; a route that hangs costs 5 min, plus each verify step's validate.
 const TIMEOUT_MS = { sf_run_route: 300_000, sf_start: 180_000, sf_login_as: 180_000 };
-// A verify step whose checks run a check-only validate may take VALIDATE.minutes on top of the route's UI waits; a
-// relative checksFile is read from the catalogue's folder, and one that cannot be read or parsed counts as a validate.
-const validateStep = (s, dir) => {
+// A verify step whose checks run a check-only validate may take VALIDATE.minutes on top of the route's UI waits; its
+// checksFile comes absolute from the catalogue, and one that cannot be read or parsed counts as a validate.
+const validateStep = (s) => {
   const { validates } = require('./verify'); // at call time: verify requires replay at load
   let checks = s.args?.checks;
-  if (!checks) try { checks = JSON.parse(fs.readFileSync(path.resolve(dir || '.', s.args.checksFile), 'utf8')).checks; } catch { return true; }
+  if (!checks) try { checks = JSON.parse(fs.readFileSync(s.args.checksFile, 'utf8')).checks; } catch { return true; }
   return !Array.isArray(checks) || checks.some((c) => validates(c?.kind));
 };
-const routeCeiling = (steps, dir) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks' && validateStep(s, dir)).length * VALIDATE.minutes * 60_000;
+const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks' && validateStep(s)).length * VALIDATE.minutes * 60_000;
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
 // One app named in two cases is the same app, so it needs no restart.
@@ -305,7 +305,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           ran = true;
           // Checked above (or read anew for --baseline), so sf_run_route does not check it again.
           const steps = combinations.fill(p.entry.route, v, placeholders);
-          const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps, file && path.dirname(file)));
+          const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
           got = { status: 'fail', error: String(e.message || e) };

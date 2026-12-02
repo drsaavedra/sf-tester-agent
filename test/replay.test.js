@@ -433,7 +433,7 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   const UI = 300_000;
   const VAL = 30 * 60_000;
   assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants' }] })]), UI, 'a grants-only step runs no validate');
-  assert.equal(replay.routeCeiling([v({ checksFile: 'grants.json' })], dir), UI, 'a relative check file is read from the catalogue\'s folder');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'grants.json') })]), UI, 'a grants-only check file runs no validate');
   assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'record' }] })]), UI + VAL, 'a record step adds its validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'record.json') })]), UI + VAL, 'a flow check in a file adds its validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'none.json') })]), UI + VAL, 'a missing file counts as a validate');
