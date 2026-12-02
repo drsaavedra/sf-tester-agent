@@ -1322,7 +1322,7 @@ async function visibleVerdicts(c, ctx) {
   const all = components(xml ?? md);
   const what = target(c);
   const hit = c.field ? all.filter((x) => x.field?.toLowerCase() === c.field.toLowerCase()) : all.filter((x) => x.componentName === c.component || x.identifier === c.component);
-  if (!hit.length) throw new Error(`${what} is not placed on ${c.flexiPage}`);
+  if (!hit.length) throw new Error(`${what} ${NOT_PLACED} ${c.flexiPage}`);
   if (hit.length > 1 && !c.field) throw new Error(`${what} is placed ${hit.length} times on ${c.flexiPage}: name its identifier`);
   // A field check names no identifier: a field placed more than once shows where any one placement's rules all hold.
   const groups = hit.map((h) => rulesFor(all, h));
@@ -1361,6 +1361,8 @@ async function visibleVerdicts(c, ctx) {
   };
 }
 
+// The words of a component-not-placed ERROR, which sf_preflight reports as a setup step.
+const NOT_PLACED = 'is not placed on';
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
@@ -1867,7 +1869,8 @@ async function recordAccessCheck(c, ctx) {
   if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
   const validity = require('./validity'); // at call time: validity loads the browser helpers
   // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.
-  const user = await validity.userFor(rest, c.persona, undefined, (a, b) => sameName(ctx.proj.namespace, a, b));
+  // ctx.self: the user a caller names (sf_preflight), read when it has the persona; verify names none.
+  const user = await validity.userFor(rest, c.persona, ctx.self, (a, b) => sameName(ctx.proj.namespace, a, b));
   const [who] = await rest(`SELECT Username FROM User WHERE Id = '${sq(user)}'`);
   // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
@@ -2184,4 +2187,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
+module.exports = { NOT_PLACED, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };

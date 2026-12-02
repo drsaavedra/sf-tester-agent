@@ -3,7 +3,9 @@
 // sf_preflight: Login As and the app for each named user, from stubbed reads. No org.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { preflight } = require('../src/preflight');
+const { z } = require('zod');
+const { preflight, runnerOf, ARGS } = require('../src/preflight');
+const verify = require('../src/verify');
 
 const APP18 = '02u000000000001AAA';
 const OTHER = '02u000000000009AAA';
@@ -17,7 +19,7 @@ const USERS = [
 const set = (Id, Name) => ({ PermissionSetId: Id, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null });
 
 // The org's answers by the query's object; app: what AppDefinition and AppMenuItem hold for the app asked.
-function org({ app = { UiType: 'Lightning', NavType: 'Standard' }, consoleSets = [], grants = ['0PS000000000001'], others = [] } = {}) {
+function org({ app = { UiType: 'Lightning', NavType: 'Standard' }, consoleSets = [], grants = ['0PS000000000001'], others = [], results = {} } = {}) {
   const asked = [];
   const query = async (q) => {
     asked.push(q);
@@ -35,10 +37,14 @@ function org({ app = { UiType: 'Lightning', NavType: 'Standard' }, consoleSets =
     if (/FROM AppMenuItem WHERE ApplicationId IN/.test(q)) return [{ ApplicationId: APP18, Name: 'My_App', NamespacePrefix: app?.NamespacePrefix ?? null }, { ApplicationId: OTHER, Name: 'Other_App', NamespacePrefix: null }].filter((m) => q.includes(m.ApplicationId));
     if (/FROM AppMenuItem/.test(q)) return [];
     // SetupEntityAccess gives 18-character ids; the set ids it is asked for come from the reads above.
+    if (/FROM EntityDefinition WHERE KeyPrefix IN/.test(q)) return [{ KeyPrefix: 'a04', QualifiedApiName: 'Probe__c' }].filter((e) => q.includes(`'${e.KeyPrefix}'`));
     if (/FROM SetupEntityAccess/.test(q)) return [...grants.filter((p) => q.includes(p)).map((p) => ({ ParentId: `${p}AAA`, SetupEntityId: APP18 })), ...others.filter((p) => q.includes(p)).map((p) => ({ ParentId: `${p}AAA`, SetupEntityId: OTHER }))];
     throw new Error(`unexpected query ${q}`);
   };
-  return { query, asked, policy: async () => ({ loginAs: true }) };
+  // check: verify's runner, stubbed by kind; results maps a check's requirement to its result, else a pass.
+  const ran = [];
+  const check = async (kind, checks, self) => { ran.push({ kind, checks, self }); return checks.map((c) => ({ check: c.id, name: c.id, status: 'pass', evidence: 'verified', ...results[c.requirement] })); };
+  return { query, asked, ran, check, policy: async () => ({ loginAs: true }) };
 }
 const items = (out, user) => Object.fromEntries(out.users.find((u) => u.user === user).items.map((i) => [i.item, i]));
 
@@ -151,4 +157,113 @@ test('a policy the alias cannot read makes Login As unknown, and a bug in the re
 test('a username matches its user in any case', async () => {
   const out = await preflight(org(), { users: ['OK@X.org'], app: 'My_App' });
   assert.equal(items(out, 'OK@X.org').app.status, 'ok');
+});
+
+const REC = 'a04000000000001AAA';
+const COMP = { object: 'Probe__c', flexiPage: 'Probe_Page', component: 'c:card' };
+const fail = (error) => ({ status: 'fail', error, detail: 'from the org' });
+
+test('an object the persona reads is ok, one it cannot is missing with the check\'s own error as the fix', async () => {
+  const o = org({ results: { 'read Typed__c': fail('the persona cannot read Typed__c; granted by: Typed_One (org)') } });
+  const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', objects: ['Probe__c', 'Typed__c'] });
+  const objs = out.users[0].items.filter((i) => i.item === 'object');
+  assert.deepEqual(objs.map((i) => [i.object, i.status]), [['Probe__c', 'ok'], ['Typed__c', 'missing']]);
+  assert.deepEqual(out.setup, ['ok@x.org: read Typed__c: the persona cannot read Typed__c; granted by: Typed_One (org)']);
+  const [run] = o.ran;
+  assert.equal(run.kind, 'grants');
+  assert.deepEqual(run.checks[0].persona, { profile: 'Standard Platform User', permissionSets: ['App_Set'] });
+  assert.deepEqual(run.checks[0].expect, { read: true });
+});
+
+test('a record the user reads is ok, one it cannot is missing, and its object comes from the id prefix', async () => {
+  const OTHER_REC = 'a04000000000002AAA';
+  const o = org({ results: { [`read ${OTHER_REC}`]: fail('read is false, the requirement says true') } });
+  const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC, OTHER_REC] });
+  const recs = out.users[0].items.filter((i) => i.item === 'record');
+  assert.deepEqual(recs.map((i) => [i.record, i.object, i.status]), [[REC, 'Probe__c', 'ok'], [OTHER_REC, 'Probe__c', 'missing']]);
+  assert.match(out.setup[0], /read record a04000000000002AAA: read is false/);
+  assert.deepEqual(o.ran[0].checks[0].match, { Id: REC });
+  assert.equal(o.ran[0].self, USERS[0].Id, 'read for the named user');
+});
+
+test('a record id whose prefix no object has is missing, and nothing is asked of verify for it', async () => {
+  const o = org();
+  const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: ['zzz000000000001'] });
+  const [rec] = out.users[0].items.filter((i) => i.item === 'record');
+  assert.equal(rec.status, 'missing');
+  assert.match(out.setup[0], /id prefix zzz/);
+  assert.equal(o.ran.length, 0);
+});
+
+test('an inactive user\'s records are unknown and not read, as another user of the persona would answer', async () => {
+  const o = org();
+  const out = await preflight(o, { users: ['gone@x.org'], app: 'My_App', records: [REC] });
+  const [rec] = out.users[0].items.filter((i) => i.item === 'record');
+  assert.equal(rec.status, 'unknown');
+  assert.match(rec.detail, /inactive/);
+  assert.equal(o.ran.length, 0);
+  const active = org();
+  await preflight(active, { users: ['ok@x.org'], app: 'My_App', records: [REC] });
+  assert.equal(active.ran.length, 1, 'control: an active user\'s record is read');
+});
+
+test('a component shown is ok, hidden is missing, not placed is missing, and another ERROR or a hand-off is unknown', async () => {
+  const cases = [
+    [{}, 'ok'],
+    [fail('c:card is hidden, the requirement says shown'), 'missing'],
+    [{ status: 'error', error: `c:card ${verify.NOT_PLACED} Probe_Page` }, 'missing'],
+    [{ status: 'error', error: 'name a recordType: Probe__c has record types' }, 'unknown'],
+    [{ status: 'handoff', error: 'UNKNOWN: the rule reads an input the case does not give' }, 'unknown'],
+  ];
+  for (const [r, want] of cases) {
+    const o = org({ results: { 'c:card shown': r } });
+    const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', components: [{ ...COMP, record: { Level__c: 'High' } }] });
+    const [it] = out.users[0].items.filter((i) => i.item === 'component');
+    assert.equal(it.status, want, JSON.stringify(r));
+    assert.equal(out.setup.length, want === 'missing' ? 1 : 0, JSON.stringify(r));
+  }
+  const o = org();
+  await preflight(o, { users: ['ok@x.org'], app: 'My_App', components: [{ ...COMP, record: { Level__c: 'High' } }] });
+  const [c] = o.ran[0].checks;
+  assert.deepEqual([c.kind, c.app, c.flexiPage, c.component], ['componentVisible', 'My_App', 'Probe_Page', 'c:card']);
+  assert.deepEqual(c.cases, [{ name: 'shown', record: { Level__c: 'High' }, expect: { visible: true } }]);
+});
+
+test('a component the check shows is missing when the user cannot open the app', async () => {
+  const out = await preflight(org(), { users: ['noapp@x.org'], app: 'My_App', components: [COMP] });
+  const [it] = out.users[0].items.filter((i) => i.item === 'component');
+  assert.equal(it.status, 'missing');
+  assert.ok(out.setup.includes('noapp@x.org: c:card on Probe_Page: it is in app My_App, which the user cannot open'), out.setup.join('\n'));
+  const control = await preflight(org(), { users: ['ok@x.org'], app: 'My_App', components: [COMP] });
+  assert.equal(control.users[0].items.find((i) => i.item === 'component').status, 'ok', 'control: the same pass with the app');
+});
+
+test('recordAccess through verify\'s runner reads the named user, not the first user of the persona', async () => {
+  const PEERS = [USERS[4], USERS[0]]; // ORDER BY Username: o'neil, then ok
+  const asked = [];
+  const api = { call: async (s, url) => {
+    const q = decodeURIComponent(url.replace(/^\/query\?q=/, ''));
+    asked.push(q);
+    if (/^SELECT Id FROM Probe__c WHERE Id = /.test(q)) return { records: [{ Id: REC }] };
+    if (/FROM User WHERE IsActive = true AND Profile\.Name/.test(q)) return { records: PEERS.map(({ Id }) => ({ Id })) };
+    if (/FROM PermissionSetAssignment/.test(q)) return { records: PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })) };
+    if (/SELECT Username FROM User WHERE Id/.test(q)) return { records: [{ Username: PEERS.find((u) => q.includes(u.Id)).Username }] };
+    if (/FROM UserRecordAccess/.test(q)) return { records: [{ RecordId: REC, HasReadAccess: true }] };
+    throw new Error(`unexpected ${q}`);
+  } };
+  const o = org();
+  o.check = runnerOf({ orgNamespace: null }, undefined, api);
+  const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC] });
+  assert.equal(out.users[0].items.find((i) => i.item === 'record').status, 'ok', JSON.stringify(out));
+  assert.ok(asked.find((q) => /FROM UserRecordAccess/.test(q)).includes(`UserId = '${USERS[0].Id}'`), asked.join('\n'));
+});
+
+test('the arguments refuse an object or a record id that is not a plain name or an id', () => {
+  const args = z.object(ARGS).strict();
+  const ok = { org: 'o', users: ['u'], app: 'A', objects: ['ns__Obj__c'], records: [REC, 'a04000000000001'], components: [COMP, { object: 'Probe__c', flexiPage: 'P', field: 'Name' }] };
+  assert.equal(args.safeParse(ok).success, true, 'control');
+  for (const bad of [{ objects: ['Account/describe'] }, { objects: ["X' OR Id != null"] }, { records: ['a04/x'] }, { records: ['a0400000000001'] },
+    { components: [{ ...COMP, object: 'X/y' }] }, { components: [{ ...COMP, field: 'Name' }] }, { components: [{ object: 'O', flexiPage: 'P' }] }, { components: [{ object: 'O', flexiPage: 'P', field: 'F', action: 'a' }] }]) {
+    assert.equal(args.safeParse({ ...ok, ...bad }).success, false, JSON.stringify(bad));
+  }
 });

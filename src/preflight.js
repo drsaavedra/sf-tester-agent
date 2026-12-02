@@ -6,12 +6,30 @@ const api = require('./api');
 const session = require('./session');
 const { SET_FIELDS, PERM_SETS, permName } = require('./validity');
 const { SfUiError } = require('./errors');
+const { z } = require('zod');
+const verify = require('./verify');
 
 const sq = (v) => String(v).replace(/[\\']/g, '\\$&');
 const inList = (xs) => [...new Set(xs)].map((x) => `'${sq(x)}'`).join(', ');
 // SetupEntityAccess can give the 18 characters of an id another read gives as 15.
 const id15 = (id) => String(id).slice(0, 15);
 const fold = (x) => String(x).toLowerCase(); // a username matches in any case, as login does
+// A name that goes into a describe path or a FROM clause, as verify's checks take one; a record id of 15 or 18 characters.
+const NAME = z.string().regex(/^[A-Za-z_]\w*$/, 'a plain API name');
+const ID = z.string().regex(/^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/, 'a 15 or 18 character record id');
+// The tool's arguments, here so a test parses what the server takes.
+const ARGS = {
+  org: z.string().min(1).describe('sf CLI alias or username'),
+  users: z.array(z.string().min(1)).min(1).describe('the usernames the brief names'),
+  app: z.string().min(1).describe('the Lightning app developer name the brief names (ns__Name for a packaged one)'),
+  objects: z.array(NAME).optional().describe('objects each user must read'),
+  records: z.array(ID).optional().describe('ids of records each user must read'),
+  components: z.array(z.object({
+    object: NAME, flexiPage: NAME, component: z.string().min(1).optional(), field: NAME.optional(), action: z.string().min(1).optional(), recordType: NAME.optional(),
+    record: z.record(z.string(), z.unknown()).optional().describe('field values the visibility rules read'),
+  }).strict().refine((c) => (c.component == null) !== (c.field == null) && !(c.field && c.action), 'a component, or a field with no action')).optional()
+    .describe('each placed on flexiPage in app, as a componentVisible check names it'),
+};
 const POLICY = 'tick "Administrators Can Log in as Any User" in Setup > Login Access Policies';
 
 // Each user found, with the persona a check names (profile and assigned sets and groups by name) and the PermissionSet
@@ -77,9 +95,50 @@ function appItem(p, app, found, granted, consoles) {
   return { ...out, status: setup.length ? 'missing' : 'ok', ...(setup.length && { setup }) };
 }
 
-// read: { query (SOQL as the alias's user, its rows), policy (the org's Login As setting), owner (the alias's username) }.
+// A runner's result as an item: pass ok, fail missing (its error names the fix), a hand-off or an ERROR unknown, bar a
+// component not placed, which is the developer's to place.
+function asItem(base, r, what) {
+  if (!r) return { ...base, status: 'unknown', detail: 'no answer: the read was stopped' };
+  if (r.status === 'pass') return { ...base, status: 'ok', evidence: r.evidence, detail: r.detail };
+  if (r.status === 'fail' || (r.status === 'error' && r.error.includes(verify.NOT_PLACED))) return { ...base, status: 'missing', ...(r.detail && { detail: r.detail }), setup: [`${what}: ${r.error}`] };
+  return { ...base, status: 'unknown', detail: r.error };
+}
+
+// (c), (d), (e) for one user: verify's own grants, recordAccess and componentVisible checks as the user's persona, read
+// for that user (self); a component in an app the user cannot open is missing whatever its check says.
+async function accessItems(p, { objects = [], records = [], components = [] }, { app, appOk, kinds, check }) {
+  const base = (id, kind, requirement) => ({ id, kind, requirement, persona: p.persona, covers: [], keys: [], selects: [] });
+  const known = records.filter((id) => kinds.has(id.slice(0, 3)));
+  const checks = {
+    grants: objects.map((o, i) => ({ ...base(`o${i}`, 'grants', `read ${o}`), object: o, expect: { read: true } })),
+    // userFor reads active users only, so an inactive user's records are not asked: another user would answer.
+    recordAccess: p.user.IsActive ? known.map((id, i) => ({ ...base(`r${i}`, 'recordAccess', `read ${id}`), object: kinds.get(id.slice(0, 3)), match: { Id: id }, expect: { read: true } })) : [],
+    componentVisible: components.map(({ record, ...c }, i) => ({ ...base(`c${i}`, 'componentVisible', `${c.component ?? c.field} shown`), ...c, app, cases: [{ name: 'shown', ...(record && { record }), expect: { visible: true } }] })),
+  };
+  const got = Object.fromEntries(await Promise.all(Object.entries(checks).map(async ([k, cs]) => [k, cs.length ? await check(k, cs, p.user.Id) : []])));
+  const of = (k, c) => got[k].find((r) => r.check === c.id);
+  return [
+    ...checks.grants.map((c) => asItem({ item: 'object', object: c.object }, of('grants', c), `read ${c.object}`)),
+    ...records.map((id) => {
+      const out = { item: 'record', record: id };
+      if (!kinds.has(id.slice(0, 3))) return { ...out, status: 'missing', setup: [`no object in the org has records with id prefix ${id.slice(0, 3)}: check record ${id}`] };
+      if (!p.user.IsActive) return { ...out, status: 'unknown', detail: 'the user is inactive, and record access is read for an active user: activate it, then run again' };
+      const c = checks.recordAccess.find((x) => x.match.Id === id);
+      return asItem({ ...out, object: c.object }, of('recordAccess', c), `read record ${id}`);
+    }),
+    ...checks.componentVisible.map((c) => {
+      const what = `${c.component ?? `field ${c.field}`}${c.action ? ` action ${c.action}` : ''} on ${c.flexiPage}`;
+      const it = asItem({ item: 'component', component: c.component ?? c.field, flexiPage: c.flexiPage }, of('componentVisible', c), what);
+      // componentVisible finds the persona's page in the app, not whether the persona can open the app (finding 2026-12-02).
+      return it.status !== 'missing' && !appOk ? { ...it, status: 'missing', setup: [`${what}: it is in app ${app}, which the user cannot open`] } : it;
+    }),
+  ];
+}
+
+// read: { query (SOQL as the alias's user, its rows), policy (the org's Login As setting), owner (the alias's username),
+// check (kind, checks, self): verify's runner for that kind, its results }.
 // Returns { users: [{ user, persona, items }], setup }: setup is every missing item, a line per fix, named by user.
-async function preflight({ query, policy, owner }, { users, app }) {
+async function preflight({ query, policy, owner, check }, { users, app, objects, records, components }) {
   const [found, rules, ready] = await Promise.all([
     appOf(query, app),
     // A policy the alias cannot read is an unknown, not a failed preflight.
@@ -87,23 +146,31 @@ async function preflight({ query, policy, owner }, { users, app }) {
     personas(query, users),
   ]);
   const setIds = ready.flatMap((p) => p.setIds);
-  const [grantedSet, consoleSet] = await Promise.all([
+  // A record id's object, by its prefix: one read for every id.
+  const prefixes = [...new Set((records ?? []).map((id) => id.slice(0, 3)))];
+  const [grantedSet, consoleSet, kinds] = await Promise.all([
     found.def && setIds.length ? grantsOf(query, found.def, setIds) : new Set(),
     found.console && setIds.length ? query(`SELECT Id FROM PermissionSet WHERE PermissionsLightningConsoleAllowedForUser = true AND Id IN (${inList(setIds)})`).then((r) => new Set(r.map((x) => id15(x.Id)))) : new Set(),
+    prefixes.length ? query(`SELECT QualifiedApiName, KeyPrefix FROM EntityDefinition WHERE KeyPrefix IN (${inList(prefixes)})`).then((r) => new Map(r.map((x) => [x.KeyPrefix, x.QualifiedApiName]))) : new Map(),
   ]);
-  const out = users.map((name) => {
+  const out = await Promise.all(users.map(async (name) => {
     const p = ready.find((r) => fold(r.user.Username) === fold(name));
     if (!p) return { user: name, persona: null, items: [{ item: 'user', status: 'missing', setup: [`no user ${name} in the org: check the username, or create the user`] }] };
-    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appItem(p, app, found, grantedSet, consoleSet)] };
-  });
+    const appIt = appItem(p, app, found, grantedSet, consoleSet);
+    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app, appOk: appIt.status === 'ok', kinds, check })] };
+  }));
   return { users: out, setup: out.flatMap((u) => u.items.flatMap((i) => (i.setup || []).map((s) => `${u.user}: ${s}`))) };
 }
 
+// verify's runner for one kind, as a check file with no project runs it: every read from the org, in the org's namespace.
+const runnerOf = (s, signal, a = api) => (kind, checks, self) => verify.RUNNERS[kind](checks, { s, api: a, proj: { root: process.cwd(), dirs: [], namespace: s.orgNamespace }, signal, self, unrun: [], time: {} });
+
 // The tool: the alias's token, then preflight with reads that stop on signal.
-async function run({ org, users, app }, { signal } = {}) {
-  const s = { ...(await session.fromAlias(org)), apiVersion: api.PINNED_VERSION };
+async function run({ org, users, app, objects, records, components }, { signal } = {}) {
+  const s = await verify.defaultConnect(org, api, signal);
   const query = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
-  return preflight({ query, policy: () => session.loginAsEnabled(s, { signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) }), owner: s.username }, { users, app });
+  const policy = () => session.loginAsEnabled(s, { signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) });
+  return preflight({ query, policy, owner: s.username, check: runnerOf(s, signal) }, { users, app, objects, records, components });
 }
 
-module.exports = { preflight, personas, run };
+module.exports = { ARGS, preflight, personas, run, runnerOf };
