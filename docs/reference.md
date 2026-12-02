@@ -673,7 +673,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   breaks. A package file that a route names also adds the smoke slice, since its name is often a generic word
   (Account, All); a fixture file does not.
 - Any other file under a package directory, and a changed `sfdx-project.json` or `.forceignore` anywhere, select the
-  smoke slice, as `(metadata)` and `(project)`. Paths match in any case, and a package directory of `.` holds every
+  smoke slice, as `(metadata)` and `(project)` (the fixture's own project files under `test/fixture/` print with no
+  tag). Paths match in any case, and a package directory of `.` holds every
   file under its project's folder, which for the top `sfdx-project.json` is the whole repo.
 - The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
