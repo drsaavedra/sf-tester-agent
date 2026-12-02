@@ -691,8 +691,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   under that project's folder takes the smoke slice as `(metadata)`.
 
 A malformed `sfdx-project.json` at the repo top is bad usage: bad JSON, JSON that is not an object, or a
-`packageDirectories` that is not a list of entries each with a `path`. The run exits 2. A file with no
-`packageDirectories` at all is not malformed: it has no package directories. One below the top prints a warning with its file and the fault, and every file in its folder takes the smoke
+`packageDirectories` that is not a list of entries each with a string `path`. The run exits 2. A file with no
+`packageDirectories`, or with `null` there, is not malformed: it has no package directories. One below the top prints a warning with its file and the fault, and every file in its folder takes the smoke
 slice.
 
 The fixture rules read this repo's `test/fixture` paths, and the same name rules read each package directory's
