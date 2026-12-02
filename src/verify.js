@@ -1719,7 +1719,8 @@ async function flowData(c, ctx, xml) {
   for (const [tag, verb] of Object.entries(FLOW_VERBS)) {
     // The element's own tags only: a processMetadataValues entry holds a <name> of its own.
     for (const b of block(xml, tag).map((x) => x.replace(/<processMetadataValues>[\s\S]*?<\/processMetadataValues>/g, ''))) {
-      const line = (status, error) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}`, status, error }, 'predicted'));
+      // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
+      const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
       const object = firstOf(b, 'object');
       if (!object) { line('handoff', 'object from a variable: not read'); continue; }
       // The name reaches a describe path and SOQL.
@@ -1736,12 +1737,12 @@ async function flowData(c, ctx, xml) {
         const getFields = new Set(verb === 'read' ? [...fieldsIn(b, 'outputAssignments'), ...queried] : []);
         if (verb === 'read') {
           if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
-          for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`);
+          for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
         } else if (verb !== 'delete') {
-          for (const field of new Set(fieldsIn(b, 'inputAssignments'))) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`);
+          for (const field of new Set(fieldsIn(b, 'inputAssignments'))) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`, `${object}.${field}`);
         }
         // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
-        for (const field of new Set([...fieldsIn(b, 'filters'), ...block(b, 'sortField').map((x) => x.trim())])) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read'))) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`);
+        for (const field of new Set([...fieldsIn(b, 'filters'), ...block(b, 'sortField').map((x) => x.trim())])) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read'))) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
       } catch (e) { notUsage(e); line('error', e.message); }
     }
   }

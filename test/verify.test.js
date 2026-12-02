@@ -4743,7 +4743,7 @@ test('flowAccess: a persona that cannot run the flow gets no data lines, and the
   assert.match(sys.out[0], new RegExp(`^PASS f ${FA} run \\(org; runs in system context with sharing: [^;]*; [^;]*; ${RUN_NOTE}\\) \\[predicted\\]$`), sys.out.join('\n'));
   // Control: the persona that can run it gets the failing data line.
   const on = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
-  assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind cannot read`)), on.out.join('\n'));
+  assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read`)), on.out.join('\n'));
 });
 
 test('flowAccess: a persona that must not run the flow but can gets the run FAIL and no data lines', async (t) => {
@@ -4876,13 +4876,13 @@ test('flowAccess: each runInMode gives its context sentence; only the user modes
 test('flowAccess data: a Get field the persona cannot read fails, an Update object it cannot edit fails, an Update field it cannot edit is handed off', async (t) => {
   const get = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
   assert.equal(get.code, 1);
-  assert.equal(get.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, get.out.join('\n'));
+  assert.equal(get.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, get.out.join('\n'));
   assert.ok(!get.out.some((l) => / data \(/.test(l)), 'no data pass line beside a finding');
   const obj = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ edit: false })));
   assert.equal(obj.out[1], `FAIL f ${FA} Set_Count cannot edit SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`, obj.out.join('\n'));
   assert.ok(!obj.out.some((l) => l.includes('SfUiProbe__c.Count__c')), 'no field line past a missing object verb');
   const fld = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ count: false })));
-  assert.equal(fld.out[1], `NEEDS BROWSER f ${FA} Set_Count cannot edit SfUiProbe__c.Count__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, fld.out.join('\n'));
+  assert.equal(fld.out[1], `NEEDS BROWSER f ${FA} Set_Count SfUiProbe__c.Count__c cannot edit SfUiProbe__c.Count__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, fld.out.join('\n'));
   assert.equal(fld.code, 0, fld.out.join('\n'));
   const vars = await gofa(faProject(t, fa('f'), FA_FLOW({ body: '<recordUpdates><name>Save_Var</name><inputReference>rec</inputReference></recordUpdates><recordLookups><name>Get_All</name><object>SfUiProbe__c</object><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>' })));
   assert.deepEqual(vars.out.slice(1, 3), [`NEEDS BROWSER f ${FA} Get_All stores all fields: not measured (requirement: req f)`, `NEEDS BROWSER f ${FA} Save_Var object from a variable: not read (requirement: req f)`], vars.out.join('\n'));
@@ -4900,7 +4900,7 @@ test('flowAccess data: Create and Delete need their object verb, a Get its objec
   assert.equal(vaf.out[1], FA_DATA, 'View All Fields reads Kind__c: ' + vaf.out.join('\n'));
   const locked = FA_FLOW({ body: el('recordUpdates', 'Set_Auto', '<inputAssignments><field>Auto__c</field></inputAssignments>') });
   const lock = await gofa(faProject(t, fa('f'), locked), faOrg({ describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] }));
-  assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto cannot edit SfUiProbe__c.Auto__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, lock.out.join('\n'));
+  assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, lock.out.join('\n'));
 });
 
 test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', async (t) => {
@@ -4914,7 +4914,7 @@ test('flowAccess data: an element that cannot be read is an ERROR line, and the 
 test('flowAccess data: a line names the element by its own name, not a processMetadataValues name inside it', async (t) => {
   const meta = FA_GET.replace('<recordLookups>', '<recordLookups><processMetadataValues><name>evaluationType</name><value><stringValue>always</stringValue></value></processMetadataValues>');
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: meta }), FA_SET({ kind: false })));
-  assert.equal(r.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, r.out.join('\n'));
+  assert.equal(r.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, r.out.join('\n'));
 });
 
 test('flowAccess data: a Get\'s Id is granted for read, even for an object only the branch holds', async (t) => {
@@ -4922,7 +4922,7 @@ test('flowAccess data: a Get\'s Id is granted for read, even for an object only 
   const p = faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false }));
   put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName><type>Text</type></CustomField>');
   const r = await gofa(p, faOrg({ describe404: true }));
-  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_New cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_New SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
     `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
 });
 
@@ -4954,11 +4954,20 @@ test('flowAccess data: a filter or sort field the persona cannot read is handed 
     + get('Get_Both', '<filters><field>Kind__c</field></filters><queriedFields>Kind__c</queriedFields>')
     + '<recordUpdates><name>Set_By_Kind</name><filters><field>Kind__c</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false })));
-  const off = (n) => `NEEDS BROWSER f ${FA} ${n} filters or sorts on SfUiProbe__c.Kind__c it cannot read: not measured (requirement: req f)`;
-  assert.deepEqual(r.out.slice(1, 5), [off('Get_Filter'), off('Get_Sort'), `FAIL f ${FA} Get_Both cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, off('Set_By_Kind')], r.out.join('\n'));
+  const off = (n) => `NEEDS BROWSER f ${FA} ${n} SfUiProbe__c.Kind__c filter filters or sorts on SfUiProbe__c.Kind__c it cannot read: not measured (requirement: req f)`;
+  assert.deepEqual(r.out.slice(1, 5), [off('Get_Filter'), off('Get_Sort'), `FAIL f ${FA} Get_Both SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, off('Set_By_Kind')], r.out.join('\n'));
   assert.match(r.out[5], new RegExp(`^NEEDS BROWSER f ${FA} screens`), r.out.join('\n'));
   // Control: a persona that reads Kind__c gets the data pass line.
   assert.equal((await gofa(faProject(t, fa('f'), FA_FLOW({ body })))).out[1], FA_DATA);
+});
+
+test('flowAccess data: each finding on one element has its own line name, so its own result id', async (t) => {
+  const body = '<recordLookups><name>Get_Two</name><object>SfUiProbe__c</object><queriedFields>Kind__c</queriedFields><queriedFields>Count__c</queriedFields></recordLookups>'
+    + '<recordUpdates><name>Set_Kind</name><filters><field>Kind__c</field></filters><inputAssignments><field>Kind__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const set = FA_SET({ kind: false, count: false }).replace('<field>SfUiProbe__c.Count__c</field><readable>true</readable>', '<field>SfUiProbe__c.Count__c</field><readable>false</readable>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), set));
+  const names = r.out.slice(1, 5).map((l) => l.match(/^(?:FAIL|NEEDS BROWSER) f (\S+ \S+(?: SfUiProbe__c\.\w+)?(?: filter)?) /)?.[1]);
+  assert.deepEqual(names, [`${FA} Get_Two SfUiProbe__c.Kind__c`, `${FA} Get_Two SfUiProbe__c.Count__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c filter`], r.out.join('\n'));
 });
 
 test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', async (t) => {

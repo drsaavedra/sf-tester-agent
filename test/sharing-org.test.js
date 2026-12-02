@@ -71,7 +71,7 @@ test('flowAccess reads a restricted flow\'s access from the org\'s SetupEntityAc
   const on = await verifyOne(check('on', ['SfUi_Probe_NoKind', 'SfUi_Probe_Flow_Access'], true));
   assert.ok(on.out.some((l) => /^PASS on SfUi_Access_Flow run \(org; runs in user context .*; the org's active version matches the branch flow; .*\) \[verified\]$/.test(l)), on.said);
   // NoKind cannot read Kind__c, which the flow's Get Records reads: M3 measured that run ending in an error.
-  assert.ok(on.out.some((l) => l.startsWith('FAIL on SfUi_Access_Flow Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted]')), on.said);
+  assert.ok(on.out.some((l) => l.startsWith('FAIL on SfUi_Access_Flow Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted]')), on.said);
   assert.equal(on.code, 1, on.said);
   // A persona that cannot run the flow never reaches the Get Records, so no data line fails the run.
   const off = await verifyOne(check('off', ['SfUi_Probe_NoKind'], false));
