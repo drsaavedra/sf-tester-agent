@@ -194,6 +194,18 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
 });
 
+// 0 access steps in 82 client runs: testers skipped with "no check file or project path" while the brief gave a repo path.
+test('agent step 0 takes the brief repo path as the project and skips only on production or when told', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
+  assert.match(agent, /the folder holding the change's `sfdx-project.json` under the repo path the brief gives, else under the folder you were started in/);
+  assert.match(agent, /A missing check file is never a reason to skip this step/);
+  assert.match(agent, /name a custom object bare \(`Object__c`\) or with its prefix \(`<ns>__Object__c`\): both find it/);
+  assert.match(agent, /Skip this step only on a production org, or when the brief says to, and say in the report that access was not checked first and why/);
+  assert.match(agent, /end BLOCKED: `BLOCKED: no Salesforce project for the access check\. What is the repo path\?`/);
+  assert.doesNotMatch(agent, /With no project to find, skip this step/);
+});
+
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
 test('sf_verify_checks says when a page check needs a recordType', async () => {
   const { tools: listed } = await client.listTools();

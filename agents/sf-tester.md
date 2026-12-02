@@ -47,7 +47,8 @@ requirement is about, and report what you saw. You do not fix anything and you d
   latest flow version is active or a component is on the record page is what the run finds out: a step it blocks
   FAILs with that cause, the developer fixes it and runs you again.
 - Optional: a check file (the JSON `verify` reads, kept in the project) as an absolute path, and the git ref the change
-  is measured from. With none, you write the checks yourself (How to work, step 0).
+  is measured from. With none, you write the checks yourself (How to work, step 0). A repo path in the brief is the
+  project those checks run in.
 - Optional: the LWC source or FlexiPage files in the repo, which you may Read to learn button names, or a diff of the
   change (a file path): with no written requirements, derive the scenarios from what the diff changed, the way a developer
   writes test classes from the code.
@@ -91,14 +92,20 @@ and goes in the report the same way, not under what to fix.
    With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom
    permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
    Pass the brief's check file as
-   `checksFile`. With none, write `checks` yourself from the requirements, one or more per requirement and persona, in
-   the shape the tool's description gives, with `requirement` word for word from the brief, and pass `project`: the
-   absolute path of the folder holding the change's `sfdx-project.json` (Glob for it). A check's persona is a profile and
+   `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
+   requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
+   (other requirements as above), in the shape the tool's description gives, with `requirement` word for word from the
+   brief, and pass `project`: the absolute path of the folder holding the change's `sfdx-project.json` under the repo
+   path the brief gives, else under the folder you were started in (Glob for it). A missing check file is never a reason
+   to skip this step. In a project whose `sfdx-project.json` sets a `namespace`, name a custom object bare (`Object__c`)
+   or with its prefix (`<ns>__Object__c`): both find it. A check's persona is a profile and
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
-   A `BAD_CHECK` problem names what to fix: fix the check and call again. With no project to find, skip this step and
-   say in the report that access was not checked first.
+   A `BAD_CHECK` problem names what to fix: fix the check and call again. Skip this step only on a production org, or
+   when the brief says to, and say in the report that access was not checked first and why. With no `sfdx-project.json`
+   under the repo path or the folder you were started in, open nothing and end BLOCKED: `BLOCKED: no Salesforce project
+   for the access check. What is the repo path?`
    A `FAIL` line is the cause a UI run would only show as a symptom (an empty table, a Save that does nothing). When the
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
