@@ -3209,6 +3209,16 @@ test('recordAccess sharing: each key the branch rule sets must hold its value in
   assert.ok(renamed.out.some((l) => l.startsWith(DIFFERS(SHARE))), renamed.out.join('\n'));
 });
 
+test('recordAccess sharing: a rule only the org holds is named, as a deploy never removes it', async (t) => {
+  const old = '<sharingOwnerRules><fullName>SfUi_Old</fullName><accessLevel>Read</accessLevel></sharingOwnerRules>';
+  const extra = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { orgRules: PRIVATE_RULES.replace('</SharingRules>', `${old}</SharingRules>`) });
+  const line = `ERROR ra SfUiPrivate__c ${SHARE}: the org holds SfUi_Old, which the branch file lacks: a destructive deploy removes it, then run again`;
+  assert.ok(extra.out.some((l) => l.startsWith(line)), extra.out.join('\n'));
+  // With a changed rule as well, both are said.
+  const both = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>Read<', '<accessLevel>Edit<') }, { orgRules: PRIVATE_RULES.replace('</SharingRules>', `${old}</SharingRules>`) });
+  assert.ok(both.out.some((l) => l.startsWith(`${DIFFERS(SHARE)}; ${SHARE}: the org holds SfUi_Old`)), both.out.join('\n'));
+});
+
 test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {
   const label = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT.replace('<label>SF UI Private<', '<label>Renamed<') });
   assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, label.out.join('\n'));

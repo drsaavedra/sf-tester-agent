@@ -61,7 +61,7 @@ test('the org holds SfUiPrivate__c\'s sharing rule and sharing models as the fix
   const s = await defaultConnect(env.org, api);
   const keys = ['sharingRules/SfUiPrivate__c', 'objects/SfUiPrivate__c/SfUiPrivate__c'];
   const differs = async (proj) => Promise.all(keys.map((k) => sharingDiffers(k, { object: 'SfUiPrivate__c' }, { s, api, proj })));
-  assert.deepEqual(await differs(loadProject(path.join(__dirname, 'fixture', 'checks.json'))), [false, false]);
+  assert.deepEqual(await differs(loadProject(path.join(__dirname, 'fixture', 'checks.json'))), [null, null]);
   // Control: a copy that shares Edit and is Read by default differs on both keys, so the match above could have come out red.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'record-access-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -73,5 +73,5 @@ test('the org holds SfUiPrivate__c\'s sharing rule and sharing models as the fix
     fs.mkdirSync(path.dirname(path.join(dir, D, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, D, rel), text.replace(from, to));
   }
-  assert.deepEqual(await differs(loadProject(path.join(dir, 'checks.json'))), [true, true]);
+  assert.deepEqual((await differs(loadProject(path.join(dir, 'checks.json')))).map((why) => why?.endsWith('differs from the org: deploy the sharing change, then run again')), [true, true]);
 });

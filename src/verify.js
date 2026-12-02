@@ -1620,32 +1620,37 @@ const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map
 // A SharingRules body's rules by kind and name; xmlObj gives one rule as an object, more as an array.
 // A body or rule with only whitespace inside reads as text, not an element, so it holds no rules.
 const rulesOf = (o) => new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${r.fullName}`, r])));
-// The same rule names, and each key a branch rule sets, but label and description, has its value in the org's rule.
+// Each branch rule is in the org, and each key it sets, but label and description, has its value in the org's rule.
 // A key only the org sets (a nil, a newer API's) is no difference: canon reads missing, nil and empty alike.
-const sameRules = (org, branch) => org.size === branch.size && [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(org.get(n)[k]) === canon(r[k])));
-// Whether the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key.
+const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(org.get(n)[k]) === canon(r[k])));
+const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
+// Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
 async function sharingDiffers(key, c, { s, api, proj, soap = ranlog.soapPost }) {
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
     const xml = branchFile(proj, objectFile(name)) ?? '';
     const want = MODELS.map(([tag, col]) => [col, unxml(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1] ?? '').trim()]).filter(([, v]) => v);
-    if (!want.length) return false;
+    if (!want.length) return null;
     const [row] = await queryOf(s, api)(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(c.object)}'`);
-    return want.some(([col, v]) => row?.[col] !== v);
+    return want.some(([col, v]) => row?.[col] !== v) ? differs(key) : null;
   }
   const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`);
   const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
   const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
-  return !sameRules(rulesOf(org), rulesOf(branch));
+  const [have, want] = [rulesOf(org), rulesOf(branch)];
+  // A deploy adds and changes rules but never removes one, so a rule only the org holds is named apart.
+  const extra = [...have].filter(([n]) => !want.has(n)).map(([, r]) => r.fullName);
+  const why = [inOrg(have, want) ? null : differs(key), extra.length ? `${key}: the org holds ${extra.join(', ')}, which the branch file lacks: a destructive deploy removes ${extra.length > 1 ? 'them' : 'it'}, then run again` : null].filter(Boolean);
+  return why.length ? why.join('; ') : null;
 }
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
   // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
   const differ = [];
-  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) if (await sharingDiffers(k, c, ctx)) differ.push(k);
-  if (differ.length) throw new Error(`${differ.join(', ')} on the branch differs from the org: deploy the sharing change, then run again`);
+  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingDiffers(k, c, ctx));
+  if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
   const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
