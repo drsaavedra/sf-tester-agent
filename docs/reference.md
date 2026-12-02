@@ -321,12 +321,13 @@ for example the load of the check file and the reads of a `pageRequired` check.
     for each finding in a Get Records, Create Records, Update Records or Delete Records element. A finding about the
     element is named `<flow> <Element>`. A finding about a field is named `<flow> <Element> <object>.<field>`, and a
     filter or sort finding adds `filter`. The store-all finding is named `<flow> <Element> all fields`. An element
-    with the name `run`, `screens` or `data` adds `element` after its name, for example `<flow> run element`. Thus
-    each line has its own result id:
+    with the name `run` or `screens` adds `element` after its name, for example `<flow> run element`. An element with
+    the name `data` keeps its name, because the `<flow> data` line comes only when no element gives a line. Thus each
+    line has its own result id:
     - Get Records needs read of its object, and read of each field in its `outputAssignments` and `queriedFields`. A
       missing read is a FAIL: the flow stops with an error. `Id` is always granted for read. On an object that only the
-      branch holds, each standard field (not `__c`) is granted for read. A Get Records that stores all fields and
-      names no `queriedFields` is NEEDS BROWSER.
+      branch holds, each standard field (not `__c` or `__s`) is granted for read. A Get Records that stores all fields
+      and names no `queriedFields` is NEEDS BROWSER.
     - Create Records, Update Records and Delete Records need create, edit or delete of the object. A missing object
       permission is a FAIL: the flow stops with an error (Help: `flow_distribute_context`).
     - A field in the `inputAssignments` of a Create Records or Update Records element that the persona cannot edit is
@@ -334,8 +335,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
       flow then does is not measured. A field that is not permissionable needs no field permission, but an Update
       Records element needs the describe to say `updateable`, and a Create Records element needs `createable`. If the
       describe does not, the line is NEEDS BROWSER and names the missing flag. On an object that only the branch
-      holds, a standard field (not `__c`) in the `inputAssignments` is NEEDS BROWSER: the org does not have the
-      object, so the check cannot read the describe flags.
+      holds, a standard field (not `__c` or `__s`) in the `inputAssignments` is NEEDS BROWSER: the org does not have
+      the object, so the check cannot read the describe flags.
+    - On an object that only the branch holds, a compound field part (`__s`, for example `Geo__Latitude__s`) is NEEDS
+      BROWSER for read, for edit, and as a filter or sort field. The check does not read it.
     - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
     - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
       branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
