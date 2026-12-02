@@ -4,5 +4,9 @@
         <enabled>true</enabled>
         <flow>SfUi_Access_Flow</flow>
     </flowAccesses>
+    <flowAccesses>
+        <enabled>true</enabled>
+        <flow>SfUi_Hidden_Flow</flow>
+    </flowAccesses>
     <label>SfUi Probe Flow Access</label>
 </PermissionSet>
