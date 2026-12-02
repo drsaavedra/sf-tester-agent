@@ -627,6 +627,33 @@ test('a verify still running when a scenario ends is kept', async (t) => {
   assert.deepEqual(saved()[1].route, [{ tool: 'sf_verify_checks', args: { checksFile: 'end-held.json' } }, opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[1].route));
 });
 
+test('a verify started inside a scenario that ends before it answers is not kept', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_scenario', { plan: [{ title: 'Inside', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Inside' });
+  const v = await held(call, dir, 'inside');
+  await call(...open);
+  await call('sf_api', check);
+  assert.equal((await call('sf_scenario', { end: 'Inside', result: 'PASS' })).body.route.saved, true);
+  assert.equal(v.state.pending, true, 'control: the verify had not answered when the scenario ended');
+  assert.equal((await v.release()).body.verdict, 'green');
+  await run(call, 'After inside', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[1].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[1].route));
+});
+
+test('a verify that answers while a scenario is open is not kept', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_scenario', { plan: [{ title: 'Opened mid verify', kind: 'positive' }, { title: 'After it', kind: 'positive' }] });
+  const v = await held(call, dir, 'answered');
+  await call('sf_scenario', { start: 'Opened mid verify' });
+  assert.equal((await v.release()).body.verdict, 'green');
+  await call(...open);
+  await call('sf_api', check);
+  assert.equal((await call('sf_scenario', { end: 'Opened mid verify', result: 'PASS' })).body.route.saved, true);
+  await run(call, 'After it', 'PASS', [open, ['sf_api', check]], false);
+  assert.deepEqual(saved()[1].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[1].route));
+});
+
 test('a red verify or one with since, run before any plan, leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
   await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'red.json') });
