@@ -158,7 +158,7 @@ const TIMEOUT_MS = { sf_run_route: 300_000, sf_start: 180_000, sf_login_as: 180_
 const POLL_READ_MS = 30_000;
 // A verify step adds VALIDATE.minutes for a check-only validate or an unreadable (absolute) checksFile, and each
 // recordAccess check's timeoutMs plus one last read, since those checks wait one after another.
-const stepMs = (s) => {
+const verifyStepBudgetMs = (s) => {
   const { validates } = require('./verify'); // at call time: verify requires replay at load
   let checks = s.args?.checks;
   if (!checks) try { checks = JSON.parse(fs.readFileSync(s.args.checksFile, 'utf8')).checks; } catch { checks = null; }
@@ -166,7 +166,7 @@ const stepMs = (s) => {
   const waits = checks.filter((c) => c?.kind === 'recordAccess' && Number.isFinite(c.timeoutMs)).reduce((n, c) => n + c.timeoutMs + POLL_READ_MS, 0);
   return (checks.some((c) => validates(c?.kind)) ? VALIDATE.minutes * 60_000 : 0) + waits;
 };
-const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + stepMs(s), 0);
+const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + verifyStepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
 // One app named in two cases is the same app, so it needs no restart.
