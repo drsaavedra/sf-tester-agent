@@ -1626,14 +1626,17 @@ const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Objec
 const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
 // Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
-async function sharingDiffers(key, c, { s, api, proj, soap = ranlog.soapPost }) {
+async function sharingDiffers(key, { s, api, proj, soap = ranlog.soapPost }) {
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
     const xml = branchFile(proj, objectFile(name)) ?? '';
     const want = MODELS.map(([tag, col]) => [col, unxml(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1] ?? '').trim()]).filter(([, v]) => v);
     if (!want.length) return null;
-    const [row] = await queryOf(s, api)(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(c.object)}'`);
-    return want.some(([col, v]) => row?.[col] !== v) ? differs(key) : null;
+    // In a namespaced org the describe holds the prefixed name, which EntityDefinition is keyed by.
+    const qualified = (await api.call(s, `/sobjects/${name}/describe`, { as: 'admin' })).name ?? name;
+    const [row] = await queryOf(s, api)(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(qualified)}'`);
+    if (!row) throw new Error(`EntityDefinition has no row for ${qualified}, so its sharing models cannot be compared`);
+    return want.some(([col, v]) => row[col] !== v) ? differs(key) : null;
   }
   const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`);
   const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
@@ -1649,7 +1652,7 @@ async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
   // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
   const differ = [];
-  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingDiffers(k, c, ctx));
+  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingDiffers(k, ctx));
   if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);

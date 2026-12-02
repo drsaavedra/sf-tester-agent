@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c' } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -522,8 +522,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
     if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
-    // models: the object's InternalSharingModel and ExternalSharingModel.
-    if (/FROM EntityDefinition/.test(q)) return { records: [{ InternalSharingModel: models[0], ExternalSharingModel: models[1] }] };
+    // models: the InternalSharingModel and ExternalSharingModel of entity, the one QualifiedApiName with a row.
+    if (/FROM EntityDefinition/.test(q)) return { records: q.includes(`QualifiedApiName = '${entity}'`) ? [{ InternalSharingModel: models[0], ExternalSharingModel: models[1] }] : [] };
     if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
@@ -3146,11 +3146,11 @@ const soapRules = (xml) => async (s, body) => {
   return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result><records xsi:type="SharingRules"><fullName>SfUiPrivate__c</fullName>${xml.match(/<SharingRules[^>]*>([\s\S]*)<\/SharingRules>/)[1]}</records></result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
 };
 // A recordAccess run under --since where the branch holds these sharing files, against an org holding orgRules and models.
-async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = soapRules(orgRules) } = {}) {
+async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = soapRules(orgRules), ...more } = {}) {
   const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'] })]);
   for (const [rel, text] of Object.entries(branch)) put(p, rel, text);
   const git = gitOf(Object.keys(branch).map((rel) => `${D}${rel}`));
-  return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)], models }).api, soap });
+  return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)], models, ...more }).api, soap });
 }
 const RULE_FILE = `${SHARE}.sharingRules-meta.xml`;
 const OBJECT_FILE = 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml';
@@ -3229,6 +3229,14 @@ test('recordAccess with a changed object file compares only its sharing models w
   // A file that sets no sharing model makes no claim about it.
   const bare = await sharedRun(t, { [OBJECT_FILE]: '<CustomObject><label>X</label></CustomObject>' }, { models: ['ReadWrite', 'Read'] });
   assert.match(bare.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, bare.out.join('\n'));
+});
+
+test('recordAccess sharing: the object\'s models are read by the describe\'s qualified name; no EntityDefinition row is its own ERROR', async (t) => {
+  // In a namespaced org the describe names ns__SfUiPrivate__c, and only that name has a row.
+  const ns = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { objectName: 'ns__SfUiPrivate__c' });
+  assert.match(ns.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, ns.out.join('\n'));
+  const none = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { entity: 'Other__c' });
+  assert.ok(none.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c EntityDefinition has no row for SfUiPrivate__c, so its sharing models cannot be compared')), none.out.join('\n'));
 });
 
 // Runs three checks, then answers the report with componentFailures built from the line of the broken act.

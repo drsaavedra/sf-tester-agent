@@ -60,7 +60,7 @@ test('the org holds SfUiPrivate__c\'s sharing rule and sharing models as the fix
   // As a run reads: SOAP at the org's latest API version, which defaultConnect sets.
   const s = await defaultConnect(env.org, api);
   const keys = ['sharingRules/SfUiPrivate__c', 'objects/SfUiPrivate__c/SfUiPrivate__c'];
-  const differs = async (proj) => Promise.all(keys.map((k) => sharingDiffers(k, { object: 'SfUiPrivate__c' }, { s, api, proj })));
+  const differs = async (proj) => Promise.all(keys.map((k) => sharingDiffers(k, { s, api, proj })));
   assert.deepEqual(await differs(loadProject(path.join(__dirname, 'fixture', 'checks.json'))), [null, null]);
   // Control: a copy that shares Edit and is Read by default differs on both keys, so the match above could have come out red.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'record-access-'));
