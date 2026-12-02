@@ -1569,16 +1569,14 @@ async function viewAllFields(c, ctx) {
   }), 'View All Fields');
 }
 
-// One field verb's field-level side, for fieldGrants and flowField: FLS from canRead, read also by View All Fields; a field
-// nobody can set permissions on is granted (the persona still resolved), but edit still needs the describe to allow a write.
-// writable: the describe flags that allow the write; a flow element passes the one its Create or Update needs.
-// resolved: the caller has resolved the persona already, so an exempt, unlocked field reads no grant.
+// One field verb's FLS (canRead, or View All Fields for read); an exempt field is granted, but edit needs a writable flag.
+// writable: the flags a write needs (a flow passes its element's); resolved: the persona is resolved, so exempt reads no grant.
 async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => x.updateable || x.createable, resolved = false) {
   const exempt = unpermissionable(c, f, fieldXml);
   const fromFile = fieldFromFile(c, f, fieldXml);
   // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
   const locked = exempt && verb === 'edit' && !fromFile && !writable(f);
-  const got = exempt && !locked && resolved ? {} : await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
+  const got = exempt && resolved ? {} : await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
   // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
   const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
   const fls = !locked && (exempt || got.ok || Boolean(all));

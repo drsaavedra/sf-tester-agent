@@ -4976,6 +4976,17 @@ test('flowAccess data: a not-permissionable field an Update sets must be updatea
   assert.equal(await go1('recordCreates', { createable: true, updateable: false }), FA_DATA);
 });
 
+test('flowAccess data: a not-permissionable field the describe locks reads no grant once the run resolved the persona', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] });
+  const body = FA_UPD.replace('</inputAssignments>', '</inputAssignments><inputAssignments><field>Auto__c</field></inputAssignments>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), null), o);
+  assert.equal(r.out[1], `NEEDS BROWSER f ${FA} Set_Count SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`, r.out.join('\n'));
+  // Control: Count__c, which is permissionable, does read its row.
+  const rows = o.asked.filter((q) => /FROM FieldPermissions/.test(q));
+  assert.ok(rows.some((q) => q.includes(".Count__c'")), rows.join('\n'));
+  assert.ok(!rows.some((q) => q.includes(".Auto__c'")), rows.join('\n'));
+});
+
 test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', async (t) => {
   const body = '<recordLookups><name>Get_Odd</name><object>Bad-Obj</object></recordLookups><recordLookups><name>Get_Missing</name><object>SfUiProbe__c</object><queriedFields>Missing__c</queriedFields></recordLookups>' + FA_UPD;
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
