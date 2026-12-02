@@ -227,6 +227,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   sets on the branch that give it (`granted by: SfUi_Probe (branch)`). If none does, one org query names a maximum of
   five org permission sets that give it, custom sets first, with no profile and no group (`granted by: ... (org)`).
   If no set gives it, the FAIL says `no set in the branch or the org grants it`.
+  When the persona holds an object verb that the requirement says it must not have, and the org's rows give it, the
+  FAIL names a maximum of five of the persona's own profile and org sets that hold it, the profile first
+  (`granted by: profile Standard Platform User (org)`). A branch set or Modify All Data is already in the detail.
   A field that is not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted for
   read. For edit, the describe must also say that the field is `updateable` or `createable`. `CreatedDate` and an
   auto-number field are neither, so edit is not granted. A master-detail field that the record cannot move to a new
@@ -511,6 +514,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
     bundles import.
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
   may still name an item the check does not read, and that item then counts as covered.
+- In a project whose `sfdx-project.json` sets a `namespace`, a custom object name with no prefix that the org does
+  not find is read again with the project's prefix (`Obj__c` as `<ns>__Obj__c`). The kinds that read the object's
+  describe do this. A `recordAccess` match field is its own name, else the project's prefixed name, never the name of
+  another package. A `record` check uses the object name as written.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
   When none exists, the error lists the managed sets and groups of that name, muting sets left out (`did you mean
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set
