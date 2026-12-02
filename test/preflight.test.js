@@ -262,6 +262,11 @@ test('a component the check shows is missing when the user cannot open the app',
   assert.equal(control.users[0].items.find((i) => i.item === 'component').status, 'ok', 'control: the same pass with the app');
 });
 
+test('an app not in the org gives its own setup line and no join line', async () => {
+  const out = await preflight(org({ app: null }), { users: ['ok@x.org'], app: 'My_App', components: [COMP] });
+  assert.deepEqual(out.setup, ['ok@x.org: there is no app My_App in the org: deploy it']);
+});
+
 test('recordAccess through verify\'s runner reads the named user, not the first user of the persona', async () => {
   const PEERS = [USERS[4], USERS[0]]; // ORDER BY Username: o'neil, then ok
   const asked = [];

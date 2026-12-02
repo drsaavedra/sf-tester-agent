@@ -162,7 +162,8 @@ async function preflight({ query, policy, owner, check, namespace }, { users, ap
     const p = ready.find((r) => fold(r.user.Username) === fold(name));
     if (!p) return { user: name, persona: null, items: [{ item: 'user', status: 'missing', setup: [`no user ${name} in the org: check the username, or create the user`] }] };
     const appIt = appItem(p, app, found, grantedSet, consoleSet);
-    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app, appOk: appIt.status === 'ok', kinds, check })] };
+    // An app not in the org, or not Lightning, is the app item's own setup line; the join names an app the user is denied.
+    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app, appOk: appIt.status === 'ok' || !!found.why, kinds, check })] };
   }));
   return { users: out, setup: out.flatMap((u) => u.items.flatMap((i) => (i.setup || []).map((s) => `${u.user}: ${s}`))) };
 }
