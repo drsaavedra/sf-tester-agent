@@ -5,7 +5,7 @@
 // recorder survives between calls. Results are compact JSON; coded errors come back as tool errors.
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { dirname, isAbsolute, join, resolve } = require('node:path');
-const { existsSync, statSync } = require('node:fs');
+const { existsSync, readFileSync, statSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
@@ -87,6 +87,9 @@ function assertCatalogue(file) {
   const at = statSync(file, { throwIfNoEntry: false });
   if (at && !at.isFile()) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} exists and is not a file`, { catalogue: file });
   if (lib.combinations.bundled(file)) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} is the bundled fixture catalogue; name a file of your own, such as <task folder>/assets/routes.json`, { catalogue: file });
+  // A save rewrites the file whole, so an existing one must already be a catalogue, never another JSON file such as package.json.
+  const doc = at && (() => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return undefined; } })(); // not JSON: refused below
+  if (at && !(doc?.constructor === Object && ['combinations', 'candidates'].some((k) => Array.isArray(doc[k])))) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} is not a route catalogue (a JSON object with a combinations or candidates list); name a new file or a catalogue`, { catalogue: file });
 }
 // Holds a click timeout's call log with one blocker (1,625 characters). It keeps the head, so a log whose blocker keeps
 // changing can still lose its last line.

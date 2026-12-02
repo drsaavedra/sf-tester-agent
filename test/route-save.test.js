@@ -1238,17 +1238,21 @@ test('sf_start refuses a catalogue it cannot own, before the browser opens, and 
   const { BUNDLED } = require('../src/combinations');
   fs.writeFileSync(path.join(dir, 'afile'), '');
   fs.mkdirSync(path.join(dir, 'dir.json')); // a folder with a catalogue's name: every read and save would fail EISDIR
+  const others = { 'package.json': '{"name":"x"}', 'list.json': '[1]', 'text.json': 'nope' }; // a save would rewrite each
+  for (const [name, text] of Object.entries(others)) fs.writeFileSync(path.join(dir, name), text);
+  fs.writeFileSync(path.join(dir, 'kept.json'), '{"candidates":[]}'); // a catalogue already there
   fs.symlinkSync(path.dirname(BUNDLED), path.join(dir, 'src-link'));
   fs.symlinkSync(BUNDLED, path.join(dir, 'link.json'));
   const upper = path.join(path.dirname(BUNDLED), 'Combinations.json'); // the bundled file where names ignore case (macOS), else no file
   for (const [bad, why] of [['routes.json', /absolute/], [path.join(dir, 'routes.txt'), /\.json/], [path.join(dir, 'gone', 'routes.json'), /folder that exists/],
     [path.join(dir, 'afile', 'routes.json'), /folder that exists/], [path.join(dir, 'dir.json'), /not a file/], [BUNDLED, /bundled/], [path.join(dir, 'src-link', 'combinations.json'), /bundled/],
-    [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : [])]) {
+    [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : []), ...Object.keys(others).map((name) => [path.join(dir, name), /not a route catalogue/])]) {
     const r = await call('sf_start', { org: 'launch', catalogue: bad }); // the launch alias throws STUB_LAUNCH once the browser starts
     assert.deepEqual([r.isError, r.body.code, r.body.evidence?.catalogue], [true, 'BAD_ARGS', bad], `${bad}: ${JSON.stringify(r.body)}`);
     assert.match(r.body.message, why, bad);
   }
   assert.equal((await call('sf_start', { org: 'launch', catalogue: path.join(dir, 'routes.json') })).body.code, 'STUB_LAUNCH', 'control: a good path reaches the launch');
+  assert.equal((await call('sf_start', { org: 'launch', catalogue: path.join(dir, 'kept.json') })).body.code, 'STUB_LAUNCH', 'control: so does a catalogue that exists');
   await call('sf_start', { org: 'stub' });
   assert.equal((await run(call, 'Refused', 'PASS', [open, ['sf_api', check]])).body.route.reason, 'NO_CATALOGUE', 'no refused path, nor a failed start, became the catalogue');
   await call('sf_start', { org: 'stub', catalogue: path.join(dir, 'routes.json') });
