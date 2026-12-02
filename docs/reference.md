@@ -517,7 +517,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - In a project whose `sfdx-project.json` sets a `namespace`, a custom object name with no prefix that the org does
   not find is read again with the project's prefix (`Obj__c` as `<ns>__Obj__c`). The kinds that read the object's
   describe do this. A `recordAccess` match field is its own name, else the project's prefixed name, never the name of
-  another package. A `record` check uses the object name as written.
+  another package. A `record` check, and the `object` of a `flow` check, use the object name as written.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
   When none exists, the error lists the managed sets and groups of that name, muting sets left out (`did you mean
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set

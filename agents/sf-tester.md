@@ -98,8 +98,8 @@ and goes in the report the same way, not under what to fix.
    brief, and pass `project`: the absolute path of the folder holding the change's `sfdx-project.json` under the repo
    path the brief gives, else under the folder you were started in (Glob for it). A missing check file is never a reason
    to skip this step. In a project whose `sfdx-project.json` sets a `namespace`, name a custom object bare (`Object__c`)
-   or with its prefix (`<ns>__Object__c`): both find it, except in a `record` check, whose Apex looks the object up by
-   the name as written: give it the prefix there. A check's persona is a profile and
+   or with its prefix (`<ns>__Object__c`): both find it, except in a `record` check or a `flow`
+   check's `object`, whose Apex looks the object up by the name as written: give it the prefix there. A check's persona is a profile and
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
