@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
-- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the eight check kinds, `--matrix`, `--cascade` and the cascade map
+- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
