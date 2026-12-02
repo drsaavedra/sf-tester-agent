@@ -1647,12 +1647,18 @@ async function sharingDiffers(key, { s, api, proj, signal, soap = ranlog.soapPos
   const why = [inOrg(have, want) ? null : differs(key), extra.length ? `${key}: the org holds ${extra.join(', ')}, which the branch file lacks: a destructive deploy removes ${extra.length > 1 ? 'them' : 'it'}, then run again` : null].filter(Boolean);
   return why.length ? why.join('; ') : null;
 }
+// A key's compare, once per run for every check covering it; a failed read is not kept.
+const sharingOf = (key, ctx) => {
+  const m = (ctx.sharing ??= new Map());
+  if (!m.has(key)) m.set(key, sharingDiffers(key, ctx).catch((e) => { m.delete(key); throw e; }));
+  return m.get(key);
+};
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
   // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
   const differ = [];
-  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingDiffers(k, ctx));
+  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingOf(k, ctx));
   if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);

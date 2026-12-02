@@ -3235,6 +3235,24 @@ test('recordAccess sharing: the org reads carry the run\'s signal, and a stop du
   assert.deepEqual(seen, [['/sobjects/SfUiPrivate__c/describe', true], ['/query', true]]);
 });
 
+test('recordAccess sharing: checks covering one key read it once a run', async (t) => {
+  const both = [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'];
+  const p = project(t, ['ra', 'rb'].map((id) => ra(id, { read: true }, { covers: both })));
+  for (const rel of [RULE_FILE, OBJECT_FILE]) put(p, rel, rel === RULE_FILE ? PRIVATE_RULES : PRIVATE_OBJECT);
+  let reads = 0;
+  const soap = soapRules(PRIVATE_RULES);
+  const o = org({ access: [URA(true)] });
+  const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git: gitOf([RULE_FILE, OBJECT_FILE].map((rel) => `${D}${rel}`)), api: o.api, soap: (...a) => { reads += 1; return soap(...a); } });
+  assert.deepEqual(r.out.filter((l) => /^(PASS|FAIL|ERROR) r[ab] /.test(l)).map((l) => l.split(' ').slice(0, 2).join(' ')), ['PASS ra', 'PASS rb'], r.out.join('\n'));
+  assert.equal(reads, 1);
+  assert.equal(o.asked.filter((q) => /FROM EntityDefinition/.test(q)).length, 1);
+  // A failed read is not kept: the next check reads again.
+  let calls = 0;
+  const flaky = async (...a) => { calls += 1; if (calls === 1) throw new Error('SOAP 500: down'); return soap(...a); };
+  const again = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git: gitOf([`${D}${RULE_FILE}`]), api: org({ access: [URA(true)] }).api, soap: flaky });
+  assert.deepEqual(again.out.filter((l) => /^(PASS|FAIL|ERROR) r[ab] /.test(l)).map((l) => l.split(' ').slice(0, 2).join(' ')), ['ERROR ra', 'PASS rb'], again.out.join('\n'));
+});
+
 test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {
   const label = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT.replace('<label>SF UI Private<', '<label>Renamed<') });
   assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, label.out.join('\n'));
