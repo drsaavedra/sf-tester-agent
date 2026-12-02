@@ -3057,6 +3057,14 @@ test('recordAccess with timeoutMs reads again every 500 ms until the answer matc
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 3);
 });
 
+test('recordAccess finds the persona\'s user by set names as other verify lookups do, case aside', async (t) => {
+  const c = ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['sfui_probe'] } });
+  const r = await gora(project(t, [c]), org({ access: [URA(true)] }));
+  assert.match(r.out[0], /^PASS ra .*user-005A@x/, r.out.join('\n'));
+  const other = await gora(project(t, [{ ...c, persona: { ...c.persona, permissionSets: ['SfUi_Other'] } }]), org({ access: [URA(true)] }));
+  assert.match(other.out[0], /^ERROR ra .*NO_PERSONA_USER/, 'control: another set name finds no user');
+});
+
 test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', async (t) => {
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.
