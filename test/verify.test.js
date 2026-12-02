@@ -4911,7 +4911,18 @@ test('flowAccess data: Create and Delete need their object verb, a Get its objec
   assert.equal(vaf.out[1], FA_DATA, 'View All Fields reads Kind__c: ' + vaf.out.join('\n'));
   const locked = FA_FLOW({ body: el('recordUpdates', 'Set_Auto', '<inputAssignments><field>Auto__c</field></inputAssignments>') });
   const lock = await gofa(faProject(t, fa('f'), locked), faOrg({ describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] }));
-  assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, lock.out.join('\n'));
+  assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`, lock.out.join('\n'));
+});
+
+test('flowAccess data: a not-permissionable field an Update sets must be updateable, one a Create sets createable', async (t) => {
+  const el = (tag, name) => `<${tag}><name>${name}</name><inputAssignments><field>Parent__c</field></inputAssignments><object>SfUiProbe__c</object></${tag}>`;
+  const set = FA_SET().replace('<allowEdit>', '<allowCreate>true</allowCreate><allowEdit>');
+  const go1 = async (tag, flags) => (await gofa(faProject(t, fa('f'), FA_FLOW({ body: el(tag, 'Set_Parent') }), set), faOrg({ describe: [...FA_DESCRIBE, { name: 'Parent__c', permissionable: false, ...flags }] }))).out[1];
+  // A master-detail that cannot be reparented: createable, not updateable.
+  assert.equal(await go1('recordUpdates', { createable: true, updateable: false }), `NEEDS BROWSER f ${FA} Set_Parent SfUiProbe__c.Parent__c cannot edit SfUiProbe__c.Parent__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`);
+  assert.equal(await go1('recordCreates', { createable: false, updateable: true }), `NEEDS BROWSER f ${FA} Set_Parent SfUiProbe__c.Parent__c cannot edit SfUiProbe__c.Parent__c: not permissionable, and the describe says the field is not createable (requirement: req f)`);
+  // Control: a Create of that master-detail sets it.
+  assert.equal(await go1('recordCreates', { createable: true, updateable: false }), FA_DATA);
 });
 
 test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', async (t) => {

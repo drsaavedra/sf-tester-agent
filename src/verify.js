@@ -1565,11 +1565,12 @@ async function viewAllFields(c, ctx) {
 
 // One field verb's field-level side, for fieldGrants and flowField: FLS from canRead, read also by View All Fields; a field
 // nobody can set permissions on is granted (the persona still resolved), but edit still needs the describe to allow a write.
-async function fieldLevel(c, ctx, f, fieldXml, sobject, verb) {
+// writable: the describe flags that allow the write; a flow element passes the one its Create or Update needs.
+async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => x.updateable || x.createable) {
   const exempt = unpermissionable(c, f, fieldXml);
   const fromFile = fieldFromFile(c, f, fieldXml);
   // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
-  const locked = exempt && verb === 'edit' && !fromFile && !f.updateable && !f.createable;
+  const locked = exempt && verb === 'edit' && !fromFile && !writable(f);
   const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
   // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
   const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
@@ -1709,14 +1710,14 @@ async function flowAccessCheck(c, ctx) {
   return out;
 }
 
-// One field verb for a flow element, read as fieldGrants reads it.
-async function flowField(c, ctx, o, field, verb) {
+// One field verb for a flow element, read as fieldGrants reads it; need is the describe flag a Create or Update needs to set it.
+async function flowField(c, ctx, o, field, verb, need) {
   // On an object only the branch holds, a standard field (Id, Name, OwnerId) has no field-level security to read or set.
-  if ((verb === 'read' && field.toLowerCase() === 'id') || (!o.d && !/__c$/i.test(field))) return true;
+  if ((verb === 'read' && field.toLowerCase() === 'id') || (!o.d && !/__c$/i.test(field))) return { fls: true };
   const f = describeField(o.d, field);
   const fieldXml = branchField(ctx.proj, c.object, field);
   if (!f && !fieldXml) throw new Error(`no field ${field} on ${c.object} in the org or on the branch`);
-  return (await fieldLevel({ ...c, field }, ctx, f, fieldXml, o.sobject, verb)).fls;
+  return fieldLevel({ ...c, field }, ctx, f, fieldXml, o.sobject, verb, need && ((x) => x[need]));
 }
 
 // The data lines: per Get, Create, Update and Delete element, its object verb and the fields it names; one pass line when nothing is found.
@@ -1746,12 +1747,16 @@ async function flowData(c, ctx, xml) {
       const getFields = new Set(verb === 'read' ? outputs : []);
       if (verb === 'read') {
         if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
-        for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
+        for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read')).fls) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
       } else if (verb !== 'delete') {
-        for (const field of new Set(inputs)) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`, `${object}.${field}`);
+        const need = verb === 'create' ? 'createable' : 'updateable';
+        for (const field of new Set(inputs)) {
+          const r = await flowField(co, ctx, o, field, 'edit', need);
+          if (!r.fls) line('handoff', `cannot edit ${object}.${field}: ${r.locked ? `not permissionable, and the describe says the field is not ${need}` : 'not measured (Help: the field is inaccessible to the flow)'}`, `${object}.${field}`);
+        }
       }
       // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
-      for (const field of new Set(filters)) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read'))) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
+      for (const field of new Set(filters)) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read')).fls) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
     } catch (e) { notUsage(e); line('error', e.message); }
   }
   // A flow with no data element claims no grant: its subflows and actions are not read.
