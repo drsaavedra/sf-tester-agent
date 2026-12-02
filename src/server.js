@@ -91,6 +91,8 @@ const codeOf = (e) => e instanceof lib.SfUiError ? e.code : e.name === 'TimeoutE
 const isEntry = (x) => ENTRY.includes(x.tool) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
 // A step given the record the page shows reuses that page; a look (sf_whoami) or an API-only assert never does.
 const reuses = (name, args, url) => !!url && lib.nav.isId(args.recordId) && args.via !== 'api' && !LOOKS.includes(name) && lib.nav.showsRecord(url, args.recordId);
+// A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
+const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   const steps = led?.kinds.size && led.steps;
@@ -102,10 +104,9 @@ const captured = (name, run) => async (args, extra = {}) => {
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The session's last green verify leads every route it saves, plan or none, until a start on another org drops it.
   // Only a whole-file call outside any scenario: a scenario's or an only call checks part of it.
-  if (green && led && !led.open && args.only === undefined && (args.org === undefined || args.org === org) && led.org === org && !extra.signal?.aborted) { const { session, org, ...own } = args; led.verify = { tool: name, args: own }; }
+  if (green && led && !led.open && args.only === undefined && (args.org === undefined || args.org === org) && led.org === org && !extra.signal?.aborted) led.verify = { tool: name, args: stored(name, args) };
   if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
-    const { session, ...own } = args;
-    if (name === 'sf_verify_checks') delete own.org; // a route runs it on the route session's org
+    const own = stored(name, args);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
     const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
