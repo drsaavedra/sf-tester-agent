@@ -1737,7 +1737,7 @@ async function flowData(c, ctx, xml) {
   const objectOf = (o) => objects.get(o) ?? objects.set(o, describeOf(ctx, o).then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
   const elements = dataElements(xml);
   for (const [tag, b] of elements) {
-    // A grant read carries no signal, so a stop during it is caught at the next element; the run lists the check STOPPED.
+    // A grant read carries no signal, so a stop during it is caught at the next element or after the last; the run lists the check STOPPED.
     ctx.signal?.throwIfAborted();
     const verb = FLOW_VERBS[tag];
     // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
@@ -1781,6 +1781,7 @@ async function flowData(c, ctx, xml) {
       }
     } catch (e) { if (ctx.signal?.aborted) throw e; notUsage(e); line('error', e.message); }
   }
+  ctx.signal?.throwIfAborted();
   // A flow with no data element claims no grant: its subflows and actions are not read.
   const detail = elements.length ? 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)'
     : 'no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read';
