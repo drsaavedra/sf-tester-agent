@@ -560,6 +560,17 @@ test('the session\'s last green verify, run before any plan, leads every route s
   assert.deepEqual(saved()[6].route, route, JSON.stringify(saved()[6].route));
 });
 
+test('a verify that resolves after an sf_login_as on its session leads no route', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  const verify = call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'slow.json') }); // green after 1 s
+  await new Promise((r) => setTimeout(r, 300)); // the verify is waiting on its validate
+  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
+  assert.equal((await verify).body.verdict, 'green', 'control: the verify itself went green');
+  const end = await run(call, 'Login mid verify', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
+});
+
 test('a red verify or one with since, run before any plan, leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
   await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'red.json') });

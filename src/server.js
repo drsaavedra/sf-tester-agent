@@ -94,13 +94,14 @@ const reuses = (name, args, url) => !!url && lib.nav.isId(args.recordId) && args
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   const steps = led?.kinds.size && led.steps;
+  const ran = led?.steps; // a login or a start replaces it, so a verify that outlives one is not kept
   const out = await run(args, extra);
   if (led && isEntry({ tool: name, args })) led.readings = []; // a new page: a look at the last one is not one an expect copies
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The session's last green verify leads every route it saves, plan or none, until a login or a start drops it.
-  if (green && led && !extra.signal?.aborted) { const { session, org, ...own } = args; led.verify = { tool: name, args: own }; }
+  if (green && led && led.steps === ran && !extra.signal?.aborted) { const { session, org, ...own } = args; led.verify = { tool: name, args: own }; }
   if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
     const { session, ...own } = args;
     if (name === 'sf_verify_checks') delete own.org; // a route runs it on the route session's org
