@@ -24,8 +24,8 @@ async function serve(t, { catalogue = true, broken = false, env: more, prefix = 
   const client = new Client({ name: 'sf-route-save', version: '0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')], env }));
   t.after(() => client.close());
-  const call = async (name, args = {}) => {
-    const r = await client.callTool({ name, arguments: args }, undefined, { timeout: 10_000 });
+  const call = async (name, args = {}, timeout = 10_000) => {
+    const r = await client.callTool({ name, arguments: args }, undefined, { timeout });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
   };
   if (started) await call('sf_start', { org, ...(app && { app }) });
@@ -144,6 +144,18 @@ test('a step that acts on the page and fails drops the page the last scenario le
   assert.deepEqual((await run(call, 'After the failure', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'a failure after the entry');
   await run(call, 'Opens again', 'PASS', [record, ['sf_api', { path: '/fails' }], ['sf_api', check]]); // control: a failed look moves nothing
   assert.equal((await run(call, 'After a failed look', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+});
+test('an entry that ran but was not recorded drops the page the last scenario left', async (t) => {
+  const { call } = await serve(t);
+  await run(call, 'Opens', 'PASS', [['sf_open_record', { recordId: '001STUB0000000A' }], ['sf_api', check]]);
+  await call('sf_scenario', { plan: [{ title: 'Late open', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Late open' });
+  await assert.rejects(call('sf_open_record', { recordId: '001SLOW00000000' }, 300), /timed out/i); // cancelled, as an interrupt does
+  await new Promise((r) => setTimeout(r, 1200)); // past the stub's open: the page is 001SLOW now
+  await call(...click);
+  await call('sf_api', check);
+  const end = await call('sf_scenario', { end: 'Late open', result: 'PASS' });
+  assert.deepEqual(end.body.route, { saved: false, reason: 'NO_ENTRY' }, 'not Opens\' record');
 });
 test('a page whose id a step of that scenario returned is not kept, so no route opens it by a literal id', async (t) => {
   const { call } = await serve(t);

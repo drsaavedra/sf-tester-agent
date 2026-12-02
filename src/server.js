@@ -115,14 +115,16 @@ const captured = (name, run) => async (args, extra = {}) => {
   let out;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) { if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true }); throw e; }
-  if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [], lost: false }); // a new page: a look at the last one is not one an expect copies
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The last green whole-file verify made outside any scenario leads every route the session saves, plan or none, until
   // sf_end or an sf_start that is not a live restart on the same org drops it.
   if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
-  if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
+  const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green);
+  // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
+  if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
+  if (recorded) {
     const own = stored(name, args);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
