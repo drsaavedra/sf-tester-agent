@@ -1563,6 +1563,15 @@ test('a failed component query is not kept: a later read of the same group asks 
   assert.equal(n, 2, 'the second read asks again');
 });
 
+test('a branch group file\'s org members are looked up once per run, however many checks name the group', async (t) => {
+  const p = project(t, ['g1', 'g2'].map((id) => klass(id, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })));
+  put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['Other']));
+  const o = org({ apexClass: CLS, grantedBy: ['0PSnamed'] });
+  const r = await goc(p, o);
+  assert.equal(r.out.filter((l) => /^PASS g[12] SfUiProbeController \(org member of branch group Grp; /.test(l)).length, 2, r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /FROM PermissionSet WHERE Name = 'Other'/.test(q)).length, 1, o.asked.join('\n'));
+});
+
 test('--plan names a group member key as dropped, and says it reads no org', async (t) => {
   const r = await run(['verify', '--plan', '--checks', grpCheck(t, true).file]);
   assert.ok(r.out.includes('NOTE g: covers permissionsets/SfUi_Probe, which it does not read, so it covers nothing (--plan reads no org, so a member of a permission set group the persona names is not known)'), r.out.join('\n'));
