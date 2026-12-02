@@ -4634,8 +4634,8 @@ test('evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisi
   assert.match(r.out[1], /^PASS u hidden \(.*; its evaluator matched the rendered page at the tested release \(checked 270, matched 270\)\) \[predicted\]$/, r.out.join('\n'));
 });
 
-// Each kind and the test that pins its tag: a new RUNNERS kind fails here until its tag is tested and listed.
 // Each kind and the exact title of the test that pins its tag, in this file or verify-flow.test.js.
+// A new RUNNERS kind fails here until its tag is tested and listed.
 const TAG_TESTED = {
   record: 'a validate report maps each method: pass, fail with its message, and a method in neither is ERROR',
   apex: 'record and apex checks share one class and one validate, and each apex case maps back with its own verdict',
