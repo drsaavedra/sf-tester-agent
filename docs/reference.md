@@ -476,17 +476,16 @@ for example the load of the check file and the reads of a `pageRequired` check.
   form factor; `test/page-org.test.js` scores it against the rendered page and prints `checked N, matched M`. A profile name that no row
   spells falls through silently, so use the metadata name (`StandardAul` for Standard Platform User). Not measured: other form factors,
   other actions, perm-set-based page assignment.
-- **`verify --cascade`** shows what ran, from a real debug log. It is the one mode that deploys: a validate writes no
-  ApexLog (measured), so it deploys the generated test class and the branch's changed rules, fields and classes to the org,
-  runs the test with `sf apex run test`, and prints a `RAN` line under each `record` and `apex` result: the flows,
+- **`verify --cascade`** shows what ran, from a real debug log. It deploys nothing: it converts the same payload as
+  a plain `verify` (the generated test class and the branch's changed rules, fields and classes, and each changed flow it runs or that fires on create) to metadata format
+  and sends it as one check-only validate over SOAP, with a `DebuggingHeader` on the deploy call only (the status polls
+  carry none), so the answer brings back the tests' debug log, at most 1 MiB. It then prints a `RAN` line under each `record` and `apex` result: the flows,
   triggers, validation rules (with PASS or FAIL) and classes that ran in that case, or that none did. Its own test class is not in
   that list. When the project has no `namespace`, `verify` reads the org's `NamespacePrefix` to find that class in the log
-  (`<prefix>.SfTesterVerifyTest`); when that read fails, it uses no prefix. It runs on a scratch org only:
-  it exits 2 unless `sf org list` reports the org `isScratch: true`, and with `--plan` or `--matrix`. It sets a trace flag on the
-  org user the test runs as (a persona is built inside the test, so a flag cannot name it; the log follows the persona's
-  `runAs`), and exits 2 before anything deploys if that user already has a `USER_DEBUG` flag, which it never deletes. In a `finally` it deletes its trace
-  flag, its debug level and the generated test class; the changed metadata it deployed stays, and so do the logs, which the org
-  expires. A leftover it cannot delete is an ERROR line. A case whose log the platform cut, or whose log never reached its end, is
+  (`<prefix>.SfTesterVerifyTest`); when that read fails, it uses no prefix. It runs on any org `verify` runs on, a
+  sandbox too, and exits 2 with `--plan` or `--matrix`. It sets no trace flag and no debug level, and writes nothing to the
+  org, so it has nothing to clean up: the log comes from the header, and it follows the persona's `runAs` inside the test.
+  A run whose tests ran but whose answer holds no log of them gets an ERROR row of its own. A case whose log the platform cut, or whose log never reached its end, is
   marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
