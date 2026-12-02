@@ -225,9 +225,9 @@ the arm.
 
 Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load their tool schemas on demand through
 `ToolSearch`, so compare runs from before that date only with each other. Each agent's own prompt still loads at the
-start, and sf-tester's is about 25 kB against pw-tester's 3 kB, so compare `startCtx` within a family. An arm A run
-starts at about 37.5k tokens on CLI 2.1.319 (55k before); a start near 55k means the deferral stopped working. B to E
-are not measured in a full config.
+start, and sf-tester's is about 44 kB (43,810 characters at `bd41da7`) against pw-tester's 3 kB, so compare
+`startCtx` within a family. An arm A run starts at about 37.5k tokens on CLI 2.1.319 (55k before); a start near 55k
+means the deferral stopped working. B to E are not measured in a full config.
 In a config folder with no rules, memory or plugins (CLI 2.1.333, 2026-12-01, one requirement), the start was 19.0k tokens
 for A (n = 5), 19.2k for C (n = 5), 6.2k for D and 6.6k for E (n = 1 each). B is not measured.
 
