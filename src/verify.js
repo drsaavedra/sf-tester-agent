@@ -1063,12 +1063,14 @@ const grantResult = (c, name, { from, branch }, ok, want, [can, cannot], by, pro
 };
 // The sets that would grant what a persona lacks: the branch's set files that grant it, else up to five org sets, custom
 // first (no profile, no group's own set), from one query on `from` (an SObject and WHERE; p is the path to its PermissionSet).
+// No `from`: the org does not hold the flow, so only the branch sets are searched.
 async function grantedBy(ctx, granted, from, p = '') {
   const { proj } = ctx;
   // The branch's set files as [name, xml], read once per run.
   ctx.branchSets ??= resolveCI(proj, 'permissionsets', true).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.permissionset-meta.xml')).map((f) => [f.slice(0, -'.permissionset-meta.xml'.length), readIn(path.join(d, f), 'utf8')]));
   const mine = ctx.branchSets.filter(([, xml]) => granted(xml)).map(([n]) => n);
   if (mine.length) return `granted by: ${mine.join(', ')} (branch)`;
+  if (!from) return 'no set in the branch grants it, and the org does not hold the flow';
   let rows;
   try { rows = await queryOf(ctx.s, ctx.api)(`SELECT ${p}Name, ${p}NamespacePrefix FROM ${from} AND ${p}IsOwnedByProfile = false AND ${p}Type != 'Group' ORDER BY ${p}IsCustom DESC, ${p}Name LIMIT 5`); } catch (e) { notUsage(e); return `granted by: the org lookup failed: ${e.message}`; }
   // A set the branch holds decides for itself, and its file does not grant: the org's copy is not named.
@@ -1683,7 +1685,7 @@ async function flowAccessCheck(c, ctx) {
     const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
     got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${setupAccess(d.DurableId, 'FlowDefinition')} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
     // A flow the org lacks has no org row to grant it: only the branch sets can be named.
-    if (want && !got.ok) grant = [enables, (await flowDef()) ? setupAccess(def.DurableId, 'FlowDefinition') : 'SetupEntityAccess WHERE SetupEntityId = null', 'Parent.'];
+    if (want && !got.ok) grant = [enables, (await flowDef()) ? setupAccess(def.DurableId, 'FlowDefinition') : null, 'Parent.'];
   } else {
     // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
     const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
