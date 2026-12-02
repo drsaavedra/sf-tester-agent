@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
-- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the seven check kinds, `--matrix`, `--cascade` and the cascade map
+- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the eight check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
@@ -191,6 +191,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `{ profile, permissionSets }`, saves each case as that user and asserts saved or rejected, and the error text.
   Nothing stays in the org. With `--since`, the changed validation rules and fields go into the same validate, and so do the changed autolaunched flows and the changed record-triggered flows that fire on create, whether or not a `flow` check runs them (a screen, scheduled or update-only flow stays out), so the check
   tests the branch before anything deploys; without it, the checks test the org as it is. Each check needs a case that saves and a case that does not, with its error text.
+  A save error in a FAIL line starts with its status code and ends with its fields, when it has fields, for example
+  `INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c]`. An expected error still matches on the message only.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
   layout, or a FlexiPage the check names, from the branch's file, else from the org. They save nothing: a field
   required only on a layout is enforced only by the UI. An object with active record types needs one named, and a
@@ -219,6 +221,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   they "don't override field-level security". View All Fields on the object grants read of its fields. A field verb
   also needs the same verb on the object: read needs object read, and edit needs object edit. When the object does
   not grant it, the FAIL names the object verb that is missing.
+  When the persona does not hold the grant, the FAIL also names the sets that give it. First it names the permission
+  sets on the branch that give it (`granted by: SfUi_Probe (branch)`). If none does, one org query names a maximum of
+  five org permission sets that give it, custom sets first, with no profile and no group (`granted by: ... (org)`).
+  If no set gives it, the FAIL says `no set in the branch or the org grants it`.
   A field that is not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted for
   read. For edit, the describe must also say that the field is `updateable` or `createable`. `CreatedDate` and an
   auto-number field are neither, so edit is not granted. A master-detail field that the record cannot move to a new
@@ -246,6 +252,30 @@ for example the load of the check file and the reads of a `pageRequired` check.
     "requirement": "A Standard User can read and create a Case but cannot delete it",
     "covers": ["permissionsets/SfUi_Probe"], "persona": { "profile": "Standard User", "permissionSets": [] },
     "object": "Case", "expect": { "read": true, "create": true, "delete": false } }
+  ```
+- **`recordAccess` checks** say whether the persona can read, edit, delete, transfer or share one record, with no
+  deploy. Give the `object`, a `match` of one or more fields and values, and `expect` with one or more of `read`,
+  `edit`, `delete`, `transfer` and `share` (`share` is full access). The admin query of `match` must find exactly one
+  record, else the check is an ERROR that gives the count. The check reads `UserRecordAccess` for an active user with
+  the persona's profile and exactly its permission sets, as the replay finds a persona's user. When no user matches, the
+  check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
+  permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
+  does not include restriction rules, because
+  `UserRecordAccess` does not read them. The detail of each result says so.
+  Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
+  120000), the check reads the answer again each 500 ms until it agrees with `expect` or the time ends. Without it, the
+  check reads one time. The check reads the org's sharing, not the branch's. When a covered sharing rule or object
+  file changed on the branch, the detail names it: deploy the branch before you trust the result. A `recordAccess`
+  check covers `sharingRules/<Object>` and the object's own file, `objects/<Object>/<Object>`, for its own object only.
+  A changed sharing rule or object file is an item only where a `recordAccess` check reads it.
+
+  ```json
+  { "id": "private-shared-read", "kind": "recordAccess",
+    "requirement": "A Probe Private user can read a shared SF UI Private record and cannot edit it",
+    "covers": ["sharingRules/SfUiPrivate__c"],
+    "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Probe_Private_Read"] },
+    "object": "SfUiPrivate__c", "match": { "Name": "Q4 forecast" },
+    "expect": { "read": true, "edit": false }, "timeoutMs": 30000 }
   ```
 - **`apex` checks** call Apex as the persona. You write only `act`, a snippet of Apex that ends in `return` and reads
   the case's `input` map; code generates the call under `System.runAs`, records the return or the exception, and writes
@@ -351,7 +381,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
-  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
+  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `recordAccess` covers `sharingRules` and `objects`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
   Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For four kinds of key the item must also be one the check reads, or it stays
   `UNCOVERED`: a `fields` key on a `pageRequired` or `grants` check names that check's object and field, a
   `customPermissions` key on a `grants` check names its `permission`, a `permissionsets` key is one
@@ -400,6 +430,13 @@ for example the load of the check file and the reads of a `pageRequired` check.
   standard objects are inferred from it. When the table returns 2,000 rows it may be cut, so the count line says so and the
   run prints no "has no" line for a link. A failed read is one note. The cross-check never changes the map or the exit code.
 - The last line counts: `changed N, covered M, uncovered K, ran A, passed B, failed C`.
+- Each PASS or FAIL line ends with an evidence tag. `[verified]` shows that the org answered the question: a `record`,
+  `apex` or `flow` check under `runAs`, a `grants` or `classAccess` answer read from the org, and each `recordAccess`
+  line. `[predicted]` shows that a file or metadata gave the answer, and the org did not answer yet: a `grants` or
+  `classAccess` answer that a branch file gave, each `pageRequired` and `componentVisible` line, and an item that the
+  branch deletes. A `componentVisible` line also says that its evaluator matched the rendered page at the tested
+  release (checked 270, matched 270). Report a `[predicted]` PASS as predicted, not as verified. ERROR, UNCOVERED and
+  NEEDS BROWSER lines have no tag. A `grants` line that is `[verified]` proves the grant, not what the persona can do.
 - Scratch orgs and sandboxes only: `verify` refuses a production org. It also exits 2 when an `apex` check would run on
   an org below API 67.0, where `System.runAs` enforces neither object permissions nor FLS.
 - `verify` and its cascade map read each project file at its real path. When that path is in the benchmark's answer key
@@ -639,6 +676,10 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
    Standard Platform User profile, `S4Fix_Access` and `S4Fix_Ui`). The bench logs in as it to create an S4Fix Item in the
    browser and to check that a non-admin cannot edit its Status. It has the Platform profile because a scratch org has
    two Salesforce licences, and the admin and "Probe Standard" use both.
+8. Create the sharing user: `sf org create user -o <alias> --definition-file config/private-user-def.json` ("Probe
+   Private", Standard Platform User profile, `SfUi_Probe_Private_Read` only). Then create two `SfUiPrivate__c` records
+   as the admin, one with `Shared__c` true and one with `Shared__c` false. The object is Private, and its rule
+   `SfUi_Private_Shared` shares only the first record. The `recordAccess` live test reads the two records for this user.
 
 ## All tools
 
