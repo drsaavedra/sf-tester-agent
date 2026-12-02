@@ -201,6 +201,8 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   assert.match(agent, /the folder holding the change's `sfdx-project.json` under the repo path the brief gives, else under the folder you were started in/);
   assert.match(agent, /A missing check file is never a reason to skip this step/);
   assert.match(agent, /name a custom object bare \(`Object__c`\) or with its prefix \(`<ns>__Object__c`\): both find it/);
+  // A record check's generated Apex looks the object up by its name as written, not through describeOf.
+  assert.match(agent, /both find it, except in a `record` check, whose Apex looks the object up by the name as written: give it the prefix there/);
   assert.match(agent, /Skip this step only on a production org, or when the brief says to, and say in the report that access was not checked first and why/);
   assert.match(agent, /end BLOCKED: `BLOCKED: no Salesforce project for the access check\. What is the repo path\?`/);
   assert.doesNotMatch(agent, /With no project to find, skip this step/);
