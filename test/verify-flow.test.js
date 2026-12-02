@@ -197,8 +197,8 @@ test('with --since a changed flow selects the checks covering it, goes in the pa
   assert.deepEqual(seen[0].files.filter((f) => /flow-meta\.xml$/.test(f)), ['flows/F_Auto.flow-meta.xml', 'flows/F_Rec.flow-meta.xml'], 'both changed flows are in the payload');
   assert.match(seen[0].apex, /Flow\.Interview\.createInterview\('F_Auto', ins\)/);
   assert.match(seen[0].apex, /static Object act_c1\(Map<String,Object> input\)/);
-  assert.ok(r.out.includes('PASS flow-auto greets (the flow ran with system access, not the persona\'s)'), r.out.join('\n'));
-  assert.ok(r.out.includes('PASS flow-rec fires'), r.out.join('\n'));
+  assert.ok(r.out.includes('PASS flow-auto greets (the flow ran with system access, not the persona\'s) [verified]'), r.out.join('\n'));
+  assert.ok(r.out.includes('PASS flow-rec fires [verified]'), r.out.join('\n'));
   assert.equal(r.out.at(-1), 'changed 2, covered 2, uncovered 0, ran 4, passed 4, failed 0');
   assert.equal(fs.existsSync(seen[0].cwd), false, 'the temp payload folder is removed after the run');
 });
@@ -320,7 +320,7 @@ test('the system-access note goes on a PASS or FAIL of an autolaunched check, no
   const setup = validating([ENVELOPE, REPORT(['c0_1'], { c0_0: 'SETUP: no such user' })]);
   const q = await run(['verify', '--org', 'o', '--checks', file], { sf: setup.sf });
   assert.equal(q.out.some((l) => l.startsWith('ERROR flow-auto greets') && l.includes('system access')), false, q.out.join('\n'));
-  assert.ok(q.out.includes('PASS flow-auto no name (the flow ran with system access, not the persona\'s)'), 'a pass keeps the note: ' + q.out.join('\n'));
+  assert.ok(q.out.includes('PASS flow-auto no name (the flow ran with system access, not the persona\'s) [verified]'), 'a pass keeps the note: ' + q.out.join('\n'));
 });
 
 test('a flow check needs API 67.0 like an apex check: exit 2 before any deploy', async (t) => {

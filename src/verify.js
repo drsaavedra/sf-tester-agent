@@ -343,8 +343,12 @@ function changedFiles(ref, root, git) {
   return [...new Set([...diff(`${ref}...HEAD`), ...diff('HEAD')])];
 }
 
-// Passed, failed, errored: one word per result, the line a reader scans.
-const fmt = (r) => [r.status === 'handoff' ? 'NEEDS BROWSER' : r.status.toUpperCase(), r.check, r.name, r.error, r.detail && `(${r.detail})`, r.status !== 'pass' && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
+// Passed, failed, errored: one word per result, the line a reader scans; a PASS or FAIL ends its detail with its evidence tag.
+const fmt = (r) => [r.status === 'handoff' ? 'NEEDS BROWSER' : r.status.toUpperCase(), r.check, r.name, r.error, r.detail && `(${r.detail})`, r.evidence && `[${r.evidence}]`, r.status !== 'pass' && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
+// verified: the platform answered (runAs, or a grant read from the org); predicted: a branch file or metadata worked it out.
+// Only a PASS or FAIL answers, so an ERROR or a NEEDS BROWSER line carries no tag.
+const tagged = (r, evidence) => (['pass', 'fail'].includes(r.status) ? { ...r, evidence } : r);
+const sourced = (branch) => (branch ? 'predicted' : 'verified');
 
 // Apex string literal: backslash, single quote and newlines escaped.
 const aq = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
@@ -696,7 +700,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     const noLog = cas && !logged && ranTests;
     const rows = [...methods].map(([m, { check, name }]) => {
       const t = seen?.tests[`SfTesterVerifyTest.${m}`];
-      return { check, name, ...got.get(m), ...(notes.has(check) && ['pass', 'fail'].includes(got.get(m).status) && { detail: notes.get(check) }), ...(t ? { t, cascade: ranlog.line(t) } : logged ? { logCut: seen.truncated, cascade: `NO LOG for this method${seen.truncated ? `: the log was cut before it${carry.tests.length ? ` (the carried tests ${carry.tests.join(', ')} share its 1 MiB)` : ''}` : ''}` } : {}) };
+      return tagged({ check, name, ...got.get(m), ...(notes.has(check) && ['pass', 'fail'].includes(got.get(m).status) && { detail: notes.get(check) }), ...(t ? { t, cascade: ranlog.line(t) } : logged ? { logCut: seen.truncated, cascade: `NO LOG for this method${seen.truncated ? `: the log was cut before it${carry.tests.length ? ` (the carried tests ${carry.tests.join(', ')} share its 1 MiB)` : ''}` : ''}` } : {}) }, 'verified');
     });
     // aside: a row of the cascade itself, not a case of any check.
     if (noLog) rows.push({ check: 'cascade', name: 'run', status: 'error', error: 'the validate ran the tests and returned no debug log of them', aside: true });
@@ -886,7 +890,11 @@ async function groupGrant(members, mutes, fileGrants, orgGrants) {
 
 // Whether the persona holds a grant, and from where: a branch set file decides for itself, else the org's profile, set and group grants.
 // fileGrants(xml, muting) reads a branch file, orgGrants(ids, muting) asks the org; muting is true for a group's muting sets.
-async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
+async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants }) {
+  // branch: a branch set, group or muting file decided a yes, or took part in a no; an org yes through sets the branch
+  // does not hold is the org's answer.
+  let branch = false;
+  const fileGrants = (...a) => { branch = true; return readFile(...a); };
   const ids = [];
   const orgSets = [];
   let allData = false;
@@ -912,6 +920,7 @@ async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
   for (const [full, p, name] of orgSets) {
     // A group file on the branch decides the group's members and muting; else the org's own set of Type Group says it is one.
     const filed = ownFile(proj, groupFile, full) != null;
+    branch ||= filed;
     const set = filed ? [] : await rest(setQuery(full, proj));
     if (filed || set[0]?.Type === 'Group') {
       const parts = await groupOf(full, proj, rest);
@@ -936,10 +945,10 @@ async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
       .catch((e) => `; the hint lookup failed: ${e.message}`);
     throw new Error(`permission set or group not found: ${full}${hint}`);
   }
-  if (granted) return granted;
+  if (granted) return { ...granted, branch };
   // first: only the first reason is read here, so a hook may skip asking for the others.
   const g = why(await orgGrants(ids, false, true))[0];
-  return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData };
+  return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
 }
 
 // Whether the persona can read (or edit) the field, and which source said so. ponytail: record type visibility is not read.
@@ -1005,9 +1014,9 @@ const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().end
 // A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
 const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
-// by: grantedBy's text, for a fail where the persona lacks the grant.
-const grantResult = (c, name, from, ok, want, [can, cannot], by, proves = 'a save') => {
-  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds` };
+// by: grantedBy's text, for a fail where the persona lacks the grant; branch: a branch file took part in the answer.
+const grantResult = (c, name, { from, branch }, ok, want, [can, cannot], by, proves = 'a save') => {
+  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: the branch's set files that grant it, else up to five org sets, custom
@@ -1115,18 +1124,20 @@ async function personaHold(c, kind, name, { s, api, proj }) {
     const [ns, bare] = splitNs(name);
     // Looked up only when the org is asked: a permission the branch adds has no row yet, and a branch set decides first.
     let cp;
+    let added = false;
     const access = async (xs) => {
       cp ??= (await rest(`SELECT Id FROM CustomPermission WHERE DeveloperName = '${sq(bare)}'${nsRule('NamespacePrefix', ns, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0];
-      // Added on the branch and not deployed: no org set can hold it yet.
-      if (!cp && ownFile(proj, (n) => `customPermissions/${n}.customPermission-meta.xml`, name)) return false;
+      // Added on the branch and not deployed: no org set can hold it yet, so the answer is the branch's.
+      if (!cp && ownFile(proj, (n) => `customPermissions/${n}.customPermission-meta.xml`, name)) { added = true; return false; }
       if (!cp) throw new Error(`no custom permission ${name} in the org`);
       return (await rest(`SELECT Id FROM SetupEntityAccess WHERE SetupEntityId = '${cp.Id}' AND ParentId IN (${inList(xs)}) LIMIT 1`)).length > 0;
     };
-    return (await personaGrants(c, {
+    const got = await personaGrants(c, {
       rest, proj,
       fileGrants: (xml) => block(xml, 'customPermissions').some((b) => sameName(proj.namespace, unxml(b.match(/<name>([^<]*)<\/name>/)?.[1] ?? ''), name) && /<enabled>true</.test(b)),
       orgGrants: access,
-    }));
+    });
+    return { ...got, branch: got.branch || added };
   }
   if (!/^[A-Za-z]+$/.test(name)) throw new Error(`${name} is not a standard permission name`);
   return (await personaGrants(c, {
@@ -1305,14 +1316,17 @@ async function visibleVerdicts(c, ctx) {
   };
 }
 
+// A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
+const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
   const { from, rows } = await visibleVerdicts(c, ctx);
   return rows.map(({ k, got }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
     if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}` };
-    if (got === k.expect.visible) return { ...base, status: 'pass' };
-    return { ...base, status: 'fail', error: `${c.action ? `${c.action} on ${c.component}` : target(c)} is ${got ? 'shown' : 'hidden'}, the requirement says ${k.expect.visible ? 'shown' : 'hidden'}` };
+    const answered = { ...base, detail: `${from}; ${EVALUATED}`, evidence: 'predicted' };
+    if (got === k.expect.visible) return { ...answered, status: 'pass' };
+    return { ...answered, status: 'fail', error: `${c.action ? `${c.action} on ${c.component}` : target(c)} is ${got ? 'shown' : 'hidden'}, the requirement says ${k.expect.visible ? 'shown' : 'hidden'}` };
   });
 }
 
@@ -1388,7 +1402,7 @@ async function runPages(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(await pageCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.field, status: 'error', error: e.message }); }
+    try { out.push(tagged(await pageCheck(c, ctx), 'predicted')); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.field, status: 'error', error: e.message }); }
   }
   return out;
 }
@@ -1427,7 +1441,8 @@ async function classCheck(c, name, ctx) {
       block(xml, 'userPermissions').some((b) => /<name>AuthorApex<\/name>/.test(b) && /<enabled>true</.test(b)) && AUTHOR],
   });
   const detail = `${read.from}; ${apiNote}`;
-  const base = { check: c.id, name, detail };
+  // A class only the branch holds has no org grants yet: whatever the org says of it is the branch's answer.
+  const base = { check: c.id, name, detail, evidence: sourced(read.branch || !org) };
   if (read.ok === c.expect.access) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: read.ok ? `${whoOf(c)} can call ${name}, the requirement says not` : `${whoOf(c)} cannot call ${name}` };
 }
@@ -1449,7 +1464,8 @@ async function grantsCheck(c, ctx) {
   for (const [verb, want] of Object.entries(c.expect)) {
     const got = await objectGrant(c, ctx, sobject, verb, memo);
     const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : null;
-    out.push(grantResult(c, `${verb} ${c.object}`, got.from, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by));
+    // An object the org lacks: whatever grants it there is the branch's answer.
+    out.push(grantResult(c, `${verb} ${c.object}`, { ...got, branch: got.branch || !d }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by));
   }
   return out;
 }
@@ -1469,10 +1485,11 @@ async function objectGrant(c, ctx, sobject, verb, memo = {}) {
   });
   const all = got.ok ? null : await allData(c, ctx, verb === 'read');
   const ok = got.ok || Boolean(all);
+  // The flag of whichever answered: the rows, else Modify or View All Data.
   if (!ok && !inFile && !(memo.rows ??= (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length > 0)) {
     throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
   }
-  return { ok, from: all ?? got.from };
+  return { ok, from: all?.from ?? got.from, branch: all ? all.branch : got.branch };
 }
 
 // The sets that grant one verb on the object, for a fail.
@@ -1480,11 +1497,12 @@ const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(x
   `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`, 'Parent.');
 
 // Modify All Data grants every object verb with no row of its own (the org's are 000 Ids, a branch file has none); View All Data grants read.
-// Read as user permissions, so a set, a group and its muting count as for any other; returns where it came from, or null.
+// Read as user permissions, so a set, a group and its muting count as for any other; returns where it came from and
+// whether a branch file decided it, or null.
 async function allData(c, ctx, read) {
   for (const [p, label] of [['ModifyAllData', 'Modify All Data'], ...(read ? [['ViewAllData', 'View All Data']] : [])]) {
     const h = await personaHold(c, 'UserPermission', p, ctx);
-    if (h.ok) return `${h.from}, ${label}`;
+    if (h.ok) return { from: `${h.from}, ${label}`, branch: h.branch };
   }
   return null;
 }
@@ -1497,7 +1515,7 @@ async function viewAllFields(c, ctx) {
     fileGrants: (xml) => objectRows(xml, c, proj).some((b) => /<viewAllFields>true</.test(b)),
     orgGrants: async () => false,
   });
-  return got.ok ? `${got.from}, View All Fields` : null;
+  return got.ok ? { from: `${got.from}, View All Fields`, branch: got.branch } : null;
 }
 
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
@@ -1528,8 +1546,10 @@ async function fieldGrants(c, ctx, d, sobject) {
     const field = f?.compoundFieldName ?? f?.name ?? c.field;
     const by = !wanted || ok || locked ? null : obj ? await objectBy(c, ctx, sobject, verb)
       : await grantedBy(ctx, (xml) => fieldGranted(xml, c, ctx.proj, f?.compoundFieldName, verb), `FieldPermissions WHERE SobjectType = '${sq(sobject)}' AND Field = '${sq(`${sobject}.${field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true`, 'Parent.');
-    const why = obj && !obj.ok ? `${obj.from}, no ${verb} on ${c.object}` : locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all ?? got.from;
-    out.push(grantResult(c, `${verb} ${name}`, why, ok, wanted, [`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`], by));
+    const why = obj && !obj.ok ? `${obj.from}, no ${verb} on ${c.object}` : locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all?.from ?? got.from;
+    // Predicted when the field side came from the branch (its exempting file or a set file) or the object side did.
+    const branch = (locked ? false : exempt ? fromFile : (all ?? got).branch) || Boolean(obj?.branch);
+    out.push(grantResult(c, `${verb} ${name}`, { from: why, branch }, ok, wanted, [`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`], by));
   }
   return out;
 }
@@ -1549,7 +1569,7 @@ async function permissionGrant(c, ctx, rest) {
       `SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = '${sq(bare)}'${nsRule('NamespacePrefix', ns, proj)})`, 'Parent.')
     : await grantedBy(ctx, (xml) => block(xml, 'userPermissions').some((b) => (b.match(/<name>([^<]*)<\/name>/)?.[1] ?? '').toLowerCase() === mine && /<enabled>true</.test(b)),
       `PermissionSet WHERE Permissions${c.permission} = true`);
-  return grantResult(c, `held ${c.permission}`, got.from, got.ok, c.expect.held, [`holds ${c.permission}`, `does not hold ${c.permission}`], by, 'an action');
+  return grantResult(c, `held ${c.permission}`, got, got.ok, c.expect.held, [`holds ${c.permission}`, `does not hold ${c.permission}`], by, 'an action');
 }
 // The PermissionSet describe's field names in lower case, once per run; a failed describe is not kept.
 const describeSet = (ctx) => (ctx.setFields ??= ctx.api.call(ctx.s, '/sobjects/PermissionSet/describe', { as: 'admin' }).then((d) => new Set(d.fields.map((f) => f.name.toLowerCase()))).catch((e) => { ctx.setFields = undefined; throw e; }));
@@ -1784,7 +1804,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   for (const k of uncovered) log(`UNCOVERED ${k}${dropped(k)}`);
   // A covered item the branch deletes fails its checks, which then do not run: the org still has the item.
   // Whatever --only says: a deleted item has nothing to run, so every check covering it fails.
-  const deleted = file.checks.flatMap((c) => goneKeys(c).map((k) => ({ check: c.id, name: k, status: 'fail', error: `deleted on the branch: ${k}`, requirement: c.requirement })));
+  // The branch's own fact, the org still has the item: predicted.
+  const deleted = file.checks.flatMap((c) => goneKeys(c).map((k) => ({ check: c.id, name: k, status: 'fail', error: `deleted on the branch: ${k}`, requirement: c.requirement, evidence: 'predicted' })));
   for (const r of deleted) { r.id = `${r.check}/${r.name}`; results.push(r); log(fmt(r)); }
   // Covered, but nothing ran for it: --only filtered its checks out, or its checks cover or select a deleted item. Not red.
   const notRun = new Map();

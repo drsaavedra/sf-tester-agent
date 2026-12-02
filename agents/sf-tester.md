@@ -81,8 +81,10 @@ and goes in the report the same way, not under what to fix.
    by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
    permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex`
    or `flow` check, run under `runAs`. A `grants` PASS proves the grant, not that a save succeeds, so never report it as
-   the save. With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field
-   or custom permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
+   the save. Each `PASS` or `FAIL` line ends `[verified]` (the org or `runAs` answered) or `[predicted]` (a branch file
+   or metadata worked it out: the org has not answered yet); report a `[predicted]` PASS as predicted, never as verified.
+   With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom
+   permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
    Pass the brief's check file as
    `checksFile`. With none, write `checks` yourself from the requirements, one or more per requirement and persona, in
    the shape the tool's description gives, with `requirement` word for word from the brief, and pass `project`: the
