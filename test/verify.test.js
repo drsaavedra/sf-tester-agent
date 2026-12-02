@@ -2007,6 +2007,14 @@ test('grants on a field BAD_CHECK: field is a plain API name, and expect asks re
   assert.match(bad(fgrants('a', { read: true }, { field: "X' OR" })), /^a: field must be a plain API name/);
 });
 
+// A field the describe lacks has no describe row: its branch file decides, and nothing reads the row's updateable.
+test('grants edit on a branch-only required field the describe lacks gives an answer, not a TypeError', async (t) => {
+  const p = project(t, [fgrants('g', { edit: true }, { field: 'Size' })]);
+  put(p, 'objects/SfUiProbe__c/fields/Size.field-meta.xml', '<CustomField><required>true</required></CustomField>');
+  const r = await gog(p, org({ describe: [], objectGrants: ['Edit'] }));
+  assert.match(r.out[0], /^PASS g edit SfUiProbe__c\.Size \(not permissionable, /, r.out.join('\n'));
+});
+
 test('grants on a field takes the describe\'s exact name over a namespaced one listed first', async (t) => {
   const o = org({ describe: [{ name: 'pkg__Size__c', permissionable: true }, SIZE_F], fieldGrants: ['Read'] });
   const r = await gog(project(t, [fgrants('g', { read: true })]), o);
