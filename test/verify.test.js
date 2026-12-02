@@ -4795,6 +4795,12 @@ test('flowAccess data: an element that cannot be read is an ERROR line, and the 
   assert.match(r.out[3], new RegExp(`^NEEDS BROWSER f ${FA} screens`), 'Set_Count is granted, so no line, and the screens still print: ' + r.out.join('\n'));
 });
 
+test('flowAccess data: a line names the element by its own name, not a processMetadataValues name inside it', async (t) => {
+  const meta = FA_GET.replace('<recordLookups>', '<recordLookups><processMetadataValues><name>evaluationType</name><value><stringValue>always</stringValue></value></processMetadataValues>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: meta }), FA_SET({ kind: false })));
+  assert.equal(r.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, r.out.join('\n'));
+});
+
 test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
   // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
   const o = faOrg({ grantedBy: ['0PSnamed'] });

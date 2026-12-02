@@ -1682,7 +1682,8 @@ async function flowData(c, ctx, xml) {
     .then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
   const fieldsIn = (b, tag) => block(b, tag).map((a) => firstOf(a, 'field')).filter(Boolean);
   for (const [tag, verb] of Object.entries(FLOW_VERBS)) {
-    for (const b of block(xml, tag)) {
+    // The element's own tags only: a processMetadataValues entry holds a <name> of its own.
+    for (const b of block(xml, tag).map((x) => x.replace(/<processMetadataValues>[\s\S]*?<\/processMetadataValues>/g, ''))) {
       const line = (status, error) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}`, status, error }, 'predicted'));
       const object = firstOf(b, 'object');
       if (!object) { line('handoff', 'object from a variable: not read'); continue; }
