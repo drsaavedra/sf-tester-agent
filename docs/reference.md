@@ -650,7 +650,7 @@ auth here, an org that cannot be read at connect (its auth or its API, as `verif
 reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
 records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a red twice stays red. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
-`STALE` red on a changed page and a run that was stopped get no rerun.
+route whose validity check threw, a `STALE` red on a changed page and a run that was stopped get no rerun.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
 last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route goes red in its steps, the
 next route restarts the browser session in its app or the run's, so a route that failed between two app switches, or
