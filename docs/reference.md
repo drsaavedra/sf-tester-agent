@@ -249,8 +249,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
 
   ```json
   { "id": "standard-user-case-access", "kind": "grants",
-    "requirement": "A Standard User can read and create a Case but cannot delete it",
-    "covers": ["permissionsets/SfUi_Probe"], "persona": { "profile": "Standard User", "permissionSets": [] },
+    "requirement": "A Standard User with SfUi_Probe_Read can read and create a Case but cannot delete it",
+    "covers": ["permissionsets/SfUi_Probe_Read"],
+    "persona": { "profile": "Standard User", "permissionSets": ["SfUi_Probe_Read"] },
     "object": "Case", "expect": { "read": true, "create": true, "delete": false } }
   ```
 - **`recordAccess` checks** say whether the persona can read, edit, delete, transfer or share one record, with no
@@ -265,7 +266,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
   120000), the check reads the answer again each 500 ms until it agrees with `expect` or the time ends. Without it, the
   check reads one time. The check reads the org's sharing, not the branch's. When a covered sharing rule or object
-  file changed on the branch, the detail names it: deploy the branch before you trust the result. A `recordAccess`
+  file changed on the branch, the check is an ERROR that names the file: deploy the sharing change first. A `recordAccess`
   check covers `sharingRules/<Object>` and the object's own file, `objects/<Object>/<Object>`, for its own object only.
   A changed sharing rule or object file is an item only where a `recordAccess` check reads it.
 
