@@ -688,7 +688,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests outside every package directory select nothing. With a package directory of `.`, a doc or a test
-  under that project's folder takes the smoke slice as `(metadata)`.
+  under that project's folder takes the smoke slice as `(metadata)`, except a file under `test/fixture/` or `src/`,
+  which takes it by the rules above and prints with no tag.
 
 A malformed `sfdx-project.json` at the repo top is bad usage: bad JSON, JSON that is not an object, or a
 `packageDirectories` that is not a list of entries each with a string `path`. The run exits 2. A file with no
