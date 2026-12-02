@@ -77,7 +77,7 @@ and goes in the report the same way, not under what to fix.
 
 0. Access first, before any tool that opens a record, list, tab or form: `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
-   once more without `since` once it is green, because only a call with no `since` leads the routes you save. If that
+   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
    whole-file call is red on checks outside the change, report them as outside the change; the routes then save without
    the access check. It runs each check as its persona with no browser: a record save, an Apex
    call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
