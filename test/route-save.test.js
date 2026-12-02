@@ -129,6 +129,14 @@ test('a scenario after one that created a record keeps no page, so its route nev
   assert.equal(made.body.route.saved, true, JSON.stringify(made.body)); // the create itself counted as its entry
   assert.deepEqual((await run(call, 'After create', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
 });
+test('a page whose id a step of that scenario returned is not kept, so no route opens it by a literal id', async (t) => {
+  const { call } = await serve(t);
+  const made = await run(call, 'Finds', 'PASS', [['sf_api', { path: '/created' }], ['sf_open_record', { recordId: '001STUB' }], ['sf_api', check]]);
+  assert.equal(made.body.route.saved, true, JSON.stringify(made.body)); // its own route opens {{step0.recordId}}
+  assert.deepEqual((await run(call, 'After find', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+  await run(call, 'Opens by id', 'PASS', [['sf_open_record', { recordId: '001STUB' }], ['sf_api', check]]); // control: an id no step returned
+  assert.equal((await run(call, 'After open', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+});
 test('an id an earlier step returned is saved as a {{stepN.recordId}} reference, and the id itself is not stored', async (t) => {
   const { call, saved } = await serve(t);
   const echo = { path: '/echo/001STUB', expect: { path: 'echo', equals: '/echo/001STUB' } };

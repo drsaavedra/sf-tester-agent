@@ -287,6 +287,8 @@ tool('sf_record_improvement', 'Record something the sf-tester tools could not do
 const NON_ID_CODE = '%(?:[0-2][0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|60|7[B-Fb-f]|[89A-Fa-f][0-9A-Fa-f])';
 const ID_CODE = '%(?:3[0-9]|4[1-9A-Fa-f]|5[0-9Aa]|6[1-9A-Fa-f]|7[0-9Aa])';
 const idPattern = (id) => new RegExp(`(?:(?<![A-Za-z0-9])|(?<=${NON_ID_CODE}))${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9]|${ID_CODE})`, 'g');
+// Every string value in a step's args, where an id is looked for.
+const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (typeof v === 'string' && out.push(v), v)); return out; };
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
   // replay runs only tested routes, so a candidate is promoted first.
@@ -309,7 +311,6 @@ async function saveRun(led, title, steps, weak, from) {
     const rest = steps.slice(at);
     // A scenario that starts on the page the last one left opens it with that one's last entry (sf_open_record for a page opener).
     if (from && rest[0] && !isEntry(rest[0])) rest.unshift({ ...from, weak: true });
-    const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (typeof v === 'string' && out.push(v), v)); return out; };
     const later = rest.map((y) => strings(y.args));
     // The first sf_api that returned each id is the one the swap points at, so a later read of the same id would replay for nothing.
     const first = new Map();
@@ -431,7 +432,9 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       const last = steps.findLast(isEntry);
       // A page opener (an assert, a form read) is kept as its record page, so the next route never replays its check.
       const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId } } : x);
-      led.lastEntry = !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) ? undefined : page(last);
+      // An id a step of this scenario returned is a reference in its own route, never a literal another route can open.
+      const made = (x) => steps.some((y) => y.recordId && strings(x.args).some((v) => new RegExp(idPattern(y.recordId).source).test(v)));
+      led.lastEntry = !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
       // The code's verdict decides, so a PASS that a failed check overruled saves nothing.
       if (out.verdict === 'PASS') out.route = await saveRun(led, mark.end, steps, out.weak, from);
       // A remap is cleared once it has saved (or its Draft already stands); a FAIL, or a PASS that saved nothing, keeps it for the retry.
