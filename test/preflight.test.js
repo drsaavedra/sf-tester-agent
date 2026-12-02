@@ -150,6 +150,8 @@ test('a policy the alias cannot read makes Login As unknown, and a bug in the re
   const { loginAs } = items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org');
   assert.equal(loginAs.status, 'unknown');
   assert.match(loginAs.detail, /answered 500/);
+  o.policy = async () => { throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); };
+  assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').loginAs.status, 'unknown', 'a policy read past its deadline');
   o.policy = async () => { throw new TypeError('x is not a function'); };
   await assert.rejects(preflight(o, { users: ['ok@x.org'], app: 'My_App' }), TypeError);
 });
