@@ -1630,7 +1630,9 @@ async function recordAccessCheck(c, ctx) {
   for (let left = c.timeoutMs ?? 0; ; left -= 500) {
     [got] = await rest(q);
     if (!got) throw new Error(`UserRecordAccess has no row for ${who?.Username ?? user} on ${found[0].Id}`);
-    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || now() >= end || ctx.signal?.aborted) break;
+    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || now() >= end) break;
+    // A stop mid-wait leaves the answer unknown: no result, so the run lists the check STOPPED.
+    if (ctx.signal?.aborted) return null;
     await sleep(500);
   }
   // A covered sharing key the branch changes is not in the org yet, and this reads the org.
@@ -1645,7 +1647,7 @@ async function runRecordAccess(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(await recordAccessCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
+    try { const r = await recordAccessCheck(c, ctx); if (r) out.push(r); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
   }
   return out;
 }

@@ -3067,6 +3067,18 @@ test('recordAccess stops reading when the clock passes timeoutMs, though naps ar
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 2);
 });
 
+test('recordAccess stopped while it waits gives no answer and is listed STOPPED; a stop after the time ended keeps the FAIL', async (t) => {
+  const stopIn = () => { const ac = new AbortController(); return { signal: ac.signal, sleep: async () => { ac.abort(); } }; };
+  const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
+  const r = await gora(q, org({ access: [URA(false)] }), stopIn());
+  assert.ok(r.out.includes('STOPPED ra (stopped by a signal)'), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => l.startsWith('FAIL ra')), r.out.join('\n'));
+  const late = await gora(q, org({ access: [URA(false), URA(true)] }), stopIn());
+  assert.match(late.out[0], /^PASS ra /, 'control: the read after the stop answers');
+  const once = await gora(project(t, [ra('ra', { read: true })]), org({ access: [URA(false)] }), stopIn());
+  assert.match(once.out[0], /^FAIL ra /, 'control: with no time left the one read is the answer');
+});
+
 test('a recordAccess check covers its own object\'s changed sharing rule; any other sharing or object file stays not checkable yet', async (t) => {
   const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'sharingRules/Case'] })]);
   const git = gitOf([`${D}${SHARE}.sharingRules-meta.xml`, `${D}sharingRules/Case.sharingRules-meta.xml`, `${D}sharingRules/Account.sharingRules-meta.xml`, `${D}objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml`, `${D}objects/SfUiPrivate__c/listViews/All.listView-meta.xml`]);
