@@ -601,10 +601,12 @@ test('a green verify on another org than the session\'s leads no route', async (
 const held = async (call, dir, title) => {
   const file = path.join(dir, `${title}-held.json`);
   const state = { pending: true };
-  const out = call('sf_verify_checks', { org: 'stub', checksFile: file }).then((r) => { state.pending = false; return r; });
+  const settle = () => { state.pending = false; };
+  const out = call('sf_verify_checks', { org: 'stub', checksFile: file }).then((r) => (settle(), r), (e) => { settle(); throw e; });
+  out.catch(() => {}); // the error is surfaced below, or by release
   const deadline = Date.now() + 5000; // a stub that never holds it fails the test, not hangs the file
   while (!fs.existsSync(`${file}.started`)) {
-    if (!state.pending) throw new Error(`the verify ${title} answered before the stub held it`);
+    if (!state.pending) { await out; throw new Error(`the verify ${title} answered before the stub held it`); } // a rejection throws its own error
     if (Date.now() > deadline) throw new Error(`the stub did not hold the verify ${title} within 5 s`);
     await new Promise((r) => setTimeout(r, 10));
   }
