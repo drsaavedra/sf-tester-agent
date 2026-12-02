@@ -331,6 +331,7 @@ const reads = (c, k, proj) => {
     if (c.expect?.run === false) return false; // a persona that must not run the flow reads none of its data
     const xml = flowXml(proj, c.flow) ?? '';
     if (!USER_MODES.includes(firstOf(xml, 'runInMode') ?? 'DefaultMode')) return false;
+    if (firstOf(xml, 'status') !== 'Active') return false; // a non-Active flow reads no data (no status deploys as Draft)
     return dataElements(xml).some(([, b]) => same(firstOf(b, 'object') ?? '', obj, { object: true }) && Object.values(elementFields(b)).flat().some((x) => same(x, fld, { object: true })));
   }
   // A member of a group the persona names counts too: personaGrants reads its branch file.
