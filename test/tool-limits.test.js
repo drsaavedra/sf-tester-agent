@@ -158,6 +158,12 @@ test('the agent asks a PASS for one typed check', () => {
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
+// sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
+test('the agent ends a scenario before sf_start or sf_login_as', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', async () => {
   const { tools: listed } = await client.listTools();

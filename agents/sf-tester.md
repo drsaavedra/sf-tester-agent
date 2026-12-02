@@ -221,6 +221,7 @@ and goes in the report the same way, not under what to fix.
    for is judged against what a user of the change would expect: say that expectation in the report. `start` each
    scenario and `end` it with `result` (`reason` on a FAIL); one call can end one and start the next. Start a
    scenario before ending it; one call with the same `start` and `end` does both, for one you FAIL without trying.
+   `end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps.
    `end` returns `checks`, the typed records of what `sf_assert_field`, `sf_api` with `expect`, `sf_measure` and `sf_on_top` with `expect`, `sf_wait`,
    `sf_verify_live` and `sf_list` (each action but `display` and `mass`) compared since `start`, and `weak: true` on a PASS whose checks are all missing or marked `weak` (a check marked `weak` has an `expect` that copied a px number from a reading in this run, and counts as no check). A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`. `sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check. On `weak: true`, `start` the scenario again in the same session, add the check and `end` it again before you report it. `end` also
    returns `verdict`, and the report's result for that scenario is `verdict`, not the result you passed; on `overruled: true`
