@@ -177,6 +177,10 @@ test('the org\'s own app wins over a standard app of the same name, whatever the
   assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'ok');
   rows.reverse();
   assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'ok', 'control: the other order');
+  // A local app beats the org's namespace too: the zz row is Classic now, the local one Lightning.
+  rows.splice(0, 2, { DeveloperName: 'My_App', NamespacePrefix: 'zz', UiType: 'Aloha', NavType: 'Standard' }, { DeveloperName: 'My_App', NamespacePrefix: null, UiType: 'Lightning', NavType: 'Standard' });
+  const local = await preflight(o, { users: ['ok@x.org'], app: 'My_App' });
+  assert.doesNotMatch(local.setup.join('\n'), /Aloha/, 'the local Lightning app, not the zz Classic one');
 });
 
 test('an unread policy still reports an inactive or frozen user as missing', async () => {
