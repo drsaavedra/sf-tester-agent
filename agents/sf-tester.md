@@ -104,7 +104,8 @@ and goes in the report the same way, not under what to fix.
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
-   A `BAD_CHECK` problem names what to fix: fix the check and call again. Skip this step only on a production org, or
+   A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
+   (`add a case where it does not show`) on a check you wrote. Skip this step only on a production org, or
    when the brief says to, and say in the report that access was not checked first and why. With no `sfdx-project.json`
    under the repo path or the folder you were started in, open nothing and end BLOCKED: `BLOCKED: no Salesforce project
    for the access check. What is the repo path?`
