@@ -641,28 +641,41 @@ alias owner, through the API. On a production org it prints `production org: <al
 name them as test records.
 
 `--since <git-ref>` replays only the routes a change can reach. It reads `git diff <ref>...HEAD`, so a pull request
-is measured from where it branched, and a renamed file counts under both names.
+is measured from where it branched, and a renamed file counts under both names. It reads every `sfdx-project.json`
+in the repo, tracked or new, a project in a subfolder too, and takes each one's package directories under its folder.
 
 - A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it.
-- A changed fixture file selects the routes that name its component as a whole word: an LWC folder, a flow, a quick
+- A changed file under the fixture's `force-app/main/default/`, or under a package directory's `main/default/` (or
+  `<folder>/main/default/`), selects the routes that name its component as a whole word: an LWC folder, a flow, a quick
   action, a list view, else its object. A field, validation rule or record type also adds the smoke slice, because
   a new required field can break a route that never names it. A tab or app selects every route that opens or names it
   by its API name or by its label at the merge base, at HEAD or on disk, in any case, so a rename replays the routes it
-  breaks.
+  breaks. A package file that a route names also adds the smoke slice, since its name is often a generic word
+  (Account, All); a fixture file does not.
+- Any other file under a package directory, and a changed `sfdx-project.json` or `.forceignore` anywhere, select the
+  smoke slice, as `(metadata)` and `(project)`. Paths match in any case, and a package directory of `.` holds every
+  file in the repo.
 - The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
-  project outside `force-app`, or a fixture file no route names select it.
+  project outside `force-app`, or a fixture or package file no route names select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
-- Docs and tests select nothing.
+- Docs and tests outside every package directory select nothing. With a package directory of `.`, a doc or a test
+  takes the smoke slice as `(metadata)`.
 
-The fixture rules read this repo's `test/fixture` paths; in your own repo, a change under `src/` or to
-`package.json` still selects the smoke slice, and a file of yours with a mapped name (`src/api.js`, `src/form.js`)
-also selects your routes with those steps: more routes than it needs, never fewer. It prints why before it replays:
+A malformed `sfdx-project.json`, bad JSON or no valid `packageDirectories`, at the repo top is bad usage: the run
+exits 2. One below the top prints a warning with its file and the fault, and every file in its folder takes the smoke
+slice.
+
+The fixture rules read this repo's `test/fixture` paths, and the same name rules read each package directory's
+`main/default/`. In your own repo, a change under `src/` or to `package.json` still selects the smoke slice, and a
+file of yours with a mapped name (`src/api.js`, `src/form.js`) also selects your routes with those steps: more routes
+than it needs, never fewer. The `fixture` line counts the routes selected by a component name, from the fixture or a
+package's `main/default/`, and lists those names. It prints why before it replays:
 
 ```
 since origin/main (merge base 5656259), 4 files changed
