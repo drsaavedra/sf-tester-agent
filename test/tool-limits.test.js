@@ -194,6 +194,16 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
 });
 
+// The agent reads each named user's readiness before the browser, and a gap ends the run with a setup list, not BLOCKED.
+test('the agent runs sf_preflight before sf_start and stops on a missing item with the setup list', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  const step0 = agent.slice(agent.indexOf('0. Access first'), agent.indexOf('1. `sf_improvements` first'));
+  assert.ok(step0.indexOf('call `sf_preflight` before `sf_start`') > -1 && step0.indexOf('`sf_preflight`') < step0.indexOf('Then `sf_start` (step 1)'), step0.slice(0, 300));
+  assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\. An `unknown` item does not stop the run/);
+  assert.match(step0, /only what every user in the call is expected to reach/);
+  assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
+});
+
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
 test('sf_verify_checks says when a page check needs a recordType', async () => {
   const { tools: listed } = await client.listTools();
