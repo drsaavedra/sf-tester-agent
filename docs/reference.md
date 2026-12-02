@@ -46,7 +46,8 @@ The first run on a feature is the expensive one. A scenario that passes saves it
 persona it ran as, when the run sent its plan and the scenario opened its own page and checked something on it. A
 saved route is a draft, a `candidate` in the catalogue: it keeps the run as it happened, dead ends and literal values included, so replays and CI
 skip it until it is promoted to `tested`. The route starts with the last green `sf_verify_checks` call of the session that has no
-`since`, thus a replay checks the access of the persona before it opens the page.
+`since`, thus a replay checks the access of the persona before it opens the page,
+unless the route already runs the same call.
 
 `SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`, which lets the tester promote a route it judges sound when it saves
 the route with `sf_save_route` and `promote`. `manual` leaves every route to a person, who promotes it with `sf_promote_route`. An unknown
