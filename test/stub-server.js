@@ -51,8 +51,14 @@ lib.validity.readParts = async (...a) => { const out = await readParts(...a); re
 lib.session.end = async (s) => { if (s.alias === 'noquit') throw new Error('stub: Chrome would not quit'); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
+// held.json writes held.json.started, then answers once the test writes held.json.go.
 require('../src/access').run = async ({ org, checksFile, project }) => {
   if (/slow\.json$/.test(checksFile ?? '')) await new Promise((r) => setTimeout(r, 1000));
+  if (/held\.json$/.test(checksFile ?? '')) {
+    const fs = require('node:fs');
+    fs.writeFileSync(`${checksFile}.started`, '');
+    while (!fs.existsSync(`${checksFile}.go`)) await new Promise((r) => setTimeout(r, 10));
+  }
   if (/notrun\.json$/.test(checksFile ?? '')) return { verdict: 'not run', exit: 2, lines: [], problems: ['stub: git diffs past 60 s'] };
   if (/timed\.json$/.test(checksFile ?? '')) return { verdict: 'not run', exit: 2, lines: ['time: connect 1 ms, total 2 ms', 'changed 0, covered 0'], problems: ['no check ran'] };
   if (/none\.json$/.test(checksFile ?? '')) return { verdict: 'nothing checked', exit: 0, lines: [] };

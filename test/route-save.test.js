@@ -597,15 +597,34 @@ test('a green verify on another org than the session\'s leads no route', async (
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
 });
 
-test('a verify that resolves after an sf_login_as on its session leads no route', async (t) => {
+// A verify call the stub holds until the test releases it, and whether it has answered.
+const held = async (call, dir, title) => {
+  const file = path.join(dir, `${title}-held.json`);
+  const state = { pending: true };
+  const out = call('sf_verify_checks', { org: 'stub', checksFile: file }).then((r) => { state.pending = false; return r; });
+  while (!fs.existsSync(`${file}.started`)) await new Promise((r) => setTimeout(r, 10));
+  return { state, release: () => { fs.writeFileSync(`${file}.go`, ''); return out; } };
+};
+
+test('a verify still running when sf_start moves the session to another org leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
-  const verify = call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'slow.json') }); // green after 1 s
-  await new Promise((r) => setTimeout(r, 300)); // the verify is waiting on its validate
-  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
-  assert.equal((await verify).body.verdict, 'green', 'control: the verify itself went green');
-  const end = await run(call, 'Login mid verify', 'PASS', [open, ['sf_api', check]]);
+  const v = await held(call, dir, 'start');
+  assert.equal((await call('sf_start', { org: 'other' })).isError, false);
+  assert.equal(v.state.pending, true, 'control: the verify had not answered when the start returned');
+  assert.equal((await v.release()).body.verdict, 'green', 'control: the verify itself went green');
+  const end = await run(call, 'Start mid verify', 'PASS', [open, ['sf_api', check]]);
   assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
+});
+
+test('a verify still running when a scenario ends is kept', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  const v = await held(call, dir, 'end');
+  assert.equal((await run(call, 'Across', 'PASS', [open, ['sf_api', check]])).body.route.saved, true);
+  assert.equal(v.state.pending, true, 'control: the verify had not answered when the scenario ended');
+  assert.equal((await v.release()).body.verdict, 'green');
+  await run(call, 'After across', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[1].route, [{ tool: 'sf_verify_checks', args: { checksFile: 'end-held.json' } }, opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[1].route));
 });
 
 test('a red verify or one with since, run before any plan, leads no route', async (t) => {
