@@ -242,8 +242,8 @@ three targets. On the fourth target, the tool name is the route, and C used 17% 
 
 The top-level README cites this run. It had 6 routes, 3 runs for each route and arm, thus 18 runs for each arm. All
 72 runs passed. The table gives the mean of each arm (the `ALL` rows of
-[`r3-de-summary.tsv`](r3-de-summary.tsv), the run's `summary.tsv` in the columns `bench.js` wrote then, with no `_med`,
-`_max` or `out_*` columns).
+[`r3-de-summary.tsv`](r3-de-summary.tsv), the run's `summary.tsv` in the seven columns `bench.js` wrote then: `entry`, `arm`,
+`n`, `pass`, `turns`, `cacheRead` and `wallS`).
 
 | Arm | Tester | Model turns | cacheRead tokens | wallS |
 |---|---|---|---|---|
