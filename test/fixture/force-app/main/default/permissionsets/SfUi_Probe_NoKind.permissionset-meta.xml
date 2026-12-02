@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <applicationVisibilities><application>SfUi_App</application><visible>true</visible></applicationVisibilities>
     <fieldPermissions><editable>true</editable><field>SfUiProbe__c.Count__c</field><readable>true</readable></fieldPermissions>
     <hasActivationRequired>false</hasActivationRequired>
     <label>SF UI Probe No Kind</label>
@@ -12,4 +13,5 @@
         <object>SfUiProbe__c</object>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
+    <tabSettings><tab>SfUiProbe__c</tab><visibility>Visible</visibility></tabSettings>
 </PermissionSet>
