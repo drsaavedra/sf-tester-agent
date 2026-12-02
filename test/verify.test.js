@@ -3122,10 +3122,12 @@ test('a recordAccess check covers its own object\'s changed sharing rule; any ot
   assert.equal(plan.code, 0);
   assert.deepEqual(plan.out.slice(1, 3), ['not checkable yet: sharingRules/Case, sharingRules/Account, objects/SfUiPrivate__c/SfUiPrivate__c, objects/SfUiPrivate__c/listViews/All', `${SHARE} ra`], plan.out.join('\n'));
   assert.ok(plan.out.includes('NOTE ra: covers sharingRules/Case, which it does not read, so it covers nothing'), plan.out.join('\n'));
-  // The org has not got the branch's rule, so a run says the answer is the org's.
+  // The org has not got the branch's rule, so the check gives no answer about the old sharing.
   touch(p.dir, [`${D}${SHARE}.sharingRules-meta.xml`]);
   const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)] }).api });
-  assert.ok(r.out.includes(`PASS ra SfUiPrivate__c a0T000000000000 (read from UserRecordAccess for user-005A@x; restriction rules not included; the org's sharing, not the branch's: ${SHARE} changed on the branch) [verified]`), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith(`ERROR ra SfUiPrivate__c ${SHARE} changed on the branch and this reads the org's sharing: deploy the sharing change first`)), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => l.startsWith('PASS ra')), r.out.join('\n'));
+  assert.notEqual(r.code, 0);
 });
 
 // Runs three checks, then answers the report with componentFailures built from the line of the broken act.

@@ -1616,6 +1616,9 @@ const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
+  // The org lacks a covered sharing change the branch makes, so its answer is about the old sharing (Dave 2026-12-02).
+  const changed = (c.keys ?? []).filter((k) => ctx.items?.has(k));
+  if (changed.length) throw new Error(`${changed.join(', ')} changed on the branch and this reads the org's sharing: deploy the sharing change first`);
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
   const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
@@ -1644,9 +1647,7 @@ async function recordAccessCheck(c, ctx) {
     if (ctx.signal?.aborted) return null;
     await sleep(500);
   }
-  // A covered sharing key the branch changes is not in the org yet, and this reads the org.
-  const changed = (c.keys ?? []).filter((k) => ctx.items?.has(k));
-  const detail = `read from UserRecordAccess for ${who?.Username ?? user}; restriction rules not included${changed.length ? `; the org's sharing, not the branch's: ${changed.join(', ')} changed on the branch` : ''}`;
+  const detail = `read from UserRecordAccess for ${who?.Username ?? user}; restriction rules not included`;
   const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
   const off = asked.filter((v) => got[ACCESS[v]] !== c.expect[v]);
   if (!off.length) return { ...base, status: 'pass' };
