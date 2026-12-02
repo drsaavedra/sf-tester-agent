@@ -5022,6 +5022,18 @@ test('flowAccess data: a Create or Update that sets a standard field of an objec
   assert.ok(!r.out.some((l) => /OwnerId|^ERROR/.test(l)), r.out.join('\n'));
 });
 
+test('flowAccess data: a compound part on an object only the branch holds is handed off for read, edit and a filter, never granted', async (t) => {
+  const body = '<recordLookups><name>Get_Geo</name><filters><field>Geo__Longitude__s</field></filters><object>SfUiProbe__c</object><queriedFields>Geo__Latitude__s</queriedFields></recordLookups>'
+    + '<recordUpdates><name>Set_Geo</name><filters><field>Id</field></filters><inputAssignments><field>Geo__Latitude__s</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }));
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject><label>Probe</label></CustomObject>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  const why = (el, fld) => `NEEDS BROWSER f ${FA} ${el} SfUiProbe__c.${fld} a compound part on an object the org lacks: not read (requirement: req f)`;
+  assert.equal(r.out[1], why('Get_Geo', 'Geo__Latitude__s'), `read: ${r.out.join('\n')}`);
+  assert.equal(r.out[2], why('Get_Geo', 'Geo__Longitude__s filter'), `filter: ${r.out.join('\n')}`);
+  assert.equal(r.out[3], why('Set_Geo', 'Geo__Latitude__s'), `edit: ${r.out.join('\n')}`);
+});
+
 test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', async (t) => {
   const get = (name, extra) => `<recordLookups><name>${name}</name><object>SfUiProbe__c</object>${extra}</recordLookups>`;
   const body = get('Get_Filter', '<filters><field>Kind__c</field><operator>EqualTo</operator></filters><queriedFields>Name</queriedFields><sortField>Count__c</sortField>')
