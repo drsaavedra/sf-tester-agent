@@ -100,7 +100,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
-  // The session's last green verify leads every route it saves, plan or none, until a login or a start drops it.
+  // The session's last green verify leads every route it saves, plan or none, until a start on another org drops it.
   if (green && led && led.steps === ran && !extra.signal?.aborted) { const { session, org, ...own } = args; led.verify = { tool: name, args: own }; }
   if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
     const { session, ...own } = args;
@@ -472,7 +472,9 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       // The caller gave up (a client timeout, an interrupt): nobody learns this id, so free it now.
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
-      Object.assign(checks.ledger(ledgers, id), { headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], verify: undefined, app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
+      const led = checks.ledger(ledgers, id);
+      if (led.org !== org) led.verify = undefined; // an access check holds for its own org only
+      Object.assign(led, { headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
       // A failed start says where its time went too: failed is the stage that threw, marked before the cleanup.
@@ -497,7 +499,7 @@ tool('sf_login_as', 'Become another user for this whole session (needs Login As 
       await lib.session.loginAs(s, id);
       sw.mark('login');
       const led = ledgers.get(state.id);
-      if (led) Object.assign(led, { steps: [], verify: undefined }); // what ran before the login ran as another user
+      if (led) led.steps = []; // what ran before the login ran as another user
       state.form = null;
       // Login As lands in the new user's last-used app, so the session's app is opened again.
       const want = app || s.app?.developerName;

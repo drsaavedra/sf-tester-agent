@@ -529,7 +529,7 @@ test('before the page opens, a verify call with only or a persona\'s sets in ano
   assert.deepEqual(saved()[1].route.map((x) => x.tool), ['sf_verify_checks', 'sf_verify_checks', 'sf_open_tab', 'sf_api'], 'control: covers order is kept, so two steps');
 });
 
-test('the session\'s last green verify, run before any plan, leads every route saved until a login or a start', async (t) => {
+test('the session\'s last green verify, run before any plan, leads every route saved until a start on another org', async (t) => {
   const { call, saved, dir } = await serve(t);
   const args = { org: 'stub', checksFile: path.join(dir, 'access.json') };
   const verify = { tool: 'sf_verify_checks', args: { checksFile: 'access.json' } };
@@ -550,14 +550,27 @@ test('the session\'s last green verify, run before any plan, leads every route s
   const e = await run(call, 'Access E', 'PASS', [open, ['sf_api', check]]);
   assert.equal(e.body.route.saved, true, JSON.stringify(e.body));
   assert.deepEqual(saved()[4].route, [verify, ...route]);
-  // The check ran as another user: a login drops it.
+  // Each check runs as its own persona, so a login keeps it; a start back on the same org does too.
   assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
   await run(call, 'Access F', 'PASS', [open, ['sf_api', check]]);
-  assert.deepEqual(saved()[5].route, route, JSON.stringify(saved()[5].route));
-  await call('sf_verify_checks', args);
-  await call('sf_start', { org: 'stub' }); // a new session drops it too
+  assert.deepEqual(saved()[5].route, [verify, ...route], JSON.stringify(saved()[5].route));
+  await call('sf_start', { org: 'stub' });
   await run(call, 'Access G', 'PASS', [open, ['sf_api', check]]);
-  assert.deepEqual(saved()[6].route, route, JSON.stringify(saved()[6].route));
+  assert.deepEqual(saved()[6].route, [verify, ...route], JSON.stringify(saved()[6].route));
+  await call('sf_start', { org: 'other' }); // a start on another org drops it
+  await run(call, 'Access H', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[7].route, route, JSON.stringify(saved()[7].route));
+});
+
+test('in the agent\'s order, verify then sf_login_as then the plan, every route is led by the check', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'access.json') });
+  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
+  for (const title of ['Persona A', 'Persona B']) {
+    const end = await run(call, title, 'PASS', [open, ['sf_api', check]]);
+    assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  }
+  assert.deepEqual(saved().map((x) => x.route[0]), [1, 2].map(() => ({ tool: 'sf_verify_checks', args: { checksFile: 'access.json' } })));
 });
 
 test('a verify that resolves after an sf_login_as on its session leads no route', async (t) => {
