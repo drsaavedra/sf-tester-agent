@@ -4669,7 +4669,7 @@ const gofa = (p, o = faOrg()) => run(['verify', '--org', 'x', '--checks', p.file
 const DEFAULT_CTX = 'runs in user context when launched from the UI (measured: a quick action): object, field and sharing limits apply, restriction rules too; a system-context caller runs it in system context';
 const RUN_NOTE = 'a grant read: it proves the grant, not that a run succeeds';
 const NO_DATA = 'data not read: the persona cannot run the flow';
-const FA_DATA = `PASS f ${FA} data (every object and field the flow names is granted; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)) [predicted]`;
+const FA_DATA = `PASS f ${FA} data (every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)) [predicted]`;
 
 test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are required; it covers flows, permission sets and fields, and needs no object', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
@@ -4834,6 +4834,20 @@ test('flowAccess data: a Get\'s Id is granted for read, even for an object only 
   const r = await gofa(p, faOrg({ describe404: true }));
   assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_New cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
     `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
+});
+
+test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', async (t) => {
+  const get = (name, extra) => `<recordLookups><name>${name}</name><object>SfUiProbe__c</object>${extra}</recordLookups>`;
+  const body = get('Get_Filter', '<filters><field>Kind__c</field><operator>EqualTo</operator></filters><queriedFields>Name</queriedFields><sortField>Count__c</sortField>')
+    + get('Get_Sort', '<queriedFields>Name</queriedFields><sortField>Kind__c</sortField>')
+    + get('Get_Both', '<filters><field>Kind__c</field></filters><queriedFields>Kind__c</queriedFields>')
+    + '<recordUpdates><name>Set_By_Kind</name><filters><field>Kind__c</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false })));
+  const off = (n) => `NEEDS BROWSER f ${FA} ${n} filters or sorts on SfUiProbe__c.Kind__c it cannot read: not measured (requirement: req f)`;
+  assert.deepEqual(r.out.slice(1, 5), [off('Get_Filter'), off('Get_Sort'), `FAIL f ${FA} Get_Both cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, off('Set_By_Kind')], r.out.join('\n'));
+  assert.match(r.out[5], new RegExp(`^NEEDS BROWSER f ${FA} screens`), r.out.join('\n'));
+  // Control: a persona that reads Kind__c gets the data pass line.
+  assert.equal((await gofa(faProject(t, fa('f'), FA_FLOW({ body })))).out[1], FA_DATA);
 });
 
 test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', async (t) => {

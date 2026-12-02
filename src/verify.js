@@ -1705,17 +1705,20 @@ async function flowData(c, ctx, xml) {
           line('fail', verb === 'read' ? `cannot read ${object}; the flow ends with an error (measured)` : `cannot ${verb} ${object}; the flow ends with an error (Help: flow_distribute_context)`);
           continue;
         }
+        const queried = block(b, 'queriedFields').map((x) => x.trim());
+        const reads = new Set(verb === 'read' ? [...fieldsIn(b, 'outputAssignments'), ...queried] : []);
         if (verb === 'read') {
-          const queried = block(b, 'queriedFields').map((x) => x.trim());
           if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
-          for (const field of new Set([...fieldsIn(b, 'outputAssignments'), ...queried])) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`);
+          for (const field of reads) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`);
         } else if (verb !== 'delete') {
           for (const field of new Set(fieldsIn(b, 'inputAssignments'))) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`);
         }
+        // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
+        for (const field of new Set([...fieldsIn(b, 'filters'), ...block(b, 'sortField').map((x) => x.trim())])) if (!reads.has(field) && !(await flowField(co, ctx, o, field, 'read'))) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`);
       } catch (e) { notUsage(e); line('error', e.message); }
     }
   }
-  if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail: 'every object and field the flow names is granted; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)' }, 'predicted'));
+  if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail: 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)' }, 'predicted'));
   return out;
 }
 
