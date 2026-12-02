@@ -4872,6 +4872,26 @@ test('flowAccess data: an object in neither the org nor the branch is an ERROR t
   assert.equal(r.out[1], `ERROR f ${FA} Get_Typo no object SfUiProbo__c in the org or on the branch (requirement: req f)`, r.out.join('\n'));
 });
 
+test('flowAccess: a branch set\'s flowAccesses row with enabled false does not enable the flow', async (t) => {
+  const off = FA_SET().replace('<enabled>true</enabled><flow>', '<enabled>false</enabled><flow>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW(), off));
+  assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; `), r.out.join('\n'));
+});
+
+test('flowAccess data: a field the org lacks and no branch set holds a row for is an ERROR, not a fail', async (t) => {
+  const body = '<recordLookups><name>Get_New</name><object>SfUiProbe__c</object><queriedFields>New__c</queriedFields></recordLookups>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }));
+  put(p, 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', '<CustomField><fullName>New__c</fullName><type>Text</type></CustomField>');
+  const r = await gofa(p);
+  assert.equal(r.out[1], `ERROR f ${FA} Get_New read access to SfUiProbe__c.New__c is not checkable: the org lacks the field and no permission set on the branch holds a row for it (requirement: req f)`, r.out.join('\n'));
+});
+
+test('flowAccess data: a Get that stores its output automatically and lists its fields reads those fields, with no hand-off', async (t) => {
+  const body = '<recordLookups><name>Get_Kind</name><object>SfUiProbe__c</object><queriedFields>Kind__c</queriedFields><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+});
+
 test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
   // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
   const o = faOrg({ grantedBy: ['0PSnamed'] });
