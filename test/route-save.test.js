@@ -800,7 +800,7 @@ test('with no SF_TESTER_COMBINATIONS the end succeeds and says NO_CATALOGUE', as
   const end = await run(call, 'Nowhere', 'PASS', [open, ['sf_api', check]]);
   const { message, ...rest } = end.body.route;
   assert.deepEqual([end.isError, rest], [false, { saved: false, reason: 'NO_CATALOGUE' }]);
-  assert.match(message, /SF_TESTER_COMBINATIONS/);
+  assert.match(message, /sf_start[^]*SF_TESTER_COMBINATIONS/, 'the sf_start parameter is named first');
   assert.equal((await call('sf_api', { path: '/reads' })).body.reads, 0); // no page or persona read was paid for it
   assert.equal('improvements' in (await call('sf_end')).body, false); // a coded refusal is not a bug to list
 });
@@ -1162,4 +1162,41 @@ test('on a production org a PASS saves no route unless sf_start asks with saveRo
   assert.equal((await run(other.call, 'Stub off', 'PASS', [open, ['sf_api', check]])).body.route.reason, 'SAVE_ROUTES_OFF');
   // The same org by its alias is a restart on that org: the choice is kept, not the default (on) taken again.
   assert.equal((await other.call('sf_start', { org: 'stub-alias' })).body.saveRoutes, false, 'the org is compared by username');
+});
+
+test('sf_start\'s catalogue is the one every reader and writer uses, before SF_TESTER_COMBINATIONS', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false }); // SF_TESTER_COMBINATIONS names env
+  const ticket = path.join(dir, 'ticket', 'routes.json');
+  fs.mkdirSync(path.dirname(ticket));
+  const start = await call('sf_start', { org: 'stub', catalogue: ticket });
+  assert.equal(start.isError, false, JSON.stringify(start.body));
+  assert.equal((await run(call, 'Ticket', 'PASS', [open, ['sf_api', check]])).body.route.file, ticket, 'the scenario end saves there');
+  const out = await call('sf_save_route', { id: 'k@x', component: 'k', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }] });
+  assert.equal(out.body.file, ticket, JSON.stringify(out.body));
+  assert.deepEqual((await call('sf_combinations', { component: 'k@x' })).body.combinations.map((c) => c.id), ['k@x'], 'sf_combinations lists it');
+  assert.equal((await call('sf_promote_route', { id: 'k@x' })).body.file, ticket);
+  assert.equal(fs.existsSync(env), false, 'the SF_TESTER_COMBINATIONS file is not touched');
+  await call('sf_start', { org: 'stub' }); // a start that leaves it out keeps it
+  assert.equal((await run(call, 'Kept', 'PASS', [open, ['sf_api', check]])).body.route.file, ticket);
+});
+
+test('sf_start refuses a catalogue it cannot own, before the browser opens, and keeps none', async (t) => {
+  const { call, dir } = await serve(t, { catalogue: false, started: false });
+  const { BUNDLED } = require('../src/combinations');
+  fs.writeFileSync(path.join(dir, 'afile'), '');
+  fs.symlinkSync(path.dirname(BUNDLED), path.join(dir, 'src-link'));
+  fs.symlinkSync(BUNDLED, path.join(dir, 'link.json'));
+  const upper = path.join(path.dirname(BUNDLED), 'Combinations.json'); // the bundled file where names ignore case (macOS), else no file
+  for (const [bad, why] of [['routes.json', /absolute/], [path.join(dir, 'routes.txt'), /\.json/], [path.join(dir, 'gone', 'routes.json'), /folder that exists/],
+    [path.join(dir, 'afile', 'routes.json'), /folder that exists/], [BUNDLED, /bundled/], [path.join(dir, 'src-link', 'combinations.json'), /bundled/],
+    [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : [])]) {
+    const r = await call('sf_start', { org: 'launch', catalogue: bad }); // the launch alias throws STUB_LAUNCH once the browser starts
+    assert.deepEqual([r.isError, r.body.code, r.body.evidence?.catalogue], [true, 'BAD_ARGS', bad], `${bad}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.message, why, bad);
+  }
+  assert.equal((await call('sf_start', { org: 'launch', catalogue: path.join(dir, 'routes.json') })).body.code, 'STUB_LAUNCH', 'control: a good path reaches the launch');
+  await call('sf_start', { org: 'stub' });
+  assert.equal((await run(call, 'Refused', 'PASS', [open, ['sf_api', check]])).body.route.reason, 'NO_CATALOGUE', 'no refused path, nor a failed start, became the catalogue');
+  await call('sf_start', { org: 'stub', catalogue: path.join(dir, 'routes.json') });
+  assert.equal((await run(call, 'Named', 'PASS', [open, ['sf_api', check]])).body.route.file, path.join(dir, 'routes.json'), 'with no SF_TESTER_COMBINATIONS, the sf_start one saves');
 });

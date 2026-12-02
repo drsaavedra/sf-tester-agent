@@ -2,14 +2,19 @@
 
 // UI combinations with a checked route on the fixture org (combinations.json), so a tester replays a known route with
 // sf_run_route instead of exploring; test/combinations.test.js replays them all, so a stale route goes red.
-// SF_TESTER_COMBINATIONS names a catalogue of the user's own org (same shape) read instead; not there yet is empty.
+// sf_start's catalogue, else SF_TESTER_COMBINATIONS, names a catalogue of the user's own org (same shape) read instead; not there yet is empty.
 const fs = require('node:fs');
 const path = require('node:path');
 const { SfUiError } = require('./errors');
 const validity = require('./validity');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
-const defaultFile = () => process.env.SF_TESTER_COMBINATIONS || BUNDLED;
+// The run's own catalogue, set by sf_start's catalogue, read before SF_TESTER_COMBINATIONS by every reader and writer.
+// ponytail: one per server process, so parallel testers on two tickets share the last one set; per session when that happens.
+let chosen;
+const use = (file) => { chosen = file; };
+const ownFile = () => chosen || process.env.SF_TESTER_COMBINATIONS;
+const defaultFile = () => ownFile() || BUNDLED;
 // The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute.
 function checkPaths(route, file, store = false) {
   const dir = path.dirname(path.resolve(file));
@@ -63,7 +68,7 @@ function fill(route, values, placeholders) {
 
 // The user's own catalogue, never the bundled fixture one, which only fixture routes go into.
 const own = (file) => {
-  if (!file || path.resolve(file) === BUNDLED) throw new SfUiError('NO_CATALOGUE', 'set SF_TESTER_COMBINATIONS to your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
+  if (!file || path.resolve(file) === BUNDLED) throw new SfUiError('NO_CATALOGUE', 'pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
   return catalogue({ file });
 };
 // How many entries carry an id across both lists: the one invariant save and promote keep is at most one.
@@ -83,7 +88,7 @@ const personaId = (id, { profile, permissionSets }) => {
 
 // Appends a route a tester just checked: a candidate, listed at once and replayed only once a person promotes it; or,
 // promoted (auto mode), straight into the tested routes that replays and CI run.
-function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity }, { file = process.env.SF_TESTER_COMBINATIONS, promoted = false } = {}) {
+function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity }, { file = ownFile(), promoted = false } = {}) {
   const all = own(file);
   route = checkPaths(route, file, true); // portable with the catalogue
   if (validity?.persona) id = personaId(id, validity.persona);
@@ -96,7 +101,7 @@ function save({ id, component, container, interaction, task, requirement, replac
 }
 
 // A person's promotion of a candidate to tested, so replays and CI run it.
-function promote(id, { file = process.env.SF_TESTER_COMBINATIONS } = {}) {
+function promote(id, { file = ownFile() } = {}) {
   const all = own(file);
   const at = all.candidates.findIndex((c) => c.id === id);
   if (at < 0) throw new SfUiError('NOT_FOUND', `no candidate ${id} in ${file}`, { id, file, candidates: all.candidates.map((c) => c.id) });
@@ -139,4 +144,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, slug, BUNDLED };

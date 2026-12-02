@@ -137,7 +137,7 @@ test('a tool that takes file paths runs behind the guard', async () => {
   // sf_api's path is an API path, and sf_screenshot writes a file with a checked path.
   const known = ['sf_api', 'sf_screenshot'];
   assert.deepEqual(takesFiles.filter((t) => !known.includes(t) && !matcher.includes(`mcp__sf-tester__${t}`)), []);
-  for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
+  for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route', 'sf_start']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.

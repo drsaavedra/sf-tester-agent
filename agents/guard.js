@@ -39,7 +39,8 @@ const steps = routeSteps.filter((s) => s?.tool === 'sf_upload_file');
 const verifySteps = routeSteps.filter((s) => s?.tool === 'sf_verify_checks');
 const uploads = routed || ['browser_file_upload', 'browser_drop', 'sf_upload_file'].includes(name);
 const checkFile = name === 'sf_verify_checks';
-if (!uploads && !checkFile && !['Read', 'Grep', 'Glob'].includes(tool)) process.exit(0);
+const startFile = name === 'sf_start' && args.catalogue !== undefined; // a catalogue sf_combinations reads and a save writes
+if (!uploads && !checkFile && !startFile && !['Read', 'Grep', 'Glob'].includes(tool)) process.exit(0);
 
 const repo = path.join(__dirname, '..');
 const search = tool === 'Grep' || tool === 'Glob';
@@ -124,6 +125,11 @@ if (uploads) {
 }
 if (checkFile) {
   judgeChecks(args);
+  process.exit(0);
+}
+// Judged like a Read; absolute only, as the server's folder is not the guard's to see.
+if (startFile) {
+  if (!path.isAbsolute(String(args.catalogue)) || inKey(target(String(args.catalogue)))) deny(`catalogue ${args.catalogue}`);
   process.exit(0);
 }
 if (tool === 'Read') {
