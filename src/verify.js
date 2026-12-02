@@ -1560,26 +1560,33 @@ async function viewAllFields(c, ctx) {
   }), 'View All Fields');
 }
 
+// One field verb's field-level side, for fieldGrants and flowField: FLS from canRead, read also by View All Fields; a field
+// nobody can set permissions on is granted (the persona still resolved), but edit still needs the describe to allow a write.
+async function fieldLevel(c, ctx, f, fieldXml, sobject, verb) {
+  const exempt = unpermissionable(c, f, fieldXml);
+  const fromFile = fieldFromFile(c, f, fieldXml);
+  // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
+  const locked = exempt && verb === 'edit' && !fromFile && !f.updateable && !f.createable;
+  const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
+  // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
+  const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
+  const fls = !locked && (exempt || got.ok || Boolean(all));
+  // A field the org lacks has no org rows: only a branch set's row for it decides, as pageCheck says.
+  if (!fls && !f && !got.inFile) throw new Error(`${verb} access to ${c.object}.${c.field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
+  return { exempt, fromFile, locked, got, all, fls };
+}
+
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
 // Either verb also needs that verb on the object: read needs object read, edit object edit.
 async function fieldGrants(c, ctx, d, sobject) {
   const f = describeField(d, c.field);
   const fieldXml = branchField(ctx.proj, c.object, c.field);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object} in the org or on the branch`);
-  const exempt = unpermissionable(c, f, fieldXml);
-  const fromFile = fieldFromFile(c, f, fieldXml);
   const name = `${c.object}.${c.field}`;
   const out = [];
   const memo = {};
   for (const [verb, wanted] of Object.entries(c.expect)) {
-    // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
-    const locked = exempt && verb === 'edit' && !fromFile && !f.updateable && !f.createable;
-    const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
-    // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
-    const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
-    const fls = !locked && (exempt || got.ok || Boolean(all));
-    // A field the org lacks has no org rows: only a branch set's row for it decides, as pageCheck says.
-    if (!fls && !f && !got.inFile) throw new Error(`${verb} access to ${name} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
+    const { exempt, fromFile, locked, got, all, fls } = await fieldLevel(c, ctx, f, fieldXml, sobject, verb);
     // A field verb needs the same verb on its object, asked only when the field grants: no is no whatever the object says.
     const obj = fls ? await objectGrant(c, ctx, sobject, verb, memo) : null;
     const ok = fls && obj.ok;
@@ -1700,19 +1707,14 @@ async function flowAccessCheck(c, ctx) {
   return out;
 }
 
-// One field verb for a flow element, as fieldGrants reads it: a not-permissionable field is granted, read also by View All Fields.
+// One field verb for a flow element, read as fieldGrants reads it.
 async function flowField(c, ctx, o, field, verb) {
   // On an object only the branch holds, a standard field (Id, Name, OwnerId) has no field-level security to read or set.
   if ((verb === 'read' && field.toLowerCase() === 'id') || (!o.d && !/__c$/i.test(field))) return true;
   const f = describeField(o.d, field);
   const fieldXml = branchField(ctx.proj, c.object, field);
   if (!f && !fieldXml) throw new Error(`no field ${field} on ${c.object} in the org or on the branch`);
-  const cf = { ...c, field };
-  if (unpermissionable(cf, f, fieldXml)) return verb === 'read' || fieldFromFile(cf, f, fieldXml) || f.updateable || f.createable;
-  const got = await canRead(cf, { ...ctx, verb, names: { object: o.sobject, field: f?.name ?? field, compound: f?.compoundFieldName } });
-  if (got.ok || (verb === 'read' && (await viewAllFields(cf, ctx)))) return true;
-  if (!f && !got.inFile) throw new Error(`${verb} access to ${c.object}.${field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
-  return false;
+  return (await fieldLevel({ ...c, field }, ctx, f, fieldXml, o.sobject, verb)).fls;
 }
 
 // The data lines: per Get, Create, Update and Delete element, its object verb and the fields it names; one pass line when nothing is found.
