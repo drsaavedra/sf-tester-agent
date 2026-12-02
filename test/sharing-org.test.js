@@ -23,6 +23,18 @@ test('the fixture source holds a Private object and its criteria sharing rule', 
   assert.match(set, /<allowRead>true<\/allowRead>[\s\S]*<object>SfUiPrivate__c<\/object>/);
 });
 
+// The screen-flow access fixture: a restricted user-context flow that reads Kind__c and writes Count__c, and the one set that enables it.
+test('the fixture source holds a restricted screen flow and the set that enables it', () => {
+  const flow = read('flows/SfUi_Access_Flow.flow-meta.xml');
+  assert.match(flow, /<isAdditionalPermissionRequiredToRun>true<\/isAdditionalPermissionRequiredToRun>/);
+  assert.match(flow, /<runInMode>DefaultMode<\/runInMode>/);
+  assert.match(flow, /<processType>Flow<\/processType>/);
+  assert.match(flow, /<recordLookups>[\s\S]*<object>SfUiProbe__c<\/object>[\s\S]*<field>Kind__c<\/field>[\s\S]*<\/recordLookups>/);
+  assert.match(flow, /<recordUpdates>[\s\S]*<field>Count__c<\/field>[\s\S]*<object>SfUiProbe__c<\/object>[\s\S]*<\/recordUpdates>/);
+  const set = read('permissionsets/SfUi_Probe_Flow_Access.permissionset-meta.xml');
+  assert.match(set, /<flowAccesses>\s*<enabled>true<\/enabled>\s*<flow>SfUi_Access_Flow<\/flow>\s*<\/flowAccesses>/);
+});
+
 test('the org shares only the record the rule names', { skip, timeout: 120_000 }, async (t) => {
   const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
   const rest = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
