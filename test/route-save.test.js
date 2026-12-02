@@ -109,7 +109,7 @@ test('a scenario that starts on the page the last one left saves a route that op
   assert.deepEqual((await run(call, 'Check before', 'PASS', [['sf_api', check], click])).body.route, { saved: false, reason: 'NO_CHECK' }); // the kept page's check does not count
   const later = await run(call, 'Opens later', 'PASS', [click, open, ['sf_api', check]]);
   assert.equal(later.body.route.saved, true, JSON.stringify(later.body));
-  assert.equal(saved().at(-1).route[0].args.recordId, '001STUB');
+  assert.deepEqual(saved().at(-1).route[0], { tool: 'sf_open_record', args: { recordId: '001STUB' } }, 'Asserts\' page, not its check');
   assert.equal(saved().at(-1).route.length, 4); // Opens later: sf_open_record, click, sf_open_tab, check
   const next = await run(call, 'After', 'PASS', [click, ['sf_api', check]]);
   assert.deepEqual(saved().at(-1).route[0], opened, JSON.stringify(next.body)); // Opens later left SfUi_Vf open

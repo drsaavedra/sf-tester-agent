@@ -307,7 +307,7 @@ async function saveRun(led, title, steps, weak, from) {
     const cut = steps.findIndex((x) => !LOOKS.includes(x.tool) && x.tool !== 'sf_verify_checks');
     const at = cut < 0 ? steps.length : cut;
     const rest = steps.slice(at);
-    // A scenario that starts on the page the last one left opens it with that one's last entry step; weak, so its check is not this one's.
+    // A scenario that starts on the page the last one left opens it with that one's last entry (sf_open_record for a page opener).
     if (from && rest[0] && !isEntry(rest[0])) rest.unshift({ ...from, weak: true });
     const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (typeof v === 'string' && out.push(v), v)); return out; };
     const later = rest.map((y) => strings(y.args));
@@ -429,7 +429,9 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       const from = led.lastEntry;
       // A create or edit leaves a form, not a page a replay can reopen: no page is kept after one.
       const last = steps.findLast(isEntry);
-      led.lastEntry = !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) ? undefined : last;
+      // A page opener (an assert, a form read) is kept as its record page, so the next route never replays its check.
+      const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId } } : x);
+      led.lastEntry = !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) ? undefined : page(last);
       // The code's verdict decides, so a PASS that a failed check overruled saves nothing.
       if (out.verdict === 'PASS') out.route = await saveRun(led, mark.end, steps, out.weak, from);
       // A remap is cleared once it has saved (or its Draft already stands); a FAIL, or a PASS that saved nothing, keeps it for the retry.
