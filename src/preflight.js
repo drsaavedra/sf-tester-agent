@@ -1,7 +1,7 @@
 'use strict';
 
-// sf_preflight: before any page opens, whether each named user can be logged in as and can open the app. Reads only:
-// SOQL as the alias's user and the Login As policy (readMetadata), no browser and no write.
+// sf_preflight: before any page opens, whether each named user can be logged in as, open the app, read the objects and
+// records named and get the components named. Reads only (SOQL, readMetadata, verify's runners); no browser, no write.
 const api = require('./api');
 const session = require('./session');
 const { SET_FIELDS, PERM_SETS, permName, queryPaged } = require('./validity');
