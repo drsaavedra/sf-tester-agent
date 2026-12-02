@@ -4474,6 +4474,21 @@ test('evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisi
   assert.match(r.out[1], /^PASS u hidden \(.*; its evaluator matched the rendered page at the tested release \(checked 270, matched 270\)\) \[predicted\]$/, r.out.join('\n'));
 });
 
+// Each kind and the test that pins its tag: a new RUNNERS kind fails here until its tag is tested and listed.
+const TAG_TESTED = {
+  record: 'a validate report maps each method: count-rule ... [verified]',
+  apex: 'apex probe-ping ... [verified]',
+  flow: 'verify-flow.test.js flow-auto ... [verified]',
+  pageRequired: 'pageRequired size Size__c ... [predicted]',
+  classAccess: 'evidence: a grants or classAccess answer',
+  componentVisible: 'evidence: an ERROR or a NEEDS BROWSER line',
+  grants: 'evidence: a grants or classAccess answer',
+  recordAccess: 'recordAccess reads the one matched record ... [verified]',
+};
+test('evidence: every RUNNERS kind has a test that pins its tag', () => {
+  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), Object.keys(TAG_TESTED).sort());
+});
+
 test('evidence: an org yes beside a branch set that does not grant is verified; a no it took part in, or an object side from a branch file, is predicted', async (t) => {
   const bare = (p) => put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><label>x</label></PermissionSet>');
   const g = project(t, [grants('g', { read: true })]);
