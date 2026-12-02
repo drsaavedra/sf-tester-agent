@@ -154,7 +154,7 @@ test('the agent asks a PASS for one typed check', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`/);
   assert.match(agent, /`sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check/);
-  assert.match(agent, /On `weak: true`, `start` the scenario again in the same session, add the check and `end` it again before you report it/);
+  assert.match(agent, /On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it/);
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
