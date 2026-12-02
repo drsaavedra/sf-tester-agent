@@ -1160,4 +1160,6 @@ test('on a production org a PASS saves no route unless sf_start asks with saveRo
   assert.equal((await other.call('sf_start', { org: 'stub' })).body.saveRoutes, true);
   assert.equal((await other.call('sf_start', { org: 'stub', saveRoutes: false })).body.saveRoutes, false);
   assert.equal((await run(other.call, 'Stub off', 'PASS', [open, ['sf_api', check]])).body.route.reason, 'SAVE_ROUTES_OFF');
+  // The same org by its alias is a restart on that org: the choice is kept, not the default (on) taken again.
+  assert.equal((await other.call('sf_start', { org: 'stub-alias' })).body.saveRoutes, false, 'the org is compared by username');
 });
