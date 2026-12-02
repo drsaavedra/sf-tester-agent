@@ -512,8 +512,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
     bundles import.
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
   may still name an item the check does not read, and it still covers that item. A key of the types above that the
-  check does not read covers nothing: `--plan` prints its item as `UNCOVERED` (unless another check covers it) and
-  a line `NOTE <check id>: covers <key>, which it does not read, so it covers nothing`.
+  check does not read covers nothing: `--plan` prints a line `NOTE <check id>: covers <key>, which it does not read, so
+  it covers nothing`, and with `--since` it prints a changed item of that key as `UNCOVERED` (unless another check covers it).
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
   When none exists, the error lists the managed sets and groups of that name, muting sets left out (`did you mean
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set
