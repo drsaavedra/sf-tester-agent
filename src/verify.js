@@ -1447,6 +1447,9 @@ async function runPages(checks, ctx) {
   return out;
 }
 
+// The SetupEntityAccess rows for one setup entity (a class, a flow), its type filter optional: a FROM and WHERE to extend.
+const setupAccess = (id, type) => `SetupEntityAccess WHERE ${type ? `SetupEntityType = '${type}' AND ` : ''}SetupEntityId = '${sq(id)}'`;
+
 // Whether the persona can call the class: grants come from the profile's own set and the named sets, a branch file else the org.
 // Under System.runAs Apex ignores class access, so a record check cannot see a missing grant.
 async function classCheck(c, name, ctx) {
@@ -1461,7 +1464,7 @@ async function classCheck(c, name, ctx) {
   const ver = onBranch?.meta && readIn(onBranch.meta, 'utf8').match(/<apiVersion>([\d.]+)<\/apiVersion>/)?.[1];
   const apiNote = ver ? `class API ${ver} from branch` : org ? `class API ${Number(org.ApiVersion).toFixed(1)} from org` : 'class API unknown';
   const mine = new Set([name, own].filter(Boolean).map((n) => n.toLowerCase()));
-  const access = (ids) => (org ? rest(`SELECT Id FROM SetupEntityAccess WHERE SetupEntityId = '${sq(org.Id)}' AND ParentId IN (${ids.map((x) => `'${sq(x)}'`).join(',')}) LIMIT 1`).then((r) => r.length > 0) : false);
+  const access = (ids) => (org ? rest(`SELECT Id FROM ${setupAccess(org.Id)} AND ParentId IN (${ids.map((x) => `'${sq(x)}'`).join(',')}) LIMIT 1`).then((r) => r.length > 0) : false);
   // Author Apex reaches every class whatever its access settings (Help, "How Does Apex Class Security Work?").
   const AUTHOR = 'Author Apex';
   // The answer does not depend on the class, so a check's classes share one query per set of ids.
@@ -1673,10 +1676,9 @@ async function flowAccessCheck(c, ctx) {
   } else if (restricted) {
     // A restricted flow runs for a persona a set or the profile enables it for; Run Flows is not needed (measured).
     const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
-    const access = (id) => `SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '${sq(id)}'`;
-    got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${access(d.DurableId)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
+    got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${setupAccess(d.DurableId, 'FlowDefinition')} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
     // A flow the org lacks has no org row to grant it: only the branch sets can be named.
-    if (want && !got.ok) grant = [enables, (await flowDef()) ? access(def.DurableId) : 'SetupEntityAccess WHERE SetupEntityId = null', 'Parent.'];
+    if (want && !got.ok) grant = [enables, (await flowDef()) ? setupAccess(def.DurableId, 'FlowDefinition') : 'SetupEntityAccess WHERE SetupEntityId = null', 'Parent.'];
   } else {
     // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
     const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
