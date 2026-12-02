@@ -1812,14 +1812,15 @@ const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Objec
 const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
 // Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
-async function sharingDiffers(key, { s, api, proj, signal, soap = ranlog.soapPost }) {
+async function sharingDiffers(key, ctx) {
+  const { s, api, proj, signal, soap = ranlog.soapPost } = ctx;
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
     const xml = branchFile(proj, objectFile(name)) ?? '';
     const want = MODELS.map(([tag, col]) => [col, unxml(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1] ?? '').trim()]).filter(([, v]) => v);
     if (!want.length) return null;
     // In a namespaced org the describe holds the prefixed name, which EntityDefinition is keyed by.
-    const d = await api.call(s, `/sobjects/${name}/describe`, { as: 'admin', signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+    const d = await describeOf(ctx, name);
     if (!d) throw new Error(`no object ${name} in the org, so its sharing models cannot be compared: deploy it, then run again`);
     const qualified = d.name ?? name;
     const [row] = (await api.call(s, `/query?q=${encodeURIComponent(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(qualified)}'`)}`, { as: 'admin', signal })).records;
