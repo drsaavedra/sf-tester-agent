@@ -5060,10 +5060,11 @@ test('flowAccess data: each finding on one element has its own line name, so its
   const both = (await gofa(faProject(t, fa('f'), FA_FLOW({ body: all })))).out.filter((l) => / Get_All /.test(l)).map((l) => l.match(/^(?:NEEDS BROWSER|ERROR) f (\S+ Get_All(?: all fields)?) /)?.[1]);
   assert.deepEqual(both, [`${FA} Get_All all fields`, `${FA} Get_All`], both.join('\n'));
   // An element named as a check-level line takes " element": a run line and a cannot-edit line on run never share an id.
-  for (const el of ['run', 'screens', 'data']) {
+  // One named data keeps its name: the data PASS line prints only when no element gives a line.
+  for (const [el, own] of [['run', 'run element'], ['screens', 'screens element'], ['data', 'data']]) {
     const r2 = await gofa(faProject(t, fa('f'), FA_FLOW({ body: FA_UPD.replace('Set_Count', el) }), FA_SET({ edit: false })));
     const ids = r2.out.filter((l) => / f /.test(l)).map((l) => l.match(/^(?:PASS|FAIL|NEEDS BROWSER|ERROR) f (\S+ \S+(?: element)?)[ (]/)?.[1]);
-    assert.ok(ids.includes(`${FA} ${el} element`), `${el}: ${r2.out.join('\n')}`);
+    assert.ok(ids.includes(`${FA} ${own}`), `${el}: ${r2.out.join('\n')}`);
     assert.equal(new Set(ids).size, ids.length, `${el}: ${ids.join(', ')}`);
   }
 });

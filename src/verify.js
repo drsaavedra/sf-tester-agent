@@ -1744,9 +1744,9 @@ async function flowData(c, ctx, xml) {
     ctx.signal?.throwIfAborted();
     const verb = FLOW_VERBS[tag];
     // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
-    // An element named as a check-level line (run, screens, data) adds " element", so its id cannot equal that line's.
+    // An element named as a check-level line (run, screens) adds " element", so its id cannot equal that line's.
     const el = firstOf(b, 'name');
-    const own = ['run', 'screens', 'data'].includes(el) ? `${el} element` : el;
+    const own = ['run', 'screens'].includes(el) ? `${el} element` : el;
     const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${own}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
     const object = firstOf(b, 'object');
     if (!object) { line('handoff', 'object from a variable: not read'); continue; }
