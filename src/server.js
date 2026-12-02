@@ -101,7 +101,8 @@ const captured = (name, run) => async (args, extra = {}) => {
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The session's last green verify leads every route it saves, plan or none, until a start on another org drops it.
-  if (green && led && led.steps === ran && !extra.signal?.aborted) { const { session, org, ...own } = args; led.verify = { tool: name, args: own }; }
+  // Only a whole-file call outside any scenario: a scenario's or an only call checks part of it.
+  if (green && led && !led.open && args.only === undefined && led.steps === ran && !extra.signal?.aborted) { const { session, org, ...own } = args; led.verify = { tool: name, args: own }; }
   if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
     const { session, ...own } = args;
     if (name === 'sf_verify_checks') delete own.org; // a route runs it on the route session's org

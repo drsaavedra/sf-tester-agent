@@ -573,6 +573,22 @@ test('in the agent\'s order, verify then sf_login_as then the plan, every route 
   assert.deepEqual(saved().map((x) => x.route[0]), [1, 2].map(() => ({ tool: 'sf_verify_checks', args: { checksFile: 'access.json' } })));
 });
 
+test('a verify inside an open scenario, or one with only, does not replace the kept check', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  const access = { tool: 'sf_verify_checks', args: { checksFile: 'access.json' } };
+  const route = [opened, { tool: 'sf_api', args: check }];
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'access.json') });
+  const inside = await run(call, 'Narrow inside', 'PASS', [['sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'narrow.json') }], open, ['sf_api', check]]);
+  assert.equal(inside.body.route.saved, true, JSON.stringify(inside.body));
+  assert.deepEqual(saved()[0].route, [access, { tool: 'sf_verify_checks', args: { checksFile: 'narrow.json' } }, ...route], 'its own call stays in its route');
+  await run(call, 'After inside', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[1].route, [access, ...route], JSON.stringify(saved()[1].route));
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'only.json'), only: ['c'] });
+  await run(call, 'After only', 'PASS', [open, ['sf_api', check]]);
+  // A call between scenarios is the next one's own step, so it stays, after the kept check.
+  assert.deepEqual(saved()[2].route, [access, { tool: 'sf_verify_checks', args: { checksFile: 'only.json', only: ['c'] } }, ...route], JSON.stringify(saved()[2].route));
+});
+
 test('a verify that resolves after an sf_login_as on its session leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
   const verify = call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'slow.json') }); // green after 1 s
