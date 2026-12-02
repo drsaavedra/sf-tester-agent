@@ -295,12 +295,17 @@ for example the load of the check file and the reads of a `pageRequired` check.
     `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
     flow, the persona needs the Run Flows or the Manage Flow user permission (Help: "Run Flow or Manage Flow"). When
     the persona cannot run the flow and `expect.run` is true, the FAIL names the sets that give access, as for `grants`.
-    For a restricted flow that only the branch holds, the FAIL names the branch sets that enable it.
-    When the flow file has a `<status>` that is not `Active`, no one can run the flow, and the check reads no grant. Help
-    (`flow_distribute_internal_action`) says: "The flow must be active. If you later deactivate the flow, the action
-    doesn't appear at runtime." The run line is then a FAIL when `expect.run` is true and a PASS when it is false, and
-    the detail quotes Help. A branch flow that is `Active` and has no active version in the org is read as usual, and
-    the line is `[predicted]`.
+    For a restricted flow that only the branch holds, the FAIL names the branch sets that enable it. The check sends
+    no query for it. When no branch set enables it, the FAIL says that no branch set grants it and that the org does
+    not hold the flow.
+    A flow file with no `<status>` is a `Draft` flow, as the Metadata API deploys it. When the `<status>` is not
+    `Active`, the check reads the flow's active version in the org. When the org has no active version, no one can run
+    the flow, and the check reads no grant. Help (`flow_distribute_internal_action`) says: "The flow must be active. If
+    you later deactivate the flow, the action doesn't appear at runtime." The run line is then a FAIL when `expect.run`
+    is true and a PASS when it is false, and the detail quotes Help. When the org has an active version, that version
+    continues to run after the deploy, so the branch file does not tell what the persona runs. The check is then an
+    ERROR: update the check, or remove it. A branch flow that is `Active` and has no active version in the org is read
+    as usual, and the line is `[predicted]`.
   - **The context**, in the detail of the run line, from the flow's `runInMode` (no value is `DefaultMode`):
     - `DefaultMode`: the flow runs in user context when the UI starts it. Object, field and sharing limits apply, and
       restriction rules apply too. A caller in system context runs it in system context.
@@ -315,18 +320,22 @@ for example the load of the check file and the reads of a `pageRequired` check.
     flow`. When `expect.run` is false, the run line is the finding, and the check gives no data line. There is one line
     for each finding in a Get Records, Create Records, Update Records or Delete Records element. A finding about the
     element is named `<flow> <Element>`. A finding about a field is named `<flow> <Element> <object>.<field>`, and a
-    filter or sort finding adds `filter`, so each line has its own result id:
+    filter or sort finding adds `filter`. The store-all finding is named `<flow> <Element> all fields`. An element
+    with the name `run`, `screens` or `data` adds `element` after its name, for example `<flow> run element`. Thus
+    each line has its own result id:
     - Get Records needs read of its object, and read of each field in its `outputAssignments` and `queriedFields`. A
       missing read is a FAIL: the flow stops with an error. `Id` is always granted for read. On an object that only the
-      branch holds, each standard field (not `__c`) is granted for read and for edit. A Get Records that stores all
-      fields and names no `queriedFields` is NEEDS BROWSER.
+      branch holds, each standard field (not `__c`) is granted for read. A Get Records that stores all fields and
+      names no `queriedFields` is NEEDS BROWSER.
     - Create Records, Update Records and Delete Records need create, edit or delete of the object. A missing object
       permission is a FAIL: the flow stops with an error (Help: `flow_distribute_context`).
     - A field in the `inputAssignments` of a Create Records or Update Records element that the persona cannot edit is
       NEEDS BROWSER. Help says that "Fields the running user can't edit are inaccessible to the flow", but what the
       flow then does is not measured. A field that is not permissionable needs no field permission, but an Update
       Records element needs the describe to say `updateable`, and a Create Records element needs `createable`. If the
-      describe does not, the line is NEEDS BROWSER and names the missing flag.
+      describe does not, the line is NEEDS BROWSER and names the missing flag. On an object that only the branch
+      holds, a standard field (not `__c`) in the `inputAssignments` is NEEDS BROWSER: the org does not have the
+      object, so the check cannot read the describe flags.
     - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
     - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
       branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
@@ -340,7 +349,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   The field reads are those of a `grants` check: a field that is not permissionable is granted, and View All Fields
   gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
   own flow, and a `permissionsets` key must be one of the persona's sets. A `fields` key counts only when a data
-  element on that object in a user-context flow names the field. On a check with `expect.run` false, it never counts.
+  element on that object in a user-context flow names the field, and the flow file has the `Active` status. On a
+  check with `expect.run` false, it never counts.
 
   ```json
   { "id": "nokind-runs-access-flow", "kind": "flowAccess",
@@ -475,12 +485,20 @@ for example the load of the check file and the reads of a `pageRequired` check.
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
   `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `recordAccess` covers `sharingRules` and `objects`; `flowAccess` covers `flows`, `permissionsets` and `fields`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
-  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For six kinds of key the item must also be one the check reads, or it stays
-  `UNCOVERED`: a `fields` key on a `pageRequired` or `grants` check names that check's object and field, a `fields`
-  key on a `flowAccess` check names a field that a data element of its flow names, a `flows` key on a `flowAccess`
-  check names its `flow`, a
-  `customPermissions` key on a `grants` check names its `permission`, a `permissionsets` key is one
-  of the persona's permission sets, and a `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not another class or a bundle with no Apex. Names
+  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For the keys that follow, the item must also be one that the check reads, or it stays `UNCOVERED`:
+  - A `sharingRules` or `objects` key on a `recordAccess` check names the check's `object`.
+  - A `fields` key on a `pageRequired` or `grants` check names that check's object and field.
+  - A `fields` key on a `flowAccess` check names a field that a data element of its flow names, on that element's
+    object. It does not count when `expect.run` is false, when the flow's `runInMode` is a system mode, or when the
+    flow file's `<status>` is not `Active` (no status is `Draft`).
+  - A `flows` key on a `flowAccess` check names its `flow`.
+  - A `customPermissions` key on a `grants` check names its `permission`.
+  - A `permissionsets` key is one of the persona's permission sets, or a set in a group that the persona names.
+  - A `flexipages` key names the check's `flexiPage`. A check with no `flexiPage` reads no `flexipages` key.
+  - A `layouts` key on a `pageRequired` check counts only when the check has no `flexiPage`.
+  - A `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not
+    another class or a bundle with no Apex. A `classAccess` check with no `class` covers the classes that its covered
+    bundles import.
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
   may still name an item the check does not read, and that item then counts as covered.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
