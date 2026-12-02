@@ -3187,6 +3187,28 @@ test('recordAccess: a sharing rules file with only whitespace inside holds no ru
   assert.ok(rule.out.some((l) => l.startsWith(DIFFERS(SHARE))), `control: a rule the org lacks differs\n${rule.out.join('\n')}`);
 });
 
+test('recordAccess sharing: each key the branch rule sets must hold its value in the org; a key only the org sets, or an empty one, is no difference', async (t) => {
+  const verdict = (r) => r.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l));
+  // The org sends a nil booleanFilter and a key a newer API version adds; the branch leaves both out, or sets the filter empty.
+  const orgMore = PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter xsi:nil="true"/><newerKey>x</newerKey><accessLevel>');
+  const more = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { orgRules: orgMore });
+  assert.match(verdict(more), /^PASS ra /, more.out.join('\n'));
+  const emptyFilter = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter></booleanFilter><accessLevel>') });
+  assert.match(verdict(emptyFilter), /^PASS ra /, emptyFilter.out.join('\n'));
+  // A key the branch sets that the org holds nil, or another value of, still differs.
+  const filter = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter>1</booleanFilter><accessLevel>') }, { orgRules: orgMore });
+  assert.ok(filter.out.some((l) => l.startsWith(DIFFERS(SHARE))), filter.out.join('\n'));
+  // An all-empty sharedTo still says who: all internal users, either spelling, is not a group.
+  const group = PRIVATE_RULES.replace('<allInternalUsers></allInternalUsers>', '<group>Probe</group>');
+  for (const spell of ['<allInternalUsers></allInternalUsers>', '<allInternalUsers/>']) {
+    const r = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<allInternalUsers></allInternalUsers>', spell) }, { orgRules: group });
+    assert.ok(r.out.some((l) => l.startsWith(DIFFERS(SHARE))), `${spell}\n${r.out.join('\n')}`);
+  }
+  // The rule names must be the same on both sides: a renamed rule differs.
+  const renamed = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<fullName>SfUi_Private_Shared<', '<fullName>SfUi_Renamed<') });
+  assert.ok(renamed.out.some((l) => l.startsWith(DIFFERS(SHARE))), renamed.out.join('\n'));
+});
+
 test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {
   const label = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT.replace('<label>SF UI Private<', '<label>Renamed<') });
   assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, label.out.join('\n'));

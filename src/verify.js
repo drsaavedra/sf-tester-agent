@@ -1615,12 +1615,16 @@ const soqlValue = (v) => (typeof v === 'string' ? `'${sq(v)}'` : String(v));
 const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // An object's sharing model tags and their EntityDefinition columns, which hold the same values (measured on sfui-pool-1).
 const MODELS = [['sharingModel', 'InternalSharingModel'], ['externalSharingModel', 'ExternalSharingModel']];
-// A SharingRules body's rules as sorted text, by kind and all but label and description; xmlObj gives one rule as an object, more as an array.
+// A value as text, its keys sorted; nil, empty and whitespace are all "".
 const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(canon)}]` : `{${Object.keys(v).sort().map((k) => `${k}:${canon(v[k])}`)}}`) : JSON.stringify(String(v ?? '').trim()));
-// A body with only whitespace inside reads as text, not an element, so it holds no rules.
-const ruleSet = (o) => Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).map(({ label, description, ...r }) => `${kind} ${canon(r)}`)).sort().join('\n');
+// A SharingRules body's rules by kind and name; xmlObj gives one rule as an object, more as an array.
+// A body or rule with only whitespace inside reads as text, not an element, so it holds no rules.
+const rulesOf = (o) => new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${r.fullName}`, r])));
+// The same rule names, and each key a branch rule sets, but label and description, has its value in the org's rule.
+// A key only the org sets (a nil, a newer API's) is no difference: canon reads missing, nil and empty alike.
+const sameRules = (org, branch) => org.size === branch.size && [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(org.get(n)[k]) === canon(r[k])));
 // Whether the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key.
-// An object file decides only by the sharing models it sets; a rule by its name, access, sharedTo and criteria or owner group.
+// An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
 async function sharingDiffers(key, c, { s, api, proj, soap = ranlog.soapPost }) {
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
@@ -1633,7 +1637,7 @@ async function sharingDiffers(key, c, { s, api, proj, soap = ranlog.soapPost }) 
   const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`);
   const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
   const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
-  return ruleSet(org) !== ruleSet(branch);
+  return !sameRules(rulesOf(org), rulesOf(branch));
 }
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {

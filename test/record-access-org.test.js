@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cli = require('../src/cli');
-const { sharingDiffers, loadProject } = require('../src/verify');
+const { sharingDiffers, loadProject, defaultConnect } = require('../src/verify');
 const { session, api } = require('..');
 const { env, skip } = require('./helpers');
 
@@ -57,7 +57,8 @@ test('recordAccess reads object permissions and sharing for the persona\'s real 
 });
 
 test('the org holds SfUiPrivate__c\'s sharing rule and sharing models as the fixture branch files do, live', { skip, timeout: 120_000 }, async (t) => {
-  const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
+  // As a run reads: SOAP at the org's latest API version, which defaultConnect sets.
+  const s = await defaultConnect(env.org, api);
   const keys = ['sharingRules/SfUiPrivate__c', 'objects/SfUiPrivate__c/SfUiPrivate__c'];
   const differs = async (proj) => Promise.all(keys.map((k) => sharingDiffers(k, { object: 'SfUiPrivate__c' }, { s, api, proj })));
   assert.deepEqual(await differs(loadProject(path.join(__dirname, 'fixture', 'checks.json'))), [false, false]);
