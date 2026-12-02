@@ -974,9 +974,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
 }
 
-// Whether the persona can read (or edit) the field, and which source said so. ponytail: record type visibility is not read.
-// names.compound: a compound field's part (BillingCity) has no row of its own; its compound's row (BillingAddress) decides.
-// A set file's fieldPermissions rows for the check's field, else for its compound: a set file's row for the part decides first.
+// A set file's fieldPermissions rows for the check's field; with none, its compound's rows (BillingAddress for BillingCity).
 const fieldRows = (xml, c, proj, compound) => {
   const own = (full) => ownName(proj.namespace, full, { object: true }).toLowerCase();
   const named = (n) => block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === n);
@@ -986,6 +984,8 @@ const fieldRows = (xml, c, proj, compound) => {
 // A set file's field row grants the verb: edit needs editable, read either.
 const fieldGranted = (xml, c, proj, compound, verb) => fieldRows(xml, c, proj, compound).some((b) => new RegExp(`<${verb === 'edit' ? 'editable' : '(readable|editable)'}>true<`).test(b));
 
+// Whether the persona can read (or edit) the field, and which source said so. ponytail: record type visibility is not read.
+// names.compound: a compound field's part (BillingCity) has no row of its own; its compound's row (BillingAddress) decides.
 async function canRead(c, { s, api, proj, names, verb = 'read' }) {
   const rest = queryOf(s, api);
   const field = names.compound ?? names.field;
@@ -1523,9 +1523,8 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
 const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(xml, c, ctx.proj).some((b) => new RegExp(`<(${VERBS[verb][1]})>true<`).test(b)),
   `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`, 'Parent.');
 
-// Modify All Data grants every object verb with no row of its own (the org's are 000 Ids, a branch file has none); View All Data grants read.
-// Read as user permissions, so a set, a group and its muting count as for any other; returns where it came from and
-// whether a branch file decided it, or null.
+// Modify All Data grants every object verb and View All Data read, with no rows (the org's are 000 Ids), so they are read
+// as user permissions, sets, groups and muting counted. Returns their source and whether a branch file decided, or null.
 async function allData(c, ctx, read) {
   for (const [p, label] of [['ModifyAllData', 'Modify All Data'], ...(read ? [['ViewAllData', 'View All Data']] : [])]) {
     const h = labelled(await personaHold(c, 'UserPermission', p, ctx), label);
@@ -1881,9 +1880,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   const results = [];
   const unrun = [];
   for (const k of uncovered) log(`UNCOVERED ${k}${dropped(k)}`);
-  // A covered item the branch deletes fails its checks, which then do not run: the org still has the item.
-  // Whatever --only says: a deleted item has nothing to run, so every check covering it fails.
-  // The branch's own fact, the org still has the item: predicted.
+  // A covered item the branch deletes fails every check covering it, whatever --only says, and they do not run.
+  // The org still has the item, so the FAIL is the branch's own fact: predicted.
   const deleted = file.checks.flatMap((c) => goneKeys(c).map((k) => ({ check: c.id, name: k, status: 'fail', error: `deleted on the branch: ${k}`, requirement: c.requirement, evidence: 'predicted' })));
   for (const r of deleted) { r.id = `${r.check}/${r.name}`; results.push(r); log(fmt(r)); }
   // Covered, but nothing ran for it: --only filtered its checks out, or its checks cover or select a deleted item. Not red.
