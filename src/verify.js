@@ -1700,6 +1700,7 @@ async function flowData(c, ctx, xml) {
       const co = { ...c, object };
       try {
         const o = await objectOf(object);
+        if (!o.d && !branchDir(ctx.proj, `objects/${object}`)) throw new Error(`no object ${object} in the org or on the branch`);
         if (!(await objectGrant(co, ctx, o.sobject, verb, o.memo)).ok) {
           line('fail', verb === 'read' ? `cannot read ${object}; the flow ends with an error (measured)` : `cannot ${verb} ${object}; the flow ends with an error (Help: flow_distribute_context)`);
           continue;

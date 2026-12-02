@@ -4836,6 +4836,12 @@ test('flowAccess data: a Get\'s Id is granted for read, even for an object only 
     `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
 });
 
+test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', async (t) => {
+  const body = '<recordLookups><name>Get_Typo</name><object>SfUiProbo__c</object><queriedFields>Id</queriedFields></recordLookups>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })), faOrg({ describe404: true, objectRows: false }));
+  assert.equal(r.out[1], `ERROR f ${FA} Get_Typo no object SfUiProbo__c in the org or on the branch (requirement: req f)`, r.out.join('\n'));
+});
+
 test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
   // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
   const o = faOrg({ grantedBy: ['0PSnamed'] });
