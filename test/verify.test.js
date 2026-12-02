@@ -1898,6 +1898,18 @@ test('grants: each verb from the org ObjectPermissions column when no branch fil
   }
 });
 
+test('grants: the object verbs are read together, their lines in expect\'s order, the object row query asked once', async (t) => {
+  const o = org({ objectGrants: [] });
+  const call = o.api.call;
+  let open = 0;
+  let most = 0;
+  o.api.call = async (...a) => { open += 1; most = Math.max(most, open); await new Promise((r) => { setImmediate(r); }); try { return await call(...a); } finally { open -= 1; } };
+  const r = await gog(project(t, [grants('g', { delete: true, read: true, edit: true, create: true })]), o);
+  assert.deepEqual(r.out.slice(0, 4).map((l) => l.split(' ').slice(0, 3).join(' ')), ['FAIL g delete', 'FAIL g read', 'FAIL g edit', 'FAIL g create'], r.out.join('\n'));
+  assert.ok(most > 1, `at most ${most} read at a time`);
+  assert.equal(o.asked.filter((q) => q === "SELECT Id FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' LIMIT 1").length, 1);
+});
+
 test('grants: expect false is a requirement, and a held grant fails it', async (t) => {
   const p = project(t, [grants('g', { delete: false })]);
   const r = await gog(p, org({ objectGrants: ['Delete'] }));

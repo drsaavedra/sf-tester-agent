@@ -1483,15 +1483,17 @@ async function grantsCheck(c, ctx) {
   if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
   const sobject = d?.name ?? c.object;
   if (c.field) return fieldGrants(c, ctx, d, sobject);
-  const out = [];
   const memo = {};
-  for (const [verb, want] of Object.entries(c.expect)) {
+  // The verbs run together, their results in expect's order; a failed verb throws the first in that order.
+  const settled = await Promise.allSettled(Object.entries(c.expect).map(async ([verb, want]) => {
     const got = await objectGrant(c, ctx, sobject, verb, memo);
     const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : null;
     // An object the org lacks: whatever grants it there is the branch's answer.
-    out.push(grantResult(c, `${verb} ${c.object}`, { ...got, branch: got.branch || !d }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by));
-  }
-  return out;
+    return grantResult(c, `${verb} ${c.object}`, { ...got, branch: got.branch || !d }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by);
+  }));
+  const failed = settled.find((x) => x.status === 'rejected');
+  if (failed) throw failed.reason;
+  return settled.map((x) => x.value);
 }
 
 // One verb on one object: the persona's branch set row decides it, else the org's rows, then Modify or View All Data.
@@ -1509,8 +1511,8 @@ async function objectGrant(c, ctx, sobject, verb, memo = {}) {
   });
   const all = got.ok ? null : await allData(c, ctx, verb === 'read');
   const ok = got.ok || Boolean(all);
-  // The flag of whichever answered: the rows, else Modify or View All Data.
-  if (!ok && !inFile && !(memo.rows ??= (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length > 0)) {
+  // The flag of whichever answered: the rows, else Modify or View All Data. memo.rows holds the query, so verbs run together share it.
+  if (!ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
     throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
   }
   return { ok, from: all?.from ?? got.from, branch: all ? all.branch : got.branch };
