@@ -265,8 +265,13 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `UserRecordAccess` does not read them. The detail of each result says so.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
   120000), the check reads the answer again each 500 ms until it agrees with `expect` or the time ends. Without it, the
-  check reads one time. The check reads the org's sharing, not the branch's. When a covered sharing rule or object
-  file changed on the branch, the check is an ERROR that names the file: deploy the sharing change first. A `recordAccess`
+  check reads one time. The check reads the org's sharing, not the branch's. With `--since`, when a covered sharing
+  rule or object file changed, the check compares the branch file with the org. For a sharing rule file, it compares
+  the name, the access level, the users that the rule shares to, and the criteria or the owner group of each rule, read
+  with `readMetadata`. It does not compare a label or a description. For an object file, it compares only
+  `sharingModel` and `externalSharingModel` with `InternalSharingModel` and `ExternalSharingModel` of
+  `EntityDefinition`. While they are different, the check is an ERROR that names the file: deploy the sharing change,
+  then run the check again. Without `--since`, the check does not compare. A `recordAccess`
   check covers `sharingRules/<Object>` and the object's own file, `objects/<Object>/<Object>`, for its own object only.
   A changed sharing rule or object file is an item only where a `recordAccess` check reads it.
 

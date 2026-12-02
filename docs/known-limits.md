@@ -107,7 +107,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 ### Access checks
 
 - **L37** `sf_verify_checks` and `verify` with a `grants` check. A PASS proves that the persona holds the grant. It does not prove that a save succeeds: a validation rule, a trigger or a flow can stop the save. A flow that runs in system context does not obey the grant, thus a persona without the grant can change data through that flow. For what a save does, use a `record`, `apex` or `flow` check.
-- **L38** `sf_verify_checks` and `verify` with a `recordAccess` check. The check reads `UserRecordAccess`, which does not read restriction rules, thus a PASS of read can be wrong when a restriction rule hides the record. The check also reads the sharing of the org, not of the branch. Thus a covered sharing rule or object file that the branch changed gives an ERROR: deploy the change first.
+- **L38** `sf_verify_checks` and `verify` with a `recordAccess` check. The check reads `UserRecordAccess`, which does not read restriction rules, thus a PASS of read can be wrong when a restriction rule hides the record. The check also reads the sharing of the org, not of the branch. With `--since`, a covered sharing rule or object file that changed gives an ERROR while the org is different from the branch: deploy the change, then run again. Without `--since`, the check does not compare, thus a PASS can be about sharing that the branch changes.
 
 ## Fixed in this preview
 
