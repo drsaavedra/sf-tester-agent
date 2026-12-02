@@ -140,6 +140,15 @@ test('a tool that takes file paths runs behind the guard', async () => {
   for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route', 'sf_start']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
 });
 
+// A ticket's routes live in its task folder: the caller briefs a Catalogue: line and the tester starts with it.
+test('the agent passes a brief\'s Catalogue line to sf_start', () => {
+  const text = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  assert.match(text.match(/^description:(.*)$/m)[1], /add the line `Catalogue: <absolute path>`.*passes it to `sf_start`/);
+  const agent = text.replace(/\s+/g, ' ');
+  assert.match(agent, /Pass it as `catalogue` on every `sf_start` of the run, a new id included, and make that `sf_start` before `sf_combinations`/);
+  assert.match(agent, /Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`/);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', async () => {
   const { tools: listed } = await client.listTools();
