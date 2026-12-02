@@ -991,7 +991,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   if (granted) return { ...granted, branch };
   // first: only the first reason is read here, so a hook may skip asking for the others.
   const g = why(await orgGrants(ids, false, true))[0];
-  return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
+  return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g, ids };
 }
 
 // A set file's fieldPermissions rows for the check's field; with none, its compound's rows (BillingAddress for BillingCity).
@@ -1059,10 +1059,10 @@ const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().end
 // A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
 const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
-// by: grantedBy's text, for a fail where the persona lacks the grant; branch: a branch file took part in the answer.
+// by: grantedBy's text for a missing grant, heldBy's for an unexpected one; branch: a branch file took part in the answer.
 const grantResult = (c, name, { from, branch }, ok, want, [can, cannot], by, proves = 'a save') => {
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
-  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
+  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
 // SObject and WHERE; p the path to its PermissionSet). No `from`: only the branch is searched, and `none` says why.
@@ -1078,6 +1078,13 @@ async function grantedBy(ctx, granted, from, p = '', none) {
   // A set the branch holds decides for itself, and its file does not grant: the org's copy is not named.
   const org = rows.map((r) => memberName(p ? r.Parent : r)).filter((n) => ownFile(proj, setFile, n) == null);
   return org.length ? `granted by: ${org.join(', ')} (org)` : 'no set in the branch or the org grants it';
+}
+// The persona's own profile and org sets (ids) that hold a grant the requirement says it should not: `from` as grantedBy's.
+async function heldBy(ctx, from, ids) {
+  let rows;
+  try { rows = await queryOf(ctx.s, ctx.api)(`SELECT Parent.Name, Parent.NamespacePrefix, Parent.IsOwnedByProfile, Parent.Profile.Name FROM ${from} AND ParentId IN (${inList(ids)}) ORDER BY Parent.IsOwnedByProfile DESC, Parent.Name LIMIT 5`); } catch (e) { notUsage(e); return `granted by: the org lookup failed: ${e.message}`; }
+  const names = rows.map((r) => (r.Parent.IsOwnedByProfile ? `profile ${r.Parent.Profile?.Name}` : memberName(r.Parent)));
+  return names.length ? `granted by: ${names.join(', ')} (org)` : null;
 }
 
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
@@ -1508,7 +1515,8 @@ async function grantsCheck(c, ctx) {
   // The verbs run together, their results in expect's order; a failed verb throws the first in that order.
   const settled = await Promise.allSettled(Object.entries(c.expect).map(async ([verb, want]) => {
     const got = await objectGrant(c, ctx, sobject, verb, memo);
-    const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : null;
+    // A missing grant names the sets that would grant; an unexpected one the org answered names the persona's own holder.
+    const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : !want && got.ids ? await heldBy(ctx, objectFrom(sobject, verb), got.ids) : null;
     // An object the org lacks: whatever grants it there is the branch's answer.
     return grantResult(c, `${verb} ${c.object}`, { ...got, branch: got.branch || !d }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by);
   }));
@@ -1536,12 +1544,14 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
   if (!ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
     throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
   }
-  return { ok, from: all?.from ?? got.from, branch: all ? all.branch : got.branch };
+  // ids: the persona's org profile and sets, kept only when the org's rows granted, for heldBy.
+  return { ok, from: all?.from ?? got.from, branch: all ? all.branch : got.branch, ids: got.ok && got.ids };
 }
 
 // The sets that grant one verb on the object, for a fail.
+const objectFrom = (sobject, verb) => `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`;
 const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(xml, c, ctx.proj).some((b) => new RegExp(`<(${VERBS[verb][1]})>true<`).test(b)),
-  `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`, 'Parent.');
+  objectFrom(sobject, verb), 'Parent.');
 
 // Modify All Data grants every object verb and View All Data read, with no rows (the org's are 000 Ids), so they are read
 // as user permissions, sets, groups and muting counted. Returns their source and whether a branch file decided, or null.

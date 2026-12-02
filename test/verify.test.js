@@ -101,8 +101,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element) and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 11);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy and heldBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 12);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -525,6 +525,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // models: the InternalSharingModel and ExternalSharingModel of entity, the one QualifiedApiName with a row.
     if (/FROM EntityDefinition/.test(q)) return { records: q.includes(`QualifiedApiName = '${entity}'`) ? [{ InternalSharingModel: models[0], ExternalSharingModel: models[1] }] : [] };
     if (/FROM (\w+__)?SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
+    // holders: the persona's own sets (Parent rows) an unexpected grant's lookup finds, whatever it asks.
+    if (/^SELECT Parent\.Name, Parent\.NamespacePrefix, Parent\.IsOwnedByProfile/.test(q)) { if (holders === 'fail') throw new Error('lookup down'); return { records: holders.map((Parent) => ({ Parent })) }; }
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
@@ -2315,12 +2317,32 @@ test('grants FAIL with no branch set that grants names up to five org sets, cust
   assert.match((await gog(p, org({ objectGrants: [], grantors: 'fail' }))).out[0], /^FAIL g delete SfUiProbe__c .* cannot delete SfUiProbe__c; granted by: the org lookup failed: lookup down \(org; /);
 });
 
+test('grants FAIL for an unexpected object grant names the persona\'s own profile or set that holds it', async (t) => {
+  const p = project(t, [grants('g', { edit: false })]);
+  const o = org({ objectGrants: ['Edit'] });
+  const r = await gog(p, o);
+  assert.equal(r.out[0], `FAIL g edit SfUiProbe__c Standard Platform User + SfUi_Probe can edit SfUiProbe__c, the requirement says not; granted by: profile Standard Platform User (org) (org; ${NOTE}) [verified] (requirement: req g)`, r.out.join('\n'));
+  assert.ok(o.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix, Parent.IsOwnedByProfile, Parent.Profile.Name FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' AND PermissionsEdit = true AND ParentId IN ('0PSprofile','0PSnamed') ORDER BY Parent.IsOwnedByProfile DESC, Parent.Name LIMIT 5"), o.asked.join('\n'));
+  // A persona set rather than the profile is named as a set; a failed lookup leaves the FAIL a FAIL and says so.
+  assert.match((await gog(p, org({ objectGrants: ['Edit'], holders: [{ Name: 'Org_Edit', NamespacePrefix: 'ns', IsOwnedByProfile: false, Profile: null }] }))).out[0], /the requirement says not; granted by: ns__Org_Edit \(org\) \(org; /);
+  assert.match((await gog(p, org({ objectGrants: ['Edit'], holders: 'fail' }))).out[0], /the requirement says not; granted by: the org lookup failed: lookup down \(org; /);
+  // Modify All Data, not a row, granted: the detail names it, and no row lookup is asked.
+  const m = org({ objectGrants: [], allData: 'modify' });
+  assert.match((await gog(p, m)).out[0], /can edit SfUiProbe__c, the requirement says not \([^)]*Modify All Data; /);
+  assert.ok(!m.asked.some((q) => /Parent\.IsOwnedByProfile, /.test(q)), m.asked.join('\n'));
+  // A branch set that grants is named in the detail already: no org lookup.
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true, allowEdit: true }));
+  const b = org({ objectGrants: [] });
+  assert.match((await gog(p, b)).out[0], /can edit SfUiProbe__c, the requirement says not \(branch permission set SfUi_Probe; /);
+  assert.ok(!b.asked.some((q) => /Parent\.IsOwnedByProfile, /.test(q)), b.asked.join('\n'));
+});
+
 test('grants asks who grants only for a FAIL where the persona lacks the grant', async (t) => {
   const pass = org({ objectGrants: ['Read'], grantors: ['Org_A'] });
   assert.equal((await gog(project(t, [grants('g', { read: true })]), pass)).code, 0);
   const over = org({ objectGrants: ['Delete'], grantors: ['Org_A'] });
   const r = await gog(project(t, [grants('g', { delete: false })]), over);
-  assert.match(r.out[0], /can delete SfUiProbe__c, the requirement says not \(org; /, r.out.join('\n'));
+  assert.match(r.out[0], /can delete SfUiProbe__c, the requirement says not; granted by: profile Standard Platform User \(org\) \(org; /, r.out.join('\n'));
   const lack = org({ objectGrants: [], grantors: ['Org_A'] });
   assert.match((await gog(project(t, [grants('g', { read: true })]), lack)).out[0], /granted by: Org_A \(org\)/, 'control: a lacking FAIL asks');
   const field = org({ describe: SIZE_F, fieldGrants: ['Read'], grantors: ['Org_A'] });
