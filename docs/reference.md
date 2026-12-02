@@ -955,7 +955,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_TABLE` | 1 | `list.js` | the list shows as {display}, not as a Table: show it with sf_list display Table first |
 | `NOT_WATCHING` | 1 | `watch.js` | no watch on this page: sf_watch start first, or the page loaded since it started (a load ends a watch) |
 | `NO_AUTH` | 1 | `session.js` | no sf CLI alias or username {alias} has auth here; check sf alias list |
-| `NO_CATALOGUE` | 1 | `combinations.js` | pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes |
+| `NO_CATALOGUE` | 2 | `combinations.js` | pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes; or the file named is not a route catalogue, or not valid JSON |
 | `NO_DISPLAY` | 1 | `session.js` | headed: true needs a display, and this host has none; start without headed, or run where a window can open |
 | `NO_DOWNLOAD` | 1 | `act.js` | "{...}" started no download |
 | `NO_FORM` | 1 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first |
