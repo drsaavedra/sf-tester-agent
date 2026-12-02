@@ -737,6 +737,13 @@ test('a verify from a run that died, answering after the same-org start that dro
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
 });
 
+test('usernames compare without case', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_verify_checks', { org: 'STUB', checksFile: path.join(dir, 'access.json') });
+  await run(call, 'Upper case', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[0].route[0], { tool: 'sf_verify_checks', args: { checksFile: 'access.json' } }, JSON.stringify(saved()[0].route));
+});
+
 test('a red verify or one with since, run before any plan, leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
   await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'red.json') });
