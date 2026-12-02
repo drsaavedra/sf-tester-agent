@@ -193,6 +193,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `{ profile, permissionSets }`, saves each case as that user and asserts saved or rejected, and the error text.
   Nothing stays in the org. With `--since`, the changed validation rules and fields go into the same validate, and so do the changed autolaunched flows and the changed record-triggered flows that fire on create, whether or not a `flow` check runs them (a screen, scheduled or update-only flow stays out), so the check
   tests the branch before anything deploys; without it, the checks test the org as it is. Each check needs a case that saves and a case that does not, with its error text.
+  Three limits. The test only inserts, so a rule whose formula reads `ISNEW`, `ISCHANGED` or `PRIORVALUE` is tried on one
+  branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
+  name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
+  red. No permission set from the branch goes into the validate, so the persona saves with the grants of the org.
   A save error in a FAIL line starts with its status code and ends with its fields, when it has fields, for example
   `INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c]`. An expected error still matches on the message only.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
