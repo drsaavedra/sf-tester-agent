@@ -931,6 +931,15 @@ async function groupGrant(members, mutes, fileGrants, orgGrants) {
   return left && { why: left[0], file: left[1] };
 }
 
+// A profile's own PermissionSet rows: one query per profile and run, shared by every check; a failed query is not kept.
+const profilesSeen = new WeakMap();
+function profileRows(name, proj, rest) {
+  const seen = profilesSeen.get(proj) ?? profilesSeen.set(proj, new Map()).get(proj);
+  const key = name.toLowerCase();
+  if (!seen.has(key)) seen.set(key, rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`).catch((e) => { seen.delete(key); throw e; }));
+  return seen.get(key);
+}
+
 // Whether the persona holds a grant, and from where: a branch set file decides for itself, else the org's profile, set and group grants.
 // fileGrants(xml, muting) reads a branch file, orgGrants(ids, muting) asks the org; muting is true for a group's muting sets.
 async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants }) {
@@ -944,7 +953,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   // A grant is kept, not returned, until every name resolves: a misspelt set must not pass behind it.
   let granted = null;
   // The profile first: a misspelt one must not pass behind a branch set's grant.
-  const profileSets = await rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(c.persona.profile)}'`);
+  const profileSets = await profileRows(c.persona.profile, proj, rest);
   ids.push(...profileSets.map((r) => r.Id));
   allData = profileSets.some((r) => r.PermissionsViewAllData || r.PermissionsModifyAllData);
   if (!ids.length) throw new Error(`no profile ${c.persona.profile} in the org`);

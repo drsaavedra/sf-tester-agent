@@ -1831,6 +1831,23 @@ const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(ta
 const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
 const NOTE = 'a grant read: it proves the grant, not that a save succeeds';
 
+test('grants: a persona\'s profile is read once per run, however many checks and verbs ask; a failed read is asked again', async (t) => {
+  const p = project(t, [grants('a', { read: true, edit: true }), grants('b', { read: true })]);
+  const o = org({ objectGrants: ['Read', 'Edit'] });
+  const r = await gog(p, o);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out.filter((l) => l.startsWith('PASS ')).length, 3, r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /WHERE Profile\.Name = /.test(q)).length, 1, o.asked.join('\n'));
+  const f = org({ objectGrants: ['Read', 'Edit'] });
+  const call = f.api.call;
+  let n = 0;
+  f.api.call = async (s, q, ...x) => (/WHERE Profile\.Name = /.test(decodeURIComponent(q)) && n++ === 0 ? Promise.reject(new Error('profile down')) : call(s, q, ...x));
+  const e = await gog(p, f);
+  assert.match(e.out[0], /^ERROR a SfUiProbe__c profile down/, e.out.join('\n'));
+  assert.match(e.out.find((l) => / b /.test(l)), /^PASS b read /, e.out.join('\n'));
+  assert.equal(n, 2, 'the failed read is not kept: the next check asks again');
+});
+
 test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets, fields and custom permissions', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(grants('a', { read: true, delete: false })), undefined, 'control: a good check');
