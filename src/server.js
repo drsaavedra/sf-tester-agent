@@ -91,12 +91,14 @@ const codeOf = (e) => e instanceof lib.SfUiError ? e.code : e.name === 'TimeoutE
 const isEntry = (x) => ENTRY.includes(x.tool) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
 // A step given the record the page shows reuses that page; a look (sf_whoami) or an API-only assert never does.
 const reuses = (name, args, url) => !!url && lib.nav.isId(args.recordId) && args.via !== 'api' && !LOOKS.includes(name) && lib.nav.showsRecord(url, args.recordId);
+// Whether an alias or username names the org a start resolved to user; an alias that cannot be read never does.
+const sameOrg = async (org, user) => !!user && (await lib.session.aliasUsername(org).catch(() => undefined)) === user;
 // A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
 const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   const steps = led?.kinds.size && led.steps;
-  const org = led?.org; // only sf_start changes it, so a verify that outlives a start on another org is not kept
+  const user = led?.user; // only sf_start changes it, so a verify that outlives a start on another org is not kept
   const scene = led?.open; // a scenario open when the call began, which may have ended by its answer
   const out = await run(args, extra);
   if (led && isEntry({ tool: name, args })) led.readings = []; // a new page: a look at the last one is not one an expect copies
@@ -105,7 +107,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The session's last green verify leads every route it saves, plan or none, until a start on another org drops it.
   // Only a whole-file call outside any scenario: a scenario's or an only call checks part of it.
-  if (green && led && !scene && !led.open && args.only === undefined && (args.org === undefined || args.org === org) && led.org === org && !extra.signal?.aborted) led.verify = { tool: name, args: stored(name, args) };
+  if (green && led && !scene && !led.open && args.only === undefined && led.user === user && !extra.signal?.aborted && await sameOrg(args.org, user)) led.verify = { tool: name, args: stored(name, args) };
   if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
     const own = stored(name, args);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
@@ -476,8 +478,9 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
-      if (led.org !== org) led.verify = undefined; // an access check holds for its own org only
-      Object.assign(led, { headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
+      const user = await lib.session.aliasUsername(org).catch(() => undefined); // unread: never the same org
+      if (!user || led.user !== user) led.verify = undefined; // an access check holds for its own org only
+      Object.assign(led, { user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
       // A failed start says where its time went too: failed is the stage that threw, marked before the cleanup.

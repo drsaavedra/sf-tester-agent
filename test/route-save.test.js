@@ -606,6 +606,23 @@ const held = async (call, dir, title) => {
   return { state, release: () => { fs.writeFileSync(`${file}.go`, ''); return out; } };
 };
 
+test('the org is compared by username: an alias of the session\'s org keeps the check, an alias that cannot be read does not', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  const verify = { tool: 'sf_verify_checks', args: { checksFile: 'access.json' } };
+  const route = [opened, { tool: 'sf_api', args: check }];
+  await call('sf_verify_checks', { org: 'stub-alias', checksFile: path.join(dir, 'access.json') });
+  await run(call, 'By alias', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[0].route, [verify, ...route], JSON.stringify(saved()[0].route));
+  assert.equal((await call('sf_start', { org: 'stub-alias' })).isError, false); // the same org by its alias keeps it
+  await run(call, 'Start by alias', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[1].route, [verify, ...route], JSON.stringify(saved()[1].route));
+  const { call: call2, saved: saved2, dir: dir2 } = await serve(t);
+  const unread = await call2('sf_verify_checks', { org: 'unresolvable', checksFile: path.join(dir2, 'access.json') });
+  assert.deepEqual([unread.isError, unread.body.verdict], [false, 'green'], 'an alias that cannot be read is answered, not an error');
+  await run(call2, 'Unresolved', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved2()[0].route, route, JSON.stringify(saved2()[0].route));
+});
+
 test('a verify still running when sf_start moves the session to another org leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
   const v = await held(call, dir, 'start');
