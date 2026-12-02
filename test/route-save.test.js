@@ -1256,7 +1256,8 @@ test('sf_start refuses a catalogue it cannot own, before the browser opens, and 
   const { BUNDLED } = require('../src/combinations');
   fs.writeFileSync(path.join(dir, 'afile'), '');
   fs.mkdirSync(path.join(dir, 'dir.json')); // a folder with a catalogue's name: every read and save would fail EISDIR
-  const others = { 'package.json': '{"name":"x"}', 'list.json': '[1]', 'text.json': 'nope', 'bad-list.json': '{"candidates":[],"combinations":5}' }; // a save would rewrite each
+  const others = { 'package.json': '{"name":"x"}', 'list.json': '[1]', 'bad-list.json': '{"candidates":[],"combinations":5}', 'no-placeholders.json': '{"placeholders":null}' }; // a save would rewrite each
+  fs.writeFileSync(path.join(dir, 'text.json'), 'nope'); // said as bad JSON, with the parser's words
   fs.writeFileSync(path.join(dir, 'locked.json'), '{}');
   fs.chmodSync(path.join(dir, 'locked.json'), 0o000); // a read error is said as one, not as a shape
   fs.writeFileSync(path.join(dir, 'empty.json'), '{}'); // a catalogue with no lists yet, as the reader takes it
@@ -1267,7 +1268,7 @@ test('sf_start refuses a catalogue it cannot own, before the browser opens, and 
   const upper = path.join(path.dirname(BUNDLED), 'Combinations.json'); // the bundled file where names ignore case (macOS), else no file
   for (const [bad, why] of [['routes.json', /absolute/], [path.join(dir, 'routes.txt'), /\.json/], [path.join(dir, 'gone', 'routes.json'), /folder that exists/],
     [path.join(dir, 'afile', 'routes.json'), /folder that exists/], [path.join(dir, 'dir.json'), /not a file/], [BUNDLED, /bundled/], [path.join(dir, 'src-link', 'combinations.json'), /bundled/],
-    [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : []), ...Object.keys(others).map((name) => [path.join(dir, name), /not a route catalogue/]), [path.join(dir, 'locked.json'), /cannot be read/]]) {
+    [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : []), ...Object.keys(others).map((name) => [path.join(dir, name), /not a route catalogue/]), [path.join(dir, 'locked.json'), /cannot be read/], [path.join(dir, 'text.json'), /not valid JSON: /]]) {
     const r = await call('sf_start', { org: 'launch', catalogue: bad }); // the launch alias throws STUB_LAUNCH once the browser starts
     assert.deepEqual([r.isError, r.body.code, r.body.evidence?.catalogue], [true, 'BAD_ARGS', bad], `${bad}: ${JSON.stringify(r.body)}`);
     assert.match(r.body.message, why, bad);

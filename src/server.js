@@ -88,8 +88,8 @@ function assertCatalogue(file) {
   if (at && !at.isFile()) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} exists and is not a file`, { catalogue: file });
   if (lib.combinations.bundled(file)) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} is the bundled fixture catalogue; name a file of your own, such as <task folder>/assets/routes.json`, { catalogue: file });
   // Never another JSON file, such as package.json, which the first save would rewrite.
-  const fits = (() => { try { return !at || lib.combinations.isCatalogue(file); } catch (e) { throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} cannot be read: ${e.message}`, { catalogue: file }); } })();
-  if (!fits) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} ${lib.combinations.NOT_CATALOGUE}; name a new file or a catalogue`, { catalogue: file });
+  const why = (() => { try { return at && lib.combinations.readOwn(file).why; } catch (e) { throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} cannot be read: ${e.message}`, { catalogue: file }); } })();
+  if (why) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} ${why}; name a new file or a catalogue`, { catalogue: file });
 }
 // Holds a click timeout's call log with one blocker (1,625 characters). It keeps the head, so a log whose blocker keeps
 // changing can still lose its last line.

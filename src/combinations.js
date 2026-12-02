@@ -23,9 +23,10 @@ function checkPaths(route, file, store = false) {
     ...s, args: Object.fromEntries(Object.entries(s.args || {}).map(([k, v]) => [k, ['checksFile', 'project'].includes(k) && typeof v === 'string' ? to(v) : v])) }));
 }
 // Read on every call, so a route saved since the server started is listed.
+const filled = (doc) => ({ placeholders: {}, combinations: [], candidates: [], ...doc });
 function catalogue({ file = defaultFile() } = {}) {
-  if (!fs.existsSync(file)) return { placeholders: {}, combinations: [], candidates: [] };
-  return { placeholders: {}, combinations: [], candidates: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+  if (!fs.existsSync(file)) return filled();
+  return filled(JSON.parse(fs.readFileSync(file, 'utf8')));
 }
 
 // Case, spaces and punctuation aside, so the sf-ui-inputs a tester reads off a component finds a task that says SF UI Inputs.
@@ -72,20 +73,23 @@ function bundled(file) {
   const fixture = fs.statSync(BUNDLED);
   return !!at && at.ino === fixture.ino && at.dev === fixture.dev;
 }
-// A save rewrites the file whole, so one that is there must be a catalogue: a JSON object of a catalogue's keys only, its
-// lists lists. A file that cannot be read throws as it is.
+// A save rewrites the file whole, so one that is there must be a catalogue: a JSON object of a catalogue's keys only,
+// placeholders an object, its lists lists. Gives { doc }, or { why } it is not one; a file that cannot be read throws as it is.
 const LISTS = ['combinations', 'candidates', 'replaced'];
-function isCatalogue(file) {
+function readOwn(file) {
   let doc;
-  try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e instanceof SyntaxError) return false; throw e; }
-  return doc?.constructor === Object && Object.keys(doc).every((k) => ['about', 'placeholders', ...LISTS].includes(k)) && LISTS.every((k) => doc[k] === undefined || Array.isArray(doc[k]));
+  try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e instanceof SyntaxError) return { why: `is not valid JSON: ${e.message}` }; throw e; }
+  const fits = doc?.constructor === Object && Object.keys(doc).every((k) => ['about', 'placeholders', ...LISTS].includes(k))
+    && LISTS.every((k) => doc[k] === undefined || Array.isArray(doc[k])) && (doc.placeholders === undefined || doc.placeholders?.constructor === Object);
+  return fits ? { doc } : { why: 'is not a route catalogue (a JSON object of about, placeholders, combinations, candidates and replaced only, placeholders an object, its lists lists)' };
 }
-const NOT_CATALOGUE = 'is not a route catalogue (a JSON object of about, placeholders, combinations, candidates and replaced only, its lists lists)';
 // The user's own catalogue, never the bundled fixture one, which only fixture routes go into.
 const own = (file) => {
   if (!file || bundled(file)) throw new SfUiError('NO_CATALOGUE', 'pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
-  if (fs.existsSync(file) && !isCatalogue(file)) throw new SfUiError('NO_CATALOGUE', `${file} ${NOT_CATALOGUE}; name a new file or a catalogue`, { file });
-  return catalogue({ file });
+  if (!fs.existsSync(file)) return filled();
+  const { doc, why } = readOwn(file);
+  if (why) throw new SfUiError('NO_CATALOGUE', `${file} ${why}; name a new file or a catalogue`, { file });
+  return filled(doc);
 };
 // How many entries carry an id across both lists: the one invariant save and promote keep is at most one.
 const copies = (all, id) => [...all.combinations, ...all.candidates].filter((c) => c.id === id).length;
@@ -160,4 +164,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, bundled, isCatalogue, NOT_CATALOGUE, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, bundled, readOwn, slug, BUNDLED };
