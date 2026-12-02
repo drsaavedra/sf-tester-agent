@@ -4996,15 +4996,17 @@ test('flowAccess data: a filter or sort on a standard field of an object only th
   assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
 });
 
-test('flowAccess data: a Create or Update that sets a standard field of an object only the branch holds is granted, not an ERROR', async (t) => {
-  const body = '<recordCreates><name>Add_New</name><inputAssignments><field>Name</field></inputAssignments><inputAssignments><field>OwnerId</field></inputAssignments><object>SfUiProbe__c</object></recordCreates>'
-    + '<recordUpdates><name>Set_Name</name><filters><field>Id</field></filters><inputAssignments><field>Name</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+test('flowAccess data: a Create or Update that sets a standard field of an object only the branch holds is handed off, not granted or an ERROR', async (t) => {
+  const body = '<recordCreates><name>Add_New</name><inputAssignments><field>Name</field></inputAssignments><inputAssignments><field>CreatedDate</field></inputAssignments><object>SfUiProbe__c</object></recordCreates>'
+    + '<recordUpdates><name>Set_Name</name><filters><field>Id</field></filters><filters><field>OwnerId</field></filters><inputAssignments><field>Name</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
   const set = FA_SET().replace('<allowEdit>', '<allowCreate>true</allowCreate><allowEdit>');
   const p = faProject(t, fa('f'), FA_FLOW({ body }), set);
   put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject><label>Probe</label></CustomObject>');
   const r = await gofa(p, faOrg({ describe404: true }));
-  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
-  assert.equal(r.code, 0, r.out.join('\n'));
+  const why = (el, fld) => `NEEDS BROWSER f ${FA} ${el} SfUiProbe__c.${fld} edit of SfUiProbe__c.${fld} not read: the org lacks the object, so its describe flags are not read (requirement: req f)`;
+  // Read of a standard field (the OwnerId filter) stays granted: no line for it.
+  assert.deepEqual(r.out.slice(1, 4), [why('Add_New', 'Name'), why('Add_New', 'CreatedDate'), why('Set_Name', 'Name')], r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /OwnerId|^ERROR/.test(l)), r.out.join('\n'));
 });
 
 test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', async (t) => {
