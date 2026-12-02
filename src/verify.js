@@ -1528,21 +1528,22 @@ const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(x
 // whether a branch file decided it, or null.
 async function allData(c, ctx, read) {
   for (const [p, label] of [['ModifyAllData', 'Modify All Data'], ...(read ? [['ViewAllData', 'View All Data']] : [])]) {
-    const h = await personaHold(c, 'UserPermission', p, ctx);
-    if (h.ok) return { from: `${h.from}, ${label}`, branch: h.branch };
+    const h = labelled(await personaHold(c, 'UserPermission', p, ctx), label);
+    if (h) return h;
   }
   return null;
 }
+// A held grant's source with the grant's label added, else null.
+const labelled = (g, label) => (g.ok ? { from: `${g.from}, ${label}`, branch: g.branch } : null);
 // View All Fields on the object grants read of its fields: a branch set file's viewAllFields. The org writes a read row per
 // permissionable field (3 org sets, 2026-12-01) but a compound's part, which canRead reads by its compound's row; API 63.0.
 async function viewAllFields(c, ctx) {
   const { proj } = ctx;
-  const got = await personaGrants(c, {
+  return labelled(await personaGrants(c, {
     rest: queryOf(ctx.s, ctx.api), proj,
     fileGrants: (xml) => objectRows(xml, c, proj).some((b) => /<viewAllFields>true</.test(b)),
     orgGrants: async () => false,
-  });
-  return got.ok ? { from: `${got.from}, View All Fields`, branch: got.branch } : null;
+  }), 'View All Fields');
 }
 
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
