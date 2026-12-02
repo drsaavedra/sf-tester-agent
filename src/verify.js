@@ -1499,7 +1499,7 @@ async function grantsCheck(c, ctx) {
 
 // One verb on one object: the persona's branch set row decides it, else the org's rows, then Modify or View All Data.
 // An object no org set holds a row for (Task, Event) has none to read: an ERROR. memo keeps that row query across verbs.
-async function objectGrant(c, ctx, sobject, verb, memo = {}) {
+async function objectGrant(c, ctx, sobject, verb, memo) {
   const { proj } = ctx;
   const rest = queryOf(ctx.s, ctx.api);
   const [col, tags] = VERBS[verb];
