@@ -1716,11 +1716,13 @@ async function flowData(c, ctx, xml) {
   const objectOf = (o) => objects.get(o) ?? objects.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; })
     .then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
   const fieldsIn = (b, tag) => block(b, tag).map((a) => firstOf(a, 'field')).filter(Boolean);
+  let elements = 0;
   for (const [tag, verb] of Object.entries(FLOW_VERBS)) {
     // The element's own tags only: a processMetadataValues entry holds a <name> of its own.
     for (const b of block(xml, tag).map((x) => x.replace(/<processMetadataValues>[\s\S]*?<\/processMetadataValues>/g, ''))) {
       // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
       const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
+      elements += 1;
       const object = firstOf(b, 'object');
       if (!object) { line('handoff', 'object from a variable: not read'); continue; }
       // The name reaches a describe path and SOQL.
@@ -1746,7 +1748,10 @@ async function flowData(c, ctx, xml) {
       } catch (e) { notUsage(e); line('error', e.message); }
     }
   }
-  if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail: 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)' }, 'predicted'));
+  // A flow with no data element claims no grant: its subflows and actions are not read.
+  const detail = elements ? 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)'
+    : 'no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read';
+  if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail }, 'predicted'));
   return out;
 }
 

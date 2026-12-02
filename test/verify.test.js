@@ -4970,6 +4970,13 @@ test('flowAccess data: each finding on one element has its own line name, so its
   assert.deepEqual(names, [`${FA} Get_Two SfUiProbe__c.Kind__c`, `${FA} Get_Two SfUiProbe__c.Count__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c filter`], r.out.join('\n'));
 });
 
+test('flowAccess data: a flow with no data element says it read no grant, not that every grant is held', async (t) => {
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: '<screens><name>Only_Screen</name></screens>' })));
+  assert.equal(r.out[1], `PASS f ${FA} data (no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read) [predicted]`, r.out.join('\n'));
+  // Control: a flow with granted data elements keeps the every-grant line.
+  assert.equal((await gofa(faProject(t, fa('f')))).out[1], FA_DATA);
+});
+
 test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', async (t) => {
   const body = '<recordLookups><name>Get_Typo</name><object>SfUiProbo__c</object><queriedFields>Id</queriedFields></recordLookups>';
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })), faOrg({ describe404: true, objectRows: false }));
