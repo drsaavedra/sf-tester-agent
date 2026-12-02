@@ -2007,6 +2007,14 @@ test('grants on a field BAD_CHECK: field is a plain API name, and expect asks re
   assert.match(bad(fgrants('a', { read: true }, { field: "X' OR" })), /^a: field must be a plain API name/);
 });
 
+test('grants on a field takes the describe\'s exact name over a namespaced one listed first', async (t) => {
+  const o = org({ describe: [{ name: 'pkg__Size__c', permissionable: true }, SIZE_F], fieldGrants: ['Read'] });
+  const r = await gog(project(t, [fgrants('g', { read: true })]), o);
+  assert.match(r.out[0], /^PASS g read SfUiProbe__c\.Size__c /, r.out.join('\n'));
+  const asked = o.asked.filter((q) => /FROM FieldPermissions/.test(q));
+  assert.ok(asked.length && asked.every((q) => q.includes("Field = 'SfUiProbe__c.Size__c'")), asked.join('\n'));
+});
+
 test('grants on a field: read from readable or editable, edit from editable only, in the branch file', async (t) => {
   const go = async (readable, editable, expect) => {
     const p = project(t, [fgrants('g', expect)]);

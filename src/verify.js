@@ -1031,6 +1031,8 @@ function namedType(c, rts, proj) {
 const whoOf = (c) => [c.persona.profile, ...c.persona.permissionSets].join(' + ');
 // A set file's objectPermissions rows for the check's object.
 const objectRows = (xml, c, proj) => block(xml, 'objectPermissions').filter((b) => sameName(proj.namespace, unxml(b.match(/<object>([^<]*)<\/object>/)?.[1] ?? ''), c.object, { object: true }));
+// The describe's field by name: an exact match first, else the field in a namespace (ns__Amount__c for Amount__c).
+const describeField = (d, name) => { const want = name.toLowerCase(); return d?.fields.find((x) => x.name.toLowerCase() === want) ?? d?.fields.find((x) => x.name.toLowerCase().endsWith(`__${want}`)); };
 // Whether the branch's field file speaks for the field: a custom field's file, or any file for a field the org lacks.
 const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().endsWith('__c') || !f);
 // A field nobody can set permissions on (Name, OwnerId, a required or master-detail field) has no row and is always granted.
@@ -1070,8 +1072,7 @@ async function pageCheck(c, ctx) {
   try {
     const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' });
     objectName = d.name ?? c.object;
-    const want = c.field.toLowerCase();
-    f = d.fields.find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().endsWith(`__${want}`));
+    f = describeField(d, c.field);
   } catch (e) {
     // A 404 is an object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
     if (e.evidence?.status !== 404) throw e;
@@ -1544,8 +1545,7 @@ async function viewAllFields(c, ctx) {
 // Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
 // Either verb also needs that verb on the object: read needs object read, edit object edit.
 async function fieldGrants(c, ctx, d, sobject) {
-  const want = c.field.toLowerCase();
-  const f = d?.fields.find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().endsWith(`__${want}`));
+  const f = describeField(d, c.field);
   const fieldXml = branchField(ctx.proj, c.object, c.field);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object} in the org or on the branch`);
   const exempt = unpermissionable(c, f, fieldXml);
