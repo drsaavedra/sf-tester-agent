@@ -295,6 +295,12 @@ for example the load of the check file and the reads of a `pageRequired` check.
     `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
     flow, the persona needs the Run Flows or the Manage Flow user permission (Help: "Run Flow or Manage Flow"). When
     the persona cannot run the flow and `expect.run` is true, the FAIL names the sets that give access, as for `grants`.
+    For a restricted flow that only the branch holds, the FAIL names the branch sets that enable it.
+    When the flow file has a `<status>` that is not `Active`, no one can run the flow, and the check reads no grant. Help
+    (`flow_distribute_internal_action`) says: "The flow must be active. If you later deactivate the flow, the action
+    doesn't appear at runtime." The run line is then a FAIL when `expect.run` is true and a PASS when it is false, and
+    the detail quotes Help. A branch flow that is `Active` and has no active version in the org is read as usual, and
+    the line is `[predicted]`.
   - **The context**, in the detail of the run line, from the flow's `runInMode` (no value is `DefaultMode`):
     - `DefaultMode`: the flow runs in user context when the UI starts it. Object, field and sharing limits apply, and
       restriction rules apply too. A caller in system context runs it in system context.
@@ -304,24 +310,32 @@ for example the load of the check file and the reads of a `pageRequired` check.
     - `SystemModeWithoutSharing`: the flow runs in system context without sharing. The object, field and sharing limits
       of the persona do not apply.
     - A different value: the detail says that the mode is not known, and the check reads no limits.
-  - **The data lines**, for `DefaultMode` and `UserMode` only, and only when the persona can run the flow. When the
-    persona cannot run it, the run line says `data not read: the persona cannot run the flow`. There is one line for
-    each finding in a Get Records, Create Records, Update Records or Delete Records element (`<flow> <Element>`):
+  - **The data lines**, for `DefaultMode` and `UserMode` only, and only when the persona can run the flow and
+    `expect.run` is true. When the persona cannot run it, the run line says `data not read: the persona cannot run the
+    flow`. When `expect.run` is false, the run line is the finding, and the check gives no data line. There is one line
+    for each finding in a Get Records, Create Records, Update Records or Delete Records element. A finding about the
+    element is named `<flow> <Element>`. A finding about a field is named `<flow> <Element> <object>.<field>`, and a
+    filter or sort finding adds `filter`, so each line has its own result id:
     - Get Records needs read of its object, and read of each field in its `outputAssignments` and `queriedFields`. A
-      missing read is a FAIL: the flow stops with an error. `Id` is always granted for read. A Get Records that stores
-      all fields and names no `queriedFields` is NEEDS BROWSER.
+      missing read is a FAIL: the flow stops with an error. `Id` is always granted for read. On an object that only the
+      branch holds, each standard field (not `__c`) is granted for read and for edit. A Get Records that stores all
+      fields and names no `queriedFields` is NEEDS BROWSER.
     - Create Records, Update Records and Delete Records need create, edit or delete of the object. A missing object
       permission is a FAIL: the flow stops with an error (Help: `flow_distribute_context`).
     - A field in the `inputAssignments` of a Create Records or Update Records element that the persona cannot edit is
       NEEDS BROWSER. Help says that "Fields the running user can't edit are inaccessible to the flow", but what the
-      flow then does is not measured.
+      flow then does is not measured. A field that is not permissionable needs no field permission, but an Update
+      Records element needs the describe to say `updateable`, and a Create Records element needs `createable`. If the
+      describe does not, the line is NEEDS BROWSER and names the missing flag.
     - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
     - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
       branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
     - When no element gives a line, one PASS line (`<flow> data`) says that each object and field is granted. It also
-      says that a Get Records leaves out the records that the persona cannot see, restriction rules included.
-  - **The screens line** (`<flow> screens`) is always NEEDS BROWSER: a browser test must check what the screens show
-    and save.
+      says that a Get Records leaves out the records that the persona cannot see, restriction rules included. When the
+      flow has no data element, the PASS line says that the check read no grant, and that subflows and actions are not
+      read.
+  - **The screens line** (`<flow> screens`) is NEEDS BROWSER: a browser test must check what the screens show and
+    save. The check gives it only when the persona can run the flow and `expect.run` is true.
 
   The field reads are those of a `grants` check: a field that is not permissionable is granted, and View All Fields
   gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
@@ -350,6 +364,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   - An Update Records or Create Records field that the persona cannot edit is not measured, so the check sends it to
     the browser. A filter or sort field that the persona cannot read is not measured either.
   - A profile file on the branch is not read. The org's profile decides, as for `grants` and `classAccess`.
+  - A muting permission set's `SetupEntityAccess` row for a flow is read as muting the flow. This is not verified on an
+    org.
   - The check does not start the flow, and it does not read screens, subflows, Apex actions or decisions.
 
   Note: no sf-tester tool opens a `/flow/<name>` URL. A browser test of a screen flow starts the flow from a quick
