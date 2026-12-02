@@ -361,6 +361,8 @@ test('the generator emits a method per case with the persona, the put, the inser
   assert.match(apex, /System\.runAs\(u\) \{ res = Database\.insert\(rec, false, AccessLevel\.USER_MODE\); \}/);
   assert.match(apex, /e\.getMessage\(\)\.equals\('Count cannot be negative'\)/);
   assert.match(apex, /System\.assert\(res\.isSuccess\(\), 'expected a save, got: ' \+ msgs\);/);
+  // Each error in msgs carries its status code and, when it names any, its fields: INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c].
+  assert.ok(apex.includes("msgs += String.valueOf(e.getStatusCode()) + ': ' + e.getMessage() + (e.getFields().isEmpty() ? '' : ' [' + String.join(e.getFields(), ', ') + ']') + ' | ';"), apex);
   assert.match(apex, /System\.runAs\(new User\(Id = UserInfo\.getUserId\(\)\)\) \{\n            try \{ insert as system usr; \} catch \(DmlException e\) \{ System\.assert\(false, 'SETUP: '/);
 });
 
@@ -510,11 +512,13 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     asked.push(p.startsWith('/sobjects') ? p : q);
+    // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
+    if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     if (/FROM CustomField/.test(q)) return { records: fieldDefs.map((n) => ({ DeveloperName: n.replace(/__c$/i, ''), NamespacePrefix: null })) };
     if (/FROM Profile WHERE Name/.test(q)) return { records: profileFullName ? [{ FullName: profileFullName }] : [] };
     if (/FROM CustomApplication/.test(q)) return { records: appMd ? [{ Metadata: appMd }] : [] };
@@ -1849,7 +1853,7 @@ test('grants: each verb from the branch permission set file, the org not asked; 
     const o2 = org({ objectGrants: [] });
     const red = await gog(off, o2);
     assert.equal(red.code, 1);
-    assert.equal(red.out[0], `FAIL g ${verb} SfUiProbe__c Standard Platform User + SfUi_Probe cannot ${verb} SfUiProbe__c (org; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
+    assert.equal(red.out[0], `FAIL g ${verb} SfUiProbe__c Standard Platform User + SfUi_Probe cannot ${verb} SfUiProbe__c; no set in the branch or the org grants it (org; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
     assert.ok(o2.asked.some((q) => q.includes(`Permissions${tag.slice(5)} = true AND ParentId IN ('0PSprofile')`)), o2.asked.join('\n'));
   }
 });
@@ -2007,7 +2011,7 @@ test('grants on a field: read from readable or editable, edit from editable only
   // A readable-only set does not grant edit: the org's copy is not asked, the profile alone is.
   const red = await go(true, false, { edit: true });
   assert.equal(red.code, 1);
-  assert.match(red.out[0], /^FAIL g edit SfUiProbe__c.Size__c Standard Platform User \+ SfUi_Probe cannot edit SfUiProbe__c.Size__c \(org; /, red.out.join('\n'));
+  assert.match(red.out[0], /^FAIL g edit SfUiProbe__c.Size__c Standard Platform User \+ SfUi_Probe cannot edit SfUiProbe__c.Size__c; no set in the branch or the org grants it \(org; /, red.out.join('\n'));
   assert.equal((await go(false, true, { read: true, edit: true })).code, 0, 'editable grants read and edit');
   assert.match((await go(false, false, { read: true })).out[0], /^FAIL g read SfUiProbe__c.Size__c .* cannot read/, 'neither tag grants read');
 });
@@ -2055,7 +2059,10 @@ test('grants on a field: edit of a not-permissionable field needs the describe t
   const r = await gog(created({ read: true, edit: false }), org({ describe: CREATED, fieldGrants: [] }));
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[1], `PASS g edit SfUiProbe__c.CreatedDate (not permissionable, and the describe says the field is neither updateable nor createable; ${NOTE})`);
-  assert.match((await gog(created({ edit: true }), org({ describe: CREATED, fieldGrants: [] }))).out[0], /^FAIL g edit SfUiProbe__c.CreatedDate .* cannot edit/);
+  // No set can grant edit of a field nobody can write, so the FAIL names none and asks the org for none.
+  const locked = org({ describe: CREATED, fieldGrants: [], grantors: ['Org_A'] });
+  assert.match((await gog(created({ edit: true }), locked)).out[0], /^FAIL g edit SfUiProbe__c.CreatedDate .* cannot edit SfUiProbe__c.CreatedDate \(not permissionable/);
+  assert.ok(!locked.asked.some((q) => /IsOwnedByProfile = false AND/.test(q)), locked.asked.join('\n'));
   // A non-reparentable master-detail is createable only, and stays granted: "assumed to always be readable and writable".
   const md = await gog(project(t, [fgrants('g', { edit: true })]), org({ describe: { name: 'Size__c', permissionable: false, updateable: false, createable: true }, fieldGrants: [] }));
   assert.equal(md.out[0], `PASS g edit SfUiProbe__c.Size__c (not permissionable, no field-level security applies; ${NOTE})`, md.out.join('\n'));
@@ -2073,7 +2080,7 @@ test('grants on a field: a field verb needs its object verb, and the FAIL names 
   const named = project(t, [fgrants('g', { read: true }, { field: 'Name' })]);
   const red = await gog(named, org({ describe: NAME, objectGrants: [], fieldGrants: [] }));
   assert.equal(red.code, 1, red.out.join('\n'));
-  assert.equal(red.out[0], `FAIL g read SfUiProbe__c.Name Standard Platform User + SfUi_Probe cannot read SfUiProbe__c.Name: it cannot read SfUiProbe__c (org, no read on SfUiProbe__c; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
+  assert.equal(red.out[0], `FAIL g read SfUiProbe__c.Name Standard Platform User + SfUi_Probe cannot read SfUiProbe__c.Name: it cannot read SfUiProbe__c; no set in the branch or the org grants it (org, no read on SfUiProbe__c; ${NOTE}) (requirement: req g)`, red.out.join('\n'));
   assert.equal((await gog(named, org({ describe: NAME, objectGrants: ['Read'], fieldGrants: [] }))).code, 0, 'control: object read grants the exempt field');
   // FLS editable, the object read-only: edit is false, read stays true.
   const ro = org({ describe: SIZE_F, objectGrants: ['Read'], fieldGrants: ['Read', 'Edit'] });
@@ -2180,7 +2187,7 @@ const porg = ({ cps = ['SfUi_Gate_Perm'], cols = ['ViewSetup', 'ModifyAllData'],
   r.api.call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     if (p === '/sobjects/PermissionSet/describe') return (r.asked.push(p), { fields: ['Id', 'Name', ...cols.map((c) => `Permissions${c}`)].map((name) => ({ name })) });
-    if (/FROM CustomPermission/.test(q)) return (r.asked.push(q), { records: cps.some((n) => q.includes(`DeveloperName = '${n}'`)) ? [{ Id: '01qCP' }] : [] });
+    if (/^SELECT Id FROM CustomPermission/.test(q)) return (r.asked.push(q), { records: cps.some((n) => q.includes(`DeveloperName = '${n}'`)) ? [{ Id: '01qCP' }] : [] });
     if (/FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(q)) return (r.asked.push(q), { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => std.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] });
     return call(s, p);
   };
@@ -2210,7 +2217,7 @@ test('grants on a custom permission: the branch set file decides, else SetupEnti
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm', false));
   const o2 = porg({ grantedBy: ['0PSnamed'] });
   const red = await gog(p, o2);
-  assert.equal(red.out[0], `FAIL g held SfUi_Gate_Perm Standard Platform User + SfUi_Probe does not hold SfUi_Gate_Perm (org; ${PNOTE}) (requirement: req g)`, red.out.join('\n'));
+  assert.equal(red.out[0], `FAIL g held SfUi_Gate_Perm Standard Platform User + SfUi_Probe does not hold SfUi_Gate_Perm; no set in the branch or the org grants it (org; ${PNOTE}) (requirement: req g)`, red.out.join('\n'));
   assert.ok(o2.asked.some((q) => q === "SELECT Id FROM SetupEntityAccess WHERE SetupEntityId = '01qCP' AND ParentId IN ('0PSprofile') LIMIT 1"), o2.asked.join('\n'));
   // No branch file: the org's sets answer.
   const q = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
@@ -2232,12 +2239,79 @@ test('grants on a user permission: the branch set file decides, else the set col
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', USER_SET('ViewSetup'));
   assert.equal((await gog(p, porg())).out[0], `PASS g held ViewSetup (branch permission set SfUi_Probe; ${PNOTE})`);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', USER_SET('ViewSetup', false));
-  assert.match((await gog(p, porg({ std: ['0PSnamed'] }))).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup \(org; /, 'the branch set drops it, whatever the org copy holds');
+  assert.match((await gog(p, porg({ std: ['0PSnamed'] }))).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup; no set in the branch or the org grants it \(org; /, 'the branch set drops it, whatever the org copy holds');
   const q = project(t, [pgrants('g', 'ViewSetup', true)]);
   const o = porg({ std: ['0PSprofile'] });
   assert.equal((await gog(q, o)).out[0], `PASS g held ViewSetup (org; ${PNOTE})`);
   assert.ok(o.asked.includes("SELECT Id FROM PermissionSet WHERE Id IN ('0PSprofile','0PSnamed') AND PermissionsViewSetup = true LIMIT 1"), o.asked.join('\n'));
   assert.match((await gog(q, porg({ std: [] }))).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup/);
+});
+
+// ---- a grants FAIL names the sets that would grant what the persona lacks ----
+const BY_ASK = /IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/;
+test('grants FAIL names the branch sets that grant the verb, and the org is not asked who grants', async (t) => {
+  const p = project(t, [grants('g', { edit: true })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  put(p, 'permissionsets/SfUi_Probe_Edit.permissionset-meta.xml', OBJ_SET({ allowRead: true, allowEdit: true }));
+  put(p, 'permissionsets/SfUi_Probe_All.permissionset-meta.xml', OBJ_SET({ modifyAllRecords: true }));
+  const o = org({ objectGrants: [], grantors: ['Org_Set'] });
+  const r = await gog(p, o);
+  assert.equal(r.out[0], `FAIL g edit SfUiProbe__c Standard Platform User + SfUi_Probe cannot edit SfUiProbe__c; granted by: SfUi_Probe_All, SfUi_Probe_Edit (branch) (org; ${NOTE}) (requirement: req g)`, r.out.join('\n'));
+  assert.ok(!o.asked.some((q) => BY_ASK.test(q)), o.asked.join('\n'));
+});
+
+test('grants FAIL with no branch set that grants names up to five org sets, custom first, less the sets the branch holds', async (t) => {
+  const p = project(t, [grants('g', { delete: true })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  const o = org({ objectGrants: [], grantors: ['Org_A', 'SfUi_Probe', 'Org_B'] });
+  const r = await gog(p, o);
+  assert.match(r.out[0], /cannot delete SfUiProbe__c; granted by: Org_A, Org_B \(org\) \(org; /, r.out.join('\n'));
+  assert.ok(o.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' AND PermissionsDelete = true AND Parent.IsOwnedByProfile = false AND Parent.Type != 'Group' ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), o.asked.join('\n'));
+  // A failed lookup leaves the FAIL a FAIL and says so.
+  assert.match((await gog(p, org({ objectGrants: [], grantors: 'fail' }))).out[0], /^FAIL g delete SfUiProbe__c .* cannot delete SfUiProbe__c; granted by: the org lookup failed: lookup down \(org; /);
+});
+
+test('grants asks who grants only for a FAIL where the persona lacks the grant', async (t) => {
+  const pass = org({ objectGrants: ['Read'], grantors: ['Org_A'] });
+  assert.equal((await gog(project(t, [grants('g', { read: true })]), pass)).code, 0);
+  const over = org({ objectGrants: ['Delete'], grantors: ['Org_A'] });
+  const r = await gog(project(t, [grants('g', { delete: false })]), over);
+  assert.match(r.out[0], /can delete SfUiProbe__c, the requirement says not \(org; /, r.out.join('\n'));
+  const lack = org({ objectGrants: [], grantors: ['Org_A'] });
+  assert.match((await gog(project(t, [grants('g', { read: true })]), lack)).out[0], /granted by: Org_A \(org\)/, 'control: a lacking FAIL asks');
+  const field = org({ describe: SIZE_F, fieldGrants: ['Read'], grantors: ['Org_A'] });
+  assert.equal((await gog(project(t, [fgrants('g', { read: true })]), field)).code, 0);
+  const perm = porg({ std: ['0PSprofile'], grantors: ['Org_A'] });
+  assert.equal((await gog(project(t, [pgrants('g', 'ViewSetup', true)]), perm)).code, 0);
+  assert.deepEqual([pass, over, lack, field, perm].map((o) => o.asked.filter((q) => BY_ASK.test(q)).length), [0, 0, 1, 0, 0]);
+});
+
+test('grants on a field FAIL names the sets that grant the field, or the object when the object is what is missing', async (t) => {
+  const p = project(t, [fgrants('g', { edit: true })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FLD_SET(true, false));
+  put(p, 'permissionsets/SfUi_Probe_Edit.permissionset-meta.xml', FLD_SET(true, true));
+  assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: [] }))).out[0], /cannot edit SfUiProbe__c\.Size__c; granted by: SfUi_Probe_Edit \(branch\) \(org; /);
+  const q = project(t, [fgrants('g', { edit: true })]);
+  const o = org({ describe: SIZE_F, objectGrants: ['Read'], fieldGrants: ['Read', 'Edit'], grantors: ['Obj_Edit'] });
+  const r = await gog(q, o);
+  assert.match(r.out[0], /cannot edit SfUiProbe__c\.Size__c: it cannot edit SfUiProbe__c; granted by: Obj_Edit \(org\) /, r.out.join('\n'));
+  assert.ok(o.asked.some((x) => BY_ASK.test(x) && /FROM ObjectPermissions .*PermissionsEdit = true/.test(x)), o.asked.join('\n'));
+  const f = org({ describe: SIZE_F, fieldGrants: [], grantors: ['Fld_Edit'] });
+  assert.match((await gog(project(t, [fgrants('g', { edit: true })]), f)).out[0], /cannot edit SfUiProbe__c\.Size__c; granted by: Fld_Edit \(org\) /);
+  assert.ok(f.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM FieldPermissions WHERE SobjectType = 'SfUiProbe__c' AND Field = 'SfUiProbe__c.Size__c' AND PermissionsEdit = true AND Parent.IsOwnedByProfile = false AND Parent.Type != 'Group' ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), f.asked.join('\n'));
+});
+
+test('grants on a permission FAIL names the sets that hold it: a branch set for a custom one, org sets by SetupEntityAccess or the set column', async (t) => {
+  const p = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm', false));
+  put(p, 'permissionsets/SfUi_Gate_Full.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm'));
+  assert.match((await gog(p, porg())).out[0], /does not hold SfUi_Gate_Perm; granted by: SfUi_Gate_Full \(branch\) \(org; /);
+  const c = porg({ grantors: ['Org_Gate'] });
+  assert.match((await gog(project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]), c)).out[0], /does not hold SfUi_Gate_Perm; granted by: Org_Gate \(org\) /);
+  assert.ok(c.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = 'SfUi_Gate_Perm' AND NamespacePrefix = null) AND Parent.IsOwnedByProfile = false AND Parent.Type != 'Group' ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), c.asked.join('\n'));
+  const u = porg({ grantors: ['Org_Setup'] });
+  assert.match((await gog(project(t, [pgrants('g', 'ViewSetup', true)]), u)).out[0], /does not hold ViewSetup; granted by: Org_Setup \(org\) /);
+  assert.ok(u.asked.includes("SELECT Name, NamespacePrefix FROM PermissionSet WHERE PermissionsViewSetup = true AND IsOwnedByProfile = false AND Type != 'Group' ORDER BY IsCustom DESC, Name LIMIT 5"), u.asked.join('\n'));
 });
 
 test('grants on a permission neither the org nor the branch knows is an ERROR, even when it asks held false', async (t) => {

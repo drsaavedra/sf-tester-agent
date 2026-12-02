@@ -477,7 +477,7 @@ ${puts.join('\n')}
         // USER_MODE stays explicit, so the check holds whatever API version the class deploys at.
         System.runAs(u) { res = Database.insert(rec, false, AccessLevel.USER_MODE); }
         String msgs = '';
-        for (Database.Error e : res.getErrors()) { msgs += e.getMessage() + ' | '; }
+        for (Database.Error e : res.getErrors()) { msgs += String.valueOf(e.getStatusCode()) + ': ' + e.getMessage() + (e.getFields().isEmpty() ? '' : ' [' + String.join(e.getFields(), ', ') + ']') + ' | '; }
 ${want}
     }`);
   }));
@@ -944,11 +944,18 @@ async function personaGrants(c, { rest, proj, fileGrants, orgGrants }) {
 
 // Whether the persona can read (or edit) the field, and which source said so. ponytail: record type visibility is not read.
 // names.compound: a compound field's part (BillingCity) has no row of its own; its compound's row (BillingAddress) decides.
+// A set file's fieldPermissions rows for the check's field, else for its compound: a set file's row for the part decides first.
+const fieldRows = (xml, c, proj, compound) => {
+  const own = (full) => ownName(proj.namespace, full, { object: true }).toLowerCase();
+  const named = (n) => block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === n);
+  const rows = named(`${own(c.object)}.${own(c.field)}`);
+  return rows.length || !compound ? rows : named(`${own(c.object)}.${own(compound)}`);
+};
+// A set file's field row grants the verb: edit needs editable, read either.
+const fieldGranted = (xml, c, proj, compound, verb) => fieldRows(xml, c, proj, compound).some((b) => new RegExp(`<${verb === 'edit' ? 'editable' : '(readable|editable)'}>true<`).test(b));
+
 async function canRead(c, { s, api, proj, names, verb = 'read' }) {
   const rest = queryOf(s, api);
-  const own = (full) => ownName(proj.namespace, full, { object: true }).toLowerCase();
-  const want = `${own(c.object)}.${own(c.field)}`;
-  const whole = names.compound && `${own(c.object)}.${own(names.compound)}`;
   const field = names.compound ?? names.field;
   // inFile: a persona's branch set (not a muting one) holds a row for the field, so the branch decides it.
   let inFile = false;
@@ -957,13 +964,9 @@ async function canRead(c, { s, api, proj, names, verb = 'read' }) {
     // A muting row takes Read only when it mutes readable and editable: readable alone stores no row (measured 2026-12-01).
     // ponytail: a mute of editable alone is unmeasured; it is read as taking Edit only.
     fileGrants: (xml, muting) => {
-      const named = (n) => block(xml, 'fieldPermissions').filter((b) => unxml(b.match(/<field>([^<]*)<\/field>/)?.[1] ?? '').split('.').map(own).join('.') === n);
-      // A set file's row for the part decides first, else its compound's row.
-      let rows = named(want);
-      if (!rows.length && whole) rows = named(whole);
-      if (!muting) inFile ||= rows.length > 0;
+      if (!muting) { inFile ||= fieldRows(xml, c, proj, names.compound).length > 0; return fieldGranted(xml, c, proj, names.compound, verb); }
       const on = (tag) => (b) => new RegExp(`<${tag}>true<`).test(b);
-      return rows.some(verb === 'edit' ? on('editable') : muting ? (b) => on('readable')(b) && on('editable')(b) : on('(readable|editable)'));
+      return fieldRows(xml, c, proj, names.compound).some(verb === 'edit' ? on('editable') : (b) => on('readable')(b) && on('editable')(b));
     },
     orgGrants: async (ids) => (await rest(`SELECT Id FROM FieldPermissions WHERE SobjectType = '${sq(names.object)}' AND Field = '${sq(`${names.object}.${field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true AND ParentId IN (${ids.map((x) => `'${x}'`).join(',')}) LIMIT 1`)).length > 0,
   });
@@ -1002,10 +1005,24 @@ const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().end
 // A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
 const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
-const grantResult = (c, name, from, ok, want, [can, cannot], proves = 'a save') => {
+// by: grantedBy's text, for a fail where the persona lacks the grant.
+const grantResult = (c, name, from, ok, want, [can, cannot], by, proves = 'a save') => {
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds` };
-  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not` : `${whoOf(c)} ${cannot}` };
+  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
+// The sets that would grant what a persona lacks: the branch's set files that grant it, else up to five org sets, custom
+// first (no profile, no group's own set), from one query on `from` (an SObject and WHERE; p is the path to its PermissionSet).
+async function grantedBy(ctx, granted, from, p = '') {
+  const { proj } = ctx;
+  const files = resolveCI(proj, 'permissionsets', true).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.permissionset-meta.xml')).map((f) => [f.slice(0, -'.permissionset-meta.xml'.length), path.join(d, f)]));
+  const mine = files.filter(([, f]) => granted(readIn(f, 'utf8'))).map(([n]) => n);
+  if (mine.length) return `granted by: ${mine.join(', ')} (branch)`;
+  let rows;
+  try { rows = await queryOf(ctx.s, ctx.api)(`SELECT ${p}Name, ${p}NamespacePrefix FROM ${from} AND ${p}IsOwnedByProfile = false AND ${p}Type != 'Group' ORDER BY ${p}IsCustom DESC, ${p}Name LIMIT 5`); } catch (e) { notUsage(e); return `granted by: the org lookup failed: ${e.message}`; }
+  // A set the branch holds decides for itself, and its file does not grant: the org's copy is not named.
+  const org = rows.map((r) => memberName(p ? r.Parent : r)).filter((n) => ownFile(proj, setFile, n) == null);
+  return org.length ? `granted by: ${org.join(', ')} (org)` : 'no set in the branch or the org grants it';
+}
 
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
@@ -1431,7 +1448,8 @@ async function grantsCheck(c, ctx) {
   const memo = {};
   for (const [verb, want] of Object.entries(c.expect)) {
     const got = await objectGrant(c, ctx, sobject, verb, memo);
-    out.push(grantResult(c, `${verb} ${c.object}`, got.from, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`]));
+    const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : null;
+    out.push(grantResult(c, `${verb} ${c.object}`, got.from, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by));
   }
   return out;
 }
@@ -1456,6 +1474,10 @@ async function objectGrant(c, ctx, sobject, verb, memo = {}) {
   }
   return { ok, from: all ?? got.from };
 }
+
+// The sets that grant one verb on the object, for a fail.
+const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(xml, c, ctx.proj).some((b) => new RegExp(`<(${VERBS[verb][1]})>true<`).test(b)),
+  `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`, 'Parent.');
 
 // Modify All Data grants every object verb with no row of its own (the org's are 000 Ids, a branch file has none); View All Data grants read.
 // Read as user permissions, so a set, a group and its muting count as for any other; returns where it came from, or null.
@@ -1502,8 +1524,12 @@ async function fieldGrants(c, ctx, d, sobject) {
     // A field verb needs the same verb on its object, asked only when the field grants: no is no whatever the object says.
     const obj = fls ? await objectGrant(c, ctx, sobject, verb, memo) : null;
     const ok = fls && obj.ok;
+    // Who grants: the object's sets when the object is what is missing, else the field's; a locked field nobody can grant.
+    const field = f?.compoundFieldName ?? f?.name ?? c.field;
+    const by = !wanted || ok || locked ? null : obj ? await objectBy(c, ctx, sobject, verb)
+      : await grantedBy(ctx, (xml) => fieldGranted(xml, c, ctx.proj, f?.compoundFieldName, verb), `FieldPermissions WHERE SobjectType = '${sq(sobject)}' AND Field = '${sq(`${sobject}.${field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true`, 'Parent.');
     const why = obj && !obj.ok ? `${obj.from}, no ${verb} on ${c.object}` : locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all ?? got.from;
-    out.push(grantResult(c, `${verb} ${name}`, why, ok, wanted, [`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`]));
+    out.push(grantResult(c, `${verb} ${name}`, why, ok, wanted, [`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`], by));
   }
   return out;
 }
@@ -1517,7 +1543,13 @@ async function permissionGrant(c, ctx, rest) {
   // A misspelt name must be an ERROR, never a held: false pass: a user permission is a column of PermissionSet.
   if (!custom && !(await describeSet(ctx)).has(`permissions${c.permission.toLowerCase()}`)) throw new Error(`no custom permission or user permission ${c.permission} in the org or on the branch`);
   const got = await personaHold(c, custom ? 'CustomPermission' : 'UserPermission', c.permission, ctx);
-  return grantResult(c, `held ${c.permission}`, got.from, got.ok, c.expect.held, [`holds ${c.permission}`, `does not hold ${c.permission}`], 'an action');
+  const mine = c.permission.toLowerCase();
+  const by = !c.expect.held || got.ok ? null : custom
+    ? await grantedBy(ctx, (xml) => block(xml, 'customPermissions').some((b) => sameName(proj.namespace, unxml(b.match(/<name>([^<]*)<\/name>/)?.[1] ?? ''), c.permission) && /<enabled>true</.test(b)),
+      `SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = '${sq(bare)}'${nsRule('NamespacePrefix', ns, proj)})`, 'Parent.')
+    : await grantedBy(ctx, (xml) => block(xml, 'userPermissions').some((b) => (b.match(/<name>([^<]*)<\/name>/)?.[1] ?? '').toLowerCase() === mine && /<enabled>true</.test(b)),
+      `PermissionSet WHERE Permissions${c.permission} = true`);
+  return grantResult(c, `held ${c.permission}`, got.from, got.ok, c.expect.held, [`holds ${c.permission}`, `does not hold ${c.permission}`], by, 'an action');
 }
 // The PermissionSet describe's field names in lower case, once per run; a failed describe is not kept.
 const describeSet = (ctx) => (ctx.setFields ??= ctx.api.call(ctx.s, '/sobjects/PermissionSet/describe', { as: 'admin' }).then((d) => new Set(d.fields.map((f) => f.name.toLowerCase()))).catch((e) => { ctx.setFields = undefined; throw e; }));
