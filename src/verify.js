@@ -1883,7 +1883,9 @@ async function recordAccessCheck(c, ctx) {
   // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
   const d = await describeOf(ctx, c.object);
   const sobject = d?.name ?? c.object;
-  const where = Object.entries(c.match).map(([f, v]) => `${describeField(d, f)?.name ?? f} = ${soqlValue(v)}`).join(' AND ');
+  // A bare field is the exact name, else the project's own ns__ one; another package's field is not it.
+  const own = (f) => [f, `${ctx.proj?.namespace}__${f}`].map((n) => d?.fields.find((x) => x.name.toLowerCase() === n.toLowerCase())?.name).find(Boolean) ?? f;
+  const where = Object.entries(c.match).map(([f, v]) => `${own(f)} = ${soqlValue(v)}`).join(' AND ');
   const found = await rest(`SELECT Id FROM ${sobject} WHERE ${where} LIMIT 2`);
   if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
   const validity = require('./validity'); // at call time: validity loads the browser helpers

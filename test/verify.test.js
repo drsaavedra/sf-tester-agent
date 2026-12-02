@@ -5329,3 +5329,13 @@ test('namespaced project: a name neither form finds keeps today\'s answer, after
   const page = await go(pkProject(pageProject(t)), pkOrg(org({ md: ORG_MD('Required') }), false));
   assert.match(page.out[0], /^ERROR size Size__c no object SfUiTyped__c: check the name/, page.out.join('\n'));
 });
+
+// Another package's ns__Shared__c is not the match's Shared__c: only the project's own prefix resolves a bare name.
+test('recordAccess: a bare match field resolves only to the project namespace, never another package\'s field', async (t) => {
+  const plain = org({ access: [URA(true)], objectName: 'SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }] });
+  await gora(project(t, [ra('ra', { read: true })]), plain);
+  assert.ok(plain.asked.some((q) => q.includes("FROM SfUiPrivate__c WHERE Name = 'Shared' AND Shared__c = true")), plain.asked.join('\n'));
+  const both = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }, { name: 'pk__Shared__c' }] }));
+  await gora(pkProject(project(t, [ra('ra', { read: true })])), both);
+  assert.ok(both.seen.some((q) => q.includes("FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), both.seen.join('\n'));
+});
