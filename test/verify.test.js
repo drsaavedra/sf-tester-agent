@@ -4883,7 +4883,7 @@ test('flowAccess: a branch flow whose status is not Active runs for no one, quot
   for (const status of ['Draft', null]) {
     const kept = await gofa(faProject(t, fa('f'), FA_FLOW({ status })));
     assert.equal(kept.out.filter((l) => l.includes(` f ${FA}`)).length, 1, kept.out.join('\n'));
-    assert.match(kept.out[0], new RegExp(`^ERROR f ${FA} flows/${FA} has ${status ? 'status Draft' : 'no status \\(it deploys as Draft\\)'} on the branch, but the org's active version keeps running, so the branch file does not say what the persona runs\\. Update or remove the check`), kept.out.join('\n'));
+    assert.match(kept.out[0], new RegExp(`^ERROR f ${FA} flows/${FA} has ${status ? 'status Draft' : 'no status \\(it deploys as Draft\\)'} on the branch, but the org's active version keeps running \\(measured: a Draft or Obsolete deploy adds an inactive version\\), so the branch file does not say what the persona runs\\. Update or remove the check`), kept.out.join('\n'));
   }
   // Control: Active runs as before, and asks the org nothing about the flow.
   const o = faOrg();

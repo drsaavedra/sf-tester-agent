@@ -1675,10 +1675,10 @@ async function flowAccessCheck(c, ctx) {
   const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId, ActiveVersionId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0] ?? null; return def; };
   const restricted = firstOf(xml, 'isAdditionalPermissionRequiredToRun') === 'true';
   const status = firstOf(xml, 'status');
-  // A non-Active flow (no status deploys as Draft) runs for no one unless the org keeps an active version, which still runs.
+  // A non-Active flow (no status deploys as Draft) runs for no one unless the org keeps an active version, which still runs (measured).
   if (status !== 'Active') {
     const said = statusLabel(status);
-    if ((await flowDef())?.ActiveVersionId) throw new Error(`flows/${c.flow} has ${said} on the branch, but the org's active version keeps running, so the branch file does not say what the persona runs. Update or remove the check if the branch turns the flow off on purpose`);
+    if ((await flowDef())?.ActiveVersionId) throw new Error(`flows/${c.flow} has ${said} on the branch, but the org's active version keeps running (measured: a Draft or Obsolete deploy adds an inactive version), so the branch file does not say what the persona runs. Update or remove the check if the branch turns the flow off on purpose`);
     got = { ok: false, from: `${said} on the branch: no one can run it (Help, flow_distribute_internal_action: "${INACTIVE}")`, branch: true };
   } else if (restricted) {
     // A restricted flow runs for a persona a set or the profile enables it for; Run Flows is not needed (measured).

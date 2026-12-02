@@ -303,7 +303,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
     the flow, and the check reads no grant. Help (`flow_distribute_internal_action`) says: "The flow must be active. If
     you later deactivate the flow, the action doesn't appear at runtime." The run line is then a FAIL when `expect.run`
     is true and a PASS when it is false, and the detail quotes Help. When the org has an active version, that version
-    continues to run after the deploy, so the branch file does not tell what the persona runs. The check is then an
+    continues to run after the deploy (measured: a `Draft` or `Obsolete` deploy adds an inactive version and leaves
+    the active version as it is), so the branch file does not tell what the persona runs. The check is then an
     ERROR: update the check, or remove it. A branch flow that is `Active` and has no active version in the org is read
     as usual, and the line is `[predicted]`.
   - **The context**, in the detail of the run line, from the flow's `runInMode` (no value is `DefaultMode`):
