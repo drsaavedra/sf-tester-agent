@@ -846,10 +846,10 @@ async function didYouMean(rest, name) {
   return names.length ? `; did you mean ${names.join(' or ')}?` : '';
 }
 
-// A SOQL query as the admin, its rows.
-const queryOf = (s, api) => async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
+// A SOQL query as the admin, its rows; signal, if given, stops the call.
+const queryOf = (s, api, signal) => async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
 // The same for the Tooling API.
-const toolingOf = (s, api) => async (soql) => (await api.call(s, `/tooling/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
+const toolingOf = (s, api, signal) => async (soql) => (await api.call(s, `/tooling/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
 
 // c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
 // A name with a branch set file is a set. Names only: a group file's from the file, the org's in one component query.
@@ -1641,7 +1641,7 @@ const INACTIVE = 'The flow must be active. If you later deactivate the flow, the
 // Whether the persona can run a screen flow from the branch, the context it runs in, and in user context the grants its data elements need.
 async function flowAccessCheck(c, ctx) {
   const { proj } = ctx;
-  const rest = queryOf(ctx.s, ctx.api);
+  const rest = queryOf(ctx.s, ctx.api, ctx.signal);
   const xml = flowXml(proj, c.flow);
   if (xml == null) throw new Error(`flowAccess reads the flow from the branch: no flows/${c.flow}.flow-meta.xml`);
   const type = firstOf(xml, 'processType');
@@ -1680,7 +1680,7 @@ async function flowAccessCheck(c, ctx) {
   let version = '', agrees = false;
   if (!got.branch) {
     const v = (await flowDef())?.ActiveVersionId;
-    const m = v ? (await toolingOf(ctx.s, ctx.api)(`SELECT Metadata FROM Flow WHERE Id = '${sq(v)}'`))[0]?.Metadata : null;
+    const m = v ? (await toolingOf(ctx.s, ctx.api, ctx.signal)(`SELECT Metadata FROM Flow WHERE Id = '${sq(v)}'`))[0]?.Metadata : null;
     const differ = m ? [['restricted', m.isAdditionalPermissionRequiredToRun === true, restricted], ['runInMode', m.runInMode ?? 'DefaultMode', mode]].filter(([, o, b]) => o !== b).map(([k, o, b]) => `${k} ${o} vs ${b}`) : [];
     agrees = !!m && !differ.length;
     version = `; ${!m ? `the org has no active version of ${c.flow}` : agrees ? 'the org\'s active version matches the branch flow' : `the org's active version differs: ${differ.join(', ')}`}`;
@@ -1713,7 +1713,7 @@ async function flowData(c, ctx, xml) {
   const out = [];
   // Per object: its describe and objectGrant's memo, whose row query is the object's own.
   const objects = new Map();
-  const objectOf = (o) => objects.get(o) ?? objects.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; })
+  const objectOf = (o) => objects.get(o) ?? objects.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; })
     .then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
   const fieldsIn = (b, tag) => block(b, tag).map((a) => firstOf(a, 'field')).filter(Boolean);
   let elements = 0;

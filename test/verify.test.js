@@ -4786,6 +4786,17 @@ test('flowAccess: a restricted flow only the branch holds names the branch sets 
   assert.ok(none.asked.some((x) => x.includes('FROM SetupEntityAccess WHERE SetupEntityId = null AND Parent.IsOwnedByProfile = false')), none.asked.join('\n'));
 });
 
+test('flowAccess: its own org reads and its describe carry the run\'s stop signal', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  const call = o.api.call;
+  const carried = [];
+  o.api.call = async (x, p, opts) => { if (opts?.signal) carried.push(decodeURIComponent(p)); return call(x, p, opts); };
+  const stop = new AbortController();
+  const r = await run(['verify', '--org', 'x', '--checks', faProject(t, fa('f'), FA_FLOW(), null).file], { api: o.api, sf: async () => assert.fail('no sf'), signal: stop.signal });
+  assert.match(r.out[0], /^PASS f /, r.out.join('\n'));
+  for (const want of ['FROM FlowDefinitionView', 'FROM SetupEntityAccess', '/tooling/query', '/sobjects/SfUiProbe__c/describe']) assert.ok(carried.some((q) => q.includes(want)), `${want}: ${carried.join('\n')}`);
+});
+
 test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
