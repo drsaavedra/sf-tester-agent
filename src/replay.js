@@ -152,17 +152,21 @@ async function admin(org, connect = (o, signal) => require('./verify').defaultCo
 }
 
 // Past the SDK's 60 s default: the longest tested route's UI waits add to 90 s, and sf_start launches a browser.
-// ponytail: fixed ceilings, not each route's summed timeoutMs; a route that hangs costs 5 min, plus each verify step's validate.
+// ponytail: fixed ceilings, not each route's summed timeoutMs; a route that hangs costs 5 min, plus each verify step's validate and waits.
 const TIMEOUT_MS = { sf_run_route: 300_000, sf_start: 180_000, sf_login_as: 180_000 };
-// A verify step whose checks run a check-only validate may take VALIDATE.minutes on top of the route's UI waits; its
-// checksFile comes absolute from the catalogue, and one that cannot be read or parsed counts as a validate.
-const validateStep = (s) => {
+// A recordAccess check's last read may start just before its timeoutMs ends. ponytail: a nominal margin, not measured.
+const POLL_READ_MS = 30_000;
+// A verify step adds VALIDATE.minutes for a check-only validate or an unreadable (absolute) checksFile, and each
+// recordAccess check's timeoutMs plus one last read, since those checks wait one after another.
+const stepMs = (s) => {
   const { validates } = require('./verify'); // at call time: verify requires replay at load
   let checks = s.args?.checks;
-  if (!checks) try { checks = JSON.parse(fs.readFileSync(s.args.checksFile, 'utf8')).checks; } catch { return true; }
-  return !Array.isArray(checks) || checks.some((c) => validates(c?.kind));
+  if (!checks) try { checks = JSON.parse(fs.readFileSync(s.args.checksFile, 'utf8')).checks; } catch { checks = null; }
+  if (!Array.isArray(checks)) return VALIDATE.minutes * 60_000;
+  const waits = checks.filter((c) => c?.kind === 'recordAccess' && Number.isFinite(c.timeoutMs)).reduce((n, c) => n + c.timeoutMs + POLL_READ_MS, 0);
+  return (checks.some((c) => validates(c?.kind)) ? VALIDATE.minutes * 60_000 : 0) + waits;
 };
-const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks' && validateStep(s)).length * VALIDATE.minutes * 60_000;
+const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + stepMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
 // One app named in two cases is the same app, so it needs no restart.

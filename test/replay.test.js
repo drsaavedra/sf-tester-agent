@@ -440,6 +440,11 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'bad.json') })]), UI + VAL, 'an unparsable file counts as a validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'nochecks.json') })]), UI + VAL, 'a file with no checks list counts as a validate');
   assert.equal(replay.routeCeiling([{ tool: 'sf_open_record', args: {} }]), UI, 'control: no verify step');
+  // recordAccess checks wait one after another: each adds its timeoutMs and one last read.
+  const RA = (timeoutMs) => ({ kind: 'recordAccess', ...(timeoutMs !== undefined && { timeoutMs }) });
+  assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 2 * (120_000 + 30_000), 'two waiting checks');
+  fs.writeFileSync(path.join(dir, 'wait.json'), JSON.stringify({ checks: [RA(60_000), { kind: 'record' }] }));
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'wait.json') })]), UI + VAL + 60_000 + 30_000, 'a file\'s wait beside its validate');
 });
 
 // One route over a saved page; the fake server answers as sf_run_route does: green or a failed step, with what changed.
