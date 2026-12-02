@@ -142,6 +142,8 @@ and goes in the report the same way, not under what to fix.
    your session closed (left idle, or a restart failed): `sf_start` again with that same id first: it keeps the open
    scenario and its checks. If that fails too: if a scenario was open, `end` it with your old id; then `sf_end` the old id,
    which returns its `improvements` (`NO_SESSION` there means none is left: say so in the report), and start `session: "new"`. Use the new id, and send the `plan` again on it before the next `start`.
+   A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again,
+   without `since`, before the next scenario.
 3. Navigate with the tools, never by guessing URLs or reading screenshots:
    - a known route (the brief gives one as a list of sf-tester calls): run it as one `sf_run_route` call with those
      steps, not one call per step; on `ROUTE_STEP_FAILED` re-aim from that step's evidence

@@ -160,6 +160,7 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_run_route'), /VERIFY_NOT_RUN for not run or nothing checked/);
   assert.match(said('sf_run_route'), /counts against the session's budget as a direct call does/);
   assert.match(said('sf_start'), /a route is one call, plus one for each sf_verify_checks step/);
+  assert.match(said('sf_start'), /keeps the access check that leads saved routes \(the last green whole-file sf_verify_checks\) only when it restarts a live browser; a start on another org drops both: after a start that was not a live restart, run sf_verify_checks again/);
   assert.match(said('sf_verify_checks'), /takes no since \(a call with since is not captured\)/);
   assert.match(said('sf_verify_checks'), /a grants check for a persona with no permission set runs only when the field or custom permission it names and covers changed/);
   assert.match(said('sf_scenario'), /a green verdict and no since is kept where it ran/);
