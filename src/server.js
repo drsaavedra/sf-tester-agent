@@ -438,7 +438,9 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const show = headed ?? ledgers.get(id)?.headed ?? false;
     // No default: calls per run differ by org, so only a stated budget caps a run (2026-11-11); the bench states none.
     const limit = budget ?? ledgers.get(id)?.budget ?? 0;
-    const routesAsked = saveRoutes ?? (ledgers.get(id)?.org === org ? ledgers.get(id)?.routesAsked : undefined); // kept on the same org only
+    const user = await lib.session.aliasUsername(org).catch(() => undefined); // unread: never the same org
+    const sameOrg = !!user && ledgers.get(id)?.user === user; // the org of the last start on this id, by username
+    const routesAsked = saveRoutes ?? (sameOrg ? ledgers.get(id).routesAsked : undefined); // kept on the same org only
     // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
     const was = sessions.get(id)?.s;
     const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
@@ -481,9 +483,8 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
-      const user = await lib.session.aliasUsername(org).catch(() => undefined); // unread: never the same org
       // Only a live restart on the same org goes on with the run's access check and open scenario.
-      if (!live || !user || led.user !== user) Object.assign(led, { verify: undefined, open: null });
+      if (!live || !sameOrg) Object.assign(led, { verify: undefined, open: null });
       Object.assign(led, { user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
