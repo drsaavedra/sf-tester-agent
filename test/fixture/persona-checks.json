@@ -1,9 +1,9 @@
 {
   "checks": [
     {
-      "id": "standard-user-case-access", "kind": "grants", "requirement": "A Standard User can read and create a Case but cannot delete it",
-      "covers": ["permissionsets/SfUi_Probe"],
-      "persona": { "profile": "Standard User", "permissionSets": [] },
+      "id": "standard-user-case-access", "kind": "grants", "requirement": "A Standard User with SfUi_Probe_Read can read and create a Case but cannot delete it",
+      "covers": ["permissionsets/SfUi_Probe_Read"],
+      "persona": { "profile": "Standard User", "permissionSets": ["SfUi_Probe_Read"] },
       "object": "Case",
       "expect": { "read": true, "create": true, "delete": false }
     }
