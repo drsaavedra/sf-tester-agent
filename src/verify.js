@@ -1644,7 +1644,7 @@ async function flowAccessCheck(c, ctx) {
     // A restricted flow runs for a persona a set or the profile enables it for; Run Flows is not needed (measured).
     const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
     // Looked up once, when the org is asked; a flow only the branch holds has no row, so no org set enables it.
-    const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} LIMIT 1`))[0] ?? null; return def; };
+    const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0] ?? null; return def; };
     const access = (id) => `SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '${sq(id)}'`;
     got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${access(d.DurableId)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
     if (want && !got.ok) by = (await flowDef()) ? await grantedBy(ctx, enables, access(def.DurableId), 'Parent.') : null;

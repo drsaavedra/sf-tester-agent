@@ -4722,6 +4722,14 @@ test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a s
   assert.match(gone.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA} \\(org; .*\\) \\[predicted\\]`), gone.out.join('\n'));
 });
 
+test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
+  const def = o.asked.filter((q) => /FROM FlowDefinitionView/.test(q));
+  assert.equal(def.length, 1, o.asked.join('\n'));
+  assert.match(def[0], /ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/, def[0]);
+});
+
 test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
   const flow = FA_FLOW({ restricted: false });
   const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, runFlow: true })));
