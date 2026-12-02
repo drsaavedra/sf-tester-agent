@@ -331,8 +331,7 @@ const reads = (c, k, proj) => {
     if (c.expect?.run === false) return false; // a persona that must not run the flow reads none of its data
     const xml = flowXml(proj, c.flow) ?? '';
     if (!USER_MODES.includes(firstOf(xml, 'runInMode') ?? 'DefaultMode')) return false;
-    return Object.keys(FLOW_VERBS).some((tag) => block(xml, tag).some((b) => same(firstOf(b, 'object') ?? '', obj, { object: true })
-      && ['field', 'queriedFields', 'sortField'].some((t) => block(b, t).some((x) => same(x.trim(), fld, { object: true })))));
+    return dataElements(xml).some(([, b]) => same(firstOf(b, 'object') ?? '', obj, { object: true }) && Object.values(elementFields(b)).flat().some((x) => same(x, fld, { object: true })));
   }
   // A member of a group the persona names counts too: personaGrants reads its branch file.
   if (type === 'permissionsets') return [...c.persona.permissionSets, ...(c.members ?? [])].some((n) => same(obj, n));
@@ -1636,6 +1635,14 @@ const USER_MODES = ['DefaultMode', 'UserMode'];
 // A data element's tag and the object verb it needs.
 const FLOW_VERBS = { recordLookups: 'read', recordCreates: 'create', recordUpdates: 'edit', recordDeletes: 'delete' };
 const firstOf = (src, tag) => block(src, tag)[0]?.trim() || undefined;
+// A flow's data elements as [tag, element], each without its processMetadataValues, which hold a <name> of their own.
+const dataElements = (xml) => Object.keys(FLOW_VERBS).flatMap((tag) => block(xml, tag).map((x) => [tag, x.replace(/<processMetadataValues>[\s\S]*?<\/processMetadataValues>/g, '')]));
+// The fields a data element names: those a Get reads out (queried too), those it sets, and its filter and sort fields.
+const elementFields = (b) => {
+  const fieldsIn = (tag) => block(b, tag).map((a) => firstOf(a, 'field')).filter(Boolean);
+  const queried = block(b, 'queriedFields').map((x) => x.trim());
+  return { outputs: [...fieldsIn('outputAssignments'), ...queried], queried, inputs: fieldsIn('inputAssignments'), filters: [...fieldsIn('filters'), ...block(b, 'sortField').map((x) => x.trim())] };
+};
 const INACTIVE = 'The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.';
 
 // Whether the persona can run a screen flow from the branch, the context it runs in, and in user context the grants its data elements need.
@@ -1715,41 +1722,37 @@ async function flowData(c, ctx, xml) {
   const objects = new Map();
   const objectOf = (o) => objects.get(o) ?? objects.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; })
     .then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
-  const fieldsIn = (b, tag) => block(b, tag).map((a) => firstOf(a, 'field')).filter(Boolean);
-  let elements = 0;
-  for (const [tag, verb] of Object.entries(FLOW_VERBS)) {
-    // The element's own tags only: a processMetadataValues entry holds a <name> of its own.
-    for (const b of block(xml, tag).map((x) => x.replace(/<processMetadataValues>[\s\S]*?<\/processMetadataValues>/g, ''))) {
-      // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
-      const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
-      elements += 1;
-      const object = firstOf(b, 'object');
-      if (!object) { line('handoff', 'object from a variable: not read'); continue; }
-      // The name reaches a describe path and SOQL.
-      if (!FIELD.test(object)) { line('error', `object ${object} is not a plain API name`); continue; }
-      const co = { ...c, object };
-      try {
-        const o = await objectOf(object);
-        if (!o.d && !branchDir(ctx.proj, `objects/${object}`)) throw new Error(`no object ${object} in the org or on the branch`);
-        if (!(await objectGrant(co, ctx, o.sobject, verb, o.memo)).ok) {
-          line('fail', `cannot ${verb} ${object}; the flow ends with an error (Help: flow_distribute_context)`);
-          continue;
-        }
-        const queried = block(b, 'queriedFields').map((x) => x.trim());
-        const getFields = new Set(verb === 'read' ? [...fieldsIn(b, 'outputAssignments'), ...queried] : []);
-        if (verb === 'read') {
-          if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
-          for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
-        } else if (verb !== 'delete') {
-          for (const field of new Set(fieldsIn(b, 'inputAssignments'))) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`, `${object}.${field}`);
-        }
-        // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
-        for (const field of new Set([...fieldsIn(b, 'filters'), ...block(b, 'sortField').map((x) => x.trim())])) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read'))) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
-      } catch (e) { notUsage(e); line('error', e.message); }
-    }
+  const elements = dataElements(xml);
+  for (const [tag, b] of elements) {
+    const verb = FLOW_VERBS[tag];
+    // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
+    const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
+    const object = firstOf(b, 'object');
+    if (!object) { line('handoff', 'object from a variable: not read'); continue; }
+    // The name reaches a describe path and SOQL.
+    if (!FIELD.test(object)) { line('error', `object ${object} is not a plain API name`); continue; }
+    const co = { ...c, object };
+    try {
+      const o = await objectOf(object);
+      if (!o.d && !branchDir(ctx.proj, `objects/${object}`)) throw new Error(`no object ${object} in the org or on the branch`);
+      if (!(await objectGrant(co, ctx, o.sobject, verb, o.memo)).ok) {
+        line('fail', `cannot ${verb} ${object}; the flow ends with an error (Help: flow_distribute_context)`);
+        continue;
+      }
+      const { outputs, queried, inputs, filters } = elementFields(b);
+      const getFields = new Set(verb === 'read' ? outputs : []);
+      if (verb === 'read') {
+        if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
+        for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
+      } else if (verb !== 'delete') {
+        for (const field of new Set(inputs)) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`, `${object}.${field}`);
+      }
+      // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
+      for (const field of new Set(filters)) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read'))) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
+    } catch (e) { notUsage(e); line('error', e.message); }
   }
   // A flow with no data element claims no grant: its subflows and actions are not read.
-  const detail = elements ? 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)'
+  const detail = elements.length ? 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)'
     : 'no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read';
   if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail }, 'predicted'));
   return out;
