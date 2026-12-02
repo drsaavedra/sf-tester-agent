@@ -428,6 +428,9 @@ function flowPlan(xml) {
   return { status, hand: `${kind ? `a ${kind} flow` : 'a flow with no process type and no trigger'}: verify runs autolaunched and record-triggered flows only` };
 }
 
+// A branch flow's status for a message; a file with no status deploys as Draft (Metadata API, Flow type).
+const statusLabel = (status) => (status ? `status ${status}` : 'no status (it deploys as Draft)');
+
 // A flow check as the apex check that runs it, or why it cannot run. The act is generated; the asserts still come from expect.
 // Measured on a scratch org (finding-2026-11-10-flow-probe): Apex runs a flow with system access, so the persona limits the DML, not the flow;
 // and a validate tests a changed flow only when the branch says Active.
@@ -439,7 +442,7 @@ function flowCheck(c, proj, items) {
   if (p.hand) return { status: 'handoff', error: p.hand };
   // badChecks refuses this only when it was given the project; here the flow is always read.
   if (p.shape === 'record' && c.cases.some((k) => k.record != null)) return { status: 'error', error: `flows/${c.flow} saves its own record: give input and expect.returns, not record` };
-  if (items.has(`flows/${c.flow}`) && p.status !== 'Active') return { status: 'error', error: `flows/${c.flow} is ${p.status ?? 'unmarked'} on the branch, so this check is stale: a validate tests an Active flow only, and the persona would run the org's version. Update or remove the check if the branch turns the flow off on purpose` };
+  if (items.has(`flows/${c.flow}`) && p.status !== 'Active') return { status: 'error', error: `flows/${c.flow} has ${statusLabel(p.status)} on the branch, so this check is stale: a validate tests an Active flow only, and the persona would run the org's version. Update or remove the check if the branch turns the flow off on purpose` };
   const reads = 'String.valueOf(input.get(\'__reads\'))';
   // A managed flow is found by the namespace overload, createInterview(namespace, name, inputs): the project's namespace, as a flow's API name holds no __.
   const ns = proj.namespace;
@@ -1677,7 +1680,7 @@ async function flowAccessCheck(c, ctx) {
   const status = firstOf(xml, 'status');
   // A non-Active flow (no status deploys as Draft) runs for no one unless the org keeps an active version, which still runs.
   if (status !== 'Active') {
-    const said = status ? `status ${status}` : 'no status (it deploys as Draft)';
+    const said = statusLabel(status);
     if ((await flowDef())?.ActiveVersionId) throw new Error(`flows/${c.flow} has ${said} on the branch, but the org's active version keeps running, so the branch file does not say what the persona runs. Update or remove the check if the branch turns the flow off on purpose`);
     got = { ok: false, from: `${said} on the branch: no one can run it (Help, flow_distribute_internal_action: "${INACTIVE}")`, branch: true };
   } else if (restricted) {
