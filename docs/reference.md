@@ -535,8 +535,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `force-app/sales/main/default/classes/Foo.cls` is `classes/Foo` and `.../fields/Bar__c.field-meta.xml` is `.../fields/Bar__c`. `main/default` matches in lower case only. A file
   under a deeper folder, or under `Main/Default/`, keeps that folder in its key, which is no supported type, so the
   `not checkable yet:` line lists it with the other changed items `verify` does not check. A file outside every
-  package directory is not an item, and that line does not list it. A package directory of `.` maps no file at all, so
-  in such a project `verify --since` finds no changed item.
+  package directory is not an item, and that line does not list it. A package directory of `.` maps no file under it, so
+  `verify --since` finds a changed item only under the project's other package directories.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
