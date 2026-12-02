@@ -1683,7 +1683,8 @@ async function flowAccessCheck(c, ctx) {
     version = `; ${!m ? `the org has no active version of ${c.flow}` : agrees ? 'the org\'s active version matches the branch flow' : `the org's active version differs: ${differ.join(', ')}`}`;
   }
   const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}${version}`, branch: got.branch || !agrees }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
-  if (user && got.ok) out.push(...await flowData(c, ctx, xml));
+  // Data lines answer the requirement only for a persona that should run the flow and can.
+  if (user && got.ok && want) out.push(...await flowData(c, ctx, xml));
   out.push({ check: c.id, name: `${c.flow} screens`, status: 'handoff', error: 'what the screens show and save needs a browser' });
   return out;
 }

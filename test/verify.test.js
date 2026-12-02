@@ -4746,6 +4746,12 @@ test('flowAccess: a persona that cannot run the flow gets no data lines, and the
   assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind cannot read`)), on.out.join('\n'));
 });
 
+test('flowAccess: a persona that must not run the flow but can gets the run FAIL and no data lines', async (t) => {
+  const r = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ kind: false })));
+  assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* can run ${FA}, the requirement says not`), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => / Get_Kind | data \(/.test(l)), r.out.join('\n'));
+});
+
 test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   const r = await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
