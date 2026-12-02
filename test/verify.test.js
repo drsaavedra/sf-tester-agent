@@ -3505,7 +3505,7 @@ const govApi = (o) => {
 };
 const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), sf: async () => assert.fail('a visibility check runs no sf'), ...more });
 
-test('componentVisible: BAD_CHECK without both arms, a plain page name, a boolean expectation', () => {
+test('componentVisible: BAD_CHECK without a shown case, a plain page name, a boolean expectation', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   const [shown, hidden] = vis('a').cases;
   assert.deepEqual(verify.badChecks({ checks: [vis('a')] }), []);
@@ -5338,4 +5338,14 @@ test('recordAccess: a bare match field resolves only to the project namespace, n
   const both = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }, { name: 'pk__Shared__c' }] }));
   await gora(pkProject(project(t, [ra('ra', { read: true })])), both);
   assert.ok(both.seen.some((q) => q.includes("FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), both.seen.join('\n'));
+});
+
+// The missing hidden arm is known once the page's rules are: no permission or access read is spent on it.
+test('componentVisible: a ruled target with no hidden case is an ERROR before any access read', async (t) => {
+  const p = project(t, [gateCheck('d', { cases: [{ name: 'any', record: { Level__c: 'Low' }, expect: { visible: true } }] })]);
+  put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
+  const o = org({ grantedBy: [] });
+  const r = await gov(p, o);
+  assert.match(r.out[0], /^ERROR d d Delete on force:highlightsPanel has a visibility rule/, r.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM (ObjectPermissions|FieldPermissions|CustomPermission)/.test(q)), o.asked.join('\n'));
 });

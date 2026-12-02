@@ -1321,7 +1321,8 @@ async function readAccess(c, rules, ctx, describe) {
 
 // What the persona sees of a component in each of the check's cases, by evaluating its rule and its containers' rules.
 // The persona's permissions are read; its user fields, the record state and the form factor come from the case.
-async function visibleVerdicts(c, ctx) {
+// arms: a check that must carry a hidden case when the target has a rule on every placement (matrix cases need none).
+async function visibleVerdicts(c, ctx, arms = false) {
   const { s, api, proj } = ctx;
   const got = await personaLands(c, ctx);
   const landed = `page ${got.page} from ${got.level}; `;
@@ -1342,6 +1343,9 @@ async function visibleVerdicts(c, ctx) {
     if (act.rule) groups[0] = rules = [{ by: `action ${act.name}`, rule: act.rule, action: true }, ...rules];
   }
   if (groups.length > 1) rules = groups.flat();
+  const says = (rs) => rs.map((r) => `${r.by}: ${ruleLine(r.rule)}`).join('; ');
+  // A placement with no rule shows whenever the persona can read it, so only a target ruled on every placement needs a hidden case.
+  if (arms && groups.every((g) => g.length) && !c.cases.some((k) => !k.expect.visible)) throw new Error(`${c.action ? `${c.action} on ${c.component}` : what} has a visibility rule (${says(rules)}): add a case where it does not show`);
   const text = JSON.stringify(rules.map((r) => r.rule));
   const need = (kind) => [...new Set([...text.matchAll(new RegExp(`\\{!\\$Permission\\.${kind}\\.([\\w]+)\\}`, 'g'))].map((m) => m[1]))];
   const held = async (kind) => Object.fromEntries(await Promise.all(need(kind).map(async (n) => [n, await personaHas(c, kind, n, ctx)])));
@@ -1351,15 +1355,12 @@ async function visibleVerdicts(c, ctx) {
   const noRead = !access.object ? `cannot read ${c.object}` : access.none.length ? `cannot read ${access.none.join(', ')}` : '';
   // The bundle's gates hide blocks inside the component, not the component: they are listed here, and --matrix tells who holds each.
   const lwc = bundleGates(c, proj)?.gates.map((g) => `${g.permission} ${g.status === 'STATIC' ? 'static' : 'NOT_STATIC'}`).join(', ');
-  const says = (rs) => rs.map((r) => `${r.by}: ${ruleLine(r.rule)}`).join('; ');
   // A field placed twice: each placement's own rules apart, joined by |, and a container rule every placement shares once.
   const shared = groups.length > 1 ? groups[0].filter((r) => groups.every((g) => g.some((x) => x.rule === r.rule))) : [];
   const placed = groups.length > 1 ? `placed ${groups.length} times, shown where any placement is: ${groups.map((g) => says(g.filter((r) => !shared.some((x) => x.rule === r.rule))) || 'no rule of its own').join(' | ')}${shared.length ? `; on every placement: ${says(shared)}` : ''}` : '';
   const from = `${landed}${xml ? 'branch file' : 'org'}; ${placed || (rules.length ? says(rules) : 'no rule')}${noRead ? `; persona ${noRead}` : ''}${lwc ? `; lwc gates: ${lwc}` : ''}`;
   return {
     from,
-    // A placement with no rule shows whenever the persona can read it, so only a target ruled on every placement needs a hidden case.
-    rules: groups.every((g) => g.length) ? says(rules) : '',
     rows: c.cases.map((k) => {
       // No object access, or no FLS on the field itself: nothing of it shows. A field whose access is not decided is UNKNOWN.
       if (access.object === 'unknown') return { k, got: rule.UNKNOWN };
@@ -1374,8 +1375,7 @@ async function visibleVerdicts(c, ctx) {
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
-  const { from, rows, rules } = await visibleVerdicts(c, ctx);
-  if (rules && !c.cases.some((k) => !k.expect.visible)) throw new Error(`${c.action ? `${c.action} on ${c.component}` : target(c)} has a visibility rule (${rules}): add a case where it does not show`);
+  const { from, rows } = await visibleVerdicts(c, ctx, true);
   return rows.map(({ k, got }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
