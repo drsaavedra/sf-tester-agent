@@ -98,8 +98,8 @@ const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   const steps = led?.kinds.size && led.steps;
-  const user = led?.user; // only sf_start changes it, so a verify that outlives a start on another org is not kept
-  const scene = led?.open; // a scenario open when the call began, which may have ended by its answer
+  const user = led?.user;
+  const gen = led?.gen; // a scenario end, or a start that drops the check, moves it while the call runs
   const out = await run(args, extra);
   if (led && isEntry({ tool: name, args })) led.readings = []; // a new page: a look at the last one is not one an expect copies
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
@@ -107,7 +107,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The session's last green verify leads every route it saves, plan or none, until a start on another org drops it.
   // Only a whole-file call outside any scenario: a scenario's or an only call checks part of it.
-  if (green && led && !scene && !led.open && args.only === undefined && led.user === user && !extra.signal?.aborted && await sameOrg(args.org, user)) led.verify = { tool: name, args: stored(name, args) };
+  if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
   if (steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)) {
     const own = stored(name, args);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
@@ -484,8 +484,8 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
       // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
-      if (!sameOrg) Object.assign(led, { verify: undefined, open: null });
-      else if (!live) led.verify = undefined;
+      if (!sameOrg) Object.assign(led, { verify: undefined, open: null, gen: led.gen + 1 });
+      else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
       Object.assign(led, { user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {

@@ -639,16 +639,6 @@ test('a verify still running when sf_start moves the session to another org lead
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
 });
 
-test('a verify still running when a scenario ends is kept', async (t) => {
-  const { call, saved, dir } = await serve(t);
-  const v = await held(call, dir, 'end');
-  assert.equal((await run(call, 'Across', 'PASS', [open, ['sf_api', check]])).body.route.saved, true);
-  assert.equal(v.state.pending, true, 'control: the verify had not answered when the scenario ended');
-  assert.equal((await v.release()).body.verdict, 'green');
-  await run(call, 'After across', 'PASS', [open, ['sf_api', check]]);
-  assert.deepEqual(saved()[1].route, [{ tool: 'sf_verify_checks', args: { checksFile: 'end-held.json' } }, opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[1].route));
-});
-
 test('a verify started inside a scenario that ends before it answers is not kept', async (t) => {
   const { call, saved, dir } = await serve(t);
   await call('sf_scenario', { plan: [{ title: 'Inside', kind: 'positive' }] });
@@ -720,6 +710,29 @@ test('a restart over a browser that closed is not live: the check goes', async (
     assert.equal(end.body.route?.saved, true, JSON.stringify(end.body));
     assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], `${dead}: ${JSON.stringify(saved()[0].route)}`);
   }
+});
+
+test('a verify a whole scenario opened and closed around is not kept', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_scenario', { plan: [{ title: 'Blink', kind: 'positive' }, { title: 'After blink', kind: 'positive' }] });
+  const v = await held(call, dir, 'blink');
+  await call('sf_scenario', { start: 'Blink' });
+  await call('sf_scenario', { end: 'Blink', result: 'PASS' });
+  assert.equal(v.state.pending, true, 'control: the verify had not answered when the scenario ended');
+  assert.equal((await v.release()).body.verdict, 'green');
+  await run(call, 'After blink', 'PASS', [open, ['sf_api', check]], false);
+  assert.deepEqual(saved().at(-1).route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved().at(-1).route));
+});
+
+test('a verify from a run that died, answering after the same-org start that dropped the check, is not kept', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  const v = await held(call, dir, 'dead');
+  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
+  assert.equal((await call('sf_start', { org: 'stub' })).isError, false);
+  assert.equal(v.state.pending, true, 'control: the verify had not answered when the start returned');
+  assert.equal((await v.release()).body.verdict, 'green');
+  await run(call, 'After dead run', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
 });
 
 test('a red verify or one with since, run before any plan, leads no route', async (t) => {
