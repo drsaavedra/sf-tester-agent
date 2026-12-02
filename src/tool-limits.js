@@ -12,7 +12,8 @@ const CLASSES = {
   // sf_fill: a component that saves on change saves what it types.
   uiWrite: ['sf_save', 'sf_click', 'sf_press', 'sf_upload_file', 'sf_launch_action', 'sf_list', 'sf_fill'],
   // sf_verify_checks also runs a check-only validate as the persona: its Apex rolls back, the org keeps the deploy's status.
-  apiRead: ['sf_api', 'sf_verify_checks'],
+  // sf_preflight reads the Login As policy through readMetadata too, as sf_login_as does.
+  apiRead: ['sf_api', 'sf_verify_checks', 'sf_preflight'],
   runsTools: ['sf_run_route'],
   localFile: ['sf_screenshot', 'sf_scenario', 'sf_save_route', 'sf_promote_route', 'sf_record_improvement', 'sf_fix_improvement'],
 };
@@ -23,7 +24,7 @@ const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', ...CLASSES.localFile.f
 
 // What a scenario's route never holds: the tools that cannot be steps, the ones that change who or what a route is about, and
 // the planners (sf_map_feature, sf_route) whose answer the agent acts on with steps of its own, so no replayed step reads it.
-const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_improvements', 'sf_map_feature', 'sf_route'];
+const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_improvements', 'sf_map_feature', 'sf_route', 'sf_preflight'];
 
 // The steps that land on a page by themselves, so a route can start with one; a route whose first step that is not a look
 // opens no page is NO_ENTRY.
