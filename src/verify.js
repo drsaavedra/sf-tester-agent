@@ -513,7 +513,7 @@ ${want}
       ? "        System.assert(res.isSuccess(), 'expected a save, got: ' + msgs);"
       : ["        System.assert(!res.isSuccess(), 'expected a rejection, but it saved');",
         `        Boolean hit = false;\n        for (Database.Error e : res.getErrors()) { if (e.getMessage().equals(${aq(k.expect.error)})) hit = true; }`,
-        `        System.assert(hit, 'expected the error ' + ${aq(k.expect.error)} + ', got: ' + msgs);`].join('\n');
+        `        System.assert(hit, 'expected the error "' + ${aq(k.expect.error)} + '", got: ' + msgs);`].join('\n');
     body.push(`    @IsTest static void ${m}() {
         User u = persona(${aq(c.persona.profile)}, new List<String>{${c.persona.permissionSets.map(aq).join(', ')}});
         Schema.SObjectType t = Schema.getGlobalDescribe().get(${aq(c.object)});
@@ -523,8 +523,12 @@ ${puts.join('\n')}
         Database.SaveResult res;
         // USER_MODE stays explicit, so the check holds whatever API version the class deploys at.
         System.runAs(u) { res = Database.insert(rec, false, AccessLevel.USER_MODE); }
-        String msgs = '';
-        for (Database.Error e : res.getErrors()) { msgs += String.valueOf(e.getStatusCode()) + ': ' + e.getMessage() + (e.getFields().isEmpty() ? '' : ' [' + String.join(e.getFields(), ', ') + ']') + ' | '; }
+        List<String> errs = new List<String>();
+        for (Database.Error e : res.getErrors()) {
+            String f = e.getFields().isEmpty() ? '' : '[' + String.join(e.getFields(), ', ') + ']';
+            errs.add('"' + e.getMessage() + '" (' + String.valueOf(e.getStatusCode()) + (f == '' || e.getMessage().contains(f) ? '' : ' ' + f) + ')');
+        }
+        String msgs = String.join(errs, ' | ');
 ${want}
     }`);
   }));

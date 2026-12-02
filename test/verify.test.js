@@ -361,8 +361,16 @@ test('the generator emits a method per case with the persona, the put, the inser
   assert.match(apex, /System\.runAs\(u\) \{ res = Database\.insert\(rec, false, AccessLevel\.USER_MODE\); \}/);
   assert.match(apex, /e\.getMessage\(\)\.equals\('Count cannot be negative'\)/);
   assert.match(apex, /System\.assert\(res\.isSuccess\(\), 'expected a save, got: ' \+ msgs\);/);
-  // Each error in msgs carries its status code and, when it names any, its fields: INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c].
-  assert.ok(apex.includes("msgs += String.valueOf(e.getStatusCode()) + ': ' + e.getMessage() + (e.getFields().isEmpty() ? '' : ' [' + String.join(e.getFields(), ', ') + ']') + ' | ';"), apex);
+  // Each error is its message quoted once, then its code and its fields unless the message names them already,
+  // joined by ' | ' with none after the last: "Required fields are missing: [Name]" (REQUIRED_FIELD_MISSING).
+  assert.ok(apex.includes(`        List<String> errs = new List<String>();
+        for (Database.Error e : res.getErrors()) {
+            String f = e.getFields().isEmpty() ? '' : '[' + String.join(e.getFields(), ', ') + ']';
+            errs.add('"' + e.getMessage() + '" (' + String.valueOf(e.getStatusCode()) + (f == '' || e.getMessage().contains(f) ? '' : ' ' + f) + ')');
+        }
+        String msgs = String.join(errs, ' | ');
+`), apex);
+  assert.ok(apex.includes(`System.assert(hit, 'expected the error "' + 'Count cannot be negative' + '", got: ' + msgs);`), apex);
   assert.match(apex, /System\.runAs\(new User\(Id = UserInfo\.getUserId\(\)\)\) \{\n            try \{ insert as system usr; \} catch \(DmlException e\) \{ System\.assert\(false, 'SETUP: '/);
 });
 
