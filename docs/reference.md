@@ -489,8 +489,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   - A `sharingRules` or `objects` key on a `recordAccess` check names the check's `object`.
   - A `fields` key on a `pageRequired` or `grants` check names that check's object and field.
   - A `fields` key on a `flowAccess` check names a field that a data element of its flow names, on that element's
-    object. It does not count when `expect.run` is false, when the flow's `runInMode` is a system mode, or when the
-    flow file's `<status>` is not `Active` (no status is `Draft`).
+    object. It does not count when `expect.run` is false, when the flow's `runInMode` is not `DefaultMode` or
+    `UserMode` (no value is `DefaultMode`), or when the flow file's `<status>` is not `Active` (no status is `Draft`).
   - A `flows` key on a `flowAccess` check names its `flow`.
   - A `customPermissions` key on a `grants` check names its `permission`.
   - A `permissionsets` key is one of the persona's permission sets, or a set in a group that the persona names.
