@@ -5337,6 +5337,10 @@ test('recordAccess: a bare match field resolves only to the project namespace, n
   const both = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }, { name: 'pk__Shared__c' }] }));
   await gora(pkProject(project(t, [ra('ra', { read: true })])), both);
   assert.ok(both.seen.some((q) => q.includes("FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), both.seen.join('\n'));
+  // No namespace adds no candidate: a package whose prefix is the text "null" is another package too.
+  const odd = org({ access: [URA(true)], objectName: 'SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'null__Shared__c' }] });
+  await gora(project(t, [ra('ra', { read: true })]), odd);
+  assert.ok(odd.asked.some((q) => q.includes("WHERE Name = 'Shared' AND Shared__c = true")), odd.asked.join('\n'));
 });
 
 // The missing hidden arm is known once the page's rules are: no permission or access read is spent on it.
