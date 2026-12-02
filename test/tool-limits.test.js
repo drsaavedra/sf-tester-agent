@@ -207,7 +207,7 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   assert.match(agent, /end BLOCKED: `BLOCKED: no Salesforce project for the access check\. What is the repo path\?`/);
   assert.doesNotMatch(agent, /With no project to find, skip this step/);
   // The caller's contract (the description) and the BLOCKED list name this stop too.
-  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it finds none/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /checks access first in the Salesforce project under a repo path the brief gives, else in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it finds none/);
   assert.match(agent, /When you end BLOCKED \([^)]*no Salesforce project for the access check[^)]*\)/);
 });
 
