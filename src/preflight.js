@@ -182,4 +182,4 @@ async function run({ org, users, app, objects, records, components }, { signal }
   return preflight({ query, policy, owner: s.username, check: runnerOf(s, signal), namespace: s.orgNamespace }, { users, app, objects, records, components });
 }
 
-module.exports = { ARGS, preflight, personas, queryOf, run, runnerOf };
+module.exports = { ARGS, preflight, queryOf, run, runnerOf };
