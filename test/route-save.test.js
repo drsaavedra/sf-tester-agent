@@ -589,6 +589,14 @@ test('a verify inside an open scenario, or one with only, does not replace the k
   assert.deepEqual(saved()[2].route, [access, { tool: 'sf_verify_checks', args: { checksFile: 'only.json', only: ['c'] } }, ...route], JSON.stringify(saved()[2].route));
 });
 
+test('a green verify on another org than the session\'s leads no route', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  assert.equal((await call('sf_verify_checks', { org: 'other', checksFile: path.join(dir, 'access.json') })).body.verdict, 'green');
+  const end = await run(call, 'Other org check', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[0].route));
+});
+
 test('a verify that resolves after an sf_login_as on its session leads no route', async (t) => {
   const { call, saved, dir } = await serve(t);
   const verify = call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'slow.json') }); // green after 1 s
