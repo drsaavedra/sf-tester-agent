@@ -1831,8 +1831,8 @@ const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(ta
 const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
 const NOTE = 'a grant read: it proves the grant, not that a save succeeds';
 
-test('grants: a persona\'s profile is read once per run, however many checks and verbs ask; a failed read is asked again', async (t) => {
-  const p = project(t, [grants('a', { read: true, edit: true }), grants('b', { read: true })]);
+test('grants: a persona\'s profile is read once per run, however many checks and verbs ask and in any case; a failed read is asked again', async (t) => {
+  const p = project(t, [grants('a', { read: true, edit: true }), grants('b', { read: true }, { persona: { profile: 'standard platform user', permissionSets: ['SfUi_Probe'] } })]);
   const o = org({ objectGrants: ['Read', 'Edit'] });
   const r = await gog(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
