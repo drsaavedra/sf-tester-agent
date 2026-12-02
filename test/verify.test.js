@@ -524,7 +524,7 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
     // models: the InternalSharingModel and ExternalSharingModel of entity, the one QualifiedApiName with a row.
     if (/FROM EntityDefinition/.test(q)) return { records: q.includes(`QualifiedApiName = '${entity}'`) ? [{ InternalSharingModel: models[0], ExternalSharingModel: models[1] }] : [] };
-    if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
+    if (/FROM (\w+__)?SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
@@ -5204,4 +5204,74 @@ test('evidence: an org yes beside a branch set that does not grant is verified; 
   const o = project(t, [grants('g', { read: true })]);
   put(o, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
   assert.match((await gog(o, gone(org({ objectGrants: [], objectRows: false, allData: 'modify' })))).out[0], /^PASS g read SfUiProbe__c \(org, Modify All Data; .*\) \[predicted\]$/);
+});
+
+// ---- a namespaced project: the org's REST API knows a custom object only as pk__<name>, so a bare name is resolved ----
+// Describe 404s and SOQL 400s on a bare custom name, and a bare SobjectType has no record types; with found false the
+// prefixed one is missing too. seen keeps every path.
+const pkOrg = (o, found = true) => {
+  const call = o.api.call;
+  o.seen = [];
+  o.api.call = async (s, p) => {
+    o.seen.push(decodeURIComponent(p));
+    if (/FROM RecordType WHERE SobjectType = '(?!pk__)\w+__c'/.test(decodeURIComponent(p))) return { records: [] };
+    // A bare custom field in the WHERE of a prefixed object is INVALID_FIELD (measured on PD-2208).
+    if (/(^|[\s(])(?!pk__)[A-Za-z]\w*__c =/.test(decodeURIComponent(p).match(/ FROM pk__\w+ WHERE (.*)/)?.[1] ?? '')) throw Object.assign(new Error('INVALID_FIELD'), { evidence: { status: 400 } });
+    const name = p.match(/^\/sobjects\/(\w+)\/describe/)?.[1] ?? decodeURIComponent(p).match(/ FROM (\w+__c) /)?.[1];
+    if (name && (!found || !name.startsWith('pk__'))) throw Object.assign(new Error(`${name} answered INVALID_TYPE`), { evidence: { status: p.startsWith('/sobjects/') ? 404 : 400 } });
+    return call(s, name ? p.replace(`FROM%20${name}`, `FROM%20${name.slice(4)}`) : p);
+  };
+  return o;
+};
+const pkProject = (p) => { inNamespace(p, 'pk'); return p; };
+
+test('namespaced project: recordAccess queries the prefixed object and match fields a bare name resolves to', async (t) => {
+  const o = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'pk__Shared__c' }] }));
+  const r = await gora(pkProject(project(t, [ra('ra', { read: true })])), o);
+  assert.match(r.out[0], /^PASS ra SfUiPrivate__c a0T000000000000 /, r.out.join('\n'));
+  assert.ok(o.seen.some((q) => q.includes("SELECT Id FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), o.seen.join('\n'));
+});
+
+test('namespaced project: a grants field check reads the org through the prefixed object, not "the org lacks the field"', async (t) => {
+  const p = pkProject(project(t, [grants('g', { read: true }, { field: 'Size__c', covers: ['permissionsets/SfUi_Probe'] })]));
+  // The package source names the object bare, as the client's branch does.
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
+  const o = pkOrg(org({ objectName: 'pk__SfUiProbe__c', describe: { name: 'pk__Size__c', permissionable: true }, objectGrants: ['Read'], fieldGrants: ['Read'] }));
+  const r = await gog(p, o);
+  assert.match(r.out[0], /^PASS g read SfUiProbe__c\.Size__c \(.*org/, r.out.join('\n'));
+  assert.ok(o.seen.some((q) => /FROM FieldPermissions/.test(q) && q.includes("'pk__SfUiProbe__c.pk__Size__c'")), o.seen.join('\n'));
+});
+
+test('namespaced project: pageRequired finds the prefixed object instead of "check the name"', async (t) => {
+  const r = await go(pkProject(pageProject(t)), pkOrg(org({ md: ORG_MD('Required'), objectName: 'pk__SfUiTyped__c' })));
+  assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from org: Required/, r.out.join('\n'));
+});
+
+test('namespaced project: the page a persona gets is read with the prefixed object\'s record types', async (t) => {
+  const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
+  const p = pkProject(project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Beta_Type' }]));
+  // The pageCheck describe is routed too; personaPage's own describe is what this test reads.
+  const o = pkOrg(org({ flexi, typed: true, objectName: 'pk__SfUiTyped__c' }));
+  o.beta = false;
+  const r = await go(p, o);
+  assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from org/, r.out.join('\n'));
+  assert.ok(o.seen.some((q) => q.includes("FROM RecordType WHERE SobjectType = 'pk__SfUiTyped__c'")), o.seen.join('\n'));
+});
+
+test('namespaced project: flowAccess data reads the prefixed object\'s describe', async (t) => {
+  const r = await gofa(pkProject(faProject(t, fa('f'))), pkOrg(faOrg({ objectName: 'pk__SfUiProbe__c' })));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+});
+
+test('namespaced project: a name neither form finds keeps today\'s answer, after asking both', async (t) => {
+  const o = pkOrg(org(), false);
+  const r = await gog(pkProject(project(t, [grants('g', { read: true })])), o);
+  assert.match(r.out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/, r.out.join('\n'));
+  assert.deepEqual(o.seen.filter((q) => q.startsWith('/sobjects/')), ['/sobjects/SfUiProbe__c/describe', '/sobjects/pk__SfUiProbe__c/describe']);
+  // Only a bare custom name in a namespaced project is tried again.
+  const describes = async (p) => { const x = pkOrg(org(), false); await gog(p, x); return x.seen.filter((q) => q.startsWith('/sobjects/')); };
+  assert.deepEqual(await describes(project(t, [grants('g', { read: true })])), ['/sobjects/SfUiProbe__c/describe'], 'no namespace');
+  assert.deepEqual(await describes(pkProject(project(t, [grants('g', { read: true }, { object: 'pk__SfUiProbe__c' })]))), ['/sobjects/pk__SfUiProbe__c/describe'], 'a prefixed name');
+  const page = await go(pkProject(pageProject(t)), pkOrg(org({ md: ORG_MD('Required') }), false));
+  assert.match(page.out[0], /^ERROR size Size__c no object SfUiTyped__c: check the name/, page.out.join('\n'));
 });

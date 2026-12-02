@@ -1091,15 +1091,12 @@ async function pageCheck(c, ctx) {
   let f;
   // In a namespaced org the describe holds the prefixed names, which FieldPermissions and RecordType queries need.
   let objectName = c.object;
-  try {
-    const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' });
+  const d = await describeOf(ctx, c.object);
+  if (d) {
     objectName = d.name ?? c.object;
     f = describeField(d, c.field);
-  } catch (e) {
-    // A 404 is an object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
-    if (e.evidence?.status !== 404) throw e;
-    if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
-  }
+  // An object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
+  } else if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object}`);
   const fromFile = fieldFromFile(c, f, fieldXml);
   const exempt = unpermissionable(c, f, fieldXml);
@@ -1228,7 +1225,7 @@ async function personaPage(c, ctx) {
   const profile = (await q(`SELECT FullName FROM Profile WHERE Name = '${sq(c.persona.profile)}' LIMIT 1`))[0]?.FullName;
   if (!profile) throw new Error(`no profile ${c.persona.profile} in the org`);
   // The describe's name is the prefixed one in a namespaced org, and an assignment row may spell either.
-  const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const d = await describeOf(ctx, c.object);
   const names = [...new Set([c.object, d?.name].filter(Boolean))];
   // One query per object answers both guards: an object with active record types needs one named, and a named one must be active.
   // Master has no row and is always valid.
@@ -1503,7 +1500,7 @@ async function grantsCheck(c, ctx) {
   const rest = queryOf(s, api);
   if (c.permission) return [await permissionGrant(c, ctx, rest)];
   // In a namespaced org the describe holds the prefixed name the ObjectPermissions query needs; a 404 is an object only the branch may hold.
-  const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const d = await describeOf(ctx, c.object);
   if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
   const sobject = d?.name ?? c.object;
   if (c.field) return fieldGrants(c, ctx, d, sobject);
@@ -1790,9 +1787,13 @@ async function flowData(c, ctx, xml) {
 }
 
 // An object's describe, undefined for a 404, once per run; a failed one is not kept, so a later check asks again.
+// A namespaced org answers a bare custom name with 404 (measured, PD-2208), so it is tried again as <ns>__<name>.
 function describeOf(ctx, o) {
   const m = (ctx.describes ??= new Map());
-  if (!m.has(o)) m.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status === 404) return undefined; m.delete(o); throw e; }));
+  const one = (n) => ctx.api.call(ctx.s, `/sobjects/${n}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const ns = ctx.proj?.namespace;
+  const bare = ns && o.split('__').length === 2;
+  if (!m.has(o)) m.set(o, one(o).then((d) => d ?? (bare ? one(`${ns}__${o}`) : undefined)).catch((e) => { m.delete(o); throw e; }));
   return m.get(o);
 }
 
@@ -1862,8 +1863,11 @@ async function recordAccessCheck(c, ctx) {
   if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
-  const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
-  const found = await rest(`SELECT Id FROM ${c.object} WHERE ${where} LIMIT 2`);
+  // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
+  const d = await describeOf(ctx, c.object);
+  const sobject = d?.name ?? c.object;
+  const where = Object.entries(c.match).map(([f, v]) => `${describeField(d, f)?.name ?? f} = ${soqlValue(v)}`).join(' AND ');
+  const found = await rest(`SELECT Id FROM ${sobject} WHERE ${where} LIMIT 2`);
   if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
   const validity = require('./validity'); // at call time: validity loads the browser helpers
   // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.
