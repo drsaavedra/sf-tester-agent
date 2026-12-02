@@ -101,8 +101,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class and grants catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 7);
+  // The visible, page, class, grants and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 8);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
