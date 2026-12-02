@@ -6,8 +6,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { session, api } = require('..');
+const cli = require('../src/cli');
 const { env, skip, record, stamp } = require('./helpers');
 
 const SRC = path.join(__dirname, 'fixture', 'force-app', 'main', 'default');
@@ -45,4 +47,26 @@ test('the org shares only the record the rule names', { skip, timeout: 120_000 }
   const hidden = await record(s, t, 'SfUiPrivate__c', { Name: `SMOKE TEST hidden ${stamp()}`, Shared__c: false });
   const rows = await rest(`SELECT ParentId FROM SfUiPrivate__Share WHERE RowCause = 'Rule' AND ParentId IN ('${shared}', '${hidden}')`);
   assert.deepEqual(rows.map((r) => r.ParentId), [shared]);
+});
+
+test('flowAccess reads a restricted flow\'s access from the org\'s SetupEntityAccess, live', { skip, timeout: 180_000 }, async (t) => {
+  const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
+  const [set] = (await api.call(s, `/query?q=${encodeURIComponent("SELECT Id FROM PermissionSet WHERE Name = 'SfUi_Probe_Flow_Access'")}`, { as: 'admin' })).records;
+  if (!set) return t.skip('SfUi_Probe_Flow_Access is not on this org: deploy test/fixture');
+  // The project holds the flow file and no set file, so the org's grants decide.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-access-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+  fs.mkdirSync(path.join(dir, 'force-app/main/default/flows'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'force-app/main/default/flows/SfUi_Access_Flow.flow-meta.xml'), read('flows/SfUi_Access_Flow.flow-meta.xml'));
+  const check = (id, sets, run) => ({ id, kind: 'flowAccess', requirement: `req ${id}`, covers: ['flows/SfUi_Access_Flow'], persona: { profile: 'Standard Platform User', permissionSets: sets }, flow: 'SfUi_Access_Flow', expect: { run } });
+  const file = path.join(dir, 'checks.json');
+  fs.writeFileSync(file, JSON.stringify({ checks: [check('on', ['SfUi_Probe_NoKind', 'SfUi_Probe_Flow_Access'], true), check('off', ['SfUi_Probe_NoKind'], false)] }));
+  const out = [];
+  await cli.main(['verify', '--org', env.org, '--checks', file], { log: (l) => out.push(l), warn: (l) => out.push(l) });
+  const said = out.join('\n');
+  assert.ok(out.some((l) => /^PASS on SfUi_Access_Flow run \(org; runs in user context .*\) \[verified\]$/.test(l)), said);
+  assert.ok(out.some((l) => /^PASS off SfUi_Access_Flow run \(org; .*\) \[verified\]$/.test(l)), said);
+  // NoKind cannot read Kind__c, which the flow's Get Records reads: M3 measured that run ending in an error.
+  assert.ok(out.some((l) => l.startsWith('FAIL on SfUi_Access_Flow Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted]')), said);
 });

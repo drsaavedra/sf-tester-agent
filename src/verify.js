@@ -21,7 +21,7 @@ const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <g
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
 const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects']);
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
-const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects'] };
+const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects'], flowAccess: ['flows', 'permissionsets', 'fields'] };
 const KINDS_OF = Object.keys(COVERS);
 // An act asserts nothing and starts no test: the code writes the asserts from expect.
 // Judged on the act with its comments and string literals gone, so a string 'test.key' or a field wrapper.test is fine.
@@ -120,7 +120,7 @@ function badChecks(file, proj = null) {
     if (!Array.isArray(sets) || sets.some((p) => typeof p !== 'string' || !p)) return fail('persona.permissionSets must be a list of names');
     // A classAccess or apex check names no object; a flow check names one only when a case uses record, checked in its own branch.
     // A grants check on a permission names no object either.
-    if (c.kind !== 'classAccess' && c.kind !== 'apex' && c.kind !== 'flow' && !(c.kind === 'grants' && c.permission != null) && (typeof c.object !== 'string' || !FIELD.test(c.object))) return fail('no object');
+    if (c.kind !== 'classAccess' && c.kind !== 'apex' && c.kind !== 'flow' && c.kind !== 'flowAccess' && !(c.kind === 'grants' && c.permission != null) && (typeof c.object !== 'string' || !FIELD.test(c.object))) return fail('no object');
     if (!Array.isArray(c.covers) || !c.covers.length || c.covers.some((x) => typeof x !== 'string')) return fail('no covers');
     // The class name reaches a RegExp and a file lookup.
     const odd = c.covers.find((k) => k.startsWith('classes/') && !FIELD.test(classOf(k)));
@@ -208,6 +208,13 @@ function badChecks(file, proj = null) {
       const sorted = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
       if (new Set(c.cases.map((k) => sorted(k.expect))).size < 2) return fail('needs cases that expect different things');
       if (!c.cases.some((k) => 'throws' in k.expect || [k.expect.returns, k.expect.record].some((o) => o && Object.values(o).some((v) => v !== null)))) return fail('needs a case that expects a throws or a value that is not null, or a flow that never fires passes every case');
+      return;
+    }
+    if (c.kind === 'flowAccess') {
+      if (typeof c.flow !== 'string' || !FIELD.test(c.flow)) return fail('flow must be a plain API name');
+      if (c.flow.includes('__')) return fail('flow must be the API name without a namespace: the project sets it');
+      if (!c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
+      if (typeof c.expect?.run !== 'boolean') return fail('expect.run must be true or false');
       return;
     }
     if (c.kind === 'componentVisible') {
@@ -318,6 +325,8 @@ const reads = (c, k, proj) => {
   // A grants check reads its own field (an object check none) and its own custom permission: the grant only, not what the field does.
   if (type === 'fields' && ['pageRequired', 'grants'].includes(c.kind)) return same(obj, c.object, { object: true }) && same(fld, c.field, { object: true });
   if (type === 'customPermissions') return same(obj, c.permission);
+  // A flowAccess check reads its own flow only.
+  if (type === 'flows' && c.kind === 'flowAccess') return same(obj, c.flow);
   // A member of a group the persona names counts too: personaGrants reads its branch file.
   if (type === 'permissionsets') return [...c.persona.permissionSets, ...(c.members ?? [])].some((n) => same(obj, n));
   // A page check reads its own FlexiPage only, and a pageRequired check with one reads no layout.
@@ -1609,6 +1618,106 @@ async function runGrants(checks, ctx) {
   return out;
 }
 
+// flowAccess: the run line's context sentence by runInMode (absent is DefaultMode); only the two user modes get data lines.
+const RUN_MODES = {
+  DefaultMode: 'runs in user context when launched from the UI (measured: a quick action): object, field and sharing limits apply, restriction rules too; a system-context caller runs it in system context',
+  UserMode: 'runs in user context and enforces user permissions, even under a system-context caller',
+  SystemModeWithSharing: 'runs in system context with sharing: the persona\'s object and field limits do not apply; sharing does',
+  SystemModeWithoutSharing: 'runs in system context without sharing: the persona\'s object, field and sharing limits do not apply',
+};
+const USER_MODES = ['DefaultMode', 'UserMode'];
+// A data element's tag and the object verb it needs.
+const FLOW_VERBS = { recordLookups: 'read', recordCreates: 'create', recordUpdates: 'edit', recordDeletes: 'delete' };
+const firstOf = (src, tag) => block(src, tag)[0]?.trim() || undefined;
+
+// Whether the persona can run a screen flow from the branch, the context it runs in, and in user context the grants its data elements need.
+async function flowAccessCheck(c, ctx) {
+  const { proj } = ctx;
+  const rest = queryOf(ctx.s, ctx.api);
+  const xml = flowXml(proj, c.flow);
+  if (xml == null) throw new Error(`flowAccess reads the flow from the branch: no flows/${c.flow}.flow-meta.xml`);
+  const type = firstOf(xml, 'processType');
+  if (type !== 'Flow') throw new Error(`${c.flow} is not a screen flow (processType ${type})`);
+  const want = c.expect.run;
+  let got, by = null, def;
+  if (firstOf(xml, 'isAdditionalPermissionRequiredToRun') === 'true') {
+    // A restricted flow runs for a persona a set or the profile enables it for; Run Flows is not needed (measured).
+    const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
+    // Looked up once, when the org is asked; a flow only the branch holds has no row, so no org set enables it.
+    const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} LIMIT 1`))[0] ?? null; return def; };
+    const access = (id) => `SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '${sq(id)}'`;
+    got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${access(d.DurableId)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
+    if (want && !got.ok) by = (await flowDef()) ? await grantedBy(ctx, enables, access(def.DurableId), 'Parent.') : null;
+  } else {
+    got = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
+    if (want && !got.ok) by = await grantedBy(ctx, (x) => block(x, 'userPermissions').some((b) => /<name>RunFlow<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE PermissionsRunFlow = true');
+  }
+  const mode = firstOf(xml, 'runInMode') ?? 'DefaultMode';
+  const context = Object.hasOwn(RUN_MODES, mode) ? RUN_MODES[mode] : `runInMode ${mode} not known: limits not read`;
+  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}`, branch: got.branch || def === null }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
+  if (USER_MODES.includes(mode)) out.push(...await flowData(c, ctx, xml));
+  out.push({ check: c.id, name: `${c.flow} screens`, status: 'handoff', error: 'what the screens show and save needs a browser' });
+  return out;
+}
+
+// One field verb for a flow element, as fieldGrants reads it: a not-permissionable field is granted, read also by View All Fields.
+async function flowField(c, ctx, o, field, verb) {
+  const f = describeField(o.d, field);
+  const fieldXml = branchField(ctx.proj, c.object, field);
+  if (!f && !fieldXml) throw new Error(`no field ${field} on ${c.object} in the org or on the branch`);
+  const cf = { ...c, field };
+  if (unpermissionable(cf, f, fieldXml)) return verb === 'read' || fieldFromFile(cf, f, fieldXml) || f.updateable || f.createable;
+  const got = await canRead(cf, { ...ctx, verb, names: { object: o.sobject, field: f?.name ?? field, compound: f?.compoundFieldName } });
+  if (got.ok || (verb === 'read' && (await viewAllFields(cf, ctx)))) return true;
+  if (!f && !got.inFile) throw new Error(`${verb} access to ${c.object}.${field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
+  return false;
+}
+
+// The data lines: per Get, Create, Update and Delete element, its object verb and the fields it names; one pass line when nothing is found.
+async function flowData(c, ctx, xml) {
+  const out = [];
+  // Per object: its describe and objectGrant's memo, whose row query is the object's own.
+  const objects = new Map();
+  const objectOf = (o) => objects.get(o) ?? objects.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; })
+    .then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
+  const fieldsIn = (b, tag) => block(b, tag).map((a) => firstOf(a, 'field')).filter(Boolean);
+  for (const [tag, verb] of Object.entries(FLOW_VERBS)) {
+    for (const b of block(xml, tag)) {
+      const line = (status, error) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}`, status, error }, 'predicted'));
+      const object = firstOf(b, 'object');
+      if (!object) { line('handoff', 'object from a variable: not read'); continue; }
+      // The name reaches a describe path and SOQL.
+      if (!FIELD.test(object)) { line('error', `object ${object} is not a plain API name`); continue; }
+      const co = { ...c, object };
+      try {
+        const o = await objectOf(object);
+        if (!(await objectGrant(co, ctx, o.sobject, verb, o.memo)).ok) {
+          line('fail', verb === 'read' ? `cannot read ${object}; the flow ends with an error (measured)` : `cannot ${verb} ${object}; the flow ends with an error (Help: flow_distribute_context)`);
+          continue;
+        }
+        if (verb === 'read') {
+          const queried = block(b, 'queriedFields').map((x) => x.trim());
+          if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
+          for (const field of new Set([...fieldsIn(b, 'outputAssignments'), ...queried])) if (!(await flowField(co, ctx, o, field, 'read'))) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`);
+        } else if (verb !== 'delete') {
+          for (const field of new Set(fieldsIn(b, 'inputAssignments'))) if (!(await flowField(co, ctx, o, field, 'edit'))) line('handoff', `cannot edit ${object}.${field}: not measured (Help: the field is inaccessible to the flow)`);
+        }
+      } catch (e) { notUsage(e); line('error', e.message); }
+    }
+  }
+  if (!out.length) out.push(tagged({ check: c.id, name: `${c.flow} data`, status: 'pass', detail: 'every object and field the flow names is granted; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)' }, 'predicted'));
+  return out;
+}
+
+async function runFlowAccess(checks, ctx) {
+  const out = [];
+  for (const c of checks) {
+    if (ctx.signal?.aborted) break;
+    try { out.push(...await flowAccessCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.flow, status: 'error', error: e.message }); }
+  }
+  return out;
+}
+
 // A recordAccess verb and its UserRecordAccess column; share is full access.
 const ACCESS = { read: 'HasReadAccess', edit: 'HasEditAccess', delete: 'HasDeleteAccess', transfer: 'HasTransferAccess', share: 'HasAllAccess' };
 const soqlValue = (v) => (typeof v === 'string' ? `'${sq(v)}'` : String(v));
@@ -1739,7 +1848,7 @@ function accessChecks(c, proj, all = []) {
 }
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
-const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess };
+const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess, flowAccess: runFlowAccess };
 // A kind that runs in the record kind's check-only validate (the replay's ceiling counts its time).
 const validates = (kind) => RUNNERS[kind] === runRecords;
 
