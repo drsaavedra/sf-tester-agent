@@ -328,6 +328,7 @@ const reads = (c, k, proj) => {
   // A flowAccess check reads its own flow only, and a field only where a user-context flow's data element on its object names it.
   if (type === 'flows' && c.kind === 'flowAccess') return same(obj, c.flow);
   if (type === 'fields' && c.kind === 'flowAccess') {
+    if (c.expect?.run === false) return false; // a persona that must not run the flow reads none of its data
     const xml = flowXml(proj, c.flow) ?? '';
     if (!USER_MODES.includes(firstOf(xml, 'runInMode') ?? 'DefaultMode')) return false;
     return Object.keys(FLOW_VERBS).some((tag) => block(xml, tag).some((b) => same(firstOf(b, 'object') ?? '', obj, { object: true })

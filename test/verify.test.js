@@ -4693,8 +4693,8 @@ test('--since: a flowAccess check reads its own flow only', async (t) => {
 test('--since: a flowAccess check reads a field only where its flow reads the data, in a data element on that object', async (t) => {
   const F = 'objects/SfUiProbe__c/fields/';
   const changed = [`${F}Kind__c.field-meta.xml`, `${F}Count__c.field-meta.xml`, `${F}Name.field-meta.xml`, `${F}Size__c.field-meta.xml`, `${F}Other__c.field-meta.xml`, 'objects/Account/fields/Kind__c.field-meta.xml'].map((k) => `${D}${k}`);
-  const plan = async (mode) => {
-    const p = project(t, [fa('f', { covers: [`flows/${FA}`, `${F}Kind__c`, `${F}Count__c`, `${F}Name`, `${F}Size__c`, `${F}Other__c`, 'objects/Account/fields/Kind__c'] })]);
+  const plan = async (mode, expect = { run: true }) => {
+    const p = project(t, [fa('f', { expect, covers: [`flows/${FA}`, `${F}Kind__c`, `${F}Count__c`, `${F}Name`, `${F}Size__c`, `${F}Other__c`, 'objects/Account/fields/Kind__c'] })]);
     touch(p.dir, changed);
     put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW({ mode, body: FA_GET.replace('</recordLookups>', '<sortField>Size__c</sortField></recordLookups>') + FA_UPD }));
     return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(changed) })).out;
@@ -4705,6 +4705,9 @@ test('--since: a flowAccess check reads a field only where its flow reads the da
   // A system-context flow reads no grant, so it covers no field.
   const sys = await plan('SystemModeWithSharing');
   assert.ok(sys.includes(`${F}Kind__c UNCOVERED`), sys.join('\n'));
+  // A persona that must not run the flow reads none of its data.
+  const off = await plan('DefaultMode', { run: false });
+  assert.ok(off.includes(`${F}Kind__c UNCOVERED`), off.join('\n'));
 });
 
 test('flowAccess: a restricted flow a branch set enables passes, its data granted, the screens handed to the browser; a Name field needs no row', async (t) => {
