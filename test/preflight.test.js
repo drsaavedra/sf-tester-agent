@@ -297,3 +297,16 @@ test('the arguments refuse an object or a record id that is not a plain name or 
     assert.equal(args.safeParse({ ...ok, ...bad }).success, false, JSON.stringify(bad));
   }
 });
+
+test('the tool\'s SOQL reads every page and passes the call\'s signal', async (t) => {
+  const { queryOf } = require('../src/preflight');
+  const api = require('../src/api');
+  const seen = [];
+  t.mock.method(api, 'call', async (s, url, opts) => {
+    seen.push({ url, signal: opts.signal });
+    return url.startsWith('/query?') ? { records: [{ Id: 1 }], done: false, nextRecordsUrl: '/services/data/v60.0/query/01g-2000' } : { records: [{ Id: 2 }], done: true };
+  });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await queryOf({}, signal)('SELECT Id FROM SetupEntityAccess'), [{ Id: 1 }, { Id: 2 }], 'the second page too');
+  assert.deepEqual(seen.map((x) => [x.url, x.signal === signal]), [['/query?q=SELECT%20Id%20FROM%20SetupEntityAccess', true], ['/query/01g-2000', true]]);
+});

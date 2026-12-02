@@ -4,7 +4,7 @@
 // SOQL as the alias's user and the Login As policy (readMetadata), no browser and no write.
 const api = require('./api');
 const session = require('./session');
-const { SET_FIELDS, PERM_SETS, permName } = require('./validity');
+const { SET_FIELDS, PERM_SETS, permName, queryPaged } = require('./validity');
 const { SfUiError } = require('./errors');
 const { z } = require('zod');
 const verify = require('./verify');
@@ -170,12 +170,15 @@ async function preflight({ query, policy, owner, check, namespace }, { users, ap
 // verify's runner for one kind, as a check file with no project runs it: every read from the org, in the org's namespace.
 const runnerOf = (s, signal, a = api) => (kind, checks, self) => verify.RUNNERS[kind](checks, { s, api: a, proj: { root: process.cwd(), dirs: [], namespace: s.orgNamespace }, signal, self, unrun: [], time: {} });
 
+// SOQL as the alias's user: every page (a set's app grants can pass one), a blip tried once more, stopped by signal.
+const queryOf = (s, signal) => queryPaged(s, undefined, undefined, undefined, signal);
+
 // The tool: the alias's token, then preflight with reads that stop on signal.
 async function run({ org, users, app, objects, records, components }, { signal } = {}) {
   const s = await verify.defaultConnect(org, api, signal);
-  const query = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
+  const query = queryOf(s, signal);
   const policy = () => session.loginAsEnabled(s, { signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) });
   return preflight({ query, policy, owner: s.username, check: runnerOf(s, signal), namespace: s.orgNamespace }, { users, app, objects, records, components });
 }
 
-module.exports = { ARGS, preflight, personas, run, runnerOf };
+module.exports = { ARGS, preflight, personas, queryOf, run, runnerOf };
