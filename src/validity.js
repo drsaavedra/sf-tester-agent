@@ -37,11 +37,11 @@ const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
   return ns ? `${ns}__${name}` : name;
 };
 
-// A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then.
-async function retryOnce(go, deadline = Infinity) {
+// A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then or signal stopped the wait.
+async function retryOnce(go, deadline = Infinity, signal) {
   try { return await go(); } catch (e) {
     if (!transient(e)) throw e;
-    await timers.setTimeout(RETRY_MS);
+    await timers.setTimeout(RETRY_MS, undefined, { signal });
     if (Date.now() >= deadline) throw e;
     return go();
   }
@@ -49,7 +49,7 @@ async function retryOnce(go, deadline = Infinity) {
 
 // One query page as the alias's user (a later page by nextRecordsUrl), SOQL or, with root /tooling/query, Tooling as
 // navmap reads it; a blip is tried once more after RETRY_MS unless the deadline passed. signal stops the read.
-const pageOf = (s, q, next, deadline, version = api.PINNED_VERSION, root = '/query', signal) => retryOnce(() => api.call({ ...s, apiVersion: version }, next ? next.replace(/^\/services\/data\/v[\d.]+/, '') : `${root}?q=${encodeURIComponent(q)}`, { as: 'admin', signal }), deadline);
+const pageOf = (s, q, next, deadline, version = api.PINNED_VERSION, root = '/query', signal) => retryOnce(() => api.call({ ...s, apiVersion: version }, next ? next.replace(/^\/services\/data\/v[\d.]+/, '') : `${root}?q=${encodeURIComponent(q)}`, { as: 'admin', signal }), deadline, signal);
 
 // A query whose cut result would read as sets a user does not hold, so a second page is refused, not used.
 const queryAs = (s) => async (q) => {

@@ -331,3 +331,20 @@ test('the tool\'s SOQL reads every page and passes the call\'s signal', async (t
   assert.deepEqual(await queryOf({}, signal)('SELECT Id FROM SetupEntityAccess'), [{ Id: 1 }, { Id: 2 }], 'the second page too');
   assert.deepEqual(seen.map((x) => [x.url, x.signal === signal]), [['/query?q=SELECT%20Id%20FROM%20SetupEntityAccess', true], ['/query/01g-2000', true]]);
 });
+
+test('a stop during the retry wait ends the read without trying again', async (t) => {
+  const { queryOf } = require('../src/preflight');
+  const api = require('../src/api');
+  const { SfUiError } = require('../src/errors');
+  const stop = new AbortController();
+  let calls = 0;
+  t.mock.method(api, 'call', async () => {
+    calls += 1;
+    if (calls > 1) return { records: [{ Id: 1 }], done: true };
+    setTimeout(() => stop.abort(), 50);
+    throw new SfUiError('API_ERROR', 'answered 503', { status: 503 });
+  });
+  const began = Date.now();
+  await assert.rejects(queryOf({}, stop.signal)('SELECT Id FROM User'), { name: 'AbortError' });
+  assert.deepEqual([calls, Date.now() - began < 900], [1, true], 'one call, and no full retry wait');
+});
