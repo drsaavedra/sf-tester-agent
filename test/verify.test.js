@@ -3179,6 +3179,14 @@ test('recordAccess with a changed sharing rule answers when the org holds the sa
   assert.ok(down.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c SOAP 500: down')), down.out.join('\n'));
 });
 
+test('recordAccess: a sharing rules file with only whitespace inside holds no rules, as an org with none does', async (t) => {
+  const none = soapRules('<SharingRules></SharingRules>');
+  const blank = await sharedRun(t, { [RULE_FILE]: '<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">\n    \n</SharingRules>' }, { soap: none });
+  assert.match(blank.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, blank.out.join('\n'));
+  const rule = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { soap: none });
+  assert.ok(rule.out.some((l) => l.startsWith(DIFFERS(SHARE))), `control: a rule the org lacks differs\n${rule.out.join('\n')}`);
+});
+
 test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {
   const label = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT.replace('<label>SF UI Private<', '<label>Renamed<') });
   assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, label.out.join('\n'));

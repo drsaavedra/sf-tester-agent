@@ -1617,7 +1617,8 @@ const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const MODELS = [['sharingModel', 'InternalSharingModel'], ['externalSharingModel', 'ExternalSharingModel']];
 // A SharingRules body's rules as sorted text, by kind and all but label and description; xmlObj gives one rule as an object, more as an array.
 const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(canon)}]` : `{${Object.keys(v).sort().map((k) => `${k}:${canon(v[k])}`)}}`) : JSON.stringify(String(v ?? '').trim()));
-const ruleSet = (o) => Object.entries(o ?? {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).map(({ label, description, ...r }) => `${kind} ${canon(r)}`)).sort().join('\n');
+// A body with only whitespace inside reads as text, not an element, so it holds no rules.
+const ruleSet = (o) => Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).map(({ label, description, ...r }) => `${kind} ${canon(r)}`)).sort().join('\n');
 // Whether the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key.
 // An object file decides only by the sharing models it sets; a rule by its name, access, sharedTo and criteria or owner group.
 async function sharingDiffers(key, c, { s, api, proj, soap = ranlog.soapPost }) {
