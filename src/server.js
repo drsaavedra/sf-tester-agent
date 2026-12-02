@@ -427,7 +427,7 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       led.steps = [];
       // The page this scenario started on, then the one it leaves. ponytail: a click that navigated away after it is not seen; the replay fails then.
       const from = led.lastEntry;
-      // A create or edit leaves a form or a new record, and replaying it writes again: no page is kept after one.
+      // A create or edit leaves a form, not a page a replay can reopen: no page is kept after one.
       const last = steps.findLast(isEntry);
       led.lastEntry = !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) ? undefined : last;
       // The code's verdict decides, so a PASS that a failed check overruled saves nothing.
