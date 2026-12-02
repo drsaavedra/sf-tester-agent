@@ -1601,6 +1601,8 @@ function accessChecks(c, proj, all = []) {
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
 const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants };
+// A kind that runs in the record kind's check-only validate (the replay's ceiling counts its time).
+const validates = (kind) => RUNNERS[kind] === runRecords;
 
 async function defaultConnect(org, api, signal) {
   const session = require('./session');
@@ -1755,7 +1757,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     const ran = [...selected.map((c) => c.id), ...runnable.flatMap((c) => accessChecks(c, proj, runnable)).map((g) => `${g.id} ${g.class}`)];
     log(`would run: ${ran.join(', ') || 'nothing'}`);
     // The run carries classes only in the record validate, and not a class the branch deletes.
-    if (runnable.some((c) => RUNNERS[c.kind] === runRecords)) {
+    if (runnable.some((c) => validates(c.kind))) {
       const carry = carriedClasses(proj, files);
       if (carry.live.length) log(`would carry: ${[...carry.live, ...carry.tests].join(', ')}`);
     }
@@ -1845,4 +1847,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, USAGE };
+module.exports = { visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };

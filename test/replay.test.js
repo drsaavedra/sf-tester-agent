@@ -416,10 +416,30 @@ test('the CLI replay sends a verify step\'s relative path from the --catalogue f
   const call = async (name, args, timeout) => { if (name === 'sf_run_route') { sent.push(args.steps.slice(2)); ceilings.push(timeout); } return tools.call(name, args); };
   assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@x$'], { log: () => {}, warn: () => {}, rest, tools: { ...tools, call } }), 0);
   assert.deepEqual(sent, [[{ tool: 'sf_verify_checks', args: { checksFile: path.join(path.dirname(file), 'checks', 'ok.json') } }, { tool: 'sf_verify_checks', args: { checks: [{}], project: '/abs/proj' } }]]);
-  assert.deepEqual(ceilings, [300_000 + 2 * 30 * 60_000], 'each verify step adds its validate\'s time to the route\'s ceiling');
+  assert.deepEqual(ceilings, [300_000 + 30 * 60_000], 'the unreadable check file adds a validate\'s time; checks of no validate kind add none');
   ceilings.length = 0;
   assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^a@x$'], { log: () => {}, warn: () => {}, rest, tools: { ...tools, call } }), 0);
   assert.deepEqual(ceilings, [300_000], 'control: a route with no verify step keeps the UI ceiling');
+});
+
+test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-ceiling-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'grants.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'pageRequired' }] }));
+  fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'flow' }] }));
+  fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json');
+  fs.writeFileSync(path.join(dir, 'nochecks.json'), JSON.stringify({ checks: 'grants' }));
+  const v = (args) => ({ tool: 'sf_verify_checks', args });
+  const UI = 300_000;
+  const VAL = 30 * 60_000;
+  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants' }] })]), UI, 'a grants-only step runs no validate');
+  assert.equal(replay.routeCeiling([v({ checksFile: 'grants.json' })], dir), UI, 'a relative check file is read from the catalogue\'s folder');
+  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'record' }] })]), UI + VAL, 'a record step adds its validate');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'record.json') })]), UI + VAL, 'a flow check in a file adds its validate');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'none.json') })]), UI + VAL, 'a missing file counts as a validate');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'bad.json') })]), UI + VAL, 'an unparsable file counts as a validate');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'nochecks.json') })]), UI + VAL, 'a file with no checks list counts as a validate');
+  assert.equal(replay.routeCeiling([{ tool: 'sf_open_record', args: {} }]), UI, 'control: no verify step');
 });
 
 // One route over a saved page; the fake server answers as sf_run_route does: green or a failed step, with what changed.
