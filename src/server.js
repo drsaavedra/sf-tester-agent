@@ -113,7 +113,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   const user = led?.user;
   const gen = led?.gen; // a scenario end, or a start that drops the check, moves it while the call runs
   let out;
-  // A step that acts on the page and fails may have moved it (a route's steps unwound too): the page left is not known until an entry.
+  // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) { if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true }); throw e; }
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [], lost: false }); // a new page: a look at the last one is not one an expect copies
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
@@ -135,11 +135,18 @@ const captured = (name, run) => async (args, extra = {}) => {
   return out;
 };
 // A route that fails leaves none of its successful prefix in the scenario's steps: the retry is what the route holds.
+// A page that prefix opened is still open, so the page left is not known until an entry.
 const unwound = (run) => async (args, extra) => {
   const led = ledgers.get(state.id);
   const steps = led?.steps;
   const mark = steps?.length;
-  try { return await run(args, extra); } catch (e) { if (steps && led.steps === steps) steps.length = mark; throw e; }
+  try { return await run(args, extra); } catch (e) {
+    if (steps && led.steps === steps) {
+      if (steps.slice(mark).some(isEntry)) Object.assign(led, { lastEntry: undefined, lost: true });
+      steps.length = mark;
+    }
+    throw e;
+  }
 };
 // A tester must always be able to close its scenario, record the gap that cost it its budget and read the catalogue: these are the
 // tools that keep the run's records or need no session, bar sf_verify_checks, counted whether or not its checks run a validate. ponytail: any other tool called with no session is charged to the default ledger.
