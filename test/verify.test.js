@@ -4770,7 +4770,20 @@ test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a s
   assert.match(red.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; no set in the branch or the org grants it \\(org; .*\\) \\[verified\\]`), red.out.join('\n'));
   // A flow the org does not hold: no org set can enable it, so the answer is the branch's.
   const gone = await gofa(faProject(t, fa('f'), FA_FLOW(), null), faOrg({ flowDef: null, grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] }));
-  assert.match(gone.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA} \\(org; .*\\) \\[predicted\\]`), gone.out.join('\n'));
+  assert.match(gone.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; no set in the branch or the org grants it \\(org; .*\\) \\[predicted\\]`), gone.out.join('\n'));
+});
+
+test('flowAccess: a restricted flow only the branch holds names the branch sets that enable it in a fail', async (t) => {
+  const p = faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false }));
+  put(p, 'permissionsets/SfUi_X_Access.permissionset-meta.xml', `<PermissionSet><flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses></PermissionSet>`);
+  const o = faOrg({ flowDef: null });
+  const r = await gofa(p, o);
+  assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; granted by: SfUi_X_Access \\(branch\\) \\(`), r.out.join('\n'));
+  // Control: with no branch set to name, the org is asked with a clause that matches no flow.
+  const none = faOrg({ flowDef: null });
+  const q = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })), none);
+  assert.match(q.out[0], /; no set in the branch or the org grants it \(/, q.out.join('\n'));
+  assert.ok(none.asked.some((x) => x.includes('FROM SetupEntityAccess WHERE SetupEntityId = null AND Parent.IsOwnedByProfile = false')), none.asked.join('\n'));
 });
 
 test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {

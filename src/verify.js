@@ -1647,7 +1647,8 @@ async function flowAccessCheck(c, ctx) {
   const type = firstOf(xml, 'processType');
   if (type !== 'Flow') throw new Error(`${c.flow} is not a screen flow (processType ${type})`);
   const want = c.expect.run;
-  let got, by = null, def;
+  // grant: the branch set test and the org's FROM and path for grantedBy, set where grants decide the run.
+  let got, grant, def;
   // Looked up once, when the org is asked; a flow only the branch holds has no row, so no org set enables it.
   const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId, ActiveVersionId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0] ?? null; return def; };
   const restricted = firstOf(xml, 'isAdditionalPermissionRequiredToRun') === 'true';
@@ -1660,14 +1661,16 @@ async function flowAccessCheck(c, ctx) {
     const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
     const access = (id) => `SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '${sq(id)}'`;
     got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${access(d.DurableId)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
-    if (want && !got.ok) by = (await flowDef()) ? await grantedBy(ctx, enables, access(def.DurableId), 'Parent.') : null;
+    // A flow the org lacks has no org row to grant it: only the branch sets can be named.
+    if (want && !got.ok) grant = [enables, (await flowDef()) ? access(def.DurableId) : 'SetupEntityAccess WHERE SetupEntityId = null', 'Parent.'];
   } else {
     // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
     const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
     const manage = run.ok ? null : await personaHold(c, 'UserPermission', 'ManageInteraction', ctx);
     got = manage?.ok ? { ok: true, ...labelled(manage, 'Manage Flow') } : run;
-    if (want && !got.ok) by = await grantedBy(ctx, (x) => block(x, 'userPermissions').some((b) => /<name>(RunFlow|ManageInteraction)<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true)');
+    grant = [(x) => block(x, 'userPermissions').some((b) => /<name>(RunFlow|ManageInteraction)<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true)'];
   }
+  const by = want && !got.ok && grant ? await grantedBy(ctx, ...grant) : null;
   const mode = firstOf(xml, 'runInMode') ?? 'DefaultMode';
   const context = Object.hasOwn(RUN_MODES, mode) ? RUN_MODES[mode] : `runInMode ${mode} not known: limits not read`;
   // A persona that cannot run the flow never reaches its data elements.
