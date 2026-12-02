@@ -4667,6 +4667,7 @@ const faProject = (t, check, flow = FA_FLOW(), set = FA_SET()) => {
 const gofa = (p, o = faOrg()) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a flowAccess check runs no sf') });
 const DEFAULT_CTX = 'runs in user context when launched from the UI (measured: a quick action): object, field and sharing limits apply, restriction rules too; a system-context caller runs it in system context';
 const RUN_NOTE = 'a grant read: it proves the grant, not that a run succeeds';
+const NO_DATA = 'data not read: the persona cannot run the flow';
 const FA_DATA = `PASS f ${FA} data (every object and field the flow names is granted; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)) [predicted]`;
 
 test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are required; it covers flows, permission sets and fields, and needs no object', () => {
@@ -4703,9 +4704,20 @@ test('flowAccess: a restricted flow a branch set enables passes, its data grante
 test('flowAccess: a restricted flow no set enables fails on expect.run true, and passes on expect.run false', async (t) => {
   const r = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })));
   assert.equal(r.code, 1, r.out.join('\n'));
-  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA}; no set in the branch or the org grants it (org; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
+  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA}; no set in the branch or the org grants it (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
   const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ flow: false })));
   assert.match(off.out[0], new RegExp(`^PASS f ${FA} run \\(org; `), off.out.join('\n'));
+});
+
+test('flowAccess: a persona that cannot run the flow gets no data lines, and the run line says so', async (t) => {
+  // The set cannot read Kind__c, so a data line would fail if the data were read.
+  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ flow: false, kind: false })));
+  assert.equal(off.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted]`, off.out.join('\n'));
+  assert.equal(off.out[1], `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`, off.out.join('\n'));
+  assert.equal(off.code, 0, off.out.join('\n'));
+  // Control: the persona that can run it gets the failing data line.
+  const on = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
+  assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind cannot read`)), on.out.join('\n'));
 });
 
 test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', async (t) => {

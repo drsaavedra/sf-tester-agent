@@ -60,13 +60,22 @@ test('flowAccess reads a restricted flow\'s access from the org\'s SetupEntityAc
   fs.mkdirSync(path.join(dir, 'force-app/main/default/flows'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'force-app/main/default/flows/SfUi_Access_Flow.flow-meta.xml'), read('flows/SfUi_Access_Flow.flow-meta.xml'));
   const check = (id, sets, run) => ({ id, kind: 'flowAccess', requirement: `req ${id}`, covers: ['flows/SfUi_Access_Flow'], persona: { profile: 'Standard Platform User', permissionSets: sets }, flow: 'SfUi_Access_Flow', expect: { run } });
-  const file = path.join(dir, 'checks.json');
-  fs.writeFileSync(file, JSON.stringify({ checks: [check('on', ['SfUi_Probe_NoKind', 'SfUi_Probe_Flow_Access'], true), check('off', ['SfUi_Probe_NoKind'], false)] }));
-  const out = [];
-  await cli.main(['verify', '--org', env.org, '--checks', file], { log: (l) => out.push(l), warn: (l) => out.push(l) });
-  const said = out.join('\n');
-  assert.ok(out.some((l) => /^PASS on SfUi_Access_Flow run \(org; runs in user context .*\) \[verified\]$/.test(l)), said);
-  assert.ok(out.some((l) => /^PASS off SfUi_Access_Flow run \(org; .*\) \[verified\]$/.test(l)), said);
+  // Each arm in its own run, so each exit code is its own.
+  const verifyOne = async (c) => {
+    const file = path.join(dir, `${c.id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ checks: [c] }));
+    const out = [];
+    const code = await cli.main(['verify', '--org', env.org, '--checks', file], { log: (l) => out.push(l), warn: (l) => out.push(l) });
+    return { out, code, said: out.join('\n') };
+  };
+  const on = await verifyOne(check('on', ['SfUi_Probe_NoKind', 'SfUi_Probe_Flow_Access'], true));
+  assert.ok(on.out.some((l) => /^PASS on SfUi_Access_Flow run \(org; runs in user context .*\) \[verified\]$/.test(l)), on.said);
   // NoKind cannot read Kind__c, which the flow's Get Records reads: M3 measured that run ending in an error.
-  assert.ok(out.some((l) => l.startsWith('FAIL on SfUi_Access_Flow Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted]')), said);
+  assert.ok(on.out.some((l) => l.startsWith('FAIL on SfUi_Access_Flow Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted]')), on.said);
+  assert.equal(on.code, 1, on.said);
+  // A persona that cannot run the flow never reaches the Get Records, so no data line fails the run.
+  const off = await verifyOne(check('off', ['SfUi_Probe_NoKind'], false));
+  assert.ok(off.out.some((l) => /^PASS off SfUi_Access_Flow run \(org; .*; data not read: the persona cannot run the flow; .*\) \[verified\]$/.test(l)), off.said);
+  assert.ok(!off.out.some((l) => l.includes('Get_Kind')), off.said);
+  assert.equal(off.code, 0, off.said);
 });

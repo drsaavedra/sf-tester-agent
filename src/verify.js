@@ -1654,8 +1654,11 @@ async function flowAccessCheck(c, ctx) {
   }
   const mode = firstOf(xml, 'runInMode') ?? 'DefaultMode';
   const context = Object.hasOwn(RUN_MODES, mode) ? RUN_MODES[mode] : `runInMode ${mode} not known: limits not read`;
-  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}`, branch: got.branch || def === null }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
-  if (USER_MODES.includes(mode)) out.push(...await flowData(c, ctx, xml));
+  // A persona that cannot run the flow never reaches its data elements.
+  const user = USER_MODES.includes(mode);
+  const note = user && !got.ok ? '; data not read: the persona cannot run the flow' : '';
+  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}`, branch: got.branch || def === null }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
+  if (user && got.ok) out.push(...await flowData(c, ctx, xml));
   out.push({ check: c.id, name: `${c.flow} screens`, status: 'handoff', error: 'what the screens show and save needs a browser' });
   return out;
 }
