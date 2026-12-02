@@ -527,6 +527,13 @@ for example the load of the check file and the reads of a `pageRequired` check.
   stores no row for it, and the group keeps Read and Edit of the field. Thus a field row in a branch muting set takes
   Read away only when it mutes `readable` and `editable`. A row that mutes only `editable` takes Edit only: this is
   not measured.
+- With `--since`, a changed file maps to an item by its path in a package directory of `sfdx-project.json`: under
+  `main/default/`, under `<folder>/main/default/`, or straight under the package directory. The item key is that path
+  less `main/default/` (or `<folder>/main/default/`) and its `.cls`, `.trigger` or `-meta.xml` suffix, so
+  `force-app/sales/main/default/classes/Foo.cls` is `classes/Foo`. `main/default` matches in lower case only. A file
+  under a deeper folder, or under `Main/Default/`, keeps that folder in its key, which is no supported type, so the
+  `not checkable yet:` line lists it with the other changed items `verify` does not check. A file outside every
+  package directory is not an item, and that line does not list it.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
