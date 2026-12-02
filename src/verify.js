@@ -1048,8 +1048,9 @@ const grantResult = (c, name, { from, branch }, ok, want, [can, cannot], by, pro
 // first (no profile, no group's own set), from one query on `from` (an SObject and WHERE; p is the path to its PermissionSet).
 async function grantedBy(ctx, granted, from, p = '') {
   const { proj } = ctx;
-  const files = resolveCI(proj, 'permissionsets', true).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.permissionset-meta.xml')).map((f) => [f.slice(0, -'.permissionset-meta.xml'.length), path.join(d, f)]));
-  const mine = files.filter(([, f]) => granted(readIn(f, 'utf8'))).map(([n]) => n);
+  // The branch's set files as [name, xml], read once per run.
+  ctx.branchSets ??= resolveCI(proj, 'permissionsets', true).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.permissionset-meta.xml')).map((f) => [f.slice(0, -'.permissionset-meta.xml'.length), readIn(path.join(d, f), 'utf8')]));
+  const mine = ctx.branchSets.filter(([, xml]) => granted(xml)).map(([n]) => n);
   if (mine.length) return `granted by: ${mine.join(', ')} (branch)`;
   let rows;
   try { rows = await queryOf(ctx.s, ctx.api)(`SELECT ${p}Name, ${p}NamespacePrefix FROM ${from} AND ${p}IsOwnedByProfile = false AND ${p}Type != 'Group' ORDER BY ${p}IsCustom DESC, ${p}Name LIMIT 5`); } catch (e) { notUsage(e); return `granted by: the org lookup failed: ${e.message}`; }
