@@ -20,11 +20,12 @@ const CLASSES = {
 
 // A route step skips the agent's tools line and its hooks, so a tool that writes a record of the run never is one;
 // sf_verify_checks reads a local file, so agents/guard.js judges its steps in sf_run_route and sf_save_route.
-const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', ...CLASSES.localFile.filter((t) => t !== 'sf_screenshot')];
+// sf_preflight names its own org, which a step on the route session's org must not.
+const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', 'sf_preflight', ...CLASSES.localFile.filter((t) => t !== 'sf_screenshot')];
 
 // What a scenario's route never holds: the tools that cannot be steps, the ones that change who or what a route is about, and
 // the planners (sf_map_feature, sf_route) whose answer the agent acts on with steps of its own, so no replayed step reads it.
-const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_improvements', 'sf_map_feature', 'sf_route', 'sf_preflight'];
+const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_improvements', 'sf_map_feature', 'sf_route'];
 
 // The steps that land on a page by themselves, so a route can start with one; a route whose first step that is not a look
 // opens no page is NO_ENTRY.

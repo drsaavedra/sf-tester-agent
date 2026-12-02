@@ -96,11 +96,11 @@ test('every tool has exactly one class: a new tool is classed in src/tool-limits
 
 test('a route step cannot reach a tool outside the tester\'s tools line, nor a tool that records the run', () => {
   assert.deepEqual(tools.filter((t) => !testerTools.includes(t) && !NOT_A_STEP.includes(t)), []);
-  assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
+  assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
 test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', async () => {
-  for (const tool of ['sf_promote_route', 'sf_fix_improvement', 'sf_record_improvement', 'sf_save_route']) {
+  for (const tool of ['sf_promote_route', 'sf_fix_improvement', 'sf_record_improvement', 'sf_save_route', 'sf_preflight']) {
     const r = await answer('sf_run_route', { steps: [{ tool, args: {} }] });
     assert.equal(r.code, 'BAD_ARGS', tool);
     assert.match(r.message, /cannot be a route step/, tool);
