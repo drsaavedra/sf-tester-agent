@@ -179,7 +179,7 @@ async function userFor(query, { profile, permissionSets }, self, same = (a, b) =
     return true;
   });
   const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id).map(permName)));
-  const user = matches.find((u) => u.Id === self) ?? matches[0]; // the alias's user needs no Login As
+  const user = matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
   if (!user) throw new SfUiError('NO_PERSONA_USER', `no active user with profile ${profile} has exactly these perm sets: ${permissionSets.join(', ') || 'none'}`, { profile, permissionSets });
   return user.Id;
 }
