@@ -129,6 +129,19 @@ test('a scenario after one that created a record keeps no page, so its route nev
   assert.equal(made.body.route.saved, true, JSON.stringify(made.body)); // the create itself counted as its entry
   assert.deepEqual((await run(call, 'After create', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
 });
+test('a step that acts on the page and fails drops the page the last scenario left', async (t) => {
+  const { call } = await serve(t);
+  const record = ['sf_open_record', { recordId: '001STUB0000000A' }];
+  const nowhere = ['sf_click', { name: 'Nowhere' }]; // the stub throws NOT_FOUND
+  await run(call, 'Opens', 'PASS', [record, ['sf_api', check]]);
+  // A route that opened another page and then failed: its steps are unwound, the page it opened is still there.
+  const routed = await run(call, 'Routed', 'PASS', [['sf_run_route', { steps: [{ tool: open[0], args: open[1] }, { tool: nowhere[0], args: nowhere[1] }] }], click, ['sf_api', check]]);
+  assert.deepEqual(routed.body.route, { saved: false, reason: 'NO_ENTRY' }, 'not Opens\' record');
+  await run(call, 'Opens then fails', 'FAIL', [record, nowhere]); // after its own entry
+  assert.deepEqual((await run(call, 'After the failure', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'a failure after the entry');
+  await run(call, 'Opens again', 'PASS', [record, ['sf_api', { path: '/fails' }], ['sf_api', check]]); // control: a failed look moves nothing
+  assert.equal((await run(call, 'After a failed look', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+});
 test('a page whose id a step of that scenario returned is not kept, so no route opens it by a literal id', async (t) => {
   const { call } = await serve(t);
   const made = await run(call, 'Finds', 'PASS', [['sf_api', { path: '/created' }], ['sf_open_record', { recordId: '001STUB' }], ['sf_api', check]]);

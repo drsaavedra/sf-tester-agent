@@ -111,8 +111,10 @@ const captured = (name, run) => async (args, extra = {}) => {
   const steps = led?.kinds.size && led.steps;
   const user = led?.user;
   const gen = led?.gen; // a scenario end, or a start that drops the check, moves it while the call runs
-  const out = await run(args, extra);
-  if (led && isEntry({ tool: name, args })) led.readings = []; // a new page: a look at the last one is not one an expect copies
+  let out;
+  // A step that acts on the page and fails may have moved it (a route's steps unwound too): the page left is not known until an entry.
+  try { out = await run(args, extra); } catch (e) { if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true }); throw e; }
+  if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [], lost: false }); // a new page: a look at the last one is not one an expect copies
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
@@ -434,7 +436,7 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId } } : x);
       // An id a step of this scenario returned is a reference in its own route, never a literal another route can open.
       const made = (x) => steps.some((y) => y.recordId && strings(x.args).some((v) => new RegExp(idPattern(y.recordId).source).test(v)));
-      led.lastEntry = !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
+      led.lastEntry = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
       // The code's verdict decides, so a PASS that a failed check overruled saves nothing.
       if (out.verdict === 'PASS') out.route = await saveRun(led, mark.end, steps, out.weak, from);
       // A remap is cleared once it has saved (or its Draft already stands); a FAIL, or a PASS that saved nothing, keeps it for the retry.
