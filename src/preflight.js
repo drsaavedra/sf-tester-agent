@@ -9,7 +9,7 @@ const { SfUiError } = require('./errors');
 const { z } = require('zod');
 const verify = require('./verify');
 
-const sq = (v) => String(v).replace(/[\\']/g, '\\$&');
+const { sq } = verify;
 const inList = (xs) => [...new Set(xs)].map((x) => `'${sq(x)}'`).join(', ');
 // SetupEntityAccess can give the 18 characters of an id another read gives as 15.
 const id15 = (id) => String(id).slice(0, 15);
