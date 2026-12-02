@@ -602,7 +602,12 @@ const held = async (call, dir, title) => {
   const file = path.join(dir, `${title}-held.json`);
   const state = { pending: true };
   const out = call('sf_verify_checks', { org: 'stub', checksFile: file }).then((r) => { state.pending = false; return r; });
-  while (!fs.existsSync(`${file}.started`)) await new Promise((r) => setTimeout(r, 10));
+  const deadline = Date.now() + 5000; // a stub that never holds it fails the test, not hangs the file
+  while (!fs.existsSync(`${file}.started`)) {
+    if (!state.pending) throw new Error(`the verify ${title} answered before the stub held it`);
+    if (Date.now() > deadline) throw new Error(`the stub did not hold the verify ${title} within 5 s`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
   return { state, release: () => { fs.writeFileSync(`${file}.go`, ''); return out; } };
 };
 
