@@ -4764,6 +4764,55 @@ test('flowAccess data: a Get field the persona cannot read fails, an Update obje
   assert.deepEqual(vars.out.slice(1, 3), [`NEEDS BROWSER f ${FA} Get_All stores all fields: not measured (requirement: req f)`, `NEEDS BROWSER f ${FA} Save_Var object from a variable: not read (requirement: req f)`], vars.out.join('\n'));
 });
 
+test('flowAccess data: Create and Delete need their object verb, a Get its object read; View All Fields reads a field; a field nobody can write is handed off', async (t) => {
+  const el = (tag, name, extra = '') => `<${tag}><name>${name}</name><object>SfUiProbe__c</object>${extra}</${tag}>`;
+  const body = el('recordCreates', 'Add_Probe') + el('recordDeletes', 'Drop_Probe');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Add_Probe cannot create SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`,
+    `FAIL f ${FA} Drop_Probe cannot delete SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`], r.out.join('\n'));
+  const read = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ read: false, edit: false })));
+  assert.equal(read.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, read.out.join('\n'));
+  const vaf = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false }).replace('<object>SfUiProbe__c</object>', '<viewAllFields>true</viewAllFields><object>SfUiProbe__c</object>')));
+  assert.equal(vaf.out[1], FA_DATA, 'View All Fields reads Kind__c: ' + vaf.out.join('\n'));
+  const locked = FA_FLOW({ body: el('recordUpdates', 'Set_Auto', '<inputAssignments><field>Auto__c</field></inputAssignments>') });
+  const lock = await gofa(faProject(t, fa('f'), locked), faOrg({ describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] }));
+  assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto cannot edit SfUiProbe__c.Auto__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, lock.out.join('\n'));
+});
+
+test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', async (t) => {
+  const body = '<recordLookups><name>Get_Odd</name><object>Bad-Obj</object></recordLookups><recordLookups><name>Get_Missing</name><object>SfUiProbe__c</object><queriedFields>Missing__c</queriedFields></recordLookups>' + FA_UPD;
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
+  assert.match(r.out[0], new RegExp(`^PASS f ${FA} run `), r.out.join('\n'));
+  assert.deepEqual(r.out.slice(1, 3), [`ERROR f ${FA} Get_Odd object Bad-Obj is not a plain API name (requirement: req f)`, `ERROR f ${FA} Get_Missing no field Missing__c on SfUiProbe__c in the org or on the branch (requirement: req f)`], r.out.join('\n'));
+  assert.match(r.out[3], new RegExp(`^NEEDS BROWSER f ${FA} screens`), 'Set_Count is granted, so no line, and the screens still print: ' + r.out.join('\n'));
+});
+
+test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
+  // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
+  const o = faOrg({ grantedBy: ['0PSnamed'] });
+  const call = o.api.call;
+  o.api.call = async (x, q) => (/FROM ObjectPermissions WHERE SobjectType = 'Task' LIMIT 1/.test(decodeURIComponent(q)) ? { records: [] } : call(x, q));
+  const body = '<recordLookups><name>Get_Probe</name><object>SfUiProbe__c</object></recordLookups><recordLookups><name>Get_Task</name><object>Task</object></recordLookups>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), null), o);
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_Probe cannot read SfUiProbe__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
+    `ERROR f ${FA} Get_Task no permission set in the org holds a row for Task, so permission rows do not decide its access: no answer (requirement: req f)`], r.out.join('\n'));
+});
+
+test('a flowAccess check whose flow file, or a field file one element reads, resolves into the bench key at read time is refused, not an ERROR line', async (t) => {
+  const key = benchKey(t);
+  const p = faProject(t, fa('f'));
+  put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName></CustomField>');
+  assert.equal((await gofa(p)).code, 0, 'control: the check runs with no link into the key');
+  // The field file is read only inside the element's catch.
+  const field = path.join(p.dir, D, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml');
+  intoKey(key, field);
+  refused(await gofa(p), field);
+  const q = faProject(t, fa('f'));
+  const flow = path.join(q.dir, D, `flows/${FA}.flow-meta.xml`);
+  intoKey(key, flow);
+  refused(await gofa(q), flow);
+});
+
 test('flowAccess: no branch flow file, or a flow that is not a screen flow, is an ERROR', async (t) => {
   const none = await gofa(faProject(t, fa('f'), null));
   assert.equal(none.out[0], `ERROR f ${FA} flowAccess reads the flow from the branch: no flows/${FA}.flow-meta.xml (requirement: req f)`, none.out.join('\n'));
