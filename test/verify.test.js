@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c' } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -558,6 +558,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM ProfileLayout/.test(q)) return { records: rows || [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }, { LayoutId: '00hBETA', Layout: { Name: layout }, RecordTypeId: '0129H000000betaQAA' }, { LayoutId: '00hOTHER', Layout: { Name: 'Other' }, RecordTypeId: '0129H000000zzzzQAA' }] };
     if (/FROM Layout/.test(q)) return { records: md ? [{ Metadata: md }] : [] };
     if (/FROM FlexiPage/.test(q)) return { records: flexi ? [{ Metadata: flexi }] : [] };
+    // describe404: the org has no such object.
+    if (p.startsWith('/sobjects/') && describe404) throw Object.assign(new Error('NOT_FOUND'), { evidence: { status: 404 } });
     if (p.startsWith('/sobjects/')) return { name: objectName, fields: [].concat(describe) };
     throw new Error(`unexpected ${p}`);
   };
@@ -3277,6 +3279,8 @@ test('recordAccess sharing: the object\'s models are read by the describe\'s qua
   assert.match(ns.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, ns.out.join('\n'));
   const none = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { entity: 'Other__c' });
   assert.ok(none.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c EntityDefinition has no row for SfUiPrivate__c, so its sharing models cannot be compared')), none.out.join('\n'));
+  const gone = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { describe404: true });
+  assert.ok(gone.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c no object SfUiPrivate__c in the org, so its sharing models cannot be compared: deploy it, then run again')), gone.out.join('\n'));
 });
 
 // Runs three checks, then answers the report with componentFailures built from the line of the broken act.

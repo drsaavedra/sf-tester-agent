@@ -1633,7 +1633,9 @@ async function sharingDiffers(key, { s, api, proj, signal, soap = ranlog.soapPos
     const want = MODELS.map(([tag, col]) => [col, unxml(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1] ?? '').trim()]).filter(([, v]) => v);
     if (!want.length) return null;
     // In a namespaced org the describe holds the prefixed name, which EntityDefinition is keyed by.
-    const qualified = (await api.call(s, `/sobjects/${name}/describe`, { as: 'admin', signal })).name ?? name;
+    const d = await api.call(s, `/sobjects/${name}/describe`, { as: 'admin', signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+    if (!d) throw new Error(`no object ${name} in the org, so its sharing models cannot be compared: deploy it, then run again`);
+    const qualified = d.name ?? name;
     const [row] = (await api.call(s, `/query?q=${encodeURIComponent(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(qualified)}'`)}`, { as: 'admin', signal })).records;
     if (!row) throw new Error(`EntityDefinition has no row for ${qualified}, so its sharing models cannot be compared`);
     return want.some(([col, v]) => row[col] !== v) ? differs(key) : null;
