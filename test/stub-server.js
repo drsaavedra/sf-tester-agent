@@ -10,8 +10,8 @@ const TOKEN = '00Dstub!tok-secret';
 const timeout = (url) => Object.assign(new Error(`page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to "${url}"`), { name: 'TimeoutError' });
 const frontdoor = `https://x/secur/frontdoor.jsp?sid=${TOKEN}&retURL=%2F`;
 if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_START_MS); // a short start deadline
-// stub-alias is an alias of the username stub; unresolvable is an alias whose file cannot be read.
-lib.session.aliasUsername = async (alias) => { if (alias === 'unresolvable') throw new Error('stub: alias file unreadable'); return alias === 'stub-alias' ? 'stub' : alias; };
+// stub-alias, closed-stub and shut-stub (a dead browser, as closed and shut) are aliases of the username stub; unresolvable is an alias whose file cannot be read.
+lib.session.aliasUsername = async (alias) => { if (alias === 'unresolvable') throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
 // alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast.
@@ -32,7 +32,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
-  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias === 'closed' ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias === 'shut', url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
+  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
 let reads = 0;

@@ -676,12 +676,12 @@ test('a verify that answers while a scenario is open is not kept', async (t) => 
   assert.deepEqual(saved()[1].route, [opened, { tool: 'sf_api', args: check }], JSON.stringify(saved()[1].route));
 });
 
-test('a restart of the live session on the same org keeps the check and the open scenario; any other start clears both', async (t) => {
+test('a restart of the live session on the same org keeps the check and the open scenario; another org drops both', async (t) => {
   const { call, saved, dir } = await serve(t);
   const verify = { tool: 'sf_verify_checks', args: { checksFile: 'access.json' } };
   const route = [opened, { tool: 'sf_api', args: check }];
   await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'access.json') });
-  await call('sf_scenario', { plan: [{ title: 'Live', kind: 'positive' }] });
+  await call('sf_scenario', { plan: [{ title: 'Live', kind: 'positive' }, { title: 'Elsewhere', kind: 'positive' }, { title: 'Next', kind: 'positive' }] });
   await call('sf_scenario', { start: 'Live' });
   assert.equal((await call('sf_start', { org: 'stub' })).isError, false); // a live restart: the run goes on
   await call(...open);
@@ -689,29 +689,36 @@ test('a restart of the live session on the same org keeps the check and the open
   const live = await call('sf_scenario', { end: 'Live', result: 'PASS' });
   assert.equal(live.body.route?.saved, true, JSON.stringify(live.body));
   assert.deepEqual(saved()[0].route, [verify, ...route], JSON.stringify(saved()[0].route));
-  // A run that died with a scenario open: the next start finds no live browser, so it is a new run.
-  await call('sf_scenario', { plan: [{ title: 'Abandoned', kind: 'positive' }] });
-  await call('sf_scenario', { start: 'Abandoned' });
-  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
-  assert.equal((await call('sf_start', { org: 'stub' })).isError, false);
-  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'after.json') });
-  const next = await run(call, 'New run', 'PASS', [open, ['sf_api', check]]);
-  assert.equal(next.body.route?.saved, true, JSON.stringify(next.body));
-  assert.deepEqual(saved()[1].route, [{ tool: 'sf_verify_checks', args: { checksFile: 'after.json' } }, ...route], JSON.stringify(saved()[1].route));
-  await call('sf_start', { org: 'slowlogin' });
-  assert.equal((await call('sf_start', { org: 'stub' })).isError, false);
-  await run(call, 'Newer run', 'PASS', [open, ['sf_api', check]]);
-  assert.deepEqual(saved()[2].route, route, 'the restart found no live browser, so the check went');
+  await call('sf_scenario', { start: 'Elsewhere' });
+  assert.equal((await call('sf_start', { org: 'other' })).isError, false); // another org: a new run
+  const next = await call('sf_scenario', { start: 'Next' });
+  assert.equal(next.isError, false, JSON.stringify(next.body));
 });
 
-test('a restart over a browser that closed is a new run: the open scenario goes', async (t) => {
-  for (const org of ['closed', 'shut']) { // closed: the browser reads as disconnected; shut: its page reads as closed
-    const { call } = await serve(t, { org });
-    await call('sf_scenario', { plan: [{ title: 'Dead', kind: 'positive' }, { title: 'Next', kind: 'positive' }] });
-    await call('sf_scenario', { start: 'Dead' });
-    assert.equal((await call('sf_start', { org })).isError, false);
-    const next = await call('sf_scenario', { start: 'Next' });
-    assert.equal(next.isError, false, `${org}: ${JSON.stringify(next.body)}`);
+test('a same-org restart with no live browser keeps the open scenario, which still judges its records, and drops the check', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'access.json') });
+  await call('sf_scenario', { plan: [{ title: 'Recover', kind: 'positive' }, { title: 'After recover', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Recover' });
+  await call(...open);
+  await call('sf_api', check);
+  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
+  assert.equal((await call('sf_start', { org: 'stub' })).isError, false); // the documented recovery: the same id again
+  assert.equal((await call('sf_scenario', { start: 'After recover' })).body.evidence?.open, 'Recover', 'the scenario is still open');
+  const end = await call('sf_scenario', { end: 'Recover', result: 'PASS' });
+  assert.deepEqual([end.isError, end.body.verdict, end.body.checks?.length], [false, 'PASS', 1], JSON.stringify(end.body));
+  await run(call, 'After recover', 'PASS', [open, ['sf_api', check]], false);
+  assert.deepEqual(saved().at(-1).route, [opened, { tool: 'sf_api', args: check }], 'no live browser: the check is run again');
+});
+
+test('a restart over a browser that closed is not live: the check goes', async (t) => {
+  for (const dead of ['closed-stub', 'shut-stub']) { // the stub org with a disconnected browser, or a closed page
+    const { call, saved, dir } = await serve(t, { org: dead });
+    await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'access.json') });
+    assert.equal((await call('sf_start', { org: 'stub' })).isError, false);
+    const end = await run(call, `After ${dead}`, 'PASS', [open, ['sf_api', check]]);
+    assert.equal(end.body.route?.saved, true, JSON.stringify(end.body));
+    assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }], `${dead}: ${JSON.stringify(saved()[0].route)}`);
   }
 });
 

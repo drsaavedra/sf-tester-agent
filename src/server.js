@@ -483,8 +483,9 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
-      // Only a live restart on the same org goes on with the run's access check and open scenario.
-      if (!live || !sameOrg) Object.assign(led, { verify: undefined, open: null });
+      // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
+      if (!sameOrg) Object.assign(led, { verify: undefined, open: null });
+      else if (!live) led.verify = undefined;
       Object.assign(led, { user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
