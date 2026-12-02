@@ -192,6 +192,14 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
 });
 
+// A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
+test('sf_verify_checks says when a page check needs a recordType', async () => {
+  const { tools: listed } = await client.listTools();
+  const said = listed.find((t) => t.name === 'sf_verify_checks').description;
+  assert.match(said, /pageRequired \{ object, field, recordType\? \(required when the object has active record types; without flexiPage, only when the profile's layouts are assigned by record type\), flexiPage\?/);
+  assert.match(said, /componentVisible \{ object, flexiPage, app, component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
+});
+
 test('sf_screenshot writes only an absolute .png path', async () => {
   for (const p of ['/tmp/a.txt', 'a.png', '/tmp/a.png.sh']) assert.equal((await answer('sf_screenshot', { path: p })).code, 'BAD_ARGS', p);
   assert.equal((await answer('sf_screenshot', { path: '/tmp/a.png' })).code, 'NO_SESSION', 'control: a .png reaches the session check');
