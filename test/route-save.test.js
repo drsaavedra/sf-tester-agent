@@ -164,6 +164,9 @@ test('a page whose id a step of that scenario returned is not kept, so no route 
   assert.deepEqual((await run(call, 'After find', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
   await run(call, 'Opens by id', 'PASS', [['sf_open_record', { recordId: '001STUB0000000A' }], ['sf_api', check]]); // control: an id only the open itself returned
   assert.equal((await run(call, 'After open', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+  const twice = { recordId: '001STUB0000000A' }; // an open echoes its id: opening it again, or asserting on it, makes nothing
+  await run(call, 'Opens twice', 'PASS', [['sf_open_record', twice], ['sf_assert_field', { ...twice, field: 'Name', expected: 'x', via: 'ui' }], ['sf_api', check]]);
+  assert.equal((await run(call, 'After two opens', 'PASS', [click, ['sf_api', check]])).body.route.saved, true, 'an echoed id is not a made one');
 });
 test('an id an earlier step returned is saved as a {{stepN.recordId}} reference, and the id itself is not stored', async (t) => {
   const { call, saved } = await serve(t);

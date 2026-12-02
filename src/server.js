@@ -444,8 +444,10 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       const last = steps.findLast(isEntry);
       // A page opener (an assert, a form read) is kept as its record page, so the next route never replays its check.
       const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId } } : x);
-      // An id a step of this scenario returned is a reference in its own route, never a literal another route can open.
-      const made = (x) => steps.slice(0, steps.lastIndexOf(x)).some((y) => y.recordId && strings(x.args).some((v) => new RegExp(idPattern(y.recordId).source).test(v)));
+      // An id a step of this scenario returned is a reference in its own route, never a literal another route can open;
+      // a step whose own args held the id it returned (an open, an assert) only echoed it.
+      const has = (x, id) => strings(x.args).some((v) => new RegExp(idPattern(id).source).test(v));
+      const made = (x) => steps.slice(0, steps.lastIndexOf(x)).some((y) => y.recordId && !has(y, y.recordId) && has(x, y.recordId));
       led.lastEntry = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
       // The code's verdict decides, so a PASS that a failed check overruled saves nothing.
       if (out.verdict === 'PASS') out.route = await saveRun(led, mark.end, steps, out.weak, from);
