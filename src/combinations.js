@@ -66,9 +66,15 @@ function fill(route, values, placeholders) {
   return JSON.parse(text);
 }
 
+// The bundled fixture file, by inode, so another case of the name, a link or a hard link to it is it too.
+function bundled(file) {
+  const at = fs.statSync(file, { throwIfNoEntry: false });
+  const fixture = fs.statSync(BUNDLED);
+  return !!at && at.ino === fixture.ino && at.dev === fixture.dev;
+}
 // The user's own catalogue, never the bundled fixture one, which only fixture routes go into.
 const own = (file) => {
-  if (!file || path.resolve(file) === BUNDLED) throw new SfUiError('NO_CATALOGUE', 'pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
+  if (!file || bundled(file)) throw new SfUiError('NO_CATALOGUE', 'pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
   return catalogue({ file });
 };
 // How many entries carry an id across both lists: the one invariant save and promote keep is at most one.
@@ -144,4 +150,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, bundled, slug, BUNDLED };

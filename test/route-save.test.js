@@ -1254,3 +1254,12 @@ test('sf_start refuses a catalogue it cannot own, before the browser opens, and 
   await call('sf_start', { org: 'stub', catalogue: path.join(dir, 'routes.json') });
   assert.equal((await run(call, 'Named', 'PASS', [open, ['sf_api', check]])).body.route.file, path.join(dir, 'routes.json'), 'with no SF_TESTER_COMBINATIONS, the sf_start one saves');
 });
+
+test('a save refuses the bundled catalogue by a link to it too, as sf_start does', () => {
+  const { promote, BUNDLED } = require('../src/combinations');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-bundled-'));
+  const link = path.join(dir, 'link.json');
+  fs.symlinkSync(BUNDLED, link); // as SF_TESTER_COMBINATIONS could name it
+  assert.throws(() => promote('x', { file: link }), { code: 'NO_CATALOGUE' });
+  assert.throws(() => promote('x', { file: path.join(dir, 'own.json') }), { code: 'NOT_FOUND' }); // control: a file of its own reaches the lookup
+});
