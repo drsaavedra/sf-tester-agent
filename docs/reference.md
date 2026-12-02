@@ -624,7 +624,11 @@ checked 2, passed 1, failed 1, skipped 0
 
 It exits 0 when every route passes, and 1 when a route fails, any route is stale to remap (also when every route is), a
 record could not be deleted or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
-auth here, or no route run at all for a reason other than a stale route (an `--only` that matches nothing).
+auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
+reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
+records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a red twice stays red. A
+`sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a stale route and a run that
+was stopped get no rerun.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
 last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route goes red in its steps, the
 next route restarts the browser session in its app or the run's, so a route that failed between two app switches, or
@@ -727,7 +731,8 @@ Each placeholder in the catalogue says how to make its value:
 
 `value` is a template. `create` makes the record as the alias owner, and the value is its Id. `tempFile` writes a
 file and the value is its path. `with` makes another placeholder too, so a name always has its record. `{{stamp}}`
-is one per run and `{{routeIndex}}` one per route, so names stay unique. A placeholder is made once per run, and
+is one per run and `{{routeIndex}}` one per route, so names stay unique. `{{routeIndex}}` is the route's zero-padded
+place in the catalogue's `tested` routes (at least 3 digits), and a rerun's is `r` plus that number. A placeholder is made once per run, and
 only when a route needs it, unless it says `perRoute` or uses one that is made per route. Each record is deleted
 after its route, or after the run. A plain string is a description only: if a route needs it and `--values` does
 not give it, the replay stops before it creates anything. Agents still see only the `about` text.
