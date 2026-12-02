@@ -4792,6 +4792,18 @@ test('flowAccess: the run line is verified only when the org\'s active version m
   assert.ok(!o.asked.some((q) => /FROM Flow WHERE|FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
 });
 
+test('flowAccess: a branch flow whose status is not Active runs for no one, quoting Help; an Active one runs as before', async (t) => {
+  const help = 'status Draft on the branch: no one can run it (Help, flow_distribute_internal_action: "The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.")';
+  const draft = FA_FLOW().replace('</Flow>', '<status>Draft</status></Flow>');
+  const r = await gofa(faProject(t, fa('f'), draft));
+  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA} (${help}; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
+  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), draft.replace('Draft', 'Obsolete')));
+  assert.match(off.out[0], new RegExp(`^PASS f ${FA} run \\(status Obsolete on the branch: `), off.out.join('\n'));
+  // Control: Active runs as before.
+  const on = await gofa(faProject(t, fa('f'), FA_FLOW().replace('</Flow>', '<status>Active</status></Flow>')));
+  assert.match(on.out[0], new RegExp(`^PASS f ${FA} run \\(branch permission set SfUi_Probe; `), on.out.join('\n'));
+});
+
 test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
   const flow = FA_FLOW({ restricted: false });
   const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, runFlow: true })));

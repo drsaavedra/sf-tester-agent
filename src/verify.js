@@ -1636,6 +1636,7 @@ const USER_MODES = ['DefaultMode', 'UserMode'];
 // A data element's tag and the object verb it needs.
 const FLOW_VERBS = { recordLookups: 'read', recordCreates: 'create', recordUpdates: 'edit', recordDeletes: 'delete' };
 const firstOf = (src, tag) => block(src, tag)[0]?.trim() || undefined;
+const INACTIVE = 'The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.';
 
 // Whether the persona can run a screen flow from the branch, the context it runs in, and in user context the grants its data elements need.
 async function flowAccessCheck(c, ctx) {
@@ -1650,7 +1651,11 @@ async function flowAccessCheck(c, ctx) {
   // Looked up once, when the org is asked; a flow only the branch holds has no row, so no org set enables it.
   const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId, ActiveVersionId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0] ?? null; return def; };
   const restricted = firstOf(xml, 'isAdditionalPermissionRequiredToRun') === 'true';
-  if (restricted) {
+  const status = firstOf(xml, 'status');
+  // An inactive flow runs for no one, so no grant is read; an Active one the org has not activated stays predicted.
+  if (status && status !== 'Active') {
+    got = { ok: false, from: `status ${status} on the branch: no one can run it (Help, flow_distribute_internal_action: "${INACTIVE}")`, branch: true };
+  } else if (restricted) {
     // A restricted flow runs for a persona a set or the profile enables it for; Run Flows is not needed (measured).
     const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
     const access = (id) => `SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '${sq(id)}'`;
