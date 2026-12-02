@@ -156,6 +156,17 @@ test('a policy the alias cannot read makes Login As unknown, and a bug in the re
   await assert.rejects(preflight(o, { users: ['ok@x.org'], app: 'My_App' }), TypeError);
 });
 
+test('in a namespaced org an unprefixed app name finds the org\'s own app', async () => {
+  const o = org({ app: { UiType: 'Lightning', NavType: 'Standard', NamespacePrefix: 'sfui' } });
+  const base = o.query;
+  // As the org: the app's row carries the org's namespace, so only a filter naming it finds the row.
+  o.query = async (q) => (/FROM AppDefinition/.test(q) && !q.includes("NamespacePrefix = 'sfui'") ? [] : base(q));
+  o.namespace = 'sfui';
+  assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'ok');
+  o.namespace = null;
+  assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'missing', 'control: no namespace, no row');
+});
+
 test('an unread policy still reports an inactive or frozen user as missing', async () => {
   const { SfUiError } = require('../src/errors');
   const o = org();

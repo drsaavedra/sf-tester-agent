@@ -54,11 +54,11 @@ async function personas(query, usernames) {
   });
 }
 
-// The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's): its AppDefinition
-// row (UiType, NavType), or why it is not one sf-tester opens.
-async function appOf(query, app) {
+// The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
+// nsRule reads it, the org's own namespace's): its AppDefinition row (UiType, NavType), or why it is not one sf-tester opens.
+async function appOf(query, app, orgNs) {
   const [name, ns] = app.split('__').reverse();
-  const where = ns ? `NamespacePrefix = '${sq(ns)}'` : "(NamespacePrefix = null OR NamespacePrefix = 'standard') ORDER BY NamespacePrefix NULLS FIRST";
+  const where = ns ? `NamespacePrefix = '${sq(ns)}'` : `(NamespacePrefix = null OR NamespacePrefix = 'standard'${orgNs ? ` OR NamespacePrefix = '${sq(orgNs)}'` : ''}) ORDER BY NamespacePrefix NULLS FIRST`;
   const [def] = await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`);
   if (!def) return { why: `there is no app ${app} in the org: deploy it` };
   if (def.UiType !== 'Lightning') return { why: `${app} is a ${def.UiType} app: sf-tester opens Lightning apps only` };
@@ -141,11 +141,11 @@ async function accessItems(p, { objects = [], records = [], components = [] }, {
 }
 
 // read: { query (SOQL as the alias's user, its rows), policy (the org's Login As setting), owner (the alias's username),
-// check (kind, checks, self): verify's runner for that kind, its results }.
+// check (kind, checks, self): verify's runner for that kind, its results, namespace (the org's, or null) }.
 // Returns { users: [{ user, persona, items }], setup }: setup is every missing item, a line per fix, named by user.
-async function preflight({ query, policy, owner, check }, { users, app, objects, records, components }) {
+async function preflight({ query, policy, owner, check, namespace }, { users, app, objects, records, components }) {
   const [found, rules, ready] = await Promise.all([
-    appOf(query, app),
+    appOf(query, app, namespace),
     // A policy the alias cannot read is an unknown, not a failed preflight.
     policy().catch((e) => { if (!(e instanceof SfUiError) && e?.name !== 'TimeoutError') throw e; return { error: e.message }; }),
     personas(query, users),
@@ -175,7 +175,7 @@ async function run({ org, users, app, objects, records, components }, { signal }
   const s = await verify.defaultConnect(org, api, signal);
   const query = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
   const policy = () => session.loginAsEnabled(s, { signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) });
-  return preflight({ query, policy, owner: s.username, check: runnerOf(s, signal) }, { users, app, objects, records, components });
+  return preflight({ query, policy, owner: s.username, check: runnerOf(s, signal), namespace: s.orgNamespace }, { users, app, objects, records, components });
 }
 
 module.exports = { ARGS, preflight, personas, run, runnerOf };
