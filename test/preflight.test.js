@@ -167,6 +167,18 @@ test('in a namespaced org an unprefixed app name finds the org\'s own app', asyn
   assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'missing', 'control: no namespace, no row');
 });
 
+test('the org\'s own app wins over a standard app of the same name, whatever the namespace sorts as', async () => {
+  const o = org({ app: { UiType: 'Lightning', NavType: 'Standard', NamespacePrefix: 'zz' } }); // AppMenuItem names the zz app
+  const base = o.query;
+  // As ORDER BY NamespacePrefix would give them: 'standard' sorts before 'zz'.
+  const rows = [{ DeveloperName: 'My_App', NamespacePrefix: 'standard', UiType: 'Aloha', NavType: 'Standard' }, { DeveloperName: 'My_App', NamespacePrefix: 'zz', UiType: 'Lightning', NavType: 'Standard' }];
+  o.query = async (q) => (/FROM AppDefinition/.test(q) ? rows : base(q));
+  o.namespace = 'zz';
+  assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'ok');
+  rows.reverse();
+  assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'ok', 'control: the other order');
+});
+
 test('an unread policy still reports an inactive or frozen user as missing', async () => {
   const { SfUiError } = require('../src/errors');
   const o = org();

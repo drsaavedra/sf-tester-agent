@@ -58,8 +58,10 @@ async function personas(query, usernames) {
 // nsRule reads it, the org's own namespace's): its AppDefinition row (UiType, NavType), or why it is not one sf-tester opens.
 async function appOf(query, app, orgNs) {
   const [name, ns] = app.split('__').reverse();
-  const where = ns ? `NamespacePrefix = '${sq(ns)}'` : `(NamespacePrefix = null OR NamespacePrefix = 'standard'${orgNs ? ` OR NamespacePrefix = '${sq(orgNs)}'` : ''}) ORDER BY NamespacePrefix NULLS FIRST`;
-  const [def] = await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`);
+  const where = ns ? `NamespacePrefix = '${sq(ns)}'` : `(NamespacePrefix = null OR NamespacePrefix = 'standard'${orgNs ? ` OR NamespacePrefix = '${sq(orgNs)}'` : ''})`;
+  // The local app wins, then the org's own namespace, then a standard app: not by how the prefixes sort.
+  const rank = (r) => [null, orgNs ?? null, 'standard'].indexOf(r.NamespacePrefix ?? null);
+  const [def] = (await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`)).sort((a, b) => rank(a) - rank(b));
   if (!def) return { why: `there is no app ${app} in the org: deploy it` };
   if (def.UiType !== 'Lightning') return { why: `${app} is a ${def.UiType} app: sf-tester opens Lightning apps only` };
   return { def, console: def.NavType === 'Console' };
