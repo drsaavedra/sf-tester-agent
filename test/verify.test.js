@@ -3837,6 +3837,13 @@ test('matrix: every persona of the checks against every state, whatever each exp
   ]);
 });
 
+// The matrix lists states, not a check's arms: a ruled target with a shown case alone still gets its cells.
+test('matrix: a check with only a shown case on a ruled target gives cells, not an ERROR', async (t) => {
+  const r = await mat(matrixProject(t, [vis('a', { cases: [vis('a').cases[0]] })]));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out, ['matrix SfUi_App SfUi_Dyn_Gated_Page c:sfUiMore: shown', 'Standard Platform User + SfUi_Probe: shown', 'matrix 1 component(s), 1 cells, 0 UNKNOWN']);
+});
+
 test('matrix: checks that differ in app or recordType are separate groups, each resolved in its own app', async (t) => {
   const r = await matx(matrixProject(t, [vis('a', { recordType: 'Beta_Type' }), vis('b', { app: 'SfUi_B', recordType: 'Beta_Type' }), vis('c', { recordType: 'Alpha_Type' })]), [], {}, { typed: ['Beta_Type', 'Alpha_Type'] });
   assert.match(r.out.at(-1), /^matrix 3 component\(s\), 6 cells/, r.out.join('\n'));
