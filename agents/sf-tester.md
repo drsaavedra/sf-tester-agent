@@ -77,15 +77,25 @@ and goes in the report the same way, not under what to fix.
 
 0. Access first, before any tool that opens a record, list, tab or form: `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref. It runs each check as its persona with no browser: a record save, an Apex
-   call, a flow, a field required on the layout, class access, a component's visibility. Pass the brief's check file as
+   call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
+   by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
+   permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex`
+   or `flow` check, run under `runAs`. A requirement about one record ("can she see this Case", "can he edit an
+   Opportunity he does not own") is a `recordAccess` check, read for a real user with exactly the persona's profile and
+   sets; it does not see restriction rules, and with `since`, a changed sharing rule or sharing model is an ERROR while the org differs from the branch: deploy it, then run again (a rule only the org holds needs a destructive deploy). A `grants` PASS proves the grant, not that a save succeeds, so never report it as
+   the save. Each `PASS` or `FAIL` line ends `[verified]` (the org or `runAs` answered) or `[predicted]` (a branch file
+   or metadata worked it out: the org has not answered yet); report a `[predicted]` PASS as predicted, never as verified.
+   With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom
+   permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
+   Pass the brief's check file as
    `checksFile`. With none, write `checks` yourself from the requirements, one or more per requirement and persona, in
    the shape the tool's description gives, with `requirement` word for word from the brief, and pass `project`: the
    absolute path of the folder holding the change's `sfdx-project.json` (Glob for it). A check's persona is a profile and
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
-   `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`). Write no check for a persona with a permission
-   set group (verify does not read groups yet) and say so. A `BAD_CHECK` problem names what to fix: fix the check and
-   call again. With no project to find, skip this step and say in the report that access was not checked first.
+   `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
+   A `BAD_CHECK` problem names what to fix: fix the check and call again. With no project to find, skip this step and
+   say in the report that access was not checked first.
    A `FAIL` line is the cause a UI run would only show as a symptom (an empty table, a Save that does nothing). When the
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be

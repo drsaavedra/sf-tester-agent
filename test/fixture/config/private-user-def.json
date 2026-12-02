@@ -1,0 +1,6 @@
+{
+  "FirstName": "Probe",
+  "LastName": "Private",
+  "profileName": "Standard Platform User",
+  "permsets": ["SfUi_Probe_Private_Read"]
+}

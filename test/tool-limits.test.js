@@ -161,6 +161,7 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_run_route'), /counts against the session's budget as a direct call does/);
   assert.match(said('sf_start'), /a route is one call, plus one for each sf_verify_checks step/);
   assert.match(said('sf_verify_checks'), /takes no since \(a call with since is not captured\)/);
+  assert.match(said('sf_verify_checks'), /a grants check for a persona with no permission set runs only when the field or custom permission it names and covers changed/);
   assert.match(said('sf_scenario'), /a green verdict and no since is kept where it ran/);
   assert.match(said('sf_run_route'), /takes an absolute checksFile or project and meets the call's own argument rules \(BAD_ARGS before any step otherwise/);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
@@ -169,6 +170,34 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_save_route'), /its checksFile or project, an absolute path, is stored relative to the catalogue's folder/);
   assert.match(said('sf_verify_checks'), /a verdict other than green fails the step; called by itself, it returns the verdict/);
   assert.match(said('sf_run_route'), /only when a login names one, or the persona read is the one the route's own validity names/);
+});
+
+// The agent and the tool both route a pure access requirement to grants and a save to runAs, and say what a grants green proves.
+test('a pure access requirement goes to grants and a save to runAs', async () => {
+  const { tools: listed } = await client.listTools();
+  const said = listed.find((t) => t.name === 'sf_verify_checks').description;
+  assert.match(said, /grants \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \}.*or permission .* with expect: \{ held \} \}/);
+  assert.match(said, /only asks whether the persona can read, create, edit or delete an object or field, or holds a permission, is a grants check; one about what a save, a call or a flow does is a record, apex or flow check, run under runAs/);
+  assert.match(said, /a grants green proves the grant, not that a save succeeds/);
+  assert.match(said, /recordAccess \{ object, match: \{ field: value \} finding exactly one record, expect: \{ read\?, edit\?, delete\?, transfer\?, share\? \}, timeoutMs\?/);
+  assert.match(said, /A requirement about one record \(can she see this Case, can he edit an Opportunity he does not own\) is a recordAccess check, read from UserRecordAccess for a real user with exactly the persona's profile and sets; it folds in object permissions, not restriction rules/);
+  assert.match(said, /Each PASS or FAIL line ends \[verified\] when the platform answered .* or \[predicted\] when a branch file or metadata worked it out .*; report a \[predicted\] PASS as predicted, never as verified/);
+  // The budget counts every call (charge in src/server.js), so no description may say a validate is why.
+  assert.match(said, /a session's budget counts every call, one whose checks run no validate too/);
+  assert.doesNotMatch(listed.find((t) => t.name === 'sf_start').description, /sf_verify_checks, which runs a validate/);
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /holds a custom or user permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run under `runAs`/);
+  assert.match(agent, /A `grants` PASS proves the grant, not that a save succeeds/);
+  assert.match(agent.replace(/\s+/g, ' '), /A requirement about one record \("can she see this Case", "can he edit an Opportunity he does not own"\) is a `recordAccess` check, read for a real user with exactly the persona's profile and sets; it does not see restriction rules/);
+  assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
+});
+
+// A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
+test('sf_verify_checks says when a page check needs a recordType', async () => {
+  const { tools: listed } = await client.listTools();
+  const said = listed.find((t) => t.name === 'sf_verify_checks').description;
+  assert.match(said, /pageRequired \{ object, field, recordType\? \(required when the object has active record types; without flexiPage, only when the profile's layouts are assigned by record type\), flexiPage\?/);
+  assert.match(said, /componentVisible \{ object, flexiPage, app, component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
 });
 
 test('sf_screenshot writes only an absolute .png path', async () => {

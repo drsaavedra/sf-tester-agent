@@ -821,7 +821,7 @@ test('past the budget the record and catalogue tools still answer, called on the
     if ((await call(name, args, 10_000)).body.code === 'BUDGET_SPENT') refused.push(name);
   }
   assert.deepEqual(refused, []);
-  // It needs no session but runs a validate, so a stated budget caps it.
+  // It needs no session, but a stated budget counts every call, so it caps this one.
   assert.equal((await call('sf_verify_checks', { org: 'stub', checksFile: 'relative.json' }, 10_000)).body.code, 'BUDGET_SPENT');
   assert.deepEqual((await call('sf_end', {}, 10_000)).body.calls, { used: 1, budget: 1 }, 'the exempt calls were not counted');
 });

@@ -167,12 +167,18 @@ async function personaOf(s, alias = false, hashMs = HASH_MS) {
 
 // The user a replay runs a persona's route as: active, this profile, exactly these perm sets, as a superset is another view.
 // query reads every page; the assignments are asked by profile, not by a list of ids that grows with the users.
-async function userFor(query, { profile, permissionSets }, self) {
+// same pairs a persona's set name with an assignment's, one to one; exact unless a caller passes another.
+async function userFor(query, { profile, permissionSets }, self, same = (a, b) => a === b) {
   const name = profile.replace(/[\\']/g, '\\$&');
   const users = await query(`SELECT Id FROM User WHERE IsActive = true AND Profile.Name = '${name}' ORDER BY Username`);
   const sets = users.length ? await query(`SELECT AssigneeId, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND ${PERM_SETS}`) : [];
-  const key = JSON.stringify([...permissionSets].sort());
-  const matches = users.filter((u) => JSON.stringify(sets.filter((r) => r.AssigneeId === u.Id).map(permName).sort()) === key);
+  const pairs = (have) => have.length === permissionSets.length && permissionSets.every((p) => {
+    const i = have.findIndex((n) => same(p, n));
+    if (i < 0) return false;
+    have.splice(i, 1);
+    return true;
+  });
+  const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id).map(permName)));
   const user = matches.find((u) => u.Id === self) ?? matches[0]; // the alias's user needs no Login As
   if (!user) throw new SfUiError('NO_PERSONA_USER', `no active user with profile ${profile} has exactly these perm sets: ${permissionSets.join(', ') || 'none'}`, { profile, permissionSets });
   return user.Id;
@@ -327,4 +333,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { read, readParts, changed, check, guarded, shape, hash, personaOf, personaKey, userFor, queryAs, queryPaged, permSetHashes, PROFILE, transient, retryOnce, formNote };
+module.exports = { read, readParts, changed, check, guarded, shape, hash, personaOf, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, retryOnce, formNote };

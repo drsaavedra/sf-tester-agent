@@ -10,9 +10,9 @@ The 93 findings have these classes: 13 false green, 39 false red, 19 unclear err
 
 - 55 findings are in 42 fix-list entries. They are the false greens, the false reds and one crash or hang defect of `sf_list`.
 - 38 findings are in 29 limits.
-- 5 fix-list entries came after the break run: 4 from a time zone test and 1 about `sf_api` queries.
+- 13 fix-list entries came after the break run: 4 from a time zone test, 1 about `sf_api` queries and 8 from the access checks.
 
-The fix list thus has 47 entries. This preview corrects 44 entries. It corrects 3 entries in part: F37, F38 and F39.
+The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 3 entries in part: F37, F38 and F39.
 
 How to read the classes and the ids:
 
@@ -43,7 +43,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections.
+A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, and L38 from the `recordAccess` check kind.
 
 ### Forms and fields
 
@@ -104,6 +104,11 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 
 - **L30** This preview corrects L30: `sf_login_as` from one Login As user to a second user, or back to the admin. The tool first removes the cookies of the session's browser and logs in again as the admin, as `sf_start` does. Then it becomes the user. The tool does the same after a `sf_login_as` that failed. One test uses no org. On a test org, 27 changes of user gave the correct user, each in less than 4 s.
 
+### Access checks
+
+- **L37** `sf_verify_checks` and `verify` with a `grants` check. A PASS proves that the persona holds the grant. It does not prove that a save succeeds: a validation rule, a trigger or a flow can stop the save. A flow that runs in system context does not obey the grant, thus a persona without the grant can change data through that flow. For what a save does, use a `record`, `apex` or `flow` check.
+- **L38** `sf_verify_checks` and `verify` with a `recordAccess` check. The check reads `UserRecordAccess`, which does not read restriction rules, thus a PASS of read can be wrong when a restriction rule hides the record. The check also reads the sharing of the org, not of the branch. With `--since`, a covered sharing rule or object file that changed gives an ERROR while the org is different from the branch: deploy the change, then run again. A rule that the branch removed stays in the org after a deploy: the ERROR names it, and a destructive deploy removes it. Without `--since`, the check does not compare, thus a PASS can be about sharing that the branch changes.
+
 ## Fixed in this preview
 
 The entries are in the sequence of their numbers. Where a correction adds a wait, a new error or a limit, its entry says so.
@@ -155,3 +160,11 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F45** `sf_set_fields`, `sf_save` and `sf_assert_field` refuse a date or an instant that is not on the calendar, for example 30 February or `T24:00:00` (`INVALID_VALUE`).
 - **F46** `sf_assert_field` with `via: "ui"` passes on a Date, a Date/Time or a Time when the expected value is the ISO value.
 - **F47** `sf_api` encodes a SOQL or SOSL query, thus `%`, `+` and `&` in a literal work. A `+` in a query is now a literal plus: `SELECT+Id+FROM` gives `MALFORMED_QUERY`.
+- **F48** Before the page opens, `sf_scenario` end keeps two `sf_verify_checks` calls once when their arguments differ only in key order, at any level, or in the order of `only` or of a persona's `permissionSets`.
+- **F49** The tester now checks access for a persona that holds a permission set group: verify reads the group, its muting included.
+- **F50** A `grants` check of edit on a field that is not permissionable, for example `CreatedDate`, reads the describe. Edit is granted only when the field is `updateable` or `createable`. Before, edit was granted for each such field.
+- **F51** A `grants` check on an object that no permission set in the org holds rows for, for example Task or Event, gives an ERROR, not a verdict. An object that only the branch holds gives the same ERROR when no persona set on the branch holds a row for it.
+- **F52** A `grants` check on a field also reads the same verb on the object. Before, a persona with no read on the object passed a read of a field that is not permissionable, for example `Name`.
+- **F53** A `grants` check on a field that only the branch holds gives an ERROR when no persona set on the branch holds a row for it. Before, the check gave a verdict from the org, which has no row for the field.
+- **F54** `pageRequired`, `componentVisible` and `grants` checks read a field row of a branch muting set as a mute of Read only when the row mutes `readable` and `editable`. A row that mutes only `readable` takes nothing away in the org. Before, the checks said that the persona cannot read the field.
+- **F55** `pageRequired`, `componentVisible` and `grants` checks read a part of a compound field, for example `BillingCity`, through the row of its compound field. Before, the checks said that no persona can read the part, because the org holds no row for it.

@@ -20,6 +20,7 @@
     <fieldPermissions><editable>true</editable><field>SfUiDyn__c.Hidden__c</field><readable>true</readable></fieldPermissions>
     <fieldPermissions><editable>true</editable><field>SfUiDyn__c.Loc__c</field><readable>true</readable></fieldPermissions>
     <fieldPermissions><editable>true</editable><field>SfUiDyn__c.Probe__c</field><readable>true</readable></fieldPermissions>
+    <fieldPermissions><editable>true</editable><field>SfUiPrivate__c.Shared__c</field><readable>true</readable></fieldPermissions>
     <hasActivationRequired>false</hasActivationRequired>
     <label>SF UI Probe</label>
     <objectPermissions>

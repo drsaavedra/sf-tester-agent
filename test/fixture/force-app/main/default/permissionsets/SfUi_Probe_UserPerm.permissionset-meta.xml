@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>One user permission (View Help Link, no PermissionDependency row either way), to measure a group aggregate's user permission column.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>SF UI Probe UserPerm</label>
+    <userPermissions><enabled>true</enabled><name>ViewHelpLink</name></userPermissions>
+</PermissionSet>

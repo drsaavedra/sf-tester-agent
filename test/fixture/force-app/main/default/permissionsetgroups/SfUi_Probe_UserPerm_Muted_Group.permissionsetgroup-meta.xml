@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSetGroup xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>A group whose muting set mutes the user permission of SfUi_Probe_UserPerm.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>SF UI Probe UserPerm Muted Group</label>
+    <mutingPermissionSets>SfUi_Probe_UserPerm_Mute</mutingPermissionSets>
+    <permissionSets>SfUi_Probe_UserPerm</permissionSets>
+    <status>Updated</status>
+</PermissionSetGroup>

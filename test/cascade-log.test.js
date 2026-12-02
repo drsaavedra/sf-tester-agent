@@ -185,9 +185,9 @@ test('--cascade is one check-only validate over SOAP, debug header on the deploy
   const deploy = r.posts[0].body;
   assert.match(deploy, /<met:checkOnly>true<\/met:checkOnly>/);
   assert.match(deploy, /<met:runTests>SfTesterVerifyTest<\/met:runTests><met:testLevel>RunSpecifiedTests<\/met:testLevel>/);
-  const i = got.out.findIndex((l) => l === 'PASS count-rule rejects');
+  const i = got.out.findIndex((l) => l === 'PASS count-rule rejects [verified]');
   assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally');
-  assert.equal(got.out[i + 2], 'PASS count-rule accepts');
+  assert.equal(got.out[i + 2], 'PASS count-rule accepts [verified]');
   assert.equal(got.out[i + 3], '  RAN no trigger, flow, rule or class ran');
 });
 
@@ -195,7 +195,7 @@ test('--cascade in a namespaced project leaves its own namespaced test class out
   const r = rig(t, { log: LOG.replaceAll('|SfTesterVerifyTest.', '|ns.SfTesterVerifyTest.') });
   fs.writeFileSync(path.join(path.dirname(r.checks), 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
   const got = await r.go();
-  const i = got.out.findIndex((l) => l === 'PASS count-rule rejects');
+  const i = got.out.findIndex((l) => l === 'PASS count-rule rejects [verified]');
   assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally', got.out.join('\n'));
 });
 

@@ -6,9 +6,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { session, api } = require('..');
 const { calibrate, overrides, profileName, resolvePage } = require('../src/page');
+const verify = require('../src/verify');
 const { auth, env, skip, record } = require('./helpers');
 const CASES = require('./page-cases');
 
@@ -42,4 +44,20 @@ test('page resolver against the rendered page', { skip, timeout: 600_000 }, asyn
   console.log(`checked ${r.checked}, matched ${r.matched}`);
   assert.deepEqual(r.rows.filter((x) => !x.ok).map((x) => [x.app, x.object, x.profile, x.recordType, x.resolved, x.rendered]), []);
   assert.equal(r.checked, CASES.length);
+});
+
+// Read-only, as the admin: an empty project, so the app, the page and the profile come from the org, as a branch without them reads.
+test('pageRequired confirms the persona gets the named page in the app, on the org', { skip, timeout: 120_000 }, async (t) => {
+  const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'page-org-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const proj = { root, dirs: ['force-app'], namespace: null };
+  // page-cases.js: a Standard Platform User gets SfUi_Typed_AppRtProfile_Page for Beta_Type in SfUi_App. Name is on no FLS.
+  const check = (flexiPage) => ({ id: 'p', kind: 'pageRequired', persona: { profile: 'Standard Platform User', permissionSets: [] }, object: 'SfUiTyped__c', recordType: 'Beta_Type', app: 'SfUi_App', flexiPage, field: 'Name', expect: { required: true } });
+  const [gets, other] = await verify.RUNNERS.pageRequired([check('SfUi_Typed_AppRtProfile_Page'), check('SfUi_Typed_App_Page')], { s, api, proj });
+  console.log(JSON.stringify({ gets, other }));
+  assert.notEqual(gets.status, 'error', gets.error);
+  assert.match(gets.detail, /the persona gets it from appProfile/);
+  assert.equal(other.status, 'error');
+  assert.match(other.error, /gets SfUi_Typed_AppRtProfile_Page \(appProfile\) for SfUiTyped__c Beta_Type in SfUi_App, not SfUi_Typed_App_Page$/);
 });
