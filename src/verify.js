@@ -1685,8 +1685,8 @@ async function flowAccessCheck(c, ctx) {
 
 // One field verb for a flow element, as fieldGrants reads it: a not-permissionable field is granted, read also by View All Fields.
 async function flowField(c, ctx, o, field, verb) {
-  // On an object only the branch holds, a standard field (Id, OwnerId, CreatedDate) has no field-level security to read.
-  if (verb === 'read' && (field.toLowerCase() === 'id' || (!o.d && !/__c$/i.test(field)))) return true;
+  // On an object only the branch holds, a standard field (Id, Name, OwnerId) has no field-level security to read or set.
+  if ((verb === 'read' && field.toLowerCase() === 'id') || (!o.d && !/__c$/i.test(field))) return true;
   const f = describeField(o.d, field);
   const fieldXml = branchField(ctx.proj, c.object, field);
   if (!f && !fieldXml) throw new Error(`no field ${field} on ${c.object} in the org or on the branch`);
