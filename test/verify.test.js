@@ -4553,18 +4553,21 @@ test('evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisi
 });
 
 // Each kind and the test that pins its tag: a new RUNNERS kind fails here until its tag is tested and listed.
+// Each kind and the exact title of the test that pins its tag, in this file or verify-flow.test.js.
 const TAG_TESTED = {
-  record: 'a validate report maps each method: count-rule ... [verified]',
-  apex: 'apex probe-ping ... [verified]',
-  flow: 'verify-flow.test.js flow-auto ... [verified]',
-  pageRequired: 'pageRequired size Size__c ... [predicted]',
-  classAccess: 'evidence: a grants or classAccess answer',
-  componentVisible: 'evidence: an ERROR or a NEEDS BROWSER line',
-  grants: 'evidence: a grants or classAccess answer',
-  recordAccess: 'recordAccess reads the one matched record ... [verified]',
+  record: 'a validate report maps each method: pass, fail with its message, and a method in neither is ERROR',
+  apex: 'record and apex checks share one class and one validate, and each apex case maps back with its own verdict',
+  flow: 'with --since a changed flow selects the checks covering it, goes in the payload, and its cases run as apex in one validate',
+  pageRequired: 'pageRequired takes the layout from the branch first, the org otherwise, and says which',
+  classAccess: 'evidence: a grants or classAccess answer is verified from the org and predicted when a branch file took part',
+  componentVisible: 'evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisible answer is predicted and names its evaluator match',
+  grants: 'evidence: a grants or classAccess answer is verified from the org and predicted when a branch file took part',
+  recordAccess: 'recordAccess reads the one matched record for the persona\'s user: pass, fail, and an ERROR for 0 or 2 records or no user, no org',
 };
 test('evidence: every RUNNERS kind has a test that pins its tag', () => {
   assert.deepEqual(Object.keys(verify.RUNNERS).sort(), Object.keys(TAG_TESTED).sort());
+  const src = ['verify.test.js', 'verify-flow.test.js'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
+  for (const [kind, title] of Object.entries(TAG_TESTED)) assert.ok(src.includes(`test('${title.replace(/'/g, "\\'")}',`), `${kind}: no test titled ${title}`);
 });
 
 test('evidence: an org yes beside a branch set that does not grant is verified; a no it took part in, or an object side from a branch file, is predicted', async (t) => {
