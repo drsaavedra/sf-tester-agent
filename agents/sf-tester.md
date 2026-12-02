@@ -76,7 +76,8 @@ and goes in the report the same way, not under what to fix.
 ## How to work
 
 0. Access first, before any tool that opens a record, list, tab or form: `sf_start` (step 1), then `sf_verify_checks`
-   with your `session`, the org alias, and `since` when the brief gives the git ref. It runs each check as its persona with no browser: a record save, an Apex
+   with your `session`, the org alias, and `since` when the brief gives the git ref; then, once that is green, call it
+   once more without `since`, because only a call with no `since` leads the routes you save. It runs each check as its persona with no browser: a record save, an Apex
    call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
    by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
    permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex`
