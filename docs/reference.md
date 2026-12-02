@@ -674,7 +674,7 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   (Account, All); a fixture file does not.
 - Any other file under a package directory, and a changed `sfdx-project.json` or `.forceignore` anywhere, select the
   smoke slice, as `(metadata)` and `(project)`. Paths match in any case, and a package directory of `.` holds every
-  file in the repo.
+  file under its project's folder, which for the top `sfdx-project.json` is the whole repo.
 - The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
   project outside `force-app`, or a fixture or package file no route names select it.
@@ -685,7 +685,7 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
 - Docs and tests outside every package directory select nothing. With a package directory of `.`, a doc or a test
-  takes the smoke slice as `(metadata)`.
+  under that project's folder takes the smoke slice as `(metadata)`.
 
 A malformed `sfdx-project.json`, bad JSON or no valid `packageDirectories`, at the repo top is bad usage: the run
 exits 2. One below the top prints a warning with its file and the fault, and every file in its folder takes the smoke
