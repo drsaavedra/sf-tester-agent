@@ -4930,7 +4930,7 @@ test('flowAccess data: a Get field the persona cannot read fails, an Update obje
   assert.equal(fld.out[1], `NEEDS BROWSER f ${FA} Set_Count SfUiProbe__c.Count__c cannot edit SfUiProbe__c.Count__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, fld.out.join('\n'));
   assert.equal(fld.code, 0, fld.out.join('\n'));
   const vars = await gofa(faProject(t, fa('f'), FA_FLOW({ body: '<recordUpdates><name>Save_Var</name><inputReference>rec</inputReference></recordUpdates><recordLookups><name>Get_All</name><object>SfUiProbe__c</object><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>' })));
-  assert.deepEqual(vars.out.slice(1, 3), [`NEEDS BROWSER f ${FA} Get_All stores all fields: not measured (requirement: req f)`, `NEEDS BROWSER f ${FA} Save_Var object from a variable: not read (requirement: req f)`], vars.out.join('\n'));
+  assert.deepEqual(vars.out.slice(1, 3), [`NEEDS BROWSER f ${FA} Get_All all fields stores all fields: not measured (requirement: req f)`, `NEEDS BROWSER f ${FA} Save_Var object from a variable: not read (requirement: req f)`], vars.out.join('\n'));
 });
 
 test('flowAccess data: Create and Delete need their object verb, a Get its object read; View All Fields reads a field; a field nobody can write is handed off', async (t) => {
@@ -5024,6 +5024,17 @@ test('flowAccess data: each finding on one element has its own line name, so its
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), set));
   const names = r.out.slice(1, 5).map((l) => l.match(/^(?:FAIL|NEEDS BROWSER) f (\S+ \S+(?: SfUiProbe__c\.\w+)?(?: filter)?) /)?.[1]);
   assert.deepEqual(names, [`${FA} Get_Two SfUiProbe__c.Kind__c`, `${FA} Get_Two SfUiProbe__c.Count__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c filter`], r.out.join('\n'));
+  // The store-all hand-off and the element's error line differ: a filter field in neither the org nor the branch throws.
+  const all = '<recordLookups><name>Get_All</name><filters><field>Gone__c</field></filters><object>SfUiProbe__c</object><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>';
+  const both = (await gofa(faProject(t, fa('f'), FA_FLOW({ body: all })))).out.filter((l) => / Get_All /.test(l)).map((l) => l.match(/^(?:NEEDS BROWSER|ERROR) f (\S+ Get_All(?: all fields)?) /)?.[1]);
+  assert.deepEqual(both, [`${FA} Get_All all fields`, `${FA} Get_All`], both.join('\n'));
+  // An element named as a check-level line takes " element": a run line and a cannot-edit line on run never share an id.
+  for (const el of ['run', 'screens', 'data']) {
+    const r2 = await gofa(faProject(t, fa('f'), FA_FLOW({ body: FA_UPD.replace('Set_Count', el) }), FA_SET({ edit: false })));
+    const ids = r2.out.filter((l) => / f /.test(l)).map((l) => l.match(/^(?:PASS|FAIL|NEEDS BROWSER|ERROR) f (\S+ \S+(?: element)?)[ (]/)?.[1]);
+    assert.ok(ids.includes(`${FA} ${el} element`), `${el}: ${r2.out.join('\n')}`);
+    assert.equal(new Set(ids).size, ids.length, `${el}: ${ids.join(', ')}`);
+  }
 });
 
 test('flowAccess data: a flow with no data element says it read no grant, not that every grant is held', async (t) => {

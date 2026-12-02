@@ -1733,7 +1733,10 @@ async function flowData(c, ctx, xml) {
   for (const [tag, b] of elements) {
     const verb = FLOW_VERBS[tag];
     // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
-    const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${firstOf(b, 'name')}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
+    // An element named as a check-level line (run, screens, data) adds " element", so its id cannot equal that line's.
+    const el = firstOf(b, 'name');
+    const own = ['run', 'screens', 'data'].includes(el) ? `${el} element` : el;
+    const line = (status, error, field) => out.push(tagged({ check: c.id, name: `${c.flow} ${own}${field ? ` ${field}` : ''}`, status, error }, 'predicted'));
     const object = firstOf(b, 'object');
     if (!object) { line('handoff', 'object from a variable: not read'); continue; }
     // The name reaches a describe path and SOQL.
@@ -1749,7 +1752,7 @@ async function flowData(c, ctx, xml) {
       const { outputs, queried, inputs, filters } = elementFields(b);
       const getFields = new Set(verb === 'read' ? outputs : []);
       if (verb === 'read') {
-        if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured');
+        if (firstOf(b, 'storeOutputAutomatically') === 'true' && !queried.length) line('handoff', 'stores all fields: not measured', 'all fields');
         for (const field of getFields) if (!(await flowField(co, ctx, o, field, 'read')).fls) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
       } else if (verb !== 'delete') {
         const need = verb === 'create' ? 'createable' : 'updateable';
