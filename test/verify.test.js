@@ -4692,15 +4692,16 @@ test('--since: a flowAccess check reads its own flow only', async (t) => {
 
 test('--since: a flowAccess check reads a field only where its flow reads the data, in a data element on that object', async (t) => {
   const F = 'objects/SfUiProbe__c/fields/';
-  const changed = [`${F}Kind__c.field-meta.xml`, `${F}Count__c.field-meta.xml`, `${F}Other__c.field-meta.xml`, 'objects/Account/fields/Kind__c.field-meta.xml'].map((k) => `${D}${k}`);
+  const changed = [`${F}Kind__c.field-meta.xml`, `${F}Count__c.field-meta.xml`, `${F}Name.field-meta.xml`, `${F}Size__c.field-meta.xml`, `${F}Other__c.field-meta.xml`, 'objects/Account/fields/Kind__c.field-meta.xml'].map((k) => `${D}${k}`);
   const plan = async (mode) => {
-    const p = project(t, [fa('f', { covers: [`flows/${FA}`, `${F}Kind__c`, `${F}Count__c`, `${F}Other__c`, 'objects/Account/fields/Kind__c'] })]);
+    const p = project(t, [fa('f', { covers: [`flows/${FA}`, `${F}Kind__c`, `${F}Count__c`, `${F}Name`, `${F}Size__c`, `${F}Other__c`, 'objects/Account/fields/Kind__c'] })]);
     touch(p.dir, changed);
-    put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW({ mode }));
+    put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW({ mode, body: FA_GET.replace('</recordLookups>', '<sortField>Size__c</sortField></recordLookups>') + FA_UPD }));
     return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(changed) })).out;
   };
   const out = await plan('DefaultMode');
-  for (const k of [`${F}Kind__c f`, `${F}Count__c f`, `${F}Other__c UNCOVERED`, 'objects/Account/fields/Kind__c UNCOVERED']) assert.ok(out.includes(k), `${k}: ${out.join('\n')}`);
+  // Kind__c an output, Count__c an input, Name a queried field, Size__c a sort field.
+  for (const k of [`${F}Kind__c f`, `${F}Count__c f`, `${F}Name f`, `${F}Size__c f`, `${F}Other__c UNCOVERED`, 'objects/Account/fields/Kind__c UNCOVERED']) assert.ok(out.includes(k), `${k}: ${out.join('\n')}`);
   // A system-context flow reads no grant, so it covers no field.
   const sys = await plan('SystemModeWithSharing');
   assert.ok(sys.includes(`${F}Kind__c UNCOVERED`), sys.join('\n'));
@@ -4732,6 +4733,9 @@ test('flowAccess: a persona that cannot run the flow gets no data lines, and the
   assert.equal(off.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted]`, off.out.join('\n'));
   assert.equal(off.out[1], `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`, off.out.join('\n'));
   assert.equal(off.code, 0, off.out.join('\n'));
+  // A system-context flow reads no data for anyone, so it gets no note.
+  const sys = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW({ mode: 'SystemModeWithSharing' }), FA_SET({ flow: false })));
+  assert.match(sys.out[0], new RegExp(`^PASS f ${FA} run \\(org; runs in system context with sharing: [^;]*; [^;]*; ${RUN_NOTE}\\) \\[predicted\\]$`), sys.out.join('\n'));
   // Control: the persona that can run it gets the failing data line.
   const on = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
   assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind cannot read`)), on.out.join('\n'));
@@ -4776,7 +4780,10 @@ test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set 
   const o = faOrg({ manageFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   const org1 = await gofa(faProject(t, fa('f'), flow, null), o);
   assert.equal(org1.out[0], `PASS f ${FA} run (org, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [verified]`, org1.out.join('\n'));
-  // A fail names the sets that hold either permission.
+  // A fail names the sets that hold either permission: a branch file first, else the org's.
+  const q = faProject(t, fa('f'), flow, FA_SET({ flow: false }));
+  put(q, 'permissionsets/Flow_Admin.permissionset-meta.xml', '<PermissionSet><userPermissions><enabled>true</enabled><name>ManageInteraction</name></userPermissions></PermissionSet>');
+  assert.match((await gofa(q)).out[0], /; granted by: Flow_Admin \(branch\) \(org; /);
   const red = faOrg({ grantors: ['Flow_Admins'] });
   await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false })), red);
   assert.ok(red.asked.some((q) => q.includes('FROM PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true) AND IsOwnedByProfile = false')), red.asked.join('\n'));
