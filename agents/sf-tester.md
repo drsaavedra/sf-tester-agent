@@ -80,7 +80,9 @@ and goes in the report the same way, not under what to fix.
    call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
    by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
    permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex`
-   or `flow` check, run under `runAs`. A `grants` PASS proves the grant, not that a save succeeds, so never report it as
+   or `flow` check, run under `runAs`. A requirement about one record ("can she see this Case", "can he edit an
+   Opportunity he does not own") is a `recordAccess` check, read for a real user with exactly the persona's profile and
+   sets; it does not see restriction rules. A `grants` PASS proves the grant, not that a save succeeds, so never report it as
    the save. Each `PASS` or `FAIL` line ends `[verified]` (the org or `runAs` answered) or `[predicted]` (a branch file
    or metadata worked it out: the org has not answered yet); report a `[predicted]` PASS as predicted, never as verified.
    With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom

@@ -18,9 +18,9 @@ const ranlog = require('./cascade-log');
 const SUITE = 'sf-tester verify';
 const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
-const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows']);
+const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects']);
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
-const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'] };
+const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects'] };
 const KINDS_OF = Object.keys(COVERS);
 // An act asserts nothing and starts no test: the code writes the asserts from expect.
 // Judged on the act with its comments and string literals gone, so a string 'test.key' or a field wrapper.test is fine.
@@ -127,8 +127,27 @@ function badChecks(file, proj = null) {
     const off = c.covers.filter((k) => !COVERS[c.kind].includes(keyType(k)));
     if (off.length) return fail(`a ${c.kind} check cannot cover ${off.join(', ')}; it covers ${COVERS[c.kind].join(', ')}`);
     // A key with an empty part, or that stops at its type folder, names no item, so it would cover nothing.
-    const unnamed = c.covers.find((k) => { const s = k.split('/'); return !s.every(Boolean) || s.length < (s[0] === 'objects' ? 4 : 2); });
+    // An object's own file, objects/<Object>/<Object>, is three parts; only recordAccess covers one.
+    const unnamed = c.covers.find((k) => { const s = k.split('/'); return !s.every(Boolean) || s.length < (s[0] === 'objects' ? (keyType(k) === 'objects' ? 3 : 4) : 2); });
     if (unnamed != null) return fail(`${unnamed}: a cover key must end in the name of an item`);
+    if (c.kind === 'recordAccess') {
+      // The sharing model is in the object's own file; any other file under objects/ is not sharing.
+      const odd = c.covers.find((k) => keyType(k) === 'objects' && !/^objects\/([^/]+)\/\1$/.test(k));
+      if (odd) return fail(`${odd}: a recordAccess check covers an object by its own file, objects/<Object>/<Object>`);
+      // match reaches SOQL: plain field names, and values a WHERE can compare without a date literal.
+      const m = c.match;
+      if (!m || typeof m !== 'object' || Array.isArray(m) || !Object.keys(m).length || !Object.keys(m).every((f) => FIELD.test(f))) return fail('match must be an object of one or more plain field names to values');
+      const mv = Object.keys(m).find((f) => !(typeof m[f] === 'string' || typeof m[f] === 'boolean' || (typeof m[f] === 'number' && Number.isFinite(m[f]))));
+      if (mv) return fail(`match.${mv} must be text, a number, or true or false`);
+      const e = c.expect;
+      if (!e || typeof e !== 'object' || Array.isArray(e) || !Object.keys(e).length) return fail('expect needs one or more of read, edit, delete, transfer, share');
+      const verb = Object.keys(e).find((v) => !Object.hasOwn(ACCESS, v));
+      if (verb) return fail(`expect.${verb}: a recordAccess check asks read, edit, delete, transfer or share`);
+      const nb = Object.keys(e).find((v) => typeof e[v] !== 'boolean');
+      if (nb) return fail(`expect.${nb} must be true or false`);
+      if (c.timeoutMs != null && !(Number.isInteger(c.timeoutMs) && c.timeoutMs > 0 && c.timeoutMs <= 120000)) return fail('timeoutMs must be a whole number of milliseconds, 1 to 120000');
+      return;
+    }
     if (c.kind === 'classAccess') {
       if (c.class != null && (typeof c.class !== 'string' || !FIELD.test(c.class))) return fail('class must be a plain API name');
       if (typeof c.expect?.access !== 'boolean') return fail('expect.access must be true or false');
@@ -272,6 +291,8 @@ function changes(files, proj, covers = new Set()) {
   for (const [key, v] of items) {
     // A custom permission is an item only where a check's gate scan reaches it.
     if (key.startsWith('customPermissions/') && !covers.has(key)) { items.delete(key); other.add(key); continue; }
+    // A sharing rule or object file (a list view, a record type too) is an item only where a recordAccess check reads it.
+    if (['sharingRules', 'objects'].includes(keyType(key)) && !covers.has(key)) { items.delete(key); other.add(key); continue; }
     if (!key.startsWith('lwc/') && !key.startsWith('classes/')) continue;
     // Gone: a bundle no package directory holds with a .js, .ts or .html file, a class with no .cls of its name anywhere (a move into a subfolder is not a deletion).
     const gone = key.startsWith('lwc/') ? !liveBundle(proj, key) : !classFile(proj, classOf(key), '.cls');
@@ -291,6 +312,8 @@ const reads = (c, k, proj) => {
   const same = (a, b, o) => sameName(proj.namespace, a, b, o);
   const [, obj, , fld] = k.split('/');
   const type = keyType(k);
+  // A recordAccess check reads its own object's sharing rules and object file only.
+  if (c.kind === 'recordAccess') return same(obj, c.object, { object: true });
   // A grants check reads its own field (an object check none) and its own custom permission: the grant only, not what the field does.
   if (type === 'fields' && ['pageRequired', 'grants'].includes(c.kind)) return same(obj, c.object, { object: true }) && same(fld, c.field, { object: true });
   if (type === 'customPermissions') return same(obj, c.permission);
@@ -1583,6 +1606,49 @@ async function runGrants(checks, ctx) {
   return out;
 }
 
+// A recordAccess verb and its UserRecordAccess column; share is full access.
+const ACCESS = { read: 'HasReadAccess', edit: 'HasEditAccess', delete: 'HasDeleteAccess', transfer: 'HasTransferAccess', share: 'HasAllAccess' };
+const soqlValue = (v) => (typeof v === 'string' ? `'${sq(v)}'` : String(v));
+const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
+// Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
+async function recordAccessCheck(c, ctx) {
+  const { s, api, sleep = nap } = ctx;
+  // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
+  const rest = queryOf(s, api);
+  const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
+  const found = await rest(`SELECT Id FROM ${c.object} WHERE ${where} LIMIT 2`);
+  if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
+  const user = await require('./validity').userFor(rest, c.persona); // at call time: validity loads the browser helpers
+  const [who] = await rest(`SELECT Username FROM User WHERE Id = '${sq(user)}'`);
+  // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
+  const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
+  const asked = Object.keys(c.expect);
+  // With timeoutMs, a differing answer is read again every 500 ms, for sharing an async job writes.
+  // ponytail: counts the naps, not the clock, so slow reads stretch the wait past timeoutMs.
+  let got;
+  for (let left = c.timeoutMs ?? 0; ; left -= 500) {
+    [got] = await rest(q);
+    if (!got) throw new Error(`UserRecordAccess has no row for ${who?.Username ?? user} on ${found[0].Id}`);
+    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || ctx.signal?.aborted) break;
+    await sleep(500);
+  }
+  // A covered sharing key the branch changes is not in the org yet, and this reads the org.
+  const changed = (c.keys ?? []).filter((k) => ctx.items?.has(k));
+  const detail = `read from UserRecordAccess for ${who?.Username ?? user}; restriction rules not included${changed.length ? `; the org's sharing, not the branch's: ${changed.join(', ')} changed on the branch` : ''}`;
+  const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
+  const off = asked.filter((v) => got[ACCESS[v]] !== c.expect[v]);
+  if (!off.length) return { ...base, status: 'pass' };
+  return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
+}
+async function runRecordAccess(checks, ctx) {
+  const out = [];
+  for (const c of checks) {
+    if (ctx.signal?.aborted) break;
+    try { out.push(await recordAccessCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
+  }
+  return out;
+}
+
 // One result per class: the check's own, else the entry classes its covered bundles import.
 async function runClasses(checks, ctx) {
   const out = [];
@@ -1620,7 +1686,7 @@ function accessChecks(c, proj, all = []) {
 }
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
-const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants };
+const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess };
 // A kind that runs in the record kind's check-only validate (the replay's ceiling counts its time).
 const validates = (kind) => RUNNERS[kind] === runRecords;
 
@@ -1821,7 +1887,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => RUNNERS[c.kind] === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);

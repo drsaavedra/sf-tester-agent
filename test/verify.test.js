@@ -101,8 +101,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 8);
+  // The visible, page, class, grants, recordAccess and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 9);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -512,11 +512,17 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     asked.push(p.startsWith('/sobjects') ? p : q);
+    // recordAccess: matched records of SfUiPrivate__c; users as [Id, set names] of the profile; access the UserRecordAccess rows in turn, the last kept.
+    if (/FROM UserRecordAccess/.test(q)) return { records: access.length > 1 ? [access.shift()] : access };
+    if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
+    if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
+    if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
+    if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     if (/FROM CustomField/.test(q)) return { records: fieldDefs.map((n) => ({ DeveloperName: n.replace(/__c$/i, ''), NamespacePrefix: null })) };
@@ -2986,9 +2992,82 @@ test('generated classAccess checks are STOPPED and skipped in JUnit after a stop
 });
 
 test('one runner per kind, for every kind a check can have, drives the run loop', () => {
-  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'grants', 'pageRequired', 'record']);
+  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'grants', 'pageRequired', 'record', 'recordAccess']);
   assert.equal(verify.RUNNERS.apex, verify.RUNNERS.record, 'apex rides in the record validate');
   assert.equal(verify.RUNNERS.flow, verify.RUNNERS.record, 'a flow check is generated as apex, in the same validate');
+});
+
+// recordAccess: one record's access for the persona's real user, read from UserRecordAccess with no deploy.
+const SHARE = 'sharingRules/SfUiPrivate__c';
+const ra = (id, expect, extra = {}) => ({ id, kind: 'recordAccess', requirement: `req ${id}`, covers: [SHARE], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiPrivate__c', match: { Name: 'Shared', Shared__c: true }, expect, ...extra });
+const URA = (read, edit = false) => ({ RecordId: 'a0T000000000000', HasReadAccess: read, HasEditAccess: edit, HasDeleteAccess: false, HasTransferAccess: false, HasAllAccess: false });
+const gora = (p, o, more = {}) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a recordAccess check runs no sf'), ...more });
+
+test('recordAccess BAD_CHECK: match of plain fields and values, expect of read, edit, delete, transfer, share, timeoutMs to 120000, covers its object\'s sharing', () => {
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.equal(bad(ra('a', { read: true, share: false }, { covers: [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'], timeoutMs: 120000 })), undefined, 'control: a good check');
+  assert.match(bad(ra('a', { read: true }, { match: {} })), /^a: match must be an object of one or more plain field names/);
+  assert.match(bad(ra('a', { read: true }, { match: { "Name' OR Id != null": 'x' } })), /^a: match must be an object/);
+  assert.match(bad(ra('a', { read: true }, { match: { Due__c: { date: '2026-01-01' } } })), /^a: match.Due__c must be text, a number, or true or false/);
+  assert.match(bad(ra('a', {})), /^a: expect needs one or more of read, edit, delete, transfer, share/);
+  assert.match(bad(ra('a', { create: true })), /^a: expect.create: a recordAccess check asks read, edit, delete, transfer or share/);
+  assert.match(bad(ra('a', { read: 'yes' })), /^a: expect.read must be true or false/);
+  assert.match(bad(ra('a', { read: true }, { timeoutMs: 120001 })), /^a: timeoutMs must be a whole number of milliseconds, 1 to 120000/);
+  assert.match(bad(ra('a', { read: true }, { covers: ['objects/SfUiPrivate__c/listViews/All'] })), /^a: objects\/SfUiPrivate__c\/listViews\/All: a recordAccess check covers an object by its own file/);
+  assert.match(bad(ra('a', { read: true }, { covers: ['objects/SfUiPrivate__c/fields/Shared__c'] })), /^a: a recordAccess check cannot cover objects\/SfUiPrivate__c\/fields\/Shared__c; it covers sharingRules, objects/);
+  assert.match(bad(rec('r', ['objects/SfUiProbe__c/SfUiProbe__c'])), /^r: a record check cannot cover objects\/SfUiProbe__c\/SfUiProbe__c/, 'only recordAccess covers an object file');
+});
+
+test('recordAccess reads the one matched record for the persona\'s user: pass, fail, and an ERROR for 0 or 2 records or no user, no org', async (t) => {
+  const p = project(t, [ra('ra', { read: true, edit: false })]);
+  const o = org({ access: [URA(true)] });
+  const pass = await gora(p, o);
+  assert.equal(pass.out[0], 'PASS ra SfUiPrivate__c a0T000000000000 (read from UserRecordAccess for user-005A@x; restriction rules not included) [verified]');
+  assert.equal(pass.code, 0);
+  assert.ok(o.asked.includes("SELECT Id FROM SfUiPrivate__c WHERE Name = 'Shared' AND Shared__c = true LIMIT 2"), o.asked.join('\n'));
+  assert.ok(o.asked.includes("SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '005A' AND RecordId = 'a0T000000000000'"));
+  const fail = await gora(p, org({ access: [URA(false)] }));
+  assert.equal(fail.code, 1);
+  assert.match(fail.out[0], /^FAIL ra SfUiPrivate__c a0T000000000000 read is false, the requirement says true \(read from UserRecordAccess for user-005A@x; restriction rules not included\) \[verified\]/);
+  for (const [matched, said] of [[0, 'no'], [2, '2 or more']]) {
+    const r = await gora(p, org({ matched, access: [URA(true)] }));
+    assert.equal(r.out[0], `ERROR ra SfUiPrivate__c match finds ${said} SfUiPrivate__c records; it must find exactly 1 (requirement: req ra)`);
+  }
+  // Only a user with exactly the persona's sets is the persona: a superset is another view.
+  const none = await gora(p, org({ users: [['005B', ['SfUi_Probe', 'Other']]], access: [URA(true)] }));
+  assert.match(none.out[0], /^ERROR ra SfUiPrivate__c NO_PERSONA_USER: no active user with profile Standard Platform User has exactly these perm sets: SfUi_Probe/);
+});
+
+test('recordAccess with timeoutMs reads again every 500 ms until the answer matches or the time ends; without it, one read', async (t) => {
+  const p = project(t, [ra('ra', { read: true })]);
+  const naps = [];
+  const sleep = async (ms) => { naps.push(ms); };
+  const once = await gora(p, org({ access: [URA(false), URA(true)] }), { sleep });
+  assert.equal(once.code, 1, 'control: no timeoutMs, one read');
+  assert.deepEqual(naps, []);
+  const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
+  const late = await gora(q, org({ access: [URA(false), URA(true)] }), { sleep });
+  assert.equal(late.code, 0, late.out.join('\n'));
+  assert.deepEqual(naps, [500], 'passes on the second read');
+  naps.length = 0;
+  const o = org({ access: [URA(false)] });
+  const never = await gora(q, o, { sleep });
+  assert.equal(never.code, 1);
+  assert.deepEqual(naps, [500, 500], 'fails when the time ends');
+  assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 3);
+});
+
+test('a recordAccess check covers its own object\'s changed sharing rule; any other sharing or object file stays not checkable yet', async (t) => {
+  const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'sharingRules/Case'] })]);
+  const git = gitOf([`${D}${SHARE}.sharingRules-meta.xml`, `${D}sharingRules/Case.sharingRules-meta.xml`, `${D}sharingRules/Account.sharingRules-meta.xml`, `${D}objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml`, `${D}objects/SfUiPrivate__c/listViews/All.listView-meta.xml`]);
+  const plan = await run(['verify', '--plan', '--checks', p.file, '--since', 'main'], { git });
+  assert.equal(plan.code, 0);
+  assert.deepEqual(plan.out.slice(1, 3), ['not checkable yet: sharingRules/Case, sharingRules/Account, objects/SfUiPrivate__c/SfUiPrivate__c, objects/SfUiPrivate__c/listViews/All', `${SHARE} ra`], plan.out.join('\n'));
+  assert.ok(plan.out.includes('NOTE ra: covers sharingRules/Case, which it does not read, so it covers nothing'), plan.out.join('\n'));
+  // The org has not got the branch's rule, so a run says the answer is the org's.
+  touch(p.dir, [`${D}${SHARE}.sharingRules-meta.xml`]);
+  const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)] }).api });
+  assert.ok(r.out.includes(`PASS ra SfUiPrivate__c a0T000000000000 (read from UserRecordAccess for user-005A@x; restriction rules not included; the org's sharing, not the branch's: ${SHARE} changed on the branch) [verified]`), r.out.join('\n'));
 });
 
 // Runs three checks, then answers the report with componentFailures built from the line of the broken act.
