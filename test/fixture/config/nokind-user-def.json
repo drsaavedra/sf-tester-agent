@@ -1,0 +1,6 @@
+{
+  "FirstName": "Probe",
+  "LastName": "NoKind",
+  "profileName": "Standard Platform User",
+  "permsets": ["SfUi_Probe_NoKind", "SfUi_Probe_Flow_Access"]
+}
