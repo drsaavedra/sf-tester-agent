@@ -705,3 +705,15 @@ test('check gives up on an org that does not answer, and looks up no FlexiPage i
   t.mock.method(api, 'call', () => new Promise(() => {}));
   assert.deepEqual(await validity.check({}, CHECKED, 50), { state: 'unknown', unchecked: ['the org did not answer the check in 0.05 s'] });
 });
+
+test('userFor matches a persona\'s sets exactly by default, as replay needs, and under a comparer one to one', async () => {
+  const query = (held) => async (q) => (q.includes('FROM User ') ? [{ Id: '005A' }] : held.map((Name) => ({ AssigneeId: '005A', PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null })));
+  const persona = (permissionSets) => ({ profile: 'Read Only', permissionSets });
+  assert.equal(await validity.userFor(query(['Z', 'Probe_Read']), persona(['Probe_Read', 'Z'])), '005A', 'control: the same sets in any order');
+  for (const held of [['probe_read'], ['ns__Probe_Read'], ['Probe_Read', 'Probe_Read'], []]) {
+    await assert.rejects(validity.userFor(query(held), persona(['Probe_Read'])), /NO_PERSONA_USER/, held.join());
+  }
+  const loose = (a, b) => a.replace(/^ns__/, '').toLowerCase() === b.replace(/^ns__/, '').toLowerCase();
+  assert.equal(await validity.userFor(query(['ns__probe_read']), persona(['Probe_Read']), undefined, loose), '005A');
+  await assert.rejects(validity.userFor(query(['ns__Probe_Read']), persona(['Probe_Read', 'ns__Probe_Read']), undefined, loose), /NO_PERSONA_USER/);
+});

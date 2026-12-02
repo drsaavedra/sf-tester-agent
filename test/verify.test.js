@@ -3095,6 +3095,18 @@ test('recordAccess finds the persona\'s user by set names as other verify lookup
   assert.match(other.out[0], /^ERROR ra .*NO_PERSONA_USER/, 'control: another set name finds no user');
 });
 
+test('recordAccess pairs the persona\'s sets with the user\'s one to one, the project namespace aside', async (t) => {
+  const run1 = async (sets, held) => {
+    const p = project(t, [ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: sets } })]);
+    fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+    return (await gora(p, org({ users: [['005A', held]], access: [URA(true)] }))).out[0];
+  };
+  assert.match(await run1(['SfUi_Probe'], ['ns__SfUi_Probe']), /^PASS ra .*user-005A@x/, 'a namespaced assignment is the set the persona names');
+  assert.match(await run1(['SfUi_Probe'], ['pkg__SfUi_Probe']), /^ERROR ra .*NO_PERSONA_USER/, 'control: another package\'s set is not');
+  assert.match(await run1(['SfUi_Probe', 'ns__SfUi_Probe'], ['ns__SfUi_Probe']), /^ERROR ra .*NO_PERSONA_USER/, 'one assignment cannot answer for two names');
+  assert.match(await run1(['SfUi_Probe', 'ns__SfUi_Probe'], ['ns__SfUi_Probe', 'SfUi_Probe']), /^PASS ra /, 'two names, two assignments');
+});
+
 test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', async (t) => {
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.

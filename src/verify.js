@@ -1647,12 +1647,8 @@ async function recordAccessCheck(c, ctx) {
   const found = await rest(`SELECT Id FROM ${c.object} WHERE ${where} LIMIT 2`);
   if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
   const validity = require('./validity'); // at call time: validity loads the browser helpers
-  // userFor matches ns__Name exactly: an assignment the persona names, ns prefix and case aside, is read by its name.
-  const named = async (soql) => (await rest(soql)).map((r) => {
-    const n = /FROM PermissionSetAssignment/.test(soql) && c.persona.permissionSets.find((x) => sameName(ctx.proj.namespace, x, validity.permName(r)));
-    return n ? { ...r, PermissionSet: { Name: n, NamespacePrefix: null }, PermissionSetGroup: null } : r;
-  });
-  const user = await validity.userFor(named, c.persona);
+  // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.
+  const user = await validity.userFor(rest, c.persona, undefined, (a, b) => sameName(ctx.proj.namespace, a, b));
   const [who] = await rest(`SELECT Username FROM User WHERE Id = '${sq(user)}'`);
   // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
