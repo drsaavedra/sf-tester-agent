@@ -262,9 +262,13 @@ test('a component the check shows is missing when the user cannot open the app',
   assert.equal(control.users[0].items.find((i) => i.item === 'component').status, 'ok', 'control: the same pass with the app');
 });
 
-test('an app not in the org gives its own setup line and no join line', async () => {
-  const out = await preflight(org({ app: null }), { users: ['ok@x.org'], app: 'My_App', components: [COMP] });
-  assert.deepEqual(out.setup, ['ok@x.org: there is no app My_App in the org: deploy it']);
+test('an app not in the org, or Classic, gives its own setup line, no join line, and no ok component', async () => {
+  for (const [o, why] of [[org({ app: null }), 'there is no app My_App in the org: deploy it'], [org({ app: { UiType: 'Aloha', NavType: 'Standard' } }), 'My_App is a Aloha app: sf-tester opens Lightning apps only']]) {
+    const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', components: [COMP] });
+    assert.deepEqual(out.setup, [`ok@x.org: ${why}`]);
+    const { status, detail } = items(out, 'ok@x.org').component;
+    assert.deepEqual([status, detail], ['unknown', why], 'the check passed, the app cannot be opened');
+  }
 });
 
 test('recordAccess through verify\'s runner reads the named user, not the first user of the persona', async () => {

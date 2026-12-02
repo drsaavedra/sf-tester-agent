@@ -111,7 +111,7 @@ function asItem(base, r, what) {
 
 // (c), (d), (e) for one user: verify's own grants, recordAccess and componentVisible checks as the user's persona, read
 // for that user (self); a component in an app the user cannot open is missing whatever its check says.
-async function accessItems(p, { objects = [], records = [], components = [] }, { app, appOk, kinds, check }) {
+async function accessItems(p, { objects = [], records = [], components = [] }, { app, appOk, appWhy, kinds, check }) {
   const base = (id, kind, requirement) => ({ id, kind, requirement, persona: p.persona, covers: [], keys: [], selects: [] });
   const known = records.filter((id) => kinds.has(id.slice(0, 3)));
   const checks = {
@@ -135,7 +135,9 @@ async function accessItems(p, { objects = [], records = [], components = [] }, {
       const what = `${c.component ?? `field ${c.field}`}${c.action ? ` action ${c.action}` : ''} on ${c.flexiPage}`;
       const it = asItem({ item: 'component', component: c.component ?? c.field, flexiPage: c.flexiPage }, of('componentVisible', c), what);
       // componentVisible finds the persona's page in the app, not whether the persona can open the app (finding 2026-12-02).
-      return it.status !== 'missing' && !appOk ? { ...it, status: 'missing', setup: [`${what}: it is in app ${app}, which the user cannot open`] } : it;
+      // An app not in the org, or not Lightning, already has its setup line on the app item: a non-missing answer is unknown.
+      if (it.status === 'missing' || appOk) return it;
+      return appWhy ? { ...it, status: 'unknown', detail: appWhy } : { ...it, status: 'missing', setup: [`${what}: it is in app ${app}, which the user cannot open`] };
     }),
   ];
 }
@@ -162,8 +164,7 @@ async function preflight({ query, policy, owner, check, namespace }, { users, ap
     const p = ready.find((r) => fold(r.user.Username) === fold(name));
     if (!p) return { user: name, persona: null, items: [{ item: 'user', status: 'missing', setup: [`no user ${name} in the org: check the username, or create the user`] }] };
     const appIt = appItem(p, app, found, grantedSet, consoleSet);
-    // An app not in the org, or not Lightning, is the app item's own setup line; the join names an app the user is denied.
-    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app, appOk: appIt.status === 'ok' || !!found.why, kinds, check })] };
+    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app, appOk: appIt.status === 'ok', appWhy: found.why, kinds, check })] };
   }));
   return { users: out, setup: out.flatMap((u) => u.items.flatMap((i) => (i.setup || []).map((s) => `${u.user}: ${s}`))) };
 }
