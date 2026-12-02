@@ -617,8 +617,8 @@ update the table.
 
 Once per Salesforce release, in the preview window, run `.github/workflows/release-preview.yml` by hand. It makes a
 new scratch org of the next release (`--release preview`), sets up the fixture, replays every route except
-`card-move@kanban`, which needs the one-time Kanban Settings that a new org lacks, and then runs the fixture's Apex
-tests.
+`card-move@kanban`, which needs the one-time Kanban Settings that a new org lacks, and the routes marked `sideEffects`,
+which it does not pass `--side-effects` for, and then runs the fixture's Apex tests.
 
 ## Replay in CI
 
