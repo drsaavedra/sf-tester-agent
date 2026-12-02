@@ -1647,11 +1647,12 @@ async function flowAccessCheck(c, ctx) {
   if (type !== 'Flow') throw new Error(`${c.flow} is not a screen flow (processType ${type})`);
   const want = c.expect.run;
   let got, by = null, def;
-  if (firstOf(xml, 'isAdditionalPermissionRequiredToRun') === 'true') {
+  // Looked up once, when the org is asked; a flow only the branch holds has no row, so no org set enables it.
+  const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId, ActiveVersionId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0] ?? null; return def; };
+  const restricted = firstOf(xml, 'isAdditionalPermissionRequiredToRun') === 'true';
+  if (restricted) {
     // A restricted flow runs for a persona a set or the profile enables it for; Run Flows is not needed (measured).
     const enables = (x) => block(x, 'flowAccesses').some((b) => sameName(proj.namespace, unxml(b.match(/<flow>([^<]*)<\/flow>/)?.[1] ?? ''), c.flow) && /<enabled>true</.test(b));
-    // Looked up once, when the org is asked; a flow only the branch holds has no row, so no org set enables it.
-    const flowDef = async () => { if (def === undefined) def = (await rest(`SELECT DurableId FROM FlowDefinitionView WHERE ApiName = '${sq(c.flow)}'${nsRule('NamespacePrefix', null, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0] ?? null; return def; };
     const access = (id) => `SetupEntityAccess WHERE SetupEntityType = 'FlowDefinition' AND SetupEntityId = '${sq(id)}'`;
     got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${access(d.DurableId)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
     if (want && !got.ok) by = (await flowDef()) ? await grantedBy(ctx, enables, access(def.DurableId), 'Parent.') : null;
@@ -1667,7 +1668,16 @@ async function flowAccessCheck(c, ctx) {
   // A persona that cannot run the flow never reaches its data elements.
   const user = USER_MODES.includes(mode);
   const note = user && !got.ok ? '; data not read: the persona cannot run the flow' : '';
-  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}`, branch: got.branch || def === null }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
+  // An org answer is verified only when the org's active version agrees with the branch on the two inputs read above.
+  let version = '', agrees = false;
+  if (!got.branch) {
+    const v = (await flowDef())?.ActiveVersionId;
+    const m = v ? (await toolingOf(ctx.s, ctx.api)(`SELECT Metadata FROM Flow WHERE Id = '${sq(v)}'`))[0]?.Metadata : null;
+    const differ = m ? [['restricted', m.isAdditionalPermissionRequiredToRun === true, restricted], ['runInMode', m.runInMode ?? 'DefaultMode', mode]].filter(([, o, b]) => o !== b).map(([k, o, b]) => `${k} ${o} vs ${b}`) : [];
+    agrees = !!m && !differ.length;
+    version = `; ${!m ? `the org has no active version of ${c.flow}` : agrees ? 'the org\'s active version matches the branch flow' : `the org's active version differs: ${differ.join(', ')}`}`;
+  }
+  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}${version}`, branch: got.branch || !agrees }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
   if (user && got.ok) out.push(...await flowData(c, ctx, xml));
   out.push({ check: c.id, name: `${c.flow} screens`, status: 'handoff', error: 'what the screens show and save needs a browser' });
   return out;

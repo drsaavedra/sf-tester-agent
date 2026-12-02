@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', runFlow = [], manageFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -528,7 +528,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
-    if (/FROM FlowDefinitionView/.test(q)) return { records: flowDef ? [{ DurableId: flowDef }] : [] };
+    // activeVersion the flow's ActiveVersionId; flowMeta that version's Tooling Metadata (null for no row).
+    if (/FROM FlowDefinitionView/.test(q)) return { records: flowDef ? [{ DurableId: flowDef, ActiveVersionId: activeVersion }] : [] };
+    if (p.startsWith('/tooling/') && /FROM Flow WHERE Id/.test(q)) return { records: flowMeta && q.includes(`'${activeVersion}'`) ? [{ Metadata: flowMeta }] : [] };
     if (/PermissionsRunFlow = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => runFlow.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
     if (/PermissionsManageInteraction = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => manageFlow.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
     if (/FROM CustomField/.test(q)) return { records: fieldDefs.map((n) => ({ DeveloperName: n.replace(/__c$/i, ''), NamespacePrefix: null })) };
@@ -4747,7 +4749,7 @@ test('flowAccess: a persona that cannot run the flow gets no data lines, and the
 test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   const r = await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
-  assert.equal(r.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; ${RUN_NOTE}) [verified]`, r.out.join('\n'));
+  assert.equal(r.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`, r.out.join('\n'));
   assert.equal(r.out[1], FA_DATA);
   assert.ok(o.asked.some((q) => q.includes("SetupEntityType = 'FlowDefinition' AND SetupEntityId = '300FLOW' AND ParentId IN")), o.asked.join('\n'));
   // Control: the same set without the org's grant fails, verified.
@@ -4766,13 +4768,37 @@ test('flowAccess: the flow\'s DurableId is the local row first, as its sibling l
   assert.match(def[0], /ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/, def[0]);
 });
 
+test('flowAccess: the run line is verified only when the org\'s active version matches the branch flow on restrict and runInMode', async (t) => {
+  const grant = { grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] };
+  const line = async (extra, flow = FA_FLOW()) => {
+    const o = faOrg({ ...grant, ...extra });
+    return { o, l: (await gofa(faProject(t, fa('f'), flow, null), o)).out[0] };
+  };
+  // An absent runInMode in the org's Metadata is DefaultMode, as on the branch.
+  const ok = await line({});
+  assert.equal(ok.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`);
+  assert.ok(ok.o.asked.includes("SELECT Metadata FROM Flow WHERE Id = '301V'"), ok.o.asked.join('\n'));
+  const open = await line({ flowMeta: { isAdditionalPermissionRequiredToRun: false, runInMode: 'DefaultMode' } });
+  assert.equal(open.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version differs: restricted false vs true; ${RUN_NOTE}) [predicted]`);
+  const sys = await line({ flowMeta: { isAdditionalPermissionRequiredToRun: true, runInMode: 'SystemModeWithSharing' } });
+  assert.equal(sys.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version differs: runInMode SystemModeWithSharing vs DefaultMode; ${RUN_NOTE}) [predicted]`);
+  const none = await line({ activeVersion: null });
+  assert.equal(none.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org has no active version of ${FA}; ${RUN_NOTE}) [predicted]`);
+  assert.ok(!none.o.asked.some((q) => /FROM Flow WHERE/.test(q)), 'no active version, no Tooling read');
+  // A branch set took part: the line is predicted already and the org's version is not asked.
+  const o = faOrg();
+  const br = await gofa(faProject(t, fa('f')), o);
+  assert.match(br.out[0], /\) \[predicted\]$/, br.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM Flow WHERE|FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
+});
+
 test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
   const flow = FA_FLOW({ restricted: false });
   const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, runFlow: true })));
   assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
   const red = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: true, runFlow: false })));
   assert.match(red.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; `), 'flow access alone does not run an unrestricted flow: ' + red.out.join('\n'));
-  const org1 = await gofa(faProject(t, fa('f'), flow, null), faOrg({ runFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] }));
+  const org1 = await gofa(faProject(t, fa('f'), flow, null), faOrg({ runFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], flowMeta: {} }));
   assert.match(org1.out[0], new RegExp(`^PASS f ${FA} run \\(org; .*\\) \\[verified\\]`), org1.out.join('\n'));
 });
 
@@ -4780,9 +4806,9 @@ test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set 
   const flow = FA_FLOW({ restricted: false });
   const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, manageFlow: true })));
   assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
-  const o = faOrg({ manageFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  const o = faOrg({ manageFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], flowMeta: {} });
   const org1 = await gofa(faProject(t, fa('f'), flow, null), o);
-  assert.equal(org1.out[0], `PASS f ${FA} run (org, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [verified]`, org1.out.join('\n'));
+  assert.equal(org1.out[0], `PASS f ${FA} run (org, Manage Flow; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`, org1.out.join('\n'));
   // A fail names the sets that hold either permission: a branch file first, else the org's.
   const q = faProject(t, fa('f'), flow, FA_SET({ flow: false }));
   put(q, 'permissionsets/Flow_Admin.permissionset-meta.xml', '<PermissionSet><userPermissions><enabled>true</enabled><name>ManageInteraction</name></userPermissions></PermissionSet>');

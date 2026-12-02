@@ -69,7 +69,7 @@ test('flowAccess reads a restricted flow\'s access from the org\'s SetupEntityAc
     return { out, code, said: out.join('\n') };
   };
   const on = await verifyOne(check('on', ['SfUi_Probe_NoKind', 'SfUi_Probe_Flow_Access'], true));
-  assert.ok(on.out.some((l) => /^PASS on SfUi_Access_Flow run \(org; runs in user context .*\) \[verified\]$/.test(l)), on.said);
+  assert.ok(on.out.some((l) => /^PASS on SfUi_Access_Flow run \(org; runs in user context .*; the org's active version matches the branch flow; .*\) \[verified\]$/.test(l)), on.said);
   // NoKind cannot read Kind__c, which the flow's Get Records reads: M3 measured that run ending in an error.
   assert.ok(on.out.some((l) => l.startsWith('FAIL on SfUi_Access_Flow Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted]')), on.said);
   assert.equal(on.code, 1, on.said);
@@ -78,9 +78,9 @@ test('flowAccess reads a restricted flow\'s access from the org\'s SetupEntityAc
   assert.ok(off.out.some((l) => /^PASS off SfUi_Access_Flow run \(org; .*; data not read: the persona cannot run the flow; .*\) \[verified\]$/.test(l)), off.said);
   assert.ok(!off.out.some((l) => l.includes('Get_Kind')), off.said);
   assert.equal(off.code, 0, off.said);
-  // Unrestricted on the branch: System Administrator lacks Run Flows on this org and runs it by Manage Flow.
+  // Unrestricted on the branch: System Administrator lacks Run Flows on this org and runs it by Manage Flow; the org's version is restricted.
   const flowFile = path.join(dir, 'force-app/main/default/flows/SfUi_Access_Flow.flow-meta.xml');
   fs.writeFileSync(flowFile, fs.readFileSync(flowFile, 'utf8').replace(/<isAdditionalPermissionRequiredToRun>true<\/isAdditionalPermissionRequiredToRun>/, ''));
   const admin = await verifyOne({ ...check('admin', [], true), persona: { profile: 'System Administrator', permissionSets: [] } });
-  assert.ok(admin.out.some((l) => /^PASS admin SfUi_Access_Flow run \(org, Manage Flow; .*\) \[verified\]$/.test(l)), admin.said);
+  assert.ok(admin.out.some((l) => /^PASS admin SfUi_Access_Flow run \(org, Manage Flow; .*; the org's active version differs: restricted true vs false; .*\) \[predicted\]$/.test(l)), admin.said);
 });
