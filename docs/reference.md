@@ -290,9 +290,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   must hold `flows/<flow>`. The check reads the flow from its file on the branch. When the branch has no file, or the
   `processType` is not `Flow`, the check is an ERROR. The check gives these lines, in this sequence:
   - **The run line** (`<flow> run`). For a restricted flow (`isAdditionalPermissionRequiredToRun` true), the persona
-    can run it when a set or the profile enables the flow. A permission set file on the branch decides for itself (a
-    `<flowAccesses>` row with `<enabled>true`), else the org's `SetupEntityAccess` for the flow's `FlowDefinitionView`
-    `DurableId`, as for `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
+    can run it when a set or the profile enables the flow. A permission set file on the branch decides for itself, with a
+    `<flowAccesses>` row that has `<enabled>true`. Else the org's `SetupEntityAccess` rows for the flow decide, as for
+    `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
     flow, the persona needs the Run Flows or the Manage Flow user permission (Help: "Run Flow or Manage Flow"). When
     the persona cannot run the flow and `expect.run` is true, the FAIL names the sets that give access, as for `grants`.
   - **The context**, in the detail of the run line, from the flow's `runInMode` (no value is `DefaultMode`):
@@ -326,7 +326,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   The field reads are those of a `grants` check: a field that is not permissionable is granted, and View All Fields
   gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
   own flow, and a `permissionsets` key must be one of the persona's sets. A `fields` key counts only when a data
-  element on that object in a user-context flow names the field, and never on a check with `expect.run` false.
+  element on that object in a user-context flow names the field. On a check with `expect.run` false, it never counts.
 
   ```json
   { "id": "nokind-runs-access-flow", "kind": "flowAccess",
@@ -336,11 +336,11 @@ for example the load of the check file and the reads of a `pageRequired` check.
     "flow": "SfUi_Access_Flow", "expect": { "run": true } }
   ```
 
-  Measured on a scratch org on 2026-12-02, one run for each item (n=1), with a `DefaultMode` flow that a quick action
+  Measured on a scratch org on 2026-12-02, with one persona (n=1) and a `DefaultMode` flow that a quick action
   started:
   - A persona with flow access ran a restricted flow without Run Flows. A persona without Run Flows did not see the
     unrestricted flow actions.
-  - A Get Records of a field that the persona cannot read stopped the flow with an error (`No such column`). The flow
+  - A Get Records of a field that the persona cannot read stopped the flow with an error (`No such column`), in two runs. The flow
     did not continue with an empty value. The same Get Records of a readable field ran without an error.
   - A restriction rule removed a record from a Get Records. The flow continued with an empty value and showed no error.
 
@@ -459,8 +459,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
   `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `recordAccess` covers `sharingRules` and `objects`; `flowAccess` covers `flows`, `permissionsets` and `fields`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
-  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For four kinds of key the item must also be one the check reads, or it stays
-  `UNCOVERED`: a `fields` key on a `pageRequired` or `grants` check names that check's object and field, a
+  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For five kinds of key the item must also be one the check reads, or it stays
+  `UNCOVERED`: a `fields` key on a `pageRequired` or `grants` check names that check's object and field, a `fields`
+  key on a `flowAccess` check names a field that a data element of its flow names, a `flows` key on a `flowAccess`
+  check names its `flow`, a
   `customPermissions` key on a `grants` check names its `permission`, a `permissionsets` key is one
   of the persona's permission sets, and a `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not another class or a bundle with no Apex. Names
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
@@ -514,8 +516,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   branch deletes. A `componentVisible` line also says that its evaluator matched the rendered page at the tested
   release (checked 270, matched 270). Report a `[predicted]` PASS as predicted, not as verified. ERROR, UNCOVERED and
   NEEDS BROWSER lines have no tag. A `grants` line that is `[verified]` proves the grant, not what the persona can do.
-  A `flowAccess` run line is `[verified]` only when no branch set decides and the org's active version of the flow
-  agrees with the branch file on the restrict flag and on `runInMode`. The detail then says that the org's active version
+  A `flowAccess` run line is `[verified]` only when two conditions are true. No branch set decides, and the org's active
+  version of the flow agrees with the branch file on the restrict flag and on `runInMode`. The detail then says that the org's active version
   matches the branch flow. When the org has no active version, or the two differ, the line is `[predicted]`, and the
   detail names each difference. The `flowAccess` data lines are always `[predicted]`.
 - Scratch orgs and sandboxes only: `verify` refuses a production org. It also exits 2 when an `apex` check would run on
