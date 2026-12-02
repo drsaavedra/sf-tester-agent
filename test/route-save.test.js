@@ -529,6 +529,49 @@ test('before the page opens, a verify call with only or a persona\'s sets in ano
   assert.deepEqual(saved()[1].route.map((x) => x.tool), ['sf_verify_checks', 'sf_verify_checks', 'sf_open_tab', 'sf_api'], 'control: covers order is kept, so two steps');
 });
 
+test('the session\'s last green verify, run before any plan, leads every route saved until a login or a start', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  const args = { org: 'stub', checksFile: path.join(dir, 'access.json') };
+  const verify = { tool: 'sf_verify_checks', args: { checksFile: 'access.json' } };
+  const route = [opened, { tool: 'sf_api', args: check }];
+  await call('sf_verify_checks', args); // before the plan: no steps are captured yet
+  assert.equal((await run(call, 'Access A', 'PASS', [open, ['sf_api', check]])).body.route.saved, true);
+  assert.deepEqual(saved()[0].route, [verify, ...route]);
+  assert.deepEqual((await run(call, 'Access B', 'PASS', [open, ['sf_api', check]])).body.route.saved, true, 'a second scenario, after an end');
+  assert.deepEqual(saved()[1].route, [verify, ...route]);
+  // A route that already holds the same verify, before or after its page, holds it once.
+  await run(call, 'Access C', 'PASS', [['sf_verify_checks', { checksFile: args.checksFile, org: 'stub' }], open, ['sf_api', check]]);
+  assert.deepEqual(saved()[2].route, [verify, ...route]);
+  await run(call, 'Access D', 'PASS', [open, ['sf_verify_checks', args], ['sf_api', check]]);
+  assert.deepEqual(saved()[3].route, [opened, verify, { tool: 'sf_api', args: check }]);
+  // A red verify or one with since is not kept, so the green one still leads.
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'red.json') });
+  await call('sf_verify_checks', { ...args, checksFile: path.join(dir, 'since.json'), since: 'origin/main' });
+  const e = await run(call, 'Access E', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(e.body.route.saved, true, JSON.stringify(e.body));
+  assert.deepEqual(saved()[4].route, [verify, ...route]);
+  // The check ran as another user: a login drops it.
+  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
+  await run(call, 'Access F', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[5].route, route, JSON.stringify(saved()[5].route));
+  await call('sf_verify_checks', args);
+  await call('sf_start', { org: 'stub' }); // a new session drops it too
+  await run(call, 'Access G', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved()[6].route, route, JSON.stringify(saved()[6].route));
+});
+
+test('a red verify or one with since, run before any plan, leads no route', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'red.json') });
+  const red = await run(call, 'Red first', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(red.body.route.saved, true, JSON.stringify(red.body));
+  assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }]);
+  await call('sf_verify_checks', { org: 'stub', checksFile: path.join(dir, 'ok.json'), since: 'origin/main' });
+  const since = await run(call, 'Since first', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(since.body.route.saved, true, JSON.stringify(since.body));
+  assert.deepEqual(saved()[1].route, [opened, { tool: 'sf_api', args: check }]);
+});
+
 test('a failed sf_run_route leaves none of its steps behind', async (t) => {
   const { call, saved } = await serve(t);
   await call('sf_scenario', { plan: [{ title: 'Retry', kind: 'positive' }] });
