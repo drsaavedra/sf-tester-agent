@@ -4656,7 +4656,8 @@ const FA = 'SfUi_Access_Flow';
 const fa = (id, extra = {}) => ({ id, kind: 'flowAccess', requirement: `req ${id}`, covers: [`flows/${FA}`, 'permissionsets/SfUi_Probe'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, flow: FA, expect: { run: true }, ...extra });
 const FA_GET = '<recordLookups><name>Get_Kind</name><filters><field>Id</field></filters><object>SfUiProbe__c</object><outputAssignments><assignToReference>v</assignToReference><field>Kind__c</field></outputAssignments><queriedFields>Name</queriedFields></recordLookups>';
 const FA_UPD = '<recordUpdates><name>Set_Count</name><filters><field>Id</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
-const FA_FLOW = ({ restricted = true, mode = 'DefaultMode', type = 'Flow', body = FA_GET + FA_UPD } = {}) => `<Flow>${restricted ? '<isAdditionalPermissionRequiredToRun>true</isAdditionalPermissionRequiredToRun>' : ''}<processType>${type}</processType>${body}${mode ? `<runInMode>${mode}</runInMode>` : ''}</Flow>`;
+// status: falsy leaves the tag out, which deploys as Draft.
+const FA_FLOW = ({ restricted = true, mode = 'DefaultMode', type = 'Flow', body = FA_GET + FA_UPD, status = 'Active' } = {}) => `<Flow>${restricted ? '<isAdditionalPermissionRequiredToRun>true</isAdditionalPermissionRequiredToRun>' : ''}<processType>${type}</processType>${body}${mode ? `<runInMode>${mode}</runInMode>` : ''}${status ? `<status>${status}</status>` : ''}</Flow>`;
 const FA_SET = ({ flow = true, read = true, edit = true, kind = true, count = true, runFlow = false, manageFlow = false } = {}) => `<PermissionSet>${flow ? `<flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses>` : ''}<objectPermissions><allowEdit>${edit}</allowEdit><allowRead>${read}</allowRead><object>SfUiProbe__c</object></objectPermissions><fieldPermissions><editable>false</editable><field>SfUiProbe__c.Kind__c</field><readable>${kind}</readable></fieldPermissions><fieldPermissions><editable>${count}</editable><field>SfUiProbe__c.Count__c</field><readable>true</readable></fieldPermissions>${runFlow ? '<userPermissions><enabled>true</enabled><name>RunFlow</name></userPermissions>' : ''}${manageFlow ? '<userPermissions><enabled>true</enabled><name>ManageInteraction</name></userPermissions>' : ''}</PermissionSet>`;
 const FA_DESCRIBE = [{ name: 'Kind__c', permissionable: true }, { name: 'Count__c', permissionable: true, updateable: true }, { name: 'Name', permissionable: false, updateable: true }];
 // The org grants nothing: the branch set file decides every answer.
@@ -4830,15 +4831,27 @@ test('flowAccess: the run line is verified only when the org\'s active version m
 });
 
 test('flowAccess: a branch flow whose status is not Active runs for no one, quoting Help; an Active one runs as before', async (t) => {
-  const help = 'status Draft on the branch: no one can run it (Help, flow_distribute_internal_action: "The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.")';
-  const draft = FA_FLOW().replace('</Flow>', '<status>Draft</status></Flow>');
-  const r = await gofa(faProject(t, fa('f'), draft));
-  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA} (${help}; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
-  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), draft.replace('Draft', 'Obsolete')));
+  const quote = '(Help, flow_distribute_internal_action: "The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.")';
+  // The org holds no active version, so no one runs the flow.
+  const none = faOrg({ activeVersion: null });
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ status: 'Draft' })), none);
+  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA} (status Draft on the branch: no one can run it ${quote}; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
+  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW({ status: 'Obsolete' })), faOrg({ flowDef: null }));
   assert.match(off.out[0], new RegExp(`^PASS f ${FA} run \\(status Obsolete on the branch: `), off.out.join('\n'));
-  // Control: Active runs as before.
-  const on = await gofa(faProject(t, fa('f'), FA_FLOW().replace('</Flow>', '<status>Active</status></Flow>')));
+  // No status deploys as Draft (Metadata API, Flow type).
+  const bare = await gofa(faProject(t, fa('f'), FA_FLOW({ status: null })), faOrg({ activeVersion: null }));
+  assert.match(bare.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA} \\(no status \\(it deploys as Draft\\) on the branch: no one can run it `), bare.out.join('\n'));
+  // The org keeps its active version running, so the branch file does not say what the persona runs.
+  for (const status of ['Draft', null]) {
+    const kept = await gofa(faProject(t, fa('f'), FA_FLOW({ status })));
+    assert.equal(kept.out.filter((l) => l.includes(` f ${FA}`)).length, 1, kept.out.join('\n'));
+    assert.match(kept.out[0], new RegExp(`^ERROR f ${FA} flows/${FA} has ${status ? 'status Draft' : 'no status \\(it deploys as Draft\\)'} on the branch, but the org's active version keeps running, so the branch file does not say what the persona runs\\. Update or remove the check`), kept.out.join('\n'));
+  }
+  // Control: Active runs as before, and asks the org nothing about the flow.
+  const o = faOrg();
+  const on = await gofa(faProject(t, fa('f'), FA_FLOW()), o);
   assert.match(on.out[0], new RegExp(`^PASS f ${FA} run \\(branch permission set SfUi_Probe; `), on.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
 });
 
 test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
