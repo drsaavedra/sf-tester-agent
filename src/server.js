@@ -439,6 +439,9 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     // No default: calls per run differ by org, so only a stated budget caps a run (2026-11-11); the bench states none.
     const limit = budget ?? ledgers.get(id)?.budget ?? 0;
     const routesAsked = saveRoutes ?? (ledgers.get(id)?.org === org ? ledgers.get(id)?.routesAsked : undefined); // kept on the same org only
+    // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
+    const was = sessions.get(id)?.s;
+    const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
     await close(id);
     const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
     await Promise.all(idle.map((e) => reap(e.id)));
@@ -479,7 +482,8 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
       const user = await lib.session.aliasUsername(org).catch(() => undefined); // unread: never the same org
-      if (!user || led.user !== user) led.verify = undefined; // an access check holds for its own org only
+      // Only a live restart on the same org goes on with the run's access check and open scenario.
+      if (!live || !user || led.user !== user) Object.assign(led, { verify: undefined, open: null });
       Object.assign(led, { user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], app, noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked, for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
