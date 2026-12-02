@@ -72,9 +72,19 @@ function bundled(file) {
   const fixture = fs.statSync(BUNDLED);
   return !!at && at.ino === fixture.ino && at.dev === fixture.dev;
 }
+// A save rewrites the file whole, so one that is there must be a catalogue: a JSON object of a catalogue's keys only, its
+// lists lists. A file that cannot be read throws as it is.
+const LISTS = ['combinations', 'candidates', 'replaced'];
+function isCatalogue(file) {
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e instanceof SyntaxError) return false; throw e; }
+  return doc?.constructor === Object && Object.keys(doc).every((k) => ['about', 'placeholders', ...LISTS].includes(k)) && LISTS.every((k) => doc[k] === undefined || Array.isArray(doc[k]));
+}
+const NOT_CATALOGUE = 'is not a route catalogue (a JSON object of about, placeholders, combinations, candidates and replaced only, its lists lists)';
 // The user's own catalogue, never the bundled fixture one, which only fixture routes go into.
 const own = (file) => {
   if (!file || bundled(file)) throw new SfUiError('NO_CATALOGUE', 'pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
+  if (fs.existsSync(file) && !isCatalogue(file)) throw new SfUiError('NO_CATALOGUE', `${file} ${NOT_CATALOGUE}; name a new file or a catalogue`, { file });
   return catalogue({ file });
 };
 // How many entries carry an id across both lists: the one invariant save and promote keep is at most one.
@@ -150,4 +160,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, bundled, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, bundled, isCatalogue, NOT_CATALOGUE, slug, BUNDLED };
