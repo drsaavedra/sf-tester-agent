@@ -3763,6 +3763,21 @@ test('componentVisible: a field instance follows its rule and its containers\' r
   assert.deepEqual(clone.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS c empty', 'PASS c set'], clone.out.join('\n'));
 });
 
+test('componentVisible: a field check reads the exact name over a namespaced one listed first, in the describe and in the Tooling list', async (t) => {
+  const p = project(t, [gateCheck('f', { component: undefined, action: undefined, field: 'Size__c', cases: [{ name: 'high', record: { Level__c: 'High', Size__c: null }, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Size__c: null }, expect: { visible: false } }] })]);
+  put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE.replaceAll('Note__c', 'Size__c'));
+  // Only the exact field (and the rule's Level__c) is readable, so reading pkg__Size__c would hide it.
+  const readable = ['Size__c', 'Level__c'];
+  const described = org({ grantedBy: [], describe: [{ name: 'pkg__Size__c', permissionable: true }, { name: 'Size__c', permissionable: true }, { name: 'Level__c', permissionable: true }], readable });
+  const listed = org({ grantedBy: [], describe: [], fieldDefs: ['pkg__Size__c', 'Size__c', 'Level__c'], readable });
+  for (const [why, o] of [['describe', described], ['Tooling', listed]]) {
+    const r = await gov(p, o);
+    assert.match(r.out[0], /^PASS f high /, `${why}: ${r.out.join('\n')}`);
+    const asked = o.asked.filter((q) => /FROM FieldPermissions/.test(q) && /Size__c/.test(q));
+    assert.ok(asked.length && asked.every((q) => q.includes("Field = 'SfUiGate__c.Size__c'")), `${why}: ${asked.join('\n')}`);
+  }
+});
+
 test('componentVisible: BAD_CHECK for a field with a component or action, or a bad field name', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.deepEqual(verify.badChecks({ checks: [gateCheck('a')] }), []);

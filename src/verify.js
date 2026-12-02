@@ -1278,14 +1278,13 @@ async function readAccess(c, rules, ctx, describe) {
   for (const name of [...new Set([c.field, ...read].filter(Boolean))]) {
     const key = name.toLowerCase();
     if (name.includes('.')) { fields[key] = 'unknown'; continue; }
-    const is = (n) => n.toLowerCase() === key || n.toLowerCase().endsWith(`__${key}`);
-    const f = describe?.fields.find((x) => is(x.name));
+    const f = describeField(describe, name);
     // Name, Id and the like carry no field-level security.
     if (f?.permissionable === false) { fields[key] = 'read'; continue; }
     // The describe and FieldDefinition leave out a field the connecting admin cannot read; Tooling lists custom fields all the same.
     // ponytail: a standard field the admin cannot read is not found this way, and gives UNKNOWN.
     defs ??= (await toolingOf(s, api)(`SELECT DeveloperName, NamespacePrefix FROM CustomField WHERE EntityDefinition.QualifiedApiName = '${sq(sobject)}'`)).map((r) => `${r.NamespacePrefix ? `${r.NamespacePrefix}__` : ''}${r.DeveloperName}__c`);
-    const real = f?.name ?? defs.find(is);
+    const real = f?.name ?? describeField({ fields: defs.map((n) => ({ name: n })) }, name)?.name;
     const got = await canRead({ ...c, field: name }, { s, api, proj, names: { object: sobject, field: real ?? name, compound: f?.compoundFieldName } });
     fields[key] = got.ok ? 'read' : real ? 'none' : 'unknown';
   }
