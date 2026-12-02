@@ -4859,6 +4859,16 @@ test('flowAccess data: a Get\'s Id is granted for read, even for an object only 
     `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
 });
 
+test('flowAccess data: a filter or sort on a standard field of an object only the branch holds is granted, not an ERROR', async (t) => {
+  const body = '<recordLookups><name>Get_New</name><filters><field>OwnerId</field></filters><object>SfUiProbe__c</object><queriedFields>Id</queriedFields><sortField>CreatedDate</sortField></recordLookups>'
+    + '<recordUpdates><name>Set_Mine</name><filters><field>OwnerId</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }));
+  put(p, 'objects/SfUiProbe__c/fields/Count__c.field-meta.xml', '<CustomField><fullName>Count__c</fullName><type>Number</type></CustomField>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+});
+
 test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', async (t) => {
   const get = (name, extra) => `<recordLookups><name>${name}</name><object>SfUiProbe__c</object>${extra}</recordLookups>`;
   const body = get('Get_Filter', '<filters><field>Kind__c</field><operator>EqualTo</operator></filters><queriedFields>Name</queriedFields><sortField>Count__c</sortField>')
