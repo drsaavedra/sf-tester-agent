@@ -1567,12 +1567,13 @@ async function viewAllFields(c, ctx) {
 // One field verb's field-level side, for fieldGrants and flowField: FLS from canRead, read also by View All Fields; a field
 // nobody can set permissions on is granted (the persona still resolved), but edit still needs the describe to allow a write.
 // writable: the describe flags that allow the write; a flow element passes the one its Create or Update needs.
-async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => x.updateable || x.createable) {
+// resolved: the caller has resolved the persona already, so an exempt, unlocked field reads no grant.
+async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => x.updateable || x.createable, resolved = false) {
   const exempt = unpermissionable(c, f, fieldXml);
   const fromFile = fieldFromFile(c, f, fieldXml);
   // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
   const locked = exempt && verb === 'edit' && !fromFile && !writable(f);
-  const got = await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
+  const got = exempt && !locked && resolved ? {} : await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
   // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
   const all = exempt || got.ok || verb !== 'read' ? null : await viewAllFields(c, ctx);
   const fls = !locked && (exempt || got.ok || Boolean(all));
@@ -1720,7 +1721,7 @@ async function flowField(c, ctx, o, field, verb, need) {
   const f = describeField(o.d, field);
   const fieldXml = branchField(ctx.proj, c.object, field);
   if (!f && !fieldXml) throw new Error(`no field ${field} on ${c.object} in the org or on the branch`);
-  return fieldLevel({ ...c, field }, ctx, f, fieldXml, o.sobject, verb, need && ((x) => x[need]));
+  return fieldLevel({ ...c, field }, ctx, f, fieldXml, o.sobject, verb, need && ((x) => x[need]), true);
 }
 
 // The data lines: per Get, Create, Update and Delete element, its object verb and the fields it names; one pass line when nothing is found.

@@ -4771,6 +4771,10 @@ test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a s
   assert.equal(r.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`, r.out.join('\n'));
   assert.equal(r.out[1], FA_DATA);
   assert.ok(o.asked.some((q) => q.includes("SetupEntityType = 'FlowDefinition' AND SetupEntityId = '300FLOW' AND ParentId IN")), o.asked.join('\n'));
+  // The run read resolved the persona, so a not-permissionable field reads no grant; control: Kind__c does.
+  const rows = o.asked.filter((q) => /FROM FieldPermissions/.test(q));
+  assert.ok(rows.some((q) => q.includes(".Kind__c'")), rows.join('\n'));
+  assert.ok(!rows.some((q) => q.includes(".Name'")), rows.join('\n'));
   // Control: the same set without the org's grant fails, verified.
   const red = await gofa(faProject(t, fa('f'), FA_FLOW(), null), faOrg({ grantedBy: [], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] }));
   assert.match(red.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; no set in the branch or the org grants it \\(org; .*\\) \\[verified\\]`), red.out.join('\n'));
