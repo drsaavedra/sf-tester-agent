@@ -1658,7 +1658,7 @@ async function flowAccessCheck(c, ctx) {
     // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
     const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
     const manage = run.ok ? null : await personaHold(c, 'UserPermission', 'ManageInteraction', ctx);
-    got = !manage ? run : manage.ok ? { ok: true, ...labelled(manage, 'Manage Flow') } : { ...run, branch: run.branch || manage.branch };
+    got = manage?.ok ? { ok: true, ...labelled(manage, 'Manage Flow') } : run;
     if (want && !got.ok) by = await grantedBy(ctx, (x) => block(x, 'userPermissions').some((b) => /<name>(RunFlow|ManageInteraction)<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true)');
   }
   const mode = firstOf(xml, 'runInMode') ?? 'DefaultMode';
