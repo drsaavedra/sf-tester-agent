@@ -1543,7 +1543,8 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
     rest, proj,
     // A muting set mutes only the permission it names, and its row decides nothing.
     fileGrants: (xml, muting) => { const m = objectRows(xml, c, proj); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
-    orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
+    // heldBy asks the same WHERE for the holder, so both build it with objectFrom.
+    orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   const all = got.ok ? null : await allData(c, ctx, verb === 'read');
   const ok = got.ok || Boolean(all);
