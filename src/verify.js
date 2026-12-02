@@ -325,8 +325,14 @@ const reads = (c, k, proj) => {
   // A grants check reads its own field (an object check none) and its own custom permission: the grant only, not what the field does.
   if (type === 'fields' && ['pageRequired', 'grants'].includes(c.kind)) return same(obj, c.object, { object: true }) && same(fld, c.field, { object: true });
   if (type === 'customPermissions') return same(obj, c.permission);
-  // A flowAccess check reads its own flow only.
+  // A flowAccess check reads its own flow only, and a field only where a user-context flow's data element on its object names it.
   if (type === 'flows' && c.kind === 'flowAccess') return same(obj, c.flow);
+  if (type === 'fields' && c.kind === 'flowAccess') {
+    const xml = flowXml(proj, c.flow) ?? '';
+    if (!USER_MODES.includes(firstOf(xml, 'runInMode') ?? 'DefaultMode')) return false;
+    return Object.keys(FLOW_VERBS).some((tag) => block(xml, tag).some((b) => same(firstOf(b, 'object') ?? '', obj, { object: true })
+      && ['field', 'queriedFields', 'sortField'].some((t) => block(b, t).some((x) => same(x.trim(), fld, { object: true })))));
+  }
   // A member of a group the persona names counts too: personaGrants reads its branch file.
   if (type === 'permissionsets') return [...c.persona.permissionSets, ...(c.members ?? [])].some((n) => same(obj, n));
   // A page check reads its own FlexiPage only, and a pageRequired check with one reads no layout.

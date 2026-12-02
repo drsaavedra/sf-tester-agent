@@ -4690,6 +4690,22 @@ test('--since: a flowAccess check reads its own flow only', async (t) => {
   assert.ok(out.includes(`flows/${FA} f`), out.join('\n'));
 });
 
+test('--since: a flowAccess check reads a field only where its flow reads the data, in a data element on that object', async (t) => {
+  const F = 'objects/SfUiProbe__c/fields/';
+  const changed = [`${F}Kind__c.field-meta.xml`, `${F}Count__c.field-meta.xml`, `${F}Other__c.field-meta.xml`, 'objects/Account/fields/Kind__c.field-meta.xml'].map((k) => `${D}${k}`);
+  const plan = async (mode) => {
+    const p = project(t, [fa('f', { covers: [`flows/${FA}`, `${F}Kind__c`, `${F}Count__c`, `${F}Other__c`, 'objects/Account/fields/Kind__c'] })]);
+    touch(p.dir, changed);
+    put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW({ mode }));
+    return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(changed) })).out;
+  };
+  const out = await plan('DefaultMode');
+  for (const k of [`${F}Kind__c f`, `${F}Count__c f`, `${F}Other__c UNCOVERED`, 'objects/Account/fields/Kind__c UNCOVERED']) assert.ok(out.includes(k), `${k}: ${out.join('\n')}`);
+  // A system-context flow reads no grant, so it covers no field.
+  const sys = await plan('SystemModeWithSharing');
+  assert.ok(sys.includes(`${F}Kind__c UNCOVERED`), sys.join('\n'));
+});
+
 test('flowAccess: a restricted flow a branch set enables passes, its data granted, the screens handed to the browser; a Name field needs no row', async (t) => {
   const o = faOrg();
   const r = await gofa(faProject(t, fa('f')), o);
