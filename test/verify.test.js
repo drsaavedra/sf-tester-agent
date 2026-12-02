@@ -5261,8 +5261,7 @@ test('evidence: an org yes beside a branch set that does not grant is verified; 
 });
 
 // ---- a namespaced project: the org's REST API knows a custom object only as pk__<name>, so a bare name is resolved ----
-// Describe 404s and SOQL 400s on a bare custom name, and a bare SobjectType has no record types; with found false the
-// prefixed one is missing too. seen keeps every path.
+// A bare name 404s on describe, 400s in SOQL, has no record types; found false hides the prefixed one too; seen logs paths.
 const pkOrg = (o, found = true) => {
   const call = o.api.call;
   o.seen = [];
