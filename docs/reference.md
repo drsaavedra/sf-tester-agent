@@ -409,7 +409,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   visibility rule: a **screen flow** (Salesforce refuses `start()`: "Start can't be called on a flow with the process type Screen Flow."),
   a flow that fires on update or delete only, a scheduled, platform-event or orchestration flow, and any flow with an asynchronous or scheduled path or a Wait element, whose work runs after the transaction the case ends in. A hand-off prints `NEEDS BROWSER`,
   exits 0, is skipped in JUnit and is counted as `needs browser N`, never as passed. A check on a flow that `verify` hands off, such as a
-  screen flow, needs no cases: leave `cases` out or give `[]`; any cases it does give are still checked. Any other flow check needs two or more cases whose `expect`
+  screen flow, needs no cases: leave `cases` out or give `[]`; cases it does give are checked as below, so one case alone is a bad check. Any other flow check needs two or more cases whose `expect`
   differ (key order is not a difference), and one of them must expect a `throws` or a value that is not null, so the cases are not all null. That does not prove the flow fired: a value the save produces anyway, such as an echoed input or a field default, passes whether the flow ran or not, as does a case that expects null. The cases run in the `apex` validate, so they need API 67.0 too, and a
   changed flow goes in that validate's payload, which makes it test the branch's flow: its `status` must be `Active` on the branch,
   or the check is an ERROR, because a validate tests only an Active flow for a persona and the org's old version would answer.
