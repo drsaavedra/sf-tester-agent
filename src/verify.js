@@ -887,15 +887,17 @@ async function componentRows(names, proj, rest) {
   return new Map(await Promise.all(names.map(async (n) => [lc(n), await seen.get(lc(n))])));
 }
 
+// One promise per key and run, in cache (a WeakMap on proj): make() runs once per key; a failed one is not kept.
+function perRun(cache, proj, key, make) {
+  const seen = cache.get(proj) ?? cache.set(proj, new Map()).get(proj);
+  if (!seen.has(key)) seen.set(key, make().catch((e) => { seen.delete(key); throw e; }));
+  return seen.get(key);
+}
+
 // A group's members and muting sets, each { name, id, xml }: from the branch's group file, else the org's components, else null.
 // One read per group and run, shared by coverage and personaGrants, under nsRule's name rule with the unprefixed group first.
 const groupsSeen = new WeakMap();
-function groupOf(full, proj, rest) {
-  const seen = groupsSeen.get(proj) ?? groupsSeen.set(proj, new Map()).get(proj);
-  const key = full.toLowerCase();
-  if (!seen.has(key)) seen.set(key, readGroup(full, proj, rest).catch((e) => { seen.delete(key); throw e; }));
-  return seen.get(key);
-}
+const groupOf = (full, proj, rest) => perRun(groupsSeen, proj, full.toLowerCase(), () => readGroup(full, proj, rest));
 async function readGroup(full, proj, rest) {
   const xml = ownFile(proj, groupFile, full);
   if (xml != null) {
@@ -931,14 +933,9 @@ async function groupGrant(members, mutes, fileGrants, orgGrants) {
   return left && { why: left[0], file: left[1] };
 }
 
-// A profile's own PermissionSet rows: one query per profile and run, shared by every check; a failed query is not kept.
+// A profile's own PermissionSet rows: one query per profile and run, shared by every check.
 const profilesSeen = new WeakMap();
-function profileRows(name, proj, rest) {
-  const seen = profilesSeen.get(proj) ?? profilesSeen.set(proj, new Map()).get(proj);
-  const key = name.toLowerCase();
-  if (!seen.has(key)) seen.set(key, rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`).catch((e) => { seen.delete(key); throw e; }));
-  return seen.get(key);
-}
+const profileRows = (name, proj, rest) => perRun(profilesSeen, proj, name.toLowerCase(), () => rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`));
 
 // Whether the persona holds a grant, and from where: a branch set file decides for itself, else the org's profile, set and group grants.
 // fileGrants(xml, muting) reads a branch file, orgGrants(ids, muting) asks the org; muting is true for a group's muting sets.
