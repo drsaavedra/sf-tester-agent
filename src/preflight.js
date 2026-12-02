@@ -112,7 +112,7 @@ function asItem(base, r, what) {
 }
 
 // (c), (d), (e) for one user: verify's own grants, recordAccess and componentVisible checks as the user's persona, read
-// for that user (self); a component in an app the user cannot open is missing whatever its check says.
+// for that user (self); a component in an app the org has and the user cannot open is missing whatever its check says.
 async function accessItems(p, { objects = [], records = [], components = [] }, { app, appOk, appWhy, kinds, check }) {
   const base = (id, kind, requirement) => ({ id, kind, requirement, persona: p.persona, covers: [], keys: [], selects: [] });
   const known = records.filter((id) => kinds.has(id.slice(0, 3)));
