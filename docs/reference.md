@@ -454,7 +454,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `OR` with no parentheses, or a malformed token. It is a hand-off, not a failure: it prints `NEEDS BROWSER` (with the
   optional `handoff` text, on the check or on a case, naming the route or Jest test that owns it), exits 0, is skipped in
   JUnit and is counted as `needs browser N`, never as passed. A missing component, action or field, or a bad check file, is
-  still an ERROR. `AND` and `OR` still decide when one side settles them. Each check needs a case that shows and one that hides.
+  still an ERROR. `AND` and `OR` still decide when one side settles them. Each check needs a case that shows. It needs
+  a case that hides too when the target has a rule on each placement (its own, its action's or a container's); without
+  one, the check is an ERROR that names the rule. A target with no rule hides only when the persona cannot read it, so
+  its check can run on one case that shows.
   Not measured against the rendered page: operators other than those the fixture rules use, a persona that holds the
   permission only through a muting set, and a record type's field visibility.
   A component placed on the branch with `--since` is selected by a change to its LWC bundle, or to a custom permission that

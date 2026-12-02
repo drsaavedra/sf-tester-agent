@@ -236,8 +236,8 @@ function badChecks(file, proj = null) {
       if (!Array.isArray(ks) || ks.some((k) => !k || typeof k.name !== 'string' || !k.name || typeof k.expect?.visible !== 'boolean')) return fail('each case needs a name and expect.visible');
       if (new Set(ks.map((k) => k.name)).size !== ks.length) return fail('two cases have the same name');
       if (ks.some((k) => k.handoff != null && (typeof k.handoff !== 'string' || !k.handoff))) return fail('a case handoff must be text naming the route or test that owns it');
-      // Each check carries its own control arm: a case where the component shows and one where it does not.
-      if (!ks.some((k) => k.expect.visible) || !ks.some((k) => !k.expect.visible)) return fail('needs a case where it shows and a case where it does not');
+      // A shown case always; the hidden arm is required at run time, and only when the target has a rule (a field with none hides only by access).
+      if (!ks.some((k) => k.expect.visible)) return fail('needs a case where it shows');
       if (ks.some((k) => ['record', 'user', 'customPermissions', 'standardPermissions'].some((f) => k[f] != null && (typeof k[f] !== 'object' || Array.isArray(k[f]))))) return fail('record, user, customPermissions and standardPermissions must be objects');
       return;
     }
@@ -1358,6 +1358,8 @@ async function visibleVerdicts(c, ctx) {
   const from = `${landed}${xml ? 'branch file' : 'org'}; ${placed || (rules.length ? says(rules) : 'no rule')}${noRead ? `; persona ${noRead}` : ''}${lwc ? `; lwc gates: ${lwc}` : ''}`;
   return {
     from,
+    // A placement with no rule shows whenever the persona can read it, so only a target ruled on every placement needs a hidden case.
+    rules: groups.every((g) => g.length) ? says(rules) : '',
     rows: c.cases.map((k) => {
       // No object access, or no FLS on the field itself: nothing of it shows. A field whose access is not decided is UNKNOWN.
       if (access.object === 'unknown') return { k, got: rule.UNKNOWN };
@@ -1372,7 +1374,8 @@ async function visibleVerdicts(c, ctx) {
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
-  const { from, rows } = await visibleVerdicts(c, ctx);
+  const { from, rows, rules } = await visibleVerdicts(c, ctx);
+  if (rules && !c.cases.some((k) => !k.expect.visible)) throw new Error(`${c.action ? `${c.action} on ${c.component}` : target(c)} has a visibility rule (${rules}): add a case where it does not show`);
   return rows.map(({ k, got }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.

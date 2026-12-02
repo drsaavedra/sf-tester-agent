@@ -3509,7 +3509,8 @@ test('componentVisible: BAD_CHECK without both arms, a plain page name, a boolea
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   const [shown, hidden] = vis('a').cases;
   assert.deepEqual(verify.badChecks({ checks: [vis('a')] }), []);
-  assert.match(bad(vis('a', { cases: [shown] })), /^a: needs a case where it shows and a case where it does not/);
+  // A shown case alone loads: only the page says whether the target has a rule that needs the hidden arm.
+  assert.deepEqual(verify.badChecks({ checks: [vis('a', { cases: [shown] })] }), []);
   assert.match(bad(vis('a', { cases: [hidden] })), /^a: needs a case where it shows/);
   assert.match(bad(vis('a', { flexiPage: '../x' })), /^a: flexiPage must be a plain API name/);
   assert.match(bad(vis('a', { component: '' })), /^a: no component/);
@@ -3886,6 +3887,29 @@ test('componentVisible: a dynamic action follows its own rule, an action with no
   const edit = await gateRun(t, gateCheck('e', { action: 'Edit', cases: [{ name: 'low', record: { Level__c: 'Low' }, expect: { visible: true } }, { name: 'never', record: {}, expect: { visible: false } }] }));
   assert.deepEqual(edit.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS e low', 'FAIL e never Edit on force:highlightsPanel is shown, the requirement says hidden'], edit.out.join('\n'));
   assert.match((await gateRun(t, gateCheck('m', { action: 'Nope' }))).out[0], /^ERROR m m Nope is not one of the dynamic actions/);
+});
+
+test('componentVisible: a target with no rule runs on a shown case alone; a target with a rule still needs a hidden case', async (t) => {
+  const one = [{ name: 'any', record: { Level__c: 'Low' }, expect: { visible: true } }];
+  const edit = await gateRun(t, gateCheck('e', { action: 'Edit', cases: one }));
+  assert.equal(edit.code, 0, edit.out.join('\n'));
+  assert.match(edit.out[0], /^PASS e any .*no rule/);
+  const del = await gateRun(t, gateCheck('d', { cases: one }));
+  assert.equal(del.code, 1, del.out.join('\n'));
+  assert.match(del.out[0], /^ERROR d d Delete on force:highlightsPanel has a visibility rule \(action Delete: \{!Record.Level__c\} EQUAL High\): add a case where it does not show/);
+  // A field placed twice, once with no rule (in the header, outside the ruled section): a shown case alone runs.
+  const header = '<itemInstances><fieldInstance><fieldItem>Record.Note__c</fieldItem><identifier>RecordNoteHeader</identifier></fieldInstance></itemInstances>\n        <name>header</name>';
+  const twice = GATE.replace('<name>header</name>', header);
+  assert.notEqual(twice, GATE);
+  const fp = project(t, [gateCheck('f', { component: undefined, action: undefined, field: 'Note__c', cases: one })]);
+  put(fp, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', twice);
+  const field = await gov(fp, org({ readable: ['Level__c', 'Note__c'], describe: ['Level__c', 'Note__c'].map((name) => ({ name, permissionable: true })) }));
+  assert.match(field.out[0], /^PASS f any .*placed 2 times.*no rule of its own/, field.out.join('\n'));
+  // The control arm on a no-rule target is the persona's access: one with no read on the object fails the shown case.
+  const bp = project(t, [gateCheck('b', { action: 'Edit', cases: one })]);
+  put(bp, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
+  const blind = await gov(bp, org({ objectReadable: false }));
+  assert.match(blind.out[0], /^FAIL b any .*Edit on force:highlightsPanel is hidden, the requirement says shown/);
 });
 
 test('componentVisible: an action hidden from every persona is red whichever way the expectation is read', async (t) => {
