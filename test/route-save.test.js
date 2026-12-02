@@ -517,6 +517,18 @@ test('before the page opens, a verify call repeated with the same args in anothe
   assert.deepEqual(saved()[0].route.map((x) => x.tool), ['sf_verify_checks', 'sf_open_tab', 'sf_api'], JSON.stringify(saved()[0].route));
 });
 
+test('before the page opens, a verify call with only or a persona\'s sets in another order is kept once; another array order is not', async (t) => {
+  const { call, saved, dir } = await serve(t);
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), '{}');
+  const args = (only, sets, covers = ['fields/A', 'fields/B']) => ({ org: 'stub', project: dir, only, checks: [{ id: 'c', kind: 'grants', covers, persona: { profile: 'P', permissionSets: sets } }] });
+  const end = await run(call, 'Verify sets reordered', 'PASS', [['sf_verify_checks', args(['c', 'd'], ['S1', 'S2'])], ['sf_verify_checks', args(['d', 'c'], ['S2', 'S1'])], open, ['sf_api', check]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route.map((x) => x.tool), ['sf_verify_checks', 'sf_open_tab', 'sf_api'], JSON.stringify(saved()[0].route));
+  const other = await run(call, 'Verify covers reordered', 'PASS', [['sf_verify_checks', args(['c'], ['S1'])], ['sf_verify_checks', args(['c'], ['S1'], ['fields/B', 'fields/A'])], open, ['sf_api', check]]);
+  assert.equal(other.body.route.saved, true, JSON.stringify(other.body));
+  assert.deepEqual(saved()[1].route.map((x) => x.tool), ['sf_verify_checks', 'sf_verify_checks', 'sf_open_tab', 'sf_api'], 'control: covers order is kept, so two steps');
+});
+
 test('a failed sf_run_route leaves none of its steps behind', async (t) => {
   const { call, saved } = await serve(t);
   await call('sf_scenario', { plan: [{ title: 'Retry', kind: 'positive' }] });

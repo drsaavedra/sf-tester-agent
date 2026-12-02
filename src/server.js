@@ -297,8 +297,11 @@ async function saveRun(led, title, steps, weak) {
     for (let i = at - 1; i >= 0; i -= 1) {
       const x = steps[i];
       if (x.tool === 'sf_verify_checks') {
-        // Keys sorted at every level, so the same args in another key order are one call.
-        const key = JSON.stringify(x.args, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+        // Keys sorted at every level, and only and each persona's permissionSets (sets, not lists), so another order is one call.
+        const sorted = (a) => (Array.isArray(a) ? [...a].sort() : a);
+        const { only, checks } = x.args ?? {};
+        const args = { ...x.args, only: sorted(only), checks: Array.isArray(checks) ? checks.map((c) => (c?.persona ? { ...c, persona: { ...c.persona, permissionSets: sorted(c.persona.permissionSets) } } : c)) : checks };
+        const key = JSON.stringify(args, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
         if (verified.has(key)) continue;
         verified.add(key);
       } else {
