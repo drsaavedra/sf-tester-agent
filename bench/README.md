@@ -241,7 +241,8 @@ three targets. On the fourth target, the tool name is the route, and C used 17% 
 ## Results of the run on 2026-10-20
 
 The top-level README cites this run. It had 6 routes, 3 runs for each route and arm, thus 18 runs for each arm. All
-72 runs passed. The table gives the mean of each arm (the `ALL` rows of `summary.tsv`).
+72 runs passed. The table gives the mean of each arm (the `ALL` rows of
+[`r3-de-summary.tsv`](r3-de-summary.tsv), the run's `summary.tsv`).
 
 | Arm | Tester | Model turns | cacheRead tokens | wallS |
 |---|---|---|---|---|
