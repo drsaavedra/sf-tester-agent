@@ -1760,7 +1760,7 @@ async function flowData(c, ctx, xml) {
       }
       // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
       for (const field of new Set(filters)) if (!getFields.has(field) && !(await flowField(co, ctx, o, field, 'read')).fls) line('handoff', `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
-    } catch (e) { notUsage(e); line('error', e.message); }
+    } catch (e) { if (ctx.signal?.aborted) throw e; notUsage(e); line('error', e.message); }
   }
   // A flow with no data element claims no grant: its subflows and actions are not read.
   const detail = elements.length ? 'every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)'
@@ -1780,7 +1780,8 @@ async function runFlowAccess(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(...await flowAccessCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.flow, status: 'error', error: e.message }); }
+    // A read the stop cut short is no answer: the run lists the check STOPPED.
+    try { out.push(...await flowAccessCheck(c, ctx)); } catch (e) { if (ctx.signal?.aborted) break; notUsage(e); out.push({ check: c.id, name: c.flow, status: 'error', error: e.message }); }
   }
   return out;
 }

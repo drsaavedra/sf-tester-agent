@@ -4803,6 +4803,22 @@ test('flowAccess: its own org reads and its describe carry the run\'s stop signa
   for (const want of ['FROM FlowDefinitionView', 'FROM SetupEntityAccess', '/tooling/query', '/sobjects/SfUiProbe__c/describe']) assert.ok(carried.some((q) => q.includes(want)), `${want}: ${carried.join('\n')}`);
 });
 
+test('flowAccess: a stop mid-check gives no ERROR line, and the run lists the check STOPPED', async (t) => {
+  // at: the read the stop cuts short, in flowData (the describe) or before it (FlowDefinitionView).
+  const stopAt = async (at) => {
+    const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+    const call = o.api.call;
+    const stop = new AbortController();
+    o.api.call = async (x, p, opts) => { if (decodeURIComponent(p).includes(at)) { stop.abort(); throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }); } return call(x, p, opts); };
+    return run(['verify', '--org', 'x', '--checks', faProject(t, fa('f'), FA_FLOW(), null).file], { api: o.api, sf: async () => assert.fail('no sf'), signal: stop.signal });
+  };
+  for (const at of ['/sobjects/SfUiProbe__c/describe', 'FROM FlowDefinitionView']) {
+    const r = await stopAt(at);
+    assert.ok(!r.out.some((l) => l.startsWith('ERROR f ')), `${at}: ${r.out.join('\n')}`);
+    assert.ok(r.out.includes('STOPPED f (stopped by a signal)'), `${at}: ${r.out.join('\n')}`);
+  }
+});
+
 test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
