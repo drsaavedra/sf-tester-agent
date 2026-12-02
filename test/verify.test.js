@@ -3146,11 +3146,11 @@ const soapRules = (xml) => async (s, body) => {
   return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result><records xsi:type="SharingRules"><fullName>SfUiPrivate__c</fullName>${xml.match(/<SharingRules[^>]*>([\s\S]*)<\/SharingRules>/)[1]}</records></result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
 };
 // A recordAccess run under --since where the branch holds these sharing files, against an org holding orgRules and models.
-async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = soapRules(orgRules), ...more } = {}) {
+async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = soapRules(orgRules), wrap = (o) => o, signal, ...more } = {}) {
   const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'] })]);
   for (const [rel, text] of Object.entries(branch)) put(p, rel, text);
   const git = gitOf(Object.keys(branch).map((rel) => `${D}${rel}`));
-  return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)], models, ...more }).api, soap });
+  return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: wrap(org({ access: [URA(true)], models, ...more }).api), soap, signal });
 }
 const RULE_FILE = `${SHARE}.sharingRules-meta.xml`;
 const OBJECT_FILE = 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml';
@@ -3217,6 +3217,22 @@ test('recordAccess sharing: a rule only the org holds is named, as a deploy neve
   // With a changed rule as well, both are said.
   const both = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>Read<', '<accessLevel>Edit<') }, { orgRules: PRIVATE_RULES.replace('</SharingRules>', `${old}</SharingRules>`) });
   assert.ok(both.out.some((l) => l.startsWith(`${DIFFERS(SHARE)}; ${SHARE}: the org holds SfUi_Old`)), both.out.join('\n'));
+});
+
+test('recordAccess sharing: the org reads carry the run\'s signal, and a stop during one lists the check STOPPED', async (t) => {
+  // The SOAP read gets the signal, stops the run and rejects as a cut-short fetch does.
+  const ac = new AbortController();
+  const soap = async (s, body, o) => { assert.equal(o?.signal, ac.signal); ac.abort(); throw new Error('This operation was aborted'); };
+  const r = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { soap, signal: ac.signal });
+  assert.ok(r.out.includes('STOPPED ra (stopped by a signal)'), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => l.startsWith('ERROR ra')), r.out.join('\n'));
+  // The describe and EntityDefinition reads get it too.
+  const go = new AbortController();
+  const seen = [];
+  const wrap = (api) => ({ ...api, call: (s, p, o) => { if (!/UserRecordAccess|User|PermissionSet|SfUiPrivate__c WHERE/.test(decodeURIComponent(p))) seen.push([p.split('?')[0], o?.signal === go.signal]); return api.call(s, p, o); } });
+  const models = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { wrap, signal: go.signal });
+  assert.match(models.out[1], /^PASS ra /, models.out.join('\n'));
+  assert.deepEqual(seen, [['/sobjects/SfUiPrivate__c/describe', true], ['/query', true]]);
 });
 
 test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {

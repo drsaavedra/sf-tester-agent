@@ -1626,19 +1626,19 @@ const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Objec
 const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
 // Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
-async function sharingDiffers(key, { s, api, proj, soap = ranlog.soapPost }) {
+async function sharingDiffers(key, { s, api, proj, signal, soap = ranlog.soapPost }) {
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
     const xml = branchFile(proj, objectFile(name)) ?? '';
     const want = MODELS.map(([tag, col]) => [col, unxml(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1] ?? '').trim()]).filter(([, v]) => v);
     if (!want.length) return null;
     // In a namespaced org the describe holds the prefixed name, which EntityDefinition is keyed by.
-    const qualified = (await api.call(s, `/sobjects/${name}/describe`, { as: 'admin' })).name ?? name;
-    const [row] = await queryOf(s, api)(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(qualified)}'`);
+    const qualified = (await api.call(s, `/sobjects/${name}/describe`, { as: 'admin', signal })).name ?? name;
+    const [row] = (await api.call(s, `/query?q=${encodeURIComponent(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(qualified)}'`)}`, { as: 'admin', signal })).records;
     if (!row) throw new Error(`EntityDefinition has no row for ${qualified}, so its sharing models cannot be compared`);
     return want.some(([col, v]) => row[col] !== v) ? differs(key) : null;
   }
-  const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`);
+  const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`, { signal });
   const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
   const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
   const [have, want] = [rulesOf(org), rulesOf(branch)];
@@ -1688,7 +1688,8 @@ async function runRecordAccess(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { const r = await recordAccessCheck(c, ctx); if (r) out.push(r); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
+    // A read the stop cut short is no answer: the run lists the check STOPPED.
+    try { const r = await recordAccessCheck(c, ctx); if (r) out.push(r); } catch (e) { if (ctx.signal?.aborted) break; notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
   }
   return out;
 }
