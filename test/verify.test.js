@@ -4827,6 +4827,15 @@ test('flowAccess data: a line names the element by its own name, not a processMe
   assert.equal(r.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, r.out.join('\n'));
 });
 
+test('flowAccess data: a Get\'s Id is granted for read, even for an object only the branch holds', async (t) => {
+  const body = '<recordLookups><name>Get_New</name><object>SfUiProbe__c</object><queriedFields>Id</queriedFields><queriedFields>Kind__c</queriedFields></recordLookups>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false }));
+  put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName><type>Text</type></CustomField>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_New cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
+    `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
+});
+
 test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
   // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
   const o = faOrg({ grantedBy: ['0PSnamed'] });
