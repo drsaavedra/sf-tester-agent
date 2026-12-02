@@ -78,4 +78,9 @@ test('flowAccess reads a restricted flow\'s access from the org\'s SetupEntityAc
   assert.ok(off.out.some((l) => /^PASS off SfUi_Access_Flow run \(org; .*; data not read: the persona cannot run the flow; .*\) \[verified\]$/.test(l)), off.said);
   assert.ok(!off.out.some((l) => l.includes('Get_Kind')), off.said);
   assert.equal(off.code, 0, off.said);
+  // Unrestricted on the branch: System Administrator lacks Run Flows on this org and runs it by Manage Flow.
+  const flowFile = path.join(dir, 'force-app/main/default/flows/SfUi_Access_Flow.flow-meta.xml');
+  fs.writeFileSync(flowFile, fs.readFileSync(flowFile, 'utf8').replace(/<isAdditionalPermissionRequiredToRun>true<\/isAdditionalPermissionRequiredToRun>/, ''));
+  const admin = await verifyOne({ ...check('admin', [], true), persona: { profile: 'System Administrator', permissionSets: [] } });
+  assert.ok(admin.out.some((l) => /^PASS admin SfUi_Access_Flow run \(org, Manage Flow; .*\) \[verified\]$/.test(l)), admin.said);
 });

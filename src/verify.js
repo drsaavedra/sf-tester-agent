@@ -1649,8 +1649,11 @@ async function flowAccessCheck(c, ctx) {
     got = await personaGrants(c, { rest, proj, fileGrants: enables, orgGrants: async (ids) => { const d = await flowDef(); return d ? (await rest(`SELECT Id FROM ${access(d.DurableId)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0 : false; } });
     if (want && !got.ok) by = (await flowDef()) ? await grantedBy(ctx, enables, access(def.DurableId), 'Parent.') : null;
   } else {
-    got = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
-    if (want && !got.ok) by = await grantedBy(ctx, (x) => block(x, 'userPermissions').some((b) => /<name>RunFlow<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE PermissionsRunFlow = true');
+    // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
+    const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
+    const manage = run.ok ? null : await personaHold(c, 'UserPermission', 'ManageInteraction', ctx);
+    got = !manage ? run : manage.ok ? { ok: true, ...labelled(manage, 'Manage Flow') } : { ...run, branch: run.branch || manage.branch };
+    if (want && !got.ok) by = await grantedBy(ctx, (x) => block(x, 'userPermissions').some((b) => /<name>(RunFlow|ManageInteraction)<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true)');
   }
   const mode = firstOf(xml, 'runInMode') ?? 'DefaultMode';
   const context = Object.hasOwn(RUN_MODES, mode) ? RUN_MODES[mode] : `runInMode ${mode} not known: limits not read`;

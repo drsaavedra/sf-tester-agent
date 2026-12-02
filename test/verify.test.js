@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', runFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', runFlow = [], manageFlow = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -527,9 +527,10 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
-    // flowAccess: flowDef the flow's DurableId (null for none); runFlow the set ids that hold Run Flows.
+    // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
     if (/FROM FlowDefinitionView/.test(q)) return { records: flowDef ? [{ DurableId: flowDef }] : [] };
     if (/PermissionsRunFlow = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => runFlow.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
+    if (/PermissionsManageInteraction = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => manageFlow.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
     if (/FROM CustomField/.test(q)) return { records: fieldDefs.map((n) => ({ DeveloperName: n.replace(/__c$/i, ''), NamespacePrefix: null })) };
     if (/FROM Profile WHERE Name/.test(q)) return { records: profileFullName ? [{ FullName: profileFullName }] : [] };
     if (/FROM CustomApplication/.test(q)) return { records: appMd ? [{ Metadata: appMd }] : [] };
@@ -4654,7 +4655,7 @@ const fa = (id, extra = {}) => ({ id, kind: 'flowAccess', requirement: `req ${id
 const FA_GET = '<recordLookups><name>Get_Kind</name><filters><field>Id</field></filters><object>SfUiProbe__c</object><outputAssignments><assignToReference>v</assignToReference><field>Kind__c</field></outputAssignments><queriedFields>Name</queriedFields></recordLookups>';
 const FA_UPD = '<recordUpdates><name>Set_Count</name><filters><field>Id</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
 const FA_FLOW = ({ restricted = true, mode = 'DefaultMode', type = 'Flow', body = FA_GET + FA_UPD } = {}) => `<Flow>${restricted ? '<isAdditionalPermissionRequiredToRun>true</isAdditionalPermissionRequiredToRun>' : ''}<processType>${type}</processType>${body}${mode ? `<runInMode>${mode}</runInMode>` : ''}</Flow>`;
-const FA_SET = ({ flow = true, read = true, edit = true, kind = true, count = true, runFlow = false } = {}) => `<PermissionSet>${flow ? `<flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses>` : ''}<objectPermissions><allowEdit>${edit}</allowEdit><allowRead>${read}</allowRead><object>SfUiProbe__c</object></objectPermissions><fieldPermissions><editable>false</editable><field>SfUiProbe__c.Kind__c</field><readable>${kind}</readable></fieldPermissions><fieldPermissions><editable>${count}</editable><field>SfUiProbe__c.Count__c</field><readable>true</readable></fieldPermissions>${runFlow ? '<userPermissions><enabled>true</enabled><name>RunFlow</name></userPermissions>' : ''}</PermissionSet>`;
+const FA_SET = ({ flow = true, read = true, edit = true, kind = true, count = true, runFlow = false, manageFlow = false } = {}) => `<PermissionSet>${flow ? `<flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses>` : ''}<objectPermissions><allowEdit>${edit}</allowEdit><allowRead>${read}</allowRead><object>SfUiProbe__c</object></objectPermissions><fieldPermissions><editable>false</editable><field>SfUiProbe__c.Kind__c</field><readable>${kind}</readable></fieldPermissions><fieldPermissions><editable>${count}</editable><field>SfUiProbe__c.Count__c</field><readable>true</readable></fieldPermissions>${runFlow ? '<userPermissions><enabled>true</enabled><name>RunFlow</name></userPermissions>' : ''}${manageFlow ? '<userPermissions><enabled>true</enabled><name>ManageInteraction</name></userPermissions>' : ''}</PermissionSet>`;
 const FA_DESCRIBE = [{ name: 'Kind__c', permissionable: true }, { name: 'Count__c', permissionable: true, updateable: true }, { name: 'Name', permissionable: false, updateable: true }];
 // The org grants nothing: the branch set file decides every answer.
 const faOrg = (extra = {}) => org({ objectGrants: [], fieldGrants: [], describe: FA_DESCRIBE, ...extra });
@@ -4750,6 +4751,19 @@ test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
   assert.match(red.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; `), 'flow access alone does not run an unrestricted flow: ' + red.out.join('\n'));
   const org1 = await gofa(faProject(t, fa('f'), flow, null), faOrg({ runFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] }));
   assert.match(org1.out[0], new RegExp(`^PASS f ${FA} run \\(org; .*\\) \\[verified\\]`), org1.out.join('\n'));
+});
+
+test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set or the org', async (t) => {
+  const flow = FA_FLOW({ restricted: false });
+  const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, manageFlow: true })));
+  assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
+  const o = faOrg({ manageFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  const org1 = await gofa(faProject(t, fa('f'), flow, null), o);
+  assert.equal(org1.out[0], `PASS f ${FA} run (org, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [verified]`, org1.out.join('\n'));
+  // A fail names the sets that hold either permission.
+  const red = faOrg({ grantors: ['Flow_Admins'] });
+  await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false })), red);
+  assert.ok(red.asked.some((q) => q.includes('FROM PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true) AND IsOwnedByProfile = false')), red.asked.join('\n'));
 });
 
 test('flowAccess: each runInMode gives its context sentence; only the user modes read the data', async (t) => {
