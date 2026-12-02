@@ -709,6 +709,10 @@ SKIP combobox@sidebar 596ms stale (FlexiPage SfUi_Dyn_Record_Page): remap it wit
 checked 2, passed 1, failed 0, skipped 1, 1 stale to remap
 ```
 
+`--junit` writes that route as a `<failure>` whose message is its stale reason, and counts it in `failures=`, not
+`skipped=`, so a page change cannot merge green. The console and the report differ on purpose. A rerun does not help,
+because the route stays stale until you remap it with the tester (the `stale` row in "First run, then every push").
+
 So a `STALE` line comes from what only the end of the route can read, the form, or a page other than the saved one.
 `STALE` is a failure. The exit code and the `--junit` failure count stay the same, because the page change can be the
 defect. It tells you to look at the page first. A green route on a changed page stays a pass and shows the note. A
