@@ -1685,7 +1685,8 @@ async function flowAccessCheck(c, ctx) {
   const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}${version}`, branch: got.branch || !agrees }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
   // Data lines answer the requirement only for a persona that should run the flow and can.
   if (user && got.ok && want) out.push(...await flowData(c, ctx, xml));
-  out.push({ check: c.id, name: `${c.flow} screens`, status: 'handoff', error: 'what the screens show and save needs a browser' });
+  // The screens are worth a browser only where the persona should reach them and can.
+  if (got.ok && want) out.push({ check: c.id, name: `${c.flow} screens`, status: 'handoff', error: 'what the screens show and save needs a browser' });
   return out;
 }
 

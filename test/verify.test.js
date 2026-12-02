@@ -4736,7 +4736,7 @@ test('flowAccess: a persona that cannot run the flow gets no data lines, and the
   // The set cannot read Kind__c, so a data line would fail if the data were read.
   const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ flow: false, kind: false })));
   assert.equal(off.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted]`, off.out.join('\n'));
-  assert.equal(off.out[1], `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`, off.out.join('\n'));
+  assert.ok(!off.out.some((l) => l.startsWith('NEEDS BROWSER')), 'no screens hand-off for a persona that cannot run the flow: ' + off.out.join('\n'));
   assert.equal(off.code, 0, off.out.join('\n'));
   // A system-context flow reads no data for anyone, so it gets no note.
   const sys = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW({ mode: 'SystemModeWithSharing' }), FA_SET({ flow: false })));
@@ -4750,6 +4750,13 @@ test('flowAccess: a persona that must not run the flow but can gets the run FAIL
   const r = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ kind: false })));
   assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* can run ${FA}, the requirement says not`), r.out.join('\n'));
   assert.ok(!r.out.some((l) => / Get_Kind | data \(/.test(l)), r.out.join('\n'));
+});
+
+test('flowAccess: the screens are handed to the browser only when the persona should run the flow and can', async (t) => {
+  const screens = (r) => r.out.some((l) => l.startsWith(`NEEDS BROWSER f ${FA} screens`));
+  assert.equal(screens(await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })))), false, 'cannot run, should');
+  assert.equal(screens(await gofa(faProject(t, fa('f', { expect: { run: false } })))), false, 'can run, must not');
+  assert.equal(screens(await gofa(faProject(t, fa('f')))), true, 'control: can run, should');
 });
 
 test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', async (t) => {
