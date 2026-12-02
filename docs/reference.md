@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
-- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the eight check kinds, `--matrix`, `--cascade` and the cascade map
+- [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
@@ -287,6 +287,105 @@ for example the load of the check file and the reads of a `pageRequired` check.
     "object": "SfUiPrivate__c", "match": { "Name": "Q4 forecast" },
     "expect": { "read": true, "edit": false }, "timeoutMs": 30000 }
   ```
+- **`flowAccess` checks** say whether the persona can run a screen flow, and what the flow can do with the persona's
+  data, with no deploy. Give the `flow` (the API name without a namespace) and `expect.run` (true or false). `covers`
+  must hold `flows/<flow>`. The check reads the flow from its file on the branch. When the branch has no file, or the
+  `processType` is not `Flow`, the check is an ERROR. The check gives these lines, in this sequence:
+  - **The run line** (`<flow> run`). For a restricted flow (`isAdditionalPermissionRequiredToRun` true), the persona
+    can run it when a set or the profile enables the flow. A permission set file on the branch decides for itself, with a
+    `<flowAccesses>` row that has `<enabled>true`. Else the org's `SetupEntityAccess` rows for the flow decide, as for
+    `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
+    flow, the persona needs the Run Flows or the Manage Flow user permission (Help: "Run Flow or Manage Flow"). When
+    the persona cannot run the flow and `expect.run` is true, the FAIL names the sets that give access, as for `grants`.
+    For a restricted flow that only the branch holds, the FAIL names the branch sets that enable it. The check sends
+    no query for it. When no branch set enables it, the FAIL says that no branch set grants it and that the org does
+    not hold the flow.
+    A flow file with no `<status>` is a `Draft` flow, as the Metadata API deploys it. When the `<status>` is not
+    `Active`, the check reads the flow's active version in the org. When the org has no active version, no one can run
+    the flow, and the check reads no grant. Help (`flow_distribute_internal_action`) says: "The flow must be active. If
+    you later deactivate the flow, the action doesn't appear at runtime." The run line is then a FAIL when `expect.run`
+    is true and a PASS when it is false, and the detail quotes Help. When the org has an active version, that version
+    continues to run after the deploy (measured: a `Draft` or `Obsolete` deploy adds an inactive version and leaves
+    the active version as it is), so the branch file does not tell what the persona runs. The check is then an
+    ERROR: update the check, or remove it. A branch flow that is `Active` and has no active version in the org is read
+    as usual, and the line is `[predicted]`.
+  - **The context**, in the detail of the run line, from the flow's `runInMode` (no value is `DefaultMode`):
+    - `DefaultMode`: the flow runs in user context when the UI starts it. Object, field and sharing limits apply, and
+      restriction rules apply too. A caller in system context runs it in system context.
+    - `UserMode`: the flow runs in user context and enforces user permissions, also under a caller in system context.
+    - `SystemModeWithSharing`: the flow runs in system context with sharing. The object and field limits of the persona
+      do not apply. Sharing applies.
+    - `SystemModeWithoutSharing`: the flow runs in system context without sharing. The object, field and sharing limits
+      of the persona do not apply.
+    - A different value: the detail says that the mode is not known, and the check reads no limits.
+  - **The data lines**, for `DefaultMode` and `UserMode` only, and only when the persona can run the flow and
+    `expect.run` is true. When the persona cannot run it, the run line says `data not read: the persona cannot run the
+    flow`. When `expect.run` is false, the run line is the finding, and the check gives no data line. There is one line
+    for each finding in a Get Records, Create Records, Update Records or Delete Records element. A finding about the
+    element is named `<flow> <Element>`. A finding about a field is named `<flow> <Element> <object>.<field>`, and a
+    filter or sort finding adds `filter`. The store-all finding is named `<flow> <Element> all fields`. An element
+    with the name `run` or `screens` adds `element` after its name, for example `<flow> run element`. An element with
+    the name `data` keeps its name, because the `<flow> data` line comes only when no element gives a line. Thus each
+    line has its own result id:
+    - Get Records needs read of its object, and read of each field in its `outputAssignments` and `queriedFields`. A
+      missing read is a FAIL: the flow stops with an error. `Id` is always granted for read. On an object that only the
+      branch holds, each standard field (not `__c` or `__s`) is granted for read. A Get Records that stores all fields
+      and names no `queriedFields` is NEEDS BROWSER.
+    - Create Records, Update Records and Delete Records need create, edit or delete of the object. A missing object
+      permission is a FAIL: the flow stops with an error (Help: `flow_distribute_context`).
+    - A field in the `inputAssignments` of a Create Records or Update Records element that the persona cannot edit is
+      NEEDS BROWSER. Help says that "Fields the running user can't edit are inaccessible to the flow", but what the
+      flow then does is not measured. A field that is not permissionable needs no field permission, but an Update
+      Records element needs the describe to say `updateable`, and a Create Records element needs `createable`. If the
+      describe does not, the line is NEEDS BROWSER and names the missing flag. On an object that only the branch
+      holds, a standard field (not `__c` or `__s`) in the `inputAssignments` is NEEDS BROWSER: the org does not have
+      the object, so the check cannot read the describe flags.
+    - A compound field part ends in `__s`, for example `Geo__Latitude__s`. On an object that only the branch holds,
+      such a part is NEEDS BROWSER for read, for edit, and as a filter or sort field. The check does not read it.
+    - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
+    - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
+      branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
+    - When no element gives a line, one PASS line (`<flow> data`) says that each object and field is granted. It also
+      says that a Get Records leaves out the records that the persona cannot see, restriction rules included. When the
+      flow has no data element, the PASS line says that the check read no grant, and that subflows and actions are not
+      read.
+  - **The screens line** (`<flow> screens`) is NEEDS BROWSER: a browser test must check what the screens show and
+    save. The check gives it only when the persona can run the flow and `expect.run` is true.
+
+  The field reads are those of a `grants` check: a field that is not permissionable is granted, and View All Fields
+  gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
+  own flow, and a `permissionsets` key must be one of the persona's sets. A `fields` key counts only when a data
+  element on that object in a user-context flow names the field, and the flow file has the `Active` status. On a
+  check with `expect.run` false, it never counts.
+
+  ```json
+  { "id": "nokind-runs-access-flow", "kind": "flowAccess",
+    "requirement": "A Probe NoKind user can run the Access Flow",
+    "covers": ["flows/SfUi_Access_Flow", "permissionsets/SfUi_Probe_Flow_Access"],
+    "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Probe_NoKind", "SfUi_Probe_Flow_Access"] },
+    "flow": "SfUi_Access_Flow", "expect": { "run": true } }
+  ```
+
+  Measured on a scratch org on 2026-12-02, with one persona (n=1) and a `DefaultMode` flow that a quick action
+  started:
+  - A persona with flow access ran a restricted flow without Run Flows. A persona without Run Flows did not see the
+    unrestricted flow actions.
+  - A Get Records of a field that the persona cannot read stopped the flow with an error (`No such column`), in two runs. The flow
+    did not continue with an empty value. The same Get Records of a readable field ran without an error.
+  - A restriction rule removed a record from a Get Records. The flow continued with an empty value and showed no error.
+
+  Limits of a `flowAccess` check:
+  - The only launch surface that was measured is a quick action. A direct link, a flow component on a Lightning page,
+    `UserMode` and the system modes are not measured. The context sentences for those come from Salesforce Help.
+  - An Update Records or Create Records field that the persona cannot edit is not measured, so the check sends it to
+    the browser. A filter or sort field that the persona cannot read is not measured either.
+  - A profile file on the branch is not read. The org's profile decides, as for `grants` and `classAccess`.
+  - A muting permission set's `SetupEntityAccess` row for a flow is read as muting the flow. This is not verified on an
+    org.
+  - The check does not start the flow, and it does not read screens, subflows, Apex actions or decisions.
+
+  Note: no sf-tester tool opens a `/flow/<name>` URL. A browser test of a screen flow starts the flow from a quick
+  action or from a component on a page.
 - **`apex` checks** call Apex as the persona. You write only `act`, a snippet of Apex that ends in `return` and reads
   the case's `input` map; code generates the call under `System.runAs`, records the return or the exception, and writes
   the asserts from each case's `expect`: `returns` (any JSON value, compared after a JSON round trip) or `throws` (text the
@@ -391,11 +490,22 @@ for example the load of the check file and the reads of a `pageRequired` check.
   marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
-  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `recordAccess` covers `sharingRules` and `objects`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
-  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For four kinds of key the item must also be one the check reads, or it stays
-  `UNCOVERED`: a `fields` key on a `pageRequired` or `grants` check names that check's object and field, a
-  `customPermissions` key on a `grants` check names its `permission`, a `permissionsets` key is one
-  of the persona's permission sets, and a `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not another class or a bundle with no Apex. Names
+  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `recordAccess` covers `sharingRules` and `objects`; `flowAccess` covers `flows`, `permissionsets` and `fields`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
+  Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For the keys that follow, the item must also be one that the check reads, or it stays `UNCOVERED`:
+  - A `sharingRules` or `objects` key on a `recordAccess` check names the check's `object`.
+  - A `fields` key on a `pageRequired` or `grants` check names that check's object and field.
+  - A `fields` key on a `flowAccess` check names a field that a data element of its flow names, on that element's
+    object. It does not count when `expect.run` is false, or when the flow file's `<status>` is not `Active` (no
+    status is `Draft`). It also does not count when the flow's `runInMode` is not `DefaultMode` or `UserMode`. No
+    value is `DefaultMode`.
+  - A `flows` key on a `flowAccess` check names its `flow`.
+  - A `customPermissions` key on a `grants` check names its `permission`.
+  - A `permissionsets` key is one of the persona's permission sets, or a set in a group that the persona names.
+  - A `flexipages` key names the check's `flexiPage`. A check with no `flexiPage` reads no `flexipages` key.
+  - A `layouts` key on a `pageRequired` check counts only when the check has no `flexiPage`.
+  - A `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not
+    another class or a bundle with no Apex. A `classAccess` check with no `class` covers the classes that its covered
+    bundles import.
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
   may still name an item the check does not read, and that item then counts as covered.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
@@ -447,6 +557,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   branch deletes. A `componentVisible` line also says that its evaluator matched the rendered page at the tested
   release (checked 270, matched 270). Report a `[predicted]` PASS as predicted, not as verified. ERROR, UNCOVERED and
   NEEDS BROWSER lines have no tag. A `grants` line that is `[verified]` proves the grant, not what the persona can do.
+  A `flowAccess` run line is `[verified]` only when two conditions are true. No branch set decides, and the org's active
+  version of the flow agrees with the branch file on the restrict flag and on `runInMode`. The detail then says that the org's active version
+  matches the branch flow. When the org has no active version, or the two differ, the line is `[predicted]`, and the
+  detail names each difference. The `flowAccess` data lines are always `[predicted]`.
 - Scratch orgs and sandboxes only: `verify` refuses a production org. It also exits 2 when an `apex` check would run on
   an org below API 67.0, where `System.runAs` enforces neither object permissions nor FLS.
 - `verify` and its cascade map read each project file at its real path. When that path is in the benchmark's answer key

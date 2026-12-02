@@ -183,9 +183,9 @@ test('flowCheck: a flow the project lacks, and a changed flow the branch leaves 
   assert.equal(verify.flowCheck(auto('a'), proj, new Map()).apex.kind, 'apex', 'a Draft flow nobody changed is not looked at: the org holds what runs');
   const changed = verify.flowCheck(auto('a'), proj, new Map([['flows/F_Auto', []]]));
   assert.equal(changed.status, 'error');
-  assert.match(changed.error, /^flows\/F_Auto is Draft on the branch, so this check is stale: a validate tests an Active flow only, and the persona would run the org's version\. Update or remove the check if the branch turns the flow off on purpose$/);
+  assert.match(changed.error, /^flows\/F_Auto has status Draft on the branch, so this check is stale: a validate tests an Active flow only, and the persona would run the org's version\. Update or remove the check if the branch turns the flow off on purpose$/);
   const none = project(t, [], { F_Auto: FLOW('').replace('<status>Active</status>', '') });
-  assert.match(verify.flowCheck(auto('a'), verify.loadProject(none.file), new Map([['flows/F_Auto', []]])).error, /is unmarked on the branch/);
+  assert.match(verify.flowCheck(auto('a'), verify.loadProject(none.file), new Map([['flows/F_Auto', []]])).error, /has no status \(it deploys as Draft\) on the branch, so this check is stale/);
 });
 
 test('with --since a changed flow selects the checks covering it, goes in the payload, and its cases run as apex in one validate', async (t) => {
@@ -287,7 +287,7 @@ test('a changed flow left Draft on the branch is an ERROR with its reason and ru
   const { file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('', { status: 'Draft' }) });
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}flows/F_Auto.flow-meta.xml`]) });
   assert.equal(r.code, 1, r.out.join('\n'));
-  assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto is Draft on the branch, so this check is stale: a validate tests an Active flow only/.test(l)), r.out.join('\n'));
+  assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto has status Draft on the branch, so this check is stale: a validate tests an Active flow only/.test(l)), r.out.join('\n'));
   assert.deepEqual(r.calls, [], 'a run of ERRORs that never reach a deploy sends nothing to the org');
 });
 
@@ -299,7 +299,7 @@ test('a changed flow left Draft in a subfolder of flows/ is the same ERROR, no o
   assert.equal(verify.itemOf(`${D}flows/sales/F_Auto.flow-meta.xml`, { dirs: ['force-app'] }).key, 'flows/F_Auto');
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}flows/sales/F_Auto.flow-meta.xml`]) });
   assert.equal(r.code, 1, r.out.join('\n'));
-  assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto is Draft on the branch, so this check is stale/.test(l)), r.out.join('\n'));
+  assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto has status Draft on the branch, so this check is stale/.test(l)), r.out.join('\n'));
 });
 
 test('a failing flow case reports what the flow returned against what the check expects', async (t) => {
@@ -394,7 +394,7 @@ test('red proof: the record-triggered flow sets another status', live, async (t)
 test('a changed flow left Draft is an ERROR in the org run too, not the old version passing', live, async (t) => {
   const r = await changed(t, (at) => rewrite(at('flows/S4Fix_Item_Flow.flow-meta.xml'), '<status>Active</status>', '<status>Draft</status>'));
   assert.equal(r.code, 1, r.out.join('\n'));
-  assert.ok(r.out.some((l) => l.startsWith('ERROR s4-item-flow S4Fix_Item_Flow flows/S4Fix_Item_Flow is Draft on the branch, so this check is stale')), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith('ERROR s4-item-flow S4Fix_Item_Flow flows/S4Fix_Item_Flow has status Draft on the branch, so this check is stale')), r.out.join('\n'));
 });
 
 test('the persona limits the DML that fires a record-triggered flow, and not an autolaunched flow', live, async (t) => {

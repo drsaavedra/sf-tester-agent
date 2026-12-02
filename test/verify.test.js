@@ -101,8 +101,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 9);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element) and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 11);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -527,6 +527,12 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
+    // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
+    // activeVersion the flow's ActiveVersionId; flowMeta that version's Tooling Metadata (null for no row).
+    if (/FROM FlowDefinitionView/.test(q)) return { records: flowDef ? [{ DurableId: flowDef, ActiveVersionId: activeVersion }] : [] };
+    if (p.startsWith('/tooling/') && /FROM Flow WHERE Id/.test(q)) return { records: flowMeta && q.includes(`'${activeVersion}'`) ? [{ Metadata: flowMeta }] : [] };
+    if (/PermissionsRunFlow = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => runFlow.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
+    if (/PermissionsManageInteraction = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => manageFlow.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
     if (/FROM CustomField/.test(q)) return { records: fieldDefs.map((n) => ({ DeveloperName: n.replace(/__c$/i, ''), NamespacePrefix: null })) };
     if (/FROM Profile WHERE Name/.test(q)) return { records: profileFullName ? [{ FullName: profileFullName }] : [] };
     if (/FROM CustomApplication/.test(q)) return { records: appMd ? [{ Metadata: appMd }] : [] };
@@ -3024,7 +3030,8 @@ test('generated classAccess checks are STOPPED and skipped in JUnit after a stop
 });
 
 test('one runner per kind, for every kind a check can have, drives the run loop', () => {
-  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'grants', 'pageRequired', 'record', 'recordAccess']);
+  assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'flowAccess', 'grants', 'pageRequired', 'record', 'recordAccess']);
+  assert.equal(verify.validates('flowAccess'), false, 'a flowAccess check reads, with no validate');
   assert.equal(verify.RUNNERS.apex, verify.RUNNERS.record, 'apex rides in the record validate');
   assert.equal(verify.RUNNERS.flow, verify.RUNNERS.record, 'a flow check is generated as apex, in the same validate');
 });
@@ -4644,6 +4651,515 @@ test('evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisi
   assert.match(r.out[1], /^PASS u hidden \(.*; its evaluator matched the rendered page at the tested release \(checked 270, matched 270\)\) \[predicted\]$/, r.out.join('\n'));
 });
 
+// ---- flowAccess: run access, run context and the data grants of a screen flow, read with no deploy ----
+const FA = 'SfUi_Access_Flow';
+const fa = (id, extra = {}) => ({ id, kind: 'flowAccess', requirement: `req ${id}`, covers: [`flows/${FA}`, 'permissionsets/SfUi_Probe'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, flow: FA, expect: { run: true }, ...extra });
+const FA_GET = '<recordLookups><name>Get_Kind</name><filters><field>Id</field></filters><object>SfUiProbe__c</object><outputAssignments><assignToReference>v</assignToReference><field>Kind__c</field></outputAssignments><queriedFields>Name</queriedFields></recordLookups>';
+const FA_UPD = '<recordUpdates><name>Set_Count</name><filters><field>Id</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+// status: falsy leaves the tag out, which deploys as Draft.
+const FA_FLOW = ({ restricted = true, mode = 'DefaultMode', type = 'Flow', body = FA_GET + FA_UPD, status = 'Active' } = {}) => `<Flow>${restricted ? '<isAdditionalPermissionRequiredToRun>true</isAdditionalPermissionRequiredToRun>' : ''}<processType>${type}</processType>${body}${mode ? `<runInMode>${mode}</runInMode>` : ''}${status ? `<status>${status}</status>` : ''}</Flow>`;
+const FA_SET = ({ flow = true, read = true, edit = true, kind = true, count = true, runFlow = false, manageFlow = false } = {}) => `<PermissionSet>${flow ? `<flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses>` : ''}<objectPermissions><allowEdit>${edit}</allowEdit><allowRead>${read}</allowRead><object>SfUiProbe__c</object></objectPermissions><fieldPermissions><editable>false</editable><field>SfUiProbe__c.Kind__c</field><readable>${kind}</readable></fieldPermissions><fieldPermissions><editable>${count}</editable><field>SfUiProbe__c.Count__c</field><readable>true</readable></fieldPermissions>${runFlow ? '<userPermissions><enabled>true</enabled><name>RunFlow</name></userPermissions>' : ''}${manageFlow ? '<userPermissions><enabled>true</enabled><name>ManageInteraction</name></userPermissions>' : ''}</PermissionSet>`;
+const FA_DESCRIBE = [{ name: 'Kind__c', permissionable: true }, { name: 'Count__c', permissionable: true, updateable: true }, { name: 'Name', permissionable: false, updateable: true }];
+// The org grants nothing: the branch set file decides every answer.
+const faOrg = (extra = {}) => org({ objectGrants: [], fieldGrants: [], describe: FA_DESCRIBE, ...extra });
+const faProject = (t, check, flow = FA_FLOW(), set = FA_SET()) => {
+  const p = project(t, [check]);
+  if (flow != null) put(p, `flows/${FA}.flow-meta.xml`, flow);
+  if (set != null) put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', set);
+  return p;
+};
+const gofa = (p, o = faOrg()) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a flowAccess check runs no sf') });
+const DEFAULT_CTX = 'runs in user context when launched from the UI (measured: a quick action): object, field and sharing limits apply, restriction rules too; a system-context caller runs it in system context';
+const RUN_NOTE = 'a grant read: it proves the grant, not that a run succeeds';
+const NO_DATA = 'data not read: the persona cannot run the flow';
+const FA_DATA = `PASS f ${FA} data (every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)) [predicted]`;
+
+test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are required; it covers flows, permission sets and fields, and needs no object', () => {
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.equal(bad(fa('a')), undefined, 'control: a good check, with no object');
+  assert.equal(bad(fa('a', { covers: [`flows/${FA}`, 'objects/SfUiProbe__c/fields/Kind__c'] })), undefined, 'a field is a cover');
+  assert.match(bad(fa('a', { expect: {} })), /^a: expect.run must be true or false/);
+  assert.match(bad(fa('a', { expect: { run: 'yes' } })), /^a: expect.run must be true or false/);
+  assert.match(bad(fa('a', { covers: ['permissionsets/SfUi_Probe'] })), new RegExp(`^a: covers must include flows/${FA}`));
+  assert.match(bad(fa('a', { covers: [`flows/${FA}`, 'classes/C'] })), /^a: a flowAccess check cannot cover classes\/C; it covers flows, permissionsets, fields/);
+  assert.match(bad(fa('a', { flow: 'ns__F', covers: ['flows/ns__F'] })), /^a: flow must be the API name without a namespace/);
+  assert.match(bad(fa('a', { persona: { permissionSets: [] } })), /^a: no persona.profile/);
+});
+
+test('--since: a flowAccess check reads its own flow only', async (t) => {
+  const out = await coverPlan(t, [fa('f', { covers: [`flows/${FA}`, 'flows/Other_Flow'] })], [`flows/${FA}.flow-meta.xml`, 'flows/Other_Flow.flow-meta.xml']);
+  assert.ok(out.includes('flows/Other_Flow UNCOVERED'), out.join('\n'));
+  assert.ok(out.includes('NOTE f: covers flows/Other_Flow, which it does not read, so it covers nothing'), out.join('\n'));
+  assert.ok(out.includes(`flows/${FA} f`), out.join('\n'));
+});
+
+test('--since: a flowAccess check reads a field only where its flow reads the data, in a data element on that object', async (t) => {
+  const F = 'objects/SfUiProbe__c/fields/';
+  const changed = [`${F}Kind__c.field-meta.xml`, `${F}Count__c.field-meta.xml`, `${F}Name.field-meta.xml`, `${F}Size__c.field-meta.xml`, `${F}Other__c.field-meta.xml`, 'objects/Account/fields/Kind__c.field-meta.xml'].map((k) => `${D}${k}`);
+  const plan = async (mode, expect = { run: true }, status = 'Active') => {
+    const p = project(t, [fa('f', { expect, covers: [`flows/${FA}`, `${F}Kind__c`, `${F}Count__c`, `${F}Name`, `${F}Size__c`, `${F}Other__c`, 'objects/Account/fields/Kind__c'] })]);
+    touch(p.dir, changed);
+    put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW({ mode, status, body: FA_GET.replace('</recordLookups>', '<sortField>Size__c</sortField></recordLookups>') + FA_UPD }));
+    return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(changed) })).out;
+  };
+  const out = await plan('DefaultMode');
+  // Kind__c an output, Count__c an input, Name a queried field, Size__c a sort field.
+  for (const k of [`${F}Kind__c f`, `${F}Count__c f`, `${F}Name f`, `${F}Size__c f`, `${F}Other__c UNCOVERED`, 'objects/Account/fields/Kind__c UNCOVERED']) assert.ok(out.includes(k), `${k}: ${out.join('\n')}`);
+  // A system-context flow reads no grant, so it covers no field.
+  const sys = await plan('SystemModeWithSharing');
+  assert.ok(sys.includes(`${F}Kind__c UNCOVERED`), sys.join('\n'));
+  // A persona that must not run the flow reads none of its data.
+  const off = await plan('DefaultMode', { run: false });
+  assert.ok(off.includes(`${F}Kind__c UNCOVERED`), off.join('\n'));
+  // A non-Active flow, or one with no status (deployed as Draft), reads no data.
+  for (const status of ['Draft', null]) {
+    const draft = await plan('DefaultMode', { run: true }, status);
+    assert.ok(draft.includes(`${F}Kind__c UNCOVERED`), `${status}: ${draft.join('\n')}`);
+  }
+});
+
+test('flowAccess: a restricted flow a branch set enables passes, its data granted, the screens handed to the browser; a Name field needs no row', async (t) => {
+  const o = faOrg();
+  const r = await gofa(faProject(t, fa('f')), o);
+  assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+  assert.equal(r.out[2], `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM SetupEntityAccess|FROM FlowDefinitionView/.test(q)), 'the org is not asked for flow access');
+  const runFlow = o.asked.filter((q) => /PermissionsRunFlow/.test(q));
+  assert.deepEqual(runFlow, [], 'a restricted flow does not ask Run Flows');
+});
+
+test('flowAccess: a restricted flow no set enables fails on expect.run true, and passes on expect.run false', async (t) => {
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })));
+  assert.equal(r.code, 1, r.out.join('\n'));
+  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA}; no set in the branch or the org grants it (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
+  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ flow: false })));
+  assert.match(off.out[0], new RegExp(`^PASS f ${FA} run \\(org; `), off.out.join('\n'));
+});
+
+test('flowAccess: a persona that cannot run the flow gets no data lines, and the run line says so', async (t) => {
+  // The set cannot read Kind__c, so a data line would fail if the data were read.
+  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ flow: false, kind: false })));
+  assert.equal(off.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted]`, off.out.join('\n'));
+  assert.ok(!off.out.some((l) => l.startsWith('NEEDS BROWSER')), 'no screens hand-off for a persona that cannot run the flow: ' + off.out.join('\n'));
+  assert.equal(off.code, 0, off.out.join('\n'));
+  // A system-context flow reads no data for anyone, so it gets no note.
+  const sys = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW({ mode: 'SystemModeWithSharing' }), FA_SET({ flow: false })));
+  assert.match(sys.out[0], new RegExp(`^PASS f ${FA} run \\(org; runs in system context with sharing: [^;]*; [^;]*; ${RUN_NOTE}\\) \\[predicted\\]$`), sys.out.join('\n'));
+  // Control: the persona that can run it gets the failing data line.
+  const on = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
+  assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read`)), on.out.join('\n'));
+});
+
+test('flowAccess: a persona that must not run the flow but can gets the run FAIL and no data lines', async (t) => {
+  const r = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ kind: false })));
+  assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* can run ${FA}, the requirement says not`), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => / Get_Kind | data \(/.test(l)), r.out.join('\n'));
+});
+
+test('flowAccess: the screens are handed to the browser only when the persona should run the flow and can', async (t) => {
+  const screens = (r) => r.out.some((l) => l.startsWith(`NEEDS BROWSER f ${FA} screens`));
+  assert.equal(screens(await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })))), false, 'cannot run, should');
+  assert.equal(screens(await gofa(faProject(t, fa('f', { expect: { run: false } })))), false, 'can run, must not');
+  assert.equal(screens(await gofa(faProject(t, fa('f')))), true, 'control: can run, should');
+});
+
+test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
+  assert.equal(r.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`, r.out.join('\n'));
+  assert.equal(r.out[1], FA_DATA);
+  assert.ok(o.asked.some((q) => q.includes("SetupEntityType = 'FlowDefinition' AND SetupEntityId = '300FLOW' AND ParentId IN")), o.asked.join('\n'));
+  // The run read resolved the persona, so a not-permissionable field reads no grant; control: Kind__c does.
+  const rows = o.asked.filter((q) => /FROM FieldPermissions/.test(q));
+  assert.ok(rows.some((q) => q.includes(".Kind__c'")), rows.join('\n'));
+  assert.ok(!rows.some((q) => q.includes(".Name'")), rows.join('\n'));
+  // Control: the same set without the org's grant fails, verified.
+  const red = await gofa(faProject(t, fa('f'), FA_FLOW(), null), faOrg({ grantedBy: [], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] }));
+  assert.match(red.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; no set in the branch or the org grants it \\(org; .*\\) \\[verified\\]`), red.out.join('\n'));
+  // A flow the org does not hold: no org set can enable it, so the answer is the branch's.
+  const gone = await gofa(faProject(t, fa('f'), FA_FLOW(), null), faOrg({ flowDef: null, grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] }));
+  assert.match(gone.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; no set in the branch grants it, and the org does not hold the flow \\(org; .*\\) \\[predicted\\]`), gone.out.join('\n'));
+});
+
+test('flowAccess: a restricted flow only the branch holds names the branch sets that enable it in a fail', async (t) => {
+  const p = faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false }));
+  put(p, 'permissionsets/SfUi_X_Access.permissionset-meta.xml', `<PermissionSet><flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses></PermissionSet>`);
+  const o = faOrg({ flowDef: null });
+  const r = await gofa(p, o);
+  assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; granted by: SfUi_X_Access \\(branch\\) \\(`), r.out.join('\n'));
+  // With no branch set to name, the org is not asked who grants it: it does not hold the flow.
+  const none = faOrg({ flowDef: null });
+  const q = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })), none);
+  assert.match(q.out[0], /; no set in the branch grants it, and the org does not hold the flow \(/, q.out.join('\n'));
+  assert.ok(!none.asked.some((x) => /FROM SetupEntityAccess/.test(x)), none.asked.join('\n'));
+});
+
+test('flowAccess: its own org reads and its describe carry the run\'s stop signal', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  const call = o.api.call;
+  const carried = [];
+  o.api.call = async (x, p, opts) => { if (opts?.signal) carried.push(decodeURIComponent(p)); return call(x, p, opts); };
+  const stop = new AbortController();
+  const r = await run(['verify', '--org', 'x', '--checks', faProject(t, fa('f'), FA_FLOW(), null).file], { api: o.api, sf: async () => assert.fail('no sf'), signal: stop.signal });
+  assert.match(r.out[0], /^PASS f /, r.out.join('\n'));
+  for (const want of ['FROM FlowDefinitionView', 'FROM SetupEntityAccess', '/tooling/query', '/sobjects/SfUiProbe__c/describe']) assert.ok(carried.some((q) => q.includes(want)), `${want}: ${carried.join('\n')}`);
+});
+
+test('flowAccess: a stop mid-check gives no ERROR line, and the run lists the check STOPPED', async (t) => {
+  // at: the read the stop cuts short, in flowData (the describe) or before it (FlowDefinitionView).
+  const stopAt = async (at) => {
+    const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+    const call = o.api.call;
+    const stop = new AbortController();
+    o.api.call = async (x, p, opts) => { if (decodeURIComponent(p).includes(at)) { stop.abort(); throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }); } return call(x, p, opts); };
+    return run(['verify', '--org', 'x', '--checks', faProject(t, fa('f'), FA_FLOW(), null).file], { api: o.api, sf: async () => assert.fail('no sf'), signal: stop.signal });
+  };
+  for (const at of ['/sobjects/SfUiProbe__c/describe', 'FROM FlowDefinitionView']) {
+    const r = await stopAt(at);
+    assert.ok(!r.out.some((l) => l.startsWith('ERROR f ')), `${at}: ${r.out.join('\n')}`);
+    assert.ok(r.out.includes('STOPPED f (stopped by a signal)'), `${at}: ${r.out.join('\n')}`);
+  }
+});
+
+test('flowAccess: a stop during a grant read, which carries no signal, gives no lines for the check', async (t) => {
+  // The grant read still answers; the stop lands while it runs. Two elements: the next one ends the check; one: the loop's end does.
+  for (const [at, body] of [['FROM FieldPermissions', undefined], ['FROM ObjectPermissions', undefined], ['FROM FieldPermissions', FA_GET], ['FROM ObjectPermissions', FA_UPD]]) {
+    const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+    const call = o.api.call;
+    const stop = new AbortController();
+    o.api.call = async (x, p, opts) => { if (!stop.signal.aborted && decodeURIComponent(p).includes(at)) stop.abort(); return call(x, p, opts); };
+    const r = await run(['verify', '--org', 'x', '--checks', faProject(t, fa('f'), FA_FLOW(body ? { body } : {}), null).file], { api: o.api, sf: async () => assert.fail('no sf'), signal: stop.signal });
+    assert.ok(!r.out.some((l) => /^(PASS|FAIL|ERROR|NEEDS BROWSER) f /.test(l)), `${at}${body ? ' (one element)' : ''}: ${r.out.join('\n')}`);
+    assert.ok(r.out.includes('STOPPED f (stopped by a signal)'), `${at}: ${r.out.join('\n')}`);
+  }
+});
+
+test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+  await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
+  const def = o.asked.filter((q) => /FROM FlowDefinitionView/.test(q));
+  assert.equal(def.length, 1, o.asked.join('\n'));
+  assert.match(def[0], /ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/, def[0]);
+});
+
+test('flowAccess: the run line is verified only when the org\'s active version matches the branch flow on restrict and runInMode', async (t) => {
+  const grant = { grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] };
+  const line = async (extra, flow = FA_FLOW()) => {
+    const o = faOrg({ ...grant, ...extra });
+    return { o, l: (await gofa(faProject(t, fa('f'), flow, null), o)).out[0] };
+  };
+  // An absent runInMode in the org's Metadata is DefaultMode, as on the branch.
+  const ok = await line({});
+  assert.equal(ok.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`);
+  assert.ok(ok.o.asked.includes("SELECT Metadata FROM Flow WHERE Id = '301V'"), ok.o.asked.join('\n'));
+  const open = await line({ flowMeta: { isAdditionalPermissionRequiredToRun: false, runInMode: 'DefaultMode' } });
+  assert.equal(open.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version differs: restricted false vs true; ${RUN_NOTE}) [predicted]`);
+  const sys = await line({ flowMeta: { isAdditionalPermissionRequiredToRun: true, runInMode: 'SystemModeWithSharing' } });
+  assert.equal(sys.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version differs: runInMode SystemModeWithSharing vs DefaultMode; ${RUN_NOTE}) [predicted]`);
+  const none = await line({ activeVersion: null });
+  assert.equal(none.l, `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org has no active version of ${FA}; ${RUN_NOTE}) [predicted]`);
+  assert.ok(!none.o.asked.some((q) => /FROM Flow WHERE/.test(q)), 'no active version, no Tooling read');
+  // A branch set took part: the line is predicted already and the org's version is not asked.
+  const o = faOrg();
+  const br = await gofa(faProject(t, fa('f')), o);
+  assert.match(br.out[0], /\) \[predicted\]$/, br.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM Flow WHERE|FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
+});
+
+test('flowAccess: a branch flow whose status is not Active runs for no one, quoting Help; an Active one runs as before', async (t) => {
+  const quote = '(Help, flow_distribute_internal_action: "The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.")';
+  // The org holds no active version, so no one runs the flow.
+  const none = faOrg({ activeVersion: null });
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ status: 'Draft' })), none);
+  assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA} (status Draft on the branch: no one can run it ${quote}; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
+  const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW({ status: 'Obsolete' })), faOrg({ flowDef: null }));
+  assert.match(off.out[0], new RegExp(`^PASS f ${FA} run \\(status Obsolete on the branch: `), off.out.join('\n'));
+  // No status deploys as Draft (Metadata API, Flow type).
+  const bare = await gofa(faProject(t, fa('f'), FA_FLOW({ status: null })), faOrg({ activeVersion: null }));
+  assert.match(bare.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA} \\(no status \\(it deploys as Draft\\) on the branch: no one can run it `), bare.out.join('\n'));
+  // The org keeps its active version running, so the branch file does not say what the persona runs.
+  for (const status of ['Draft', null]) {
+    const kept = await gofa(faProject(t, fa('f'), FA_FLOW({ status })));
+    assert.equal(kept.out.filter((l) => l.includes(` f ${FA}`)).length, 1, kept.out.join('\n'));
+    assert.match(kept.out[0], new RegExp(`^ERROR f ${FA} flows/${FA} has ${status ? 'status Draft' : 'no status \\(it deploys as Draft\\)'} on the branch, but the org's active version keeps running \\(measured: a Draft or Obsolete deploy adds an inactive version\\), so the branch file does not say what the persona runs\\. Update or remove the check`), kept.out.join('\n'));
+  }
+  // Control: Active runs as before, and asks the org nothing about the flow.
+  const o = faOrg();
+  const on = await gofa(faProject(t, fa('f'), FA_FLOW()), o);
+  assert.match(on.out[0], new RegExp(`^PASS f ${FA} run \\(branch permission set SfUi_Probe; `), on.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
+});
+
+test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
+  const flow = FA_FLOW({ restricted: false });
+  const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, runFlow: true })));
+  assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
+  const red = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: true, runFlow: false })));
+  assert.match(red.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; `), 'flow access alone does not run an unrestricted flow: ' + red.out.join('\n'));
+  const org1 = await gofa(faProject(t, fa('f'), flow, null), faOrg({ runFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], flowMeta: {} }));
+  assert.match(org1.out[0], new RegExp(`^PASS f ${FA} run \\(org; .*\\) \\[verified\\]`), org1.out.join('\n'));
+});
+
+test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set or the org', async (t) => {
+  const flow = FA_FLOW({ restricted: false });
+  const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, manageFlow: true })));
+  assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
+  const o = faOrg({ manageFlow: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], flowMeta: {} });
+  const org1 = await gofa(faProject(t, fa('f'), flow, null), o);
+  assert.equal(org1.out[0], `PASS f ${FA} run (org, Manage Flow; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`, org1.out.join('\n'));
+  // A fail names the sets that hold either permission: a branch file first, else the org's.
+  const q = faProject(t, fa('f'), flow, FA_SET({ flow: false }));
+  put(q, 'permissionsets/Flow_Admin.permissionset-meta.xml', '<PermissionSet><userPermissions><enabled>true</enabled><name>ManageInteraction</name></userPermissions></PermissionSet>');
+  assert.match((await gofa(q)).out[0], /; granted by: Flow_Admin \(branch\) \(org; /);
+  const red = faOrg({ grantors: ['Flow_Admins'] });
+  await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false })), red);
+  assert.ok(red.asked.some((q) => q.includes('FROM PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true) AND IsOwnedByProfile = false')), red.asked.join('\n'));
+});
+
+test('flowAccess: each runInMode gives its context sentence; only the user modes read the data', async (t) => {
+  const modes = [
+    ['DefaultMode', DEFAULT_CTX, true], [null, DEFAULT_CTX, true],
+    ['UserMode', 'runs in user context and enforces user permissions, even under a system-context caller', true],
+    ['SystemModeWithSharing', 'runs in system context with sharing: the persona\'s object and field limits do not apply; sharing does', false],
+    ['SystemModeWithoutSharing', 'runs in system context without sharing: the persona\'s object, field and sharing limits do not apply', false],
+    ['OddMode', 'runInMode OddMode not known: limits not read', false],
+  ];
+  for (const [mode, sentence, data] of modes) {
+    // The set cannot read Kind__c: a data line fails wherever data is read.
+    const r = await gofa(faProject(t, fa('f'), FA_FLOW({ mode }), FA_SET({ kind: false })));
+    assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe; ${sentence}; ${RUN_NOTE}) [predicted]`, `${mode}: ${r.out.join('\n')}`);
+    assert.equal(r.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind`)), data, `${mode}: ${r.out.join('\n')}`);
+    if (!data) assert.deepEqual(r.out.slice(1, 2), [`NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], `${mode}: no data lines`);
+  }
+});
+
+test('flowAccess data: a Get field the persona cannot read fails, an Update object it cannot edit fails, an Update field it cannot edit is handed off', async (t) => {
+  const get = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
+  assert.equal(get.code, 1);
+  assert.equal(get.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, get.out.join('\n'));
+  assert.ok(!get.out.some((l) => / data \(/.test(l)), 'no data pass line beside a finding');
+  const obj = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ edit: false })));
+  assert.equal(obj.out[1], `FAIL f ${FA} Set_Count cannot edit SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`, obj.out.join('\n'));
+  assert.ok(!obj.out.some((l) => l.includes('SfUiProbe__c.Count__c')), 'no field line past a missing object verb');
+  const fld = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ count: false })));
+  assert.equal(fld.out[1], `NEEDS BROWSER f ${FA} Set_Count SfUiProbe__c.Count__c cannot edit SfUiProbe__c.Count__c: not measured (Help: the field is inaccessible to the flow) (requirement: req f)`, fld.out.join('\n'));
+  assert.equal(fld.code, 0, fld.out.join('\n'));
+  const vars = await gofa(faProject(t, fa('f'), FA_FLOW({ body: '<recordUpdates><name>Save_Var</name><inputReference>rec</inputReference></recordUpdates><recordLookups><name>Get_All</name><object>SfUiProbe__c</object><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>' })));
+  assert.deepEqual(vars.out.slice(1, 3), [`NEEDS BROWSER f ${FA} Get_All all fields stores all fields: not measured (requirement: req f)`, `NEEDS BROWSER f ${FA} Save_Var object from a variable: not read (requirement: req f)`], vars.out.join('\n'));
+});
+
+test('flowAccess data: Create and Delete need their object verb, a Get its object read; View All Fields reads a field; a field nobody can write is handed off', async (t) => {
+  const el = (tag, name, extra = '') => `<${tag}><name>${name}</name><object>SfUiProbe__c</object>${extra}</${tag}>`;
+  const body = el('recordCreates', 'Add_Probe') + el('recordDeletes', 'Drop_Probe');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Add_Probe cannot create SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`,
+    `FAIL f ${FA} Drop_Probe cannot delete SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`], r.out.join('\n'));
+  const read = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ read: false, edit: false })));
+  assert.equal(read.out[1], `FAIL f ${FA} Get_Kind cannot read SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`, read.out.join('\n'));
+  const vaf = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false }).replace('<object>SfUiProbe__c</object>', '<viewAllFields>true</viewAllFields><object>SfUiProbe__c</object>')));
+  assert.equal(vaf.out[1], FA_DATA, 'View All Fields reads Kind__c: ' + vaf.out.join('\n'));
+  const locked = FA_FLOW({ body: el('recordUpdates', 'Set_Auto', '<inputAssignments><field>Auto__c</field></inputAssignments>') });
+  const lock = await gofa(faProject(t, fa('f'), locked), faOrg({ describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] }));
+  assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`, lock.out.join('\n'));
+});
+
+test('flowAccess data: a not-permissionable field an Update sets must be updateable, one a Create sets createable', async (t) => {
+  const el = (tag, name) => `<${tag}><name>${name}</name><inputAssignments><field>Parent__c</field></inputAssignments><object>SfUiProbe__c</object></${tag}>`;
+  const set = FA_SET().replace('<allowEdit>', '<allowCreate>true</allowCreate><allowEdit>');
+  const go1 = async (tag, flags) => (await gofa(faProject(t, fa('f'), FA_FLOW({ body: el(tag, 'Set_Parent') }), set), faOrg({ describe: [...FA_DESCRIBE, { name: 'Parent__c', permissionable: false, ...flags }] }))).out[1];
+  // A master-detail that cannot be reparented: createable, not updateable.
+  assert.equal(await go1('recordUpdates', { createable: true, updateable: false }), `NEEDS BROWSER f ${FA} Set_Parent SfUiProbe__c.Parent__c cannot edit SfUiProbe__c.Parent__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`);
+  assert.equal(await go1('recordCreates', { createable: false, updateable: true }), `NEEDS BROWSER f ${FA} Set_Parent SfUiProbe__c.Parent__c cannot edit SfUiProbe__c.Parent__c: not permissionable, and the describe says the field is not createable (requirement: req f)`);
+  // Control: a Create of that master-detail sets it.
+  assert.equal(await go1('recordCreates', { createable: true, updateable: false }), FA_DATA);
+});
+
+test('flowAccess data: a not-permissionable field the describe locks reads no grant once the run resolved the persona', async (t) => {
+  const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] });
+  const body = FA_UPD.replace('</inputAssignments>', '</inputAssignments><inputAssignments><field>Auto__c</field></inputAssignments>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), null), o);
+  assert.equal(r.out[1], `NEEDS BROWSER f ${FA} Set_Count SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`, r.out.join('\n'));
+  // Control: Count__c, which is permissionable, does read its row.
+  const rows = o.asked.filter((q) => /FROM FieldPermissions/.test(q));
+  assert.ok(rows.some((q) => q.includes(".Count__c'")), rows.join('\n'));
+  assert.ok(!rows.some((q) => q.includes(".Auto__c'")), rows.join('\n'));
+});
+
+test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', async (t) => {
+  const body = '<recordLookups><name>Get_Odd</name><object>Bad-Obj</object></recordLookups><recordLookups><name>Get_Missing</name><object>SfUiProbe__c</object><queriedFields>Missing__c</queriedFields></recordLookups>' + FA_UPD;
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
+  assert.match(r.out[0], new RegExp(`^PASS f ${FA} run `), r.out.join('\n'));
+  assert.deepEqual(r.out.slice(1, 3), [`ERROR f ${FA} Get_Odd object Bad-Obj is not a plain API name (requirement: req f)`, `ERROR f ${FA} Get_Missing no field Missing__c on SfUiProbe__c in the org or on the branch (requirement: req f)`], r.out.join('\n'));
+  assert.match(r.out[3], new RegExp(`^NEEDS BROWSER f ${FA} screens`), 'Set_Count is granted, so no line, and the screens still print: ' + r.out.join('\n'));
+});
+
+test('flowAccess data: a line names the element by its own name, not a processMetadataValues name inside it', async (t) => {
+  const meta = FA_GET.replace('<recordLookups>', '<recordLookups><processMetadataValues><name>evaluationType</name><value><stringValue>always</stringValue></value></processMetadataValues>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: meta }), FA_SET({ kind: false })));
+  assert.equal(r.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, r.out.join('\n'));
+});
+
+test('flowAccess data: a Get\'s Id is granted for read, even for an object only the branch holds', async (t) => {
+  const body = '<recordLookups><name>Get_New</name><object>SfUiProbe__c</object><queriedFields>Id</queriedFields><queriedFields>Kind__c</queriedFields></recordLookups>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false }));
+  put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName><type>Text</type></CustomField>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_New SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`,
+    `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
+});
+
+test('flowAccess data: a filter or sort on a standard field of an object only the branch holds is granted, not an ERROR', async (t) => {
+  const body = '<recordLookups><name>Get_New</name><filters><field>OwnerId</field></filters><object>SfUiProbe__c</object><queriedFields>Id</queriedFields><sortField>CreatedDate</sortField></recordLookups>'
+    + '<recordUpdates><name>Set_Mine</name><filters><field>OwnerId</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }));
+  put(p, 'objects/SfUiProbe__c/fields/Count__c.field-meta.xml', '<CustomField><fullName>Count__c</fullName><type>Number</type></CustomField>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+});
+
+test('flowAccess data: a Create or Update that sets a standard field of an object only the branch holds is handed off, not granted or an ERROR', async (t) => {
+  const body = '<recordCreates><name>Add_New</name><inputAssignments><field>Name</field></inputAssignments><inputAssignments><field>CreatedDate</field></inputAssignments><object>SfUiProbe__c</object></recordCreates>'
+    + '<recordUpdates><name>Set_Name</name><filters><field>Id</field></filters><filters><field>OwnerId</field></filters><inputAssignments><field>Name</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const set = FA_SET().replace('<allowEdit>', '<allowCreate>true</allowCreate><allowEdit>');
+  const p = faProject(t, fa('f'), FA_FLOW({ body }), set);
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject><label>Probe</label></CustomObject>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  const why = (el, fld) => `NEEDS BROWSER f ${FA} ${el} SfUiProbe__c.${fld} edit of SfUiProbe__c.${fld} not read: the org lacks the object, so its describe flags are not read (requirement: req f)`;
+  // Read of a standard field (the OwnerId filter) stays granted: no line for it.
+  assert.deepEqual(r.out.slice(1, 4), [why('Add_New', 'Name'), why('Add_New', 'CreatedDate'), why('Set_Name', 'Name')], r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /OwnerId|^ERROR/.test(l)), r.out.join('\n'));
+});
+
+test('flowAccess data: a compound part on an object only the branch holds is handed off for read, edit and a filter, never granted', async (t) => {
+  const body = '<recordLookups><name>Get_Geo</name><filters><field>Geo__Longitude__s</field></filters><object>SfUiProbe__c</object><queriedFields>Geo__Latitude__s</queriedFields></recordLookups>'
+    + '<recordUpdates><name>Set_Geo</name><filters><field>Id</field></filters><inputAssignments><field>Geo__Latitude__s</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }));
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject><label>Probe</label></CustomObject>');
+  const r = await gofa(p, faOrg({ describe404: true }));
+  const why = (el, fld) => `NEEDS BROWSER f ${FA} ${el} SfUiProbe__c.${fld} a compound part on an object the org lacks: not read (requirement: req f)`;
+  assert.equal(r.out[1], why('Get_Geo', 'Geo__Latitude__s'), `read: ${r.out.join('\n')}`);
+  assert.equal(r.out[2], why('Get_Geo', 'Geo__Longitude__s filter'), `filter: ${r.out.join('\n')}`);
+  assert.equal(r.out[3], why('Set_Geo', 'Geo__Latitude__s'), `edit: ${r.out.join('\n')}`);
+});
+
+test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', async (t) => {
+  const get = (name, extra) => `<recordLookups><name>${name}</name><object>SfUiProbe__c</object>${extra}</recordLookups>`;
+  const body = get('Get_Filter', '<filters><field>Kind__c</field><operator>EqualTo</operator></filters><queriedFields>Name</queriedFields><sortField>Count__c</sortField>')
+    + get('Get_Sort', '<queriedFields>Name</queriedFields><sortField>Kind__c</sortField>')
+    + get('Get_Both', '<filters><field>Kind__c</field></filters><queriedFields>Kind__c</queriedFields>')
+    + '<recordUpdates><name>Set_By_Kind</name><filters><field>Kind__c</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false })));
+  const off = (n) => `NEEDS BROWSER f ${FA} ${n} SfUiProbe__c.Kind__c filter filters or sorts on SfUiProbe__c.Kind__c it cannot read: not measured (requirement: req f)`;
+  assert.deepEqual(r.out.slice(1, 5), [off('Get_Filter'), off('Get_Sort'), `FAIL f ${FA} Get_Both SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, off('Set_By_Kind')], r.out.join('\n'));
+  assert.match(r.out[5], new RegExp(`^NEEDS BROWSER f ${FA} screens`), r.out.join('\n'));
+  // Control: a persona that reads Kind__c gets the data pass line.
+  assert.equal((await gofa(faProject(t, fa('f'), FA_FLOW({ body })))).out[1], FA_DATA);
+});
+
+test('flowAccess data: each finding on one element has its own line name, so its own result id', async (t) => {
+  const body = '<recordLookups><name>Get_Two</name><object>SfUiProbe__c</object><queriedFields>Kind__c</queriedFields><queriedFields>Count__c</queriedFields></recordLookups>'
+    + '<recordUpdates><name>Set_Kind</name><filters><field>Kind__c</field></filters><inputAssignments><field>Kind__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
+  const set = FA_SET({ kind: false, count: false }).replace('<field>SfUiProbe__c.Count__c</field><readable>true</readable>', '<field>SfUiProbe__c.Count__c</field><readable>false</readable>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), set));
+  const names = r.out.slice(1, 5).map((l) => l.match(/^(?:FAIL|NEEDS BROWSER) f (\S+ \S+(?: SfUiProbe__c\.\w+)?(?: filter)?) /)?.[1]);
+  assert.deepEqual(names, [`${FA} Get_Two SfUiProbe__c.Kind__c`, `${FA} Get_Two SfUiProbe__c.Count__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c`, `${FA} Set_Kind SfUiProbe__c.Kind__c filter`], r.out.join('\n'));
+  // The store-all hand-off and the element's error line differ: a filter field in neither the org nor the branch throws.
+  const all = '<recordLookups><name>Get_All</name><filters><field>Gone__c</field></filters><object>SfUiProbe__c</object><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>';
+  const both = (await gofa(faProject(t, fa('f'), FA_FLOW({ body: all })))).out.filter((l) => / Get_All /.test(l)).map((l) => l.match(/^(?:NEEDS BROWSER|ERROR) f (\S+ Get_All(?: all fields)?) /)?.[1]);
+  assert.deepEqual(both, [`${FA} Get_All all fields`, `${FA} Get_All`], both.join('\n'));
+  // An element named as a check-level line takes " element": a run line and a cannot-edit line on run never share an id.
+  // One named data keeps its name: the data PASS line prints only when no element gives a line.
+  for (const [el, own] of [['run', 'run element'], ['screens', 'screens element'], ['data', 'data']]) {
+    const r2 = await gofa(faProject(t, fa('f'), FA_FLOW({ body: FA_UPD.replace('Set_Count', el) }), FA_SET({ edit: false })));
+    const ids = r2.out.filter((l) => / f /.test(l)).map((l) => l.match(/^(?:PASS|FAIL|NEEDS BROWSER|ERROR) f (\S+ \S+(?: element)?)[ (]/)?.[1]);
+    assert.ok(ids.includes(`${FA} ${own}`), `${el}: ${r2.out.join('\n')}`);
+    assert.equal(new Set(ids).size, ids.length, `${el}: ${ids.join(', ')}`);
+  }
+});
+
+test('flowAccess data: a flow with no data element says it read no grant, not that every grant is held', async (t) => {
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: '<screens><name>Only_Screen</name></screens>' })));
+  assert.equal(r.out[1], `PASS f ${FA} data (no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read) [predicted]`, r.out.join('\n'));
+  // Control: a flow with granted data elements keeps the every-grant line.
+  assert.equal((await gofa(faProject(t, fa('f')))).out[1], FA_DATA);
+});
+
+test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', async (t) => {
+  const body = '<recordLookups><name>Get_Typo</name><object>SfUiProbo__c</object><queriedFields>Id</queriedFields></recordLookups>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })), faOrg({ describe404: true, objectRows: false }));
+  assert.equal(r.out[1], `ERROR f ${FA} Get_Typo no object SfUiProbo__c in the org or on the branch (requirement: req f)`, r.out.join('\n'));
+});
+
+test('flowAccess: a branch set\'s flowAccesses row with enabled false does not enable the flow', async (t) => {
+  const off = FA_SET().replace('<enabled>true</enabled><flow>', '<enabled>false</enabled><flow>');
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW(), off));
+  assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; `), r.out.join('\n'));
+});
+
+test('flowAccess data: a field the org lacks and no branch set holds a row for is an ERROR, not a fail', async (t) => {
+  const body = '<recordLookups><name>Get_New</name><object>SfUiProbe__c</object><queriedFields>New__c</queriedFields></recordLookups>';
+  const p = faProject(t, fa('f'), FA_FLOW({ body }));
+  put(p, 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', '<CustomField><fullName>New__c</fullName><type>Text</type></CustomField>');
+  const r = await gofa(p);
+  assert.equal(r.out[1], `ERROR f ${FA} Get_New read access to SfUiProbe__c.New__c is not checkable: the org lacks the field and no permission set on the branch holds a row for it (requirement: req f)`, r.out.join('\n'));
+});
+
+test('flowAccess data: a Get that stores its output automatically and lists its fields reads those fields, with no hand-off', async (t) => {
+  const body = '<recordLookups><name>Get_Kind</name><object>SfUiProbe__c</object><queriedFields>Kind__c</queriedFields><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+});
+
+test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
+  // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
+  const o = faOrg({ grantedBy: ['0PSnamed'] });
+  const call = o.api.call;
+  o.api.call = async (x, q) => (/FROM ObjectPermissions WHERE SobjectType = 'Task' LIMIT 1/.test(decodeURIComponent(q)) ? { records: [] } : call(x, q));
+  const body = '<recordLookups><name>Get_Probe</name><object>SfUiProbe__c</object></recordLookups><recordLookups><name>Get_Task</name><object>Task</object></recordLookups>';
+  const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), null), o);
+  assert.deepEqual(r.out.slice(1, 3), [`FAIL f ${FA} Get_Probe cannot read SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`,
+    `ERROR f ${FA} Get_Task no permission set in the org holds a row for Task, so permission rows do not decide its access: no answer (requirement: req f)`], r.out.join('\n'));
+});
+
+test('flowAccess data: an object\'s describe is read once per run, and a failed one is asked again by the next check', async (t) => {
+  const o = faOrg();
+  const call = o.api.call;
+  let fail = 1, reads = 0;
+  o.api.call = async (x, p, opts) => { if (p.startsWith('/sobjects/SfUiProbe__c/describe') && (reads += 1) && fail-- > 0) throw new Error('describe down'); return call(x, p, opts); };
+  const p = project(t, [fa('a'), fa('b'), fa('c')]);
+  put(p, `flows/${FA}.flow-meta.xml`, FA_FLOW());
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FA_SET());
+  const r = await gofa(p, o);
+  assert.ok(r.out.some((l) => l.startsWith(`ERROR a ${FA} Get_Kind describe down`)), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith(`PASS b ${FA} data`)) && r.out.some((l) => l.startsWith(`PASS c ${FA} data`)), r.out.join('\n'));
+  assert.equal(reads, 2, 'the failed read, then one read for b and c');
+});
+
+test('a flowAccess check whose flow file, or a field file one element reads, resolves into the bench key at read time is refused, not an ERROR line', async (t) => {
+  const key = benchKey(t);
+  const p = faProject(t, fa('f'));
+  put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName></CustomField>');
+  assert.equal((await gofa(p)).code, 0, 'control: the check runs with no link into the key');
+  // The field file is read only inside the element's catch.
+  const field = path.join(p.dir, D, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml');
+  intoKey(key, field);
+  refused(await gofa(p), field);
+  const q = faProject(t, fa('f'));
+  const flow = path.join(q.dir, D, `flows/${FA}.flow-meta.xml`);
+  intoKey(key, flow);
+  refused(await gofa(q), flow);
+});
+
+test('flowAccess: no branch flow file, or a flow that is not a screen flow, is an ERROR', async (t) => {
+  const none = await gofa(faProject(t, fa('f'), null));
+  assert.equal(none.out[0], `ERROR f ${FA} flowAccess reads the flow from the branch: no flows/${FA}.flow-meta.xml (requirement: req f)`, none.out.join('\n'));
+  const auto = await gofa(faProject(t, fa('f'), FA_FLOW({ type: 'AutoLaunchedFlow' })));
+  assert.equal(auto.out[0], `ERROR f ${FA} ${FA} is not a screen flow (processType AutoLaunchedFlow) (requirement: req f)`, auto.out.join('\n'));
+});
+
 // Each kind and the exact title of the test that pins its tag, in this file or verify-flow.test.js.
 // A new RUNNERS kind fails here until its tag is tested and listed.
 const TAG_TESTED = {
@@ -4655,6 +5171,7 @@ const TAG_TESTED = {
   componentVisible: 'evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisible answer is predicted and names its evaluator match',
   grants: 'evidence: a grants or classAccess answer is verified from the org and predicted when a branch file took part',
   recordAccess: 'recordAccess reads the one matched record for the persona\'s user: pass, fail, and an ERROR for 0 or 2 records or no user, no org',
+  flowAccess: 'flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified',
 };
 test('evidence: every RUNNERS kind has a test that pins its tag', () => {
   assert.deepEqual(Object.keys(verify.RUNNERS).sort(), Object.keys(TAG_TESTED).sort());

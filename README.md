@@ -81,7 +81,7 @@ Without the users, it stops and asks. A missing permission or a component not on
 ## How it works
 
 1. **Maps from metadata.** The route comes from the org's metadata, not from the screen: the FlexiPage says where a component is, the layout says which fields are required, the permission sets say what each user can do.
-2. **Checks access first, with no browser.** Eight check kinds (`record`, `pageRequired`, `classAccess`, `apex`, `flow`, `componentVisible`, `grants`, `recordAccess`). `grants` reads whether the user can read, create, edit or delete an object or field, or holds a permission, with no deploy. It proves the grant, not that a save works. `recordAccess` reads whether a real user with the persona's access can read, edit or delete one record, sharing included. Each PASS or FAIL says `[verified]` when the org answered and `[predicted]` when only a file did. The Apex ones run as the persona in a generated test inside a check-only validate, so nothing stays in the org. `runAs` does not check Apex class access or layout-required fields, so those are read from metadata instead.
+2. **Checks access first, with no browser.** Nine check kinds (`record`, `pageRequired`, `classAccess`, `apex`, `flow`, `componentVisible`, `grants`, `recordAccess`, `flowAccess`). `grants` reads whether the user can read, create, edit or delete an object or field, or holds a permission, with no deploy. It proves the grant, not that a save works. `recordAccess` reads whether a real user with the persona's access can read, edit or delete one record, sharing included. Each PASS or FAIL says `[verified]` when the org answered and `[predicted]` when only a file did. The Apex ones run as the persona in a generated test inside a check-only validate, so nothing stays in the org. `runAs` does not check Apex class access or layout-required fields, so those are read from metadata instead.
 3. **Then tests the page as that user.** Each Lightning action (open a record, set fields, save, click) is one MCP tool, so a test is built from small known pieces. Playwright clicks in a real Chrome. The proof is the saved data, not what the page seemed to show.
 4. **Saves the route and replays it.** A passing scenario saves its route with the persona it ran as. Once it is promoted, a replay runs in CI with no model, as a regression test. Before it runs, it checks the route against the org (app, page, permissions). If the org changed, it refuses the route and names what changed.
 
@@ -104,7 +104,7 @@ All three passed 18 of 18. The Lightning tools alone barely beat the generic age
 - **Break runs.** I tried to break it on three scratch orgs: 93 findings, each reproduced by a second agent. By class: 13 false greens, 39 false reds, 19 unclear errors, 13 components with no tool, 9 crashes or hangs. 39 of the 42 fix-list entries are fixed in this preview, and 3 are fixed in part. The open cases of those 3 are listed in [docs/known-limits.md](docs/known-limits.md) with the tool and the case: until they are fixed, a PASS or FAIL in those cases can be wrong.
 - **Lightning Experience only.** Every tool opens a `/lightning/` page. No Experience Cloud sites yet, and no Setup pages, because it never changes org settings. For Setup automation, see [sfdx-browserforce-plugin](https://github.com/amtrack/sfdx-browserforce-plugin).
 - **English Lightning UI only.** It finds Lightning's own controls by their English names.
-- **Screen flows** come back as `NEEDS BROWSER` from the access check: Salesforce refuses to start a screen flow from Apex.
+- **Screen flows** are read, not run: Salesforce refuses to start a screen flow from Apex. A `flowAccess` check reads who can run one and what its data elements need, and the screens come back as `NEEDS BROWSER`.
 - **Access first is not enforced yet.** The agent skips the access check, and says so in its report, when it has no project to read or on a production org.
 - **The tester never deploys, edits metadata or edits code.** A tester that can fix the build can also hide what is wrong with it.
 
@@ -113,7 +113,7 @@ All three passed 18 of 18. The Lightning tools alone barely beat the generic age
 - **One-command install** as a Claude Code plugin.
 - **A glossary of every Lightning component, checked each Salesforce release.** Each component names the tool that drives it. Each release preview shows which tools still work and which new components need one. First run: the Spring '27 preview.
 - **Access before every UI run**, with the persona saved in every route.
-- **Screen flows in the access check.**
+- **Screen flows in the access check.** Done: a `flowAccess` check says whether a persona can run a screen flow and what its data elements need, with no browser. The screens still need the browser.
 - **Experience Cloud sites.**
 - **Parallel replay**, to cut a full catalogue replay: 341 routes took 67 minutes on 2026-11-15.
 
