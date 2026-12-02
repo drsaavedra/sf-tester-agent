@@ -615,6 +615,11 @@ On a new release, read these pages before you trust a green:
 Then run `npm test` with `SF_TESTER_ORG` and `SF_TESTER_USER` (see "Tests") on a scratch org of the new release and
 update the table.
 
+Once per Salesforce release, in the preview window, run `.github/workflows/release-preview.yml` by hand. It makes a
+new scratch org of the next release (`--release preview`), sets up the fixture, replays every route except
+`card-move@kanban`, which needs the one-time Kanban Settings that a new org lacks, and then runs the fixture's Apex
+tests.
+
 ## Replay in CI
 
 A saved route ends in steps that fail on a wrong result, so replaying it is a regression test that needs no model
