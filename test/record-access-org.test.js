@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cli = require('../src/cli');
+const { sharingDiffers, loadProject } = require('../src/verify');
 const { session, api } = require('..');
 const { env, skip } = require('./helpers');
 
@@ -53,4 +54,23 @@ test('recordAccess reads object permissions and sharing for the persona\'s real 
   const red = await verify(t, [check('hidden', 'SfUiPrivate__c', hidden.Id, ['SfUi_Probe_Private_Read'], { read: true })]);
   assert.equal(red.code, 1, red.out.join('\n'));
   assert.match(red.out[0], /^FAIL hidden SfUiPrivate__c \w+ read is false, the requirement says true/);
+});
+
+test('the org holds SfUiPrivate__c\'s sharing rule and sharing models as the fixture branch files do, live', { skip, timeout: 120_000 }, async (t) => {
+  const s = { ...(await session.fromAlias(env.org)), apiVersion: api.PINNED_VERSION };
+  const keys = ['sharingRules/SfUiPrivate__c', 'objects/SfUiPrivate__c/SfUiPrivate__c'];
+  const differs = async (proj) => Promise.all(keys.map((k) => sharingDiffers(k, { object: 'SfUiPrivate__c' }, { s, api, proj })));
+  assert.deepEqual(await differs(loadProject(path.join(__dirname, 'fixture', 'checks.json'))), [false, false]);
+  // Control: a copy that shares Edit and is Read by default differs on both keys, so the match above could have come out red.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'record-access-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }] }));
+  const D = 'force-app/main/default';
+  for (const [rel, from, to] of [['sharingRules/SfUiPrivate__c.sharingRules-meta.xml', '<accessLevel>Read<', '<accessLevel>Edit<'], ['objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml', '<sharingModel>Private<', '<sharingModel>Read<']]) {
+    const text = fs.readFileSync(path.join(__dirname, 'fixture', D, rel), 'utf8');
+    assert.ok(text.includes(from), rel);
+    fs.mkdirSync(path.dirname(path.join(dir, D, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, D, rel), text.replace(from, to));
+  }
+  assert.deepEqual(await differs(loadProject(path.join(dir, 'checks.json'))), [true, true]);
 });

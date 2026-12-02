@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -522,6 +522,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
     if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
+    // models: the object's InternalSharingModel and ExternalSharingModel.
+    if (/FROM EntityDefinition/.test(q)) return { records: [{ InternalSharingModel: models[0], ExternalSharingModel: models[1] }] };
     if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
@@ -3122,12 +3124,59 @@ test('a recordAccess check covers its own object\'s changed sharing rule; any ot
   assert.equal(plan.code, 0);
   assert.deepEqual(plan.out.slice(1, 3), ['not checkable yet: sharingRules/Case, sharingRules/Account, objects/SfUiPrivate__c/SfUiPrivate__c, objects/SfUiPrivate__c/listViews/All', `${SHARE} ra`], plan.out.join('\n'));
   assert.ok(plan.out.includes('NOTE ra: covers sharingRules/Case, which it does not read, so it covers nothing'), plan.out.join('\n'));
-  // The org has not got the branch's rule, so the check gives no answer about the old sharing.
-  touch(p.dir, [`${D}${SHARE}.sharingRules-meta.xml`]);
-  const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)] }).api });
-  assert.ok(r.out.some((l) => l.startsWith(`ERROR ra SfUiPrivate__c ${SHARE} changed on the branch and this reads the org's sharing: deploy the sharing change first`)), r.out.join('\n'));
-  assert.ok(!r.out.some((l) => l.startsWith('PASS ra')), r.out.join('\n'));
-  assert.notEqual(r.code, 0);
+});
+
+// The fixture's sharing rule, and a readMetadata answer that holds a SharingRules body, as the org sends it.
+const PRIVATE_RULES = fs.readFileSync(path.join(__dirname, 'fixture', D, `${SHARE}.sharingRules-meta.xml`), 'utf8');
+const PRIVATE_OBJECT = fs.readFileSync(path.join(__dirname, 'fixture', D, 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml'), 'utf8');
+const soapRules = (xml) => async (s, body) => {
+  assert.match(body, /<met:type>SharingRules<\/met:type><met:fullNames>SfUiPrivate__c<\/met:fullNames>/);
+  return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result><records xsi:type="SharingRules"><fullName>SfUiPrivate__c</fullName>${xml.match(/<SharingRules[^>]*>([\s\S]*)<\/SharingRules>/)[1]}</records></result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
+};
+// A recordAccess run under --since where the branch holds these sharing files, against an org holding orgRules and models.
+async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = soapRules(orgRules) } = {}) {
+  const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'] })]);
+  for (const [rel, text] of Object.entries(branch)) put(p, rel, text);
+  const git = gitOf(Object.keys(branch).map((rel) => `${D}${rel}`));
+  return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { git, api: org({ access: [URA(true)], models }).api, soap });
+}
+const RULE_FILE = `${SHARE}.sharingRules-meta.xml`;
+const OBJECT_FILE = 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml';
+const DIFFERS = (k) => `ERROR ra SfUiPrivate__c ${k} on the branch differs from the org: deploy the sharing change, then run again`;
+
+test('recordAccess with a changed sharing rule answers when the org holds the same rules, and is an ERROR while it differs', async (t) => {
+  const same = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES });
+  assert.match(same.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, same.out.join('\n'));
+  assert.equal(same.code, 0);
+  // The org still shares Read where the branch shares Edit: no answer about the old sharing.
+  const edit = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<accessLevel>Read<', '<accessLevel>Edit<') });
+  assert.ok(edit.out.some((l) => l.startsWith(DIFFERS(SHARE))), edit.out.join('\n'));
+  assert.ok(!edit.out.some((l) => l.startsWith('PASS ra')), edit.out.join('\n'));
+  assert.notEqual(edit.code, 0);
+  // Who it shares to and its criteria decide too; a rule's label does not.
+  const group = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<allInternalUsers></allInternalUsers>', '<group>Probe</group>') });
+  assert.ok(group.out.some((l) => l.startsWith(DIFFERS(SHARE))), group.out.join('\n'));
+  const crit = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<value>True<', '<value>False<') });
+  assert.ok(crit.out.some((l) => l.startsWith(DIFFERS(SHARE))), crit.out.join('\n'));
+  const label = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES.replace('<label>SF UI Private Shared<', '<label>Renamed<') });
+  assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, label.out.join('\n'));
+  // A rule the org lacks, or a read that fails, is never a match.
+  const none = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { soap: async () => '<soapenv:Envelope><soapenv:Body><readMetadataResponse><result><records><fullName>SfUiPrivate__c</fullName></records></result></readMetadataResponse></soapenv:Body></soapenv:Envelope>' });
+  assert.ok(none.out.some((l) => l.startsWith(DIFFERS(SHARE))), none.out.join('\n'));
+  const down = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { soap: async () => { throw new Error('SOAP 500: down'); } });
+  assert.ok(down.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c SOAP 500: down')), down.out.join('\n'));
+});
+
+test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {
+  const label = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT.replace('<label>SF UI Private<', '<label>Renamed<') });
+  assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, label.out.join('\n'));
+  const internal = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { models: ['ReadWrite', 'Private'] });
+  assert.ok(internal.out.some((l) => l.startsWith(DIFFERS('objects/SfUiPrivate__c/SfUiPrivate__c'))), internal.out.join('\n'));
+  const external = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { models: ['Private', 'Read'] });
+  assert.ok(external.out.some((l) => l.startsWith(DIFFERS('objects/SfUiPrivate__c/SfUiPrivate__c'))), external.out.join('\n'));
+  // A file that sets no sharing model makes no claim about it.
+  const bare = await sharedRun(t, { [OBJECT_FILE]: '<CustomObject><label>X</label></CustomObject>' }, { models: ['ReadWrite', 'Read'] });
+  assert.match(bare.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, bare.out.join('\n'));
 });
 
 // Runs three checks, then answers the report with componentFailures built from the line of the broken act.

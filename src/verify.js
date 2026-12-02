@@ -14,6 +14,7 @@ const rule = require('./rule');
 const { scanGates } = require('./gate');
 const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED } = require('./cascade');
 const ranlog = require('./cascade-log');
+const { esc } = require('./xml');
 
 const SUITE = 'sf-tester verify';
 const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
@@ -1613,12 +1614,34 @@ async function runGrants(checks, ctx) {
 const ACCESS = { read: 'HasReadAccess', edit: 'HasEditAccess', delete: 'HasDeleteAccess', transfer: 'HasTransferAccess', share: 'HasAllAccess' };
 const soqlValue = (v) => (typeof v === 'string' ? `'${sq(v)}'` : String(v));
 const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
+// An object's sharing model tags and their EntityDefinition columns, which hold the same values (measured on sfui-pool-1).
+const MODELS = [['sharingModel', 'InternalSharingModel'], ['externalSharingModel', 'ExternalSharingModel']];
+// A SharingRules body's rules as sorted text, by kind and all but label and description; xmlObj gives one rule as an object, more as an array.
+const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(canon)}]` : `{${Object.keys(v).sort().map((k) => `${k}:${canon(v[k])}`)}}`) : JSON.stringify(String(v ?? '').trim()));
+const ruleSet = (o) => Object.entries(o ?? {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).map(({ label, description, ...r }) => `${kind} ${canon(r)}`)).sort().join('\n');
+// Whether the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key.
+// An object file decides only by the sharing models it sets; a rule by its name, access, sharedTo and criteria or owner group.
+async function sharingDiffers(key, c, { s, api, proj, soap = ranlog.soapPost }) {
+  const name = key.split('/')[1];
+  if (keyType(key) === 'objects') {
+    const xml = branchFile(proj, objectFile(name)) ?? '';
+    const want = MODELS.map(([tag, col]) => [col, unxml(xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`))?.[1] ?? '').trim()]).filter(([, v]) => v);
+    if (!want.length) return false;
+    const [row] = await queryOf(s, api)(`SELECT InternalSharingModel, ExternalSharingModel FROM EntityDefinition WHERE QualifiedApiName = '${sq(c.object)}'`);
+    return want.some(([col, v]) => row?.[col] !== v);
+  }
+  const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`);
+  const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
+  const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
+  return ruleSet(org) !== ruleSet(branch);
+}
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
-  // The org lacks a covered sharing change the branch makes, so its answer is about the old sharing (Dave 2026-12-02).
-  const changed = (c.keys ?? []).filter((k) => ctx.items?.has(k));
-  if (changed.length) throw new Error(`${changed.join(', ')} changed on the branch and this reads the org's sharing: deploy the sharing change first`);
+  // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
+  const differ = [];
+  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) if (await sharingDiffers(k, c, ctx)) differ.push(k);
+  if (differ.length) throw new Error(`${differ.join(', ')} on the branch differs from the org: deploy the sharing change, then run again`);
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
   const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
@@ -1899,7 +1922,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => RUNNERS[c.kind] === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, now, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);
@@ -1946,4 +1969,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
+module.exports = { sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
