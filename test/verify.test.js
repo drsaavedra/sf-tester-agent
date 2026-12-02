@@ -4823,6 +4823,19 @@ test('flowAccess: a stop mid-check gives no ERROR line, and the run lists the ch
   }
 });
 
+test('flowAccess: a stop during a grant read, which carries no signal, gives no lines for the check', async (t) => {
+  // The grant read still answers; the stop lands while it runs, in the first element, so the next element ends the check.
+  for (const at of ['FROM FieldPermissions', 'FROM ObjectPermissions']) {
+    const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
+    const call = o.api.call;
+    const stop = new AbortController();
+    o.api.call = async (x, p, opts) => { if (!stop.signal.aborted && decodeURIComponent(p).includes(at)) stop.abort(); return call(x, p, opts); };
+    const r = await run(['verify', '--org', 'x', '--checks', faProject(t, fa('f'), FA_FLOW(), null).file], { api: o.api, sf: async () => assert.fail('no sf'), signal: stop.signal });
+    assert.ok(!r.out.some((l) => /^(PASS|FAIL|ERROR|NEEDS BROWSER) f /.test(l)), `${at}: ${r.out.join('\n')}`);
+    assert.ok(r.out.includes('STOPPED f (stopped by a signal)'), `${at}: ${r.out.join('\n')}`);
+  }
+});
+
 test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);

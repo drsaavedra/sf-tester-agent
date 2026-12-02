@@ -1736,6 +1736,8 @@ async function flowData(c, ctx, xml) {
   const objectOf = (o) => objects.get(o) ?? objects.set(o, describeOf(ctx, o).then((d) => ({ d, sobject: d?.name ?? o, memo: {} }))).get(o);
   const elements = dataElements(xml);
   for (const [tag, b] of elements) {
+    // A grant read carries no signal, so a stop during it is caught at the next element; the run lists the check STOPPED.
+    ctx.signal?.throwIfAborted();
     const verb = FLOW_VERBS[tag];
     // An element-level line is named by the element; a field's line adds the field (and filter), so each result id is its own.
     // An element named as a check-level line (run, screens, data) adds " element", so its id cannot equal that line's.
