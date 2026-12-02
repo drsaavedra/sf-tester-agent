@@ -1184,11 +1184,12 @@ test('sf_start refuses a catalogue it cannot own, before the browser opens, and 
   const { call, dir } = await serve(t, { catalogue: false, started: false });
   const { BUNDLED } = require('../src/combinations');
   fs.writeFileSync(path.join(dir, 'afile'), '');
+  fs.mkdirSync(path.join(dir, 'dir.json')); // a folder with a catalogue's name: every read and save would fail EISDIR
   fs.symlinkSync(path.dirname(BUNDLED), path.join(dir, 'src-link'));
   fs.symlinkSync(BUNDLED, path.join(dir, 'link.json'));
   const upper = path.join(path.dirname(BUNDLED), 'Combinations.json'); // the bundled file where names ignore case (macOS), else no file
   for (const [bad, why] of [['routes.json', /absolute/], [path.join(dir, 'routes.txt'), /\.json/], [path.join(dir, 'gone', 'routes.json'), /folder that exists/],
-    [path.join(dir, 'afile', 'routes.json'), /folder that exists/], [BUNDLED, /bundled/], [path.join(dir, 'src-link', 'combinations.json'), /bundled/],
+    [path.join(dir, 'afile', 'routes.json'), /folder that exists/], [path.join(dir, 'dir.json'), /not a file/], [BUNDLED, /bundled/], [path.join(dir, 'src-link', 'combinations.json'), /bundled/],
     [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : [])]) {
     const r = await call('sf_start', { org: 'launch', catalogue: bad }); // the launch alias throws STUB_LAUNCH once the browser starts
     assert.deepEqual([r.isError, r.body.code, r.body.evidence?.catalogue], [true, 'BAD_ARGS', bad], `${bad}: ${JSON.stringify(r.body)}`);

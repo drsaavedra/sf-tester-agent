@@ -86,6 +86,7 @@ function assertCatalogue(file) {
   if (!(isAbsolute(file) && file.endsWith('.json') && statSync(dirname(file), { throwIfNoEntry: false })?.isDirectory())) throw new lib.SfUiError('BAD_ARGS', `catalogue must be an absolute .json path in a folder that exists, not ${file}`, { catalogue: file });
   // By inode, so another case of the name, a link or a hard link to the bundled file is the bundled file.
   const at = statSync(file, { throwIfNoEntry: false });
+  if (at && !at.isFile()) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} exists and is not a file`, { catalogue: file });
   const fixture = statSync(lib.combinations.BUNDLED);
   if (at && at.ino === fixture.ino && at.dev === fixture.dev) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} is the bundled fixture catalogue; name a file of your own, such as <task folder>/assets/routes.json`, { catalogue: file });
 }
