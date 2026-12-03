@@ -107,10 +107,11 @@ test('a scenario that starts on the page the last one left saves a route that op
   // The page it started on, not one it opened later; and that entry's check is not this scenario's.
   await run(call, 'Asserts', 'PASS', [['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }]]);
   assert.deepEqual((await run(call, 'Check before', 'PASS', [['sf_api', check], click])).body.route, { saved: false, reason: 'NO_CHECK' }); // the kept page's check does not count
-  const later = await run(call, 'Opens later', 'PASS', [click, open, ['sf_api', check]]);
-  assert.equal(later.body.route.saved, true, JSON.stringify(later.body));
-  assert.deepEqual(saved().at(-1).route[0], { tool: 'sf_open_record', args: { recordId: '001STUB' } }, 'Asserts\' page, not its check');
-  assert.equal(saved().at(-1).route.length, 4); // Opens later: sf_open_record, click, sf_open_tab, check
+  const kept = await run(call, 'Clicks on Asserts\' page', 'PASS', [click, ['sf_api', check]]);
+  assert.equal(kept.body.route.saved, true, JSON.stringify(kept.body));
+  assert.deepEqual(saved().at(-1).route, [{ tool: 'sf_open_record', args: { recordId: '001STUB' } }, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }], 'Asserts\' page, not its check');
+  // One that opens its own page after a step that is not a look is NO_ENTRY: the kept page is not put first.
+  assert.deepEqual((await run(call, 'Opens later', 'PASS', [click, open, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
   const next = await run(call, 'After', 'PASS', [click, ['sf_api', check]]);
   assert.deepEqual(saved().at(-1).route[0], opened, JSON.stringify(next.body)); // Opens later left SfUi_Vf open
 });
@@ -234,10 +235,9 @@ test('reads before the scenario opens its page are dropped, and what is left mus
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }]); // the leading read and the leading api check are gone
   const only = await run(call, 'Look only', 'PASS', [['sf_api', check], open, ['sf_api', { path: '/string' }]]); // its one check was before the page
   assert.deepEqual(only.body.route, { saved: false, reason: 'NO_CHECK' });
-  // A step that sets state is replayed, so it is not dropped: it runs on the page the last scenario left.
+  // A step that sets state before the scenario opens its own page leaves NO_ENTRY: the last scenario's page is not put first.
   const sized = await run(call, 'Sized first', 'PASS', [['sf_viewport', { width: 600, height: 800 }], open, ['sf_api', check]]);
-  assert.equal(sized.body.route.saved, true, JSON.stringify(sized.body));
-  assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_open_tab', 'sf_viewport', 'sf_open_tab', 'sf_api']);
+  assert.deepEqual(sized.body.route, { saved: false, reason: 'NO_ENTRY' });
   // A leading look whose id a later step uses stays, so the reference is made.
   const looked = await run(call, 'Id first', 'PASS', [['sf_api', { path: '/created' }], ['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }], ['sf_api', check]]);
   assert.equal(looked.body.route.saved, true, JSON.stringify(looked.body));
