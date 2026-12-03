@@ -3804,6 +3804,9 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   put(full, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
   put(full, 'applications/standard__LightningService.app-meta.xml', appXml(''));
   assert.match((await gov(full, org(svc))).out[0], /^ERROR f shown .* cannot open console app standard__LightningService/);
+  // An empty navType is no navType: the org still decides.
+  put(full, 'applications/standard__LightningService.app-meta.xml', appXml('<navType> </navType>'));
+  assert.match((await gov(full, org(svc))).out[0], /^ERROR f shown .* cannot open console app standard__LightningService/);
 });
 
 test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {

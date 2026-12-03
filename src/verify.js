@@ -1406,7 +1406,7 @@ async function readAppRefusal(c, ctx) {
   // console apps: one list per run, a failed read not kept. A standard app named bare is written standard__X on the branch.
   const own = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
   const std = own == null && !c.app.includes('__') ? branchFile(proj, `applications/standard__${c.app}.app-meta.xml`) : null;
-  const nav = (own ?? std)?.replace(/<!--[\s\S]*?-->/g, '').match(/<navType>\s*(\S*?)\s*<\/navType>/)?.[1];
+  const nav = (own ?? std)?.replace(/<!--[\s\S]*?-->/g, '').match(/<navType>\s*([^<\s]+)\s*<\/navType>/)?.[1];
   const isConsole = (own ?? std) != null && (nav != null || (std == null && !/^standard__/i.test(c.app))) ? nav === 'Console'
     : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
   if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
