@@ -225,9 +225,9 @@ the arm.
 
 Since 2026-11-06 both testers, sf-tester (A, B, C) and pw-tester (D, E), load their tool schemas on demand through
 `ToolSearch`, so compare runs from before that date only with each other. Each agent's own prompt still loads at the
-start, and sf-tester's is about 25 kB against pw-tester's 3 kB, so compare `startCtx` within a family. An arm A run
-starts at about 37.5k tokens on CLI 2.1.319 (55k before); a start near 55k means the deferral stopped working. B to E
-are not measured in a full config.
+start. sf-tester's agent file is about 44 kB (43,810 characters at `bd41da7`, 39,376 without its frontmatter) and
+pw-tester's about 3 kB (1,665 without its frontmatter), so compare `startCtx` within a family. An arm A run starts at about 37.5k tokens on CLI 2.1.319 (55k before); a start near 55k
+means the deferral stopped working. B to E are not measured in a full config.
 In a config folder with no rules, memory or plugins (CLI 2.1.333, 2026-12-01, one requirement), the start was 19.0k tokens
 for A (n = 5), 19.2k for C (n = 5), 6.2k for D and 6.6k for E (n = 1 each). B is not measured.
 
@@ -241,7 +241,9 @@ three targets. On the fourth target, the tool name is the route, and C used 17% 
 ## Results of the run on 2026-10-20
 
 The top-level README cites this run. It had 6 routes, 3 runs for each route and arm, thus 18 runs for each arm. All
-72 runs passed. The table gives the mean of each arm (the `ALL` rows of `summary.tsv`).
+72 runs passed. The table gives the mean of each arm (the `ALL` rows of
+[`r3-de-summary.tsv`](r3-de-summary.tsv), the run's `summary.tsv` in the seven columns `bench.js` wrote then: `entry`, `arm`,
+`n`, `pass`, `turns`, `cacheRead` and `wallS`).
 
 | Arm | Tester | Model turns | cacheRead tokens | wallS |
 |---|---|---|---|---|
