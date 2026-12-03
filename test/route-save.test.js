@@ -1322,8 +1322,9 @@ test('with no session given, sf_combinations and sf_promote_route refuse while a
   for (const [name, args] of [['sf_combinations', { container: 'x' }], ['sf_promote_route', { id: 'a@x' }]]) {
     const r = await call(name, args);
     assert.deepEqual([r.body.code, r.body.evidence?.open], ['BAD_ARGS', [one]], `${name}: ${JSON.stringify(r.body)}`);
-    assert.match(r.body.message, new RegExp(`pass your session \\(open: ${one}\\)`), name);
+    assert.match(r.body.message, new RegExp(`pass your session \\(open: ${one}\\), or "default" for the default session's`), name);
   }
+  assert.equal((await call('sf_combinations', { session: 'default', container: 'x' })).isError, false, 'the default session named, it reads its own');
   assert.equal((await call('sf_combinations', { session: one, container: 'x' })).isError, false, 'its session given, it reads');
   assert.equal((await call('sf_combinations', { session: plain, container: 'x' })).isError, false, 'another session given, it reads its own');
   await call('sf_end', { session: one });
