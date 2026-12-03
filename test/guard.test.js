@@ -414,6 +414,7 @@ test('a route step that uploads is judged like the upload itself', () => {
   // A saved route runs later with no hook, so saving it is the moment to judge it.
   const save = 'mcp__sf-tester__sf_save_route';
   assert.ok(denied(save, { route: route([path.join(REPO, 'bench', 'defects.json')]).steps }), 'a saved route');
+  assert.ok(denied(save, { catalogue: path.join(tmp, 'ticket', 'routes.json'), route: route([path.join(REPO, 'bench', 'defects.json')]).steps }), 'a saved route with a catalogue that passes');
   allowed(save, { route: route([`${bench}-uploads/k/bench-upload.txt`]).steps });
   allowed(save, { route: [{ tool: 'sf_wait', args: { text: 'x' } }] });
   allowed(save, { route: route(['{{uploadFile}}']).steps }); // the catalogue's own file, as both upload routes name it
