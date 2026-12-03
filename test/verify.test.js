@@ -53,6 +53,77 @@ test('an item key is the path inside its package directory, less main/default an
   assert.equal(verify.itemOf(`${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, proj).type, 'objects');
 });
 
+test('verify --since maps a changed file under a package directory of . or ./ to its item', () => {
+  for (const d of ['.', './']) {
+    const proj = { dirs: [verify.pkgDir(d)] };
+    assert.equal(verify.itemOf(`${D}${RULE}.validationRule-meta.xml`, proj)?.key, RULE, d);
+    assert.equal(verify.itemOf('layouts/A-B.layout-meta.xml', proj)?.key, 'layouts/A-B', `${d}: no main/default`);
+  }
+  const both = { dirs: ['.', 'other/pkg'] };
+  assert.equal(verify.itemOf('other/pkg/layouts/A-B.layout-meta.xml', both).key, 'layouts/A-B', 'the longer package directory wins');
+});
+
+test('verify --since matches a package directory in any case, main/default in lower case only', () => {
+  const proj = { dirs: ['force-app'] };
+  assert.equal(verify.itemOf('Force-App/main/default/classes/Foo.cls', proj)?.key, 'classes/Foo');
+  assert.equal(verify.itemOf('Force-App/Main/Default/classes/Foo.cls', proj)?.key, 'Main/Default/classes/Foo.cls', 'no supported type');
+});
+
+test('a package directory loads as the folder on disk spells it, so a class under it stays live on a case-sensitive disk', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'not-here' }] }));
+  fs.mkdirSync(path.join(dir, 'Force-App/main/default/classes'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'Force-App/main/default/classes/Foo.cls'), 'public class Foo { @AuraEnabled public static void a() {} }');
+  caseSensitive(t);
+  assert.equal(fs.existsSync(path.join(dir, 'force-app')), false, 'the disk is case-sensitive');
+  const proj = verify.loadProject(path.join(dir, 'checks.json'));
+  const got = verify.changes(['Force-App/main/default/classes/Foo.cls'], proj, new Set(['classes/Foo']));
+  assert.equal(got.items.get('classes/Foo')?.[0].deleted, false);
+  assert.deepEqual([...got.gone], []);
+  assert.deepEqual(proj.dirs, ['Force-App', 'not-here'], 'a folder not on disk keeps the json spelling');
+});
+
+// Linux CI's disk on any OS: a path whose case differs from its folder's listing is not there.
+function caseSensitive(t) {
+  const { existsSync, statSync, readdirSync } = fs;
+  const exact = (p) => {
+    const full = path.resolve(String(p));
+    let at = path.parse(full).root;
+    for (const seg of full.split(path.sep).filter(Boolean)) {
+      try { if (!readdirSync(at).includes(seg)) return false; } catch { return false; }
+      at = path.join(at, seg);
+    }
+    return true;
+  };
+  const gone = (p) => Object.assign(new Error(`ENOENT: no such file or directory, '${p}'`), { code: 'ENOENT' });
+  t.mock.method(fs, 'existsSync', (p) => existsSync(p) && exact(p));
+  t.mock.method(fs, 'statSync', (p, ...o) => { if (!exact(p)) throw gone(p); return statSync(p, ...o); });
+  t.mock.method(fs, 'readdirSync', (p, ...o) => { if (!exact(p)) throw gone(p); return readdirSync(p, ...o); });
+}
+
+test('a path segment takes the exact name over a differently cased one, for the package directory and under it', (t) => {
+  const { dir, file } = project(t, []);
+  touch(dir, [`${D}classes/Foo.cls`]);
+  const { readdirSync } = fs;
+  // A differently cased twin listed first, as a case-sensitive disk may hold one beside the exact name.
+  const twins = { [dir]: 'FORCE-APP', [path.join(dir, 'force-app/main/default')]: 'CLASSES' };
+  t.mock.method(fs, 'readdirSync', (p, ...o) => (twins[p] && !o.length ? [twins[p], ...readdirSync(p)] : readdirSync(p, ...o)));
+  const proj = verify.loadProject(file);
+  assert.deepEqual(proj.dirs, ['force-app']);
+  assert.equal(verify.resolveCI({ root: dir, dirs: ['force-app'] }, 'classes/Foo.cls'), path.join(dir, D, 'classes/Foo.cls'));
+});
+
+test('sf_verify_checks\' project loads its package directories as the disk spells them, as a check file\'s does', async (t) => {
+  const { dir, file } = project(t, [rec('count-rule', [RULE])]);
+  const changed = [`Force-App/main/default/classes/Foo.cls`, `Force-App/main/default/${RULE}.validationRule-meta.xml`];
+  touch(dir, changed);
+  caseSensitive(t);
+  assert.equal(fs.existsSync(path.join(dir, 'force-app')), false, 'the disk is case-sensitive');
+  const plan = async (a) => { const out = []; assert.equal(await verify.main({ plan: true, since: 'main', ...a }, { git: gitOf(changed), log: (l) => out.push(l), warn: (l) => out.push(l) }), 0, out.join('\n')); return out; };
+  for (const a of [{ checks: file }, { checks: [rec('count-rule', [RULE])], project: dir }]) assert.ok((await plan(a)).includes('would carry: Foo'), JSON.stringify(a));
+});
+
 test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
