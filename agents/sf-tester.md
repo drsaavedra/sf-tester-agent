@@ -335,6 +335,8 @@ and goes in the report the same way, not under what to fix.
    step 8 (up to five admin `/queryAll` reads still answer; list any object past them as not read from the org), call
    `sf_end`, and list every scenario you did not finish under what you could not test. Never report PASS for a
    scenario you did not finish. Never call `sf_start` again after `BUDGET_SPENT`, `session: "new"` included.
+   A `BUDGET_SPENT` that leaves a scenario with no verdict, or the same step failing two times with the same code, is a repeat: the report's
+   `Next step:` line covers it (see Report).
 8. Before `sf_end`, read the records the run needed and made from the org, not from what the page showed: for each
    object the run touched, an `sf_api` `as=admin` read of `/queryAll?q=SELECT Id, IsDeleted, CreatedDate FROM <object>
    WHERE Id IN (<the ids it used>) OR (CreatedDate >= <time> AND CreatedById IN (<its users>))` (URL-encoded). The time is
@@ -393,6 +395,17 @@ improvements you recorded (area and what), under one line: `Improvements: errors
 slips S`, adding `dropped D` when `sf_end` gave one. N is the length of `errors`, summed over every `sf_end` of the run, as D is. Each error counts once, as recorded (a gap you recorded, whenever you did), as a
 finding or as a slip, so R + F + S = N, and a gap left unrecorded shows. R, F and S count listed errors only; report one you accounted for from
 what you saw on a line of its own.
+
+A debug log comes last. You never set, start or read a debug log yourself, and no tool of yours does. Only after
+every rule above is used, offer one, in two cases only. Case 1: a FAIL whose cause you still cannot name. Case 2: the
+run repeats: the same step failed two times with the same error code (inside `sf_run_route` the step's own code in
+`evidence.code` counts, not `ROUTE_STEP_FAILED`), or the run ended `BUDGET_SPENT` with a scenario that has no verdict.
+A run that passes, or whose every FAIL names its cause, carries no offer. There is no offer on a production org. The
+offer is one line, after the list of what you could not test and above a `SETUP NEEDED:` or `BLOCKED:` last line, which
+stays last: `Next step: run node path/to/sf-tester/src/cli.js verify --cascade --org <alias> --checks <the step 0 check
+file, or the checks you wrote there saved to one> to see the stack of back-end actions (the flows, triggers, validation
+rules and classes that ran) as <the failed scenario's persona>.`
+The developer or the user runs it; you do not.
 
 When `sf_preflight` stops the run (step 0), report each user's items with their status, then the `setup` list, then the
 requirements not run; make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`, as plain text on
