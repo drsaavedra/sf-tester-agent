@@ -1397,14 +1397,16 @@ test('a login that fails is a red for that route, and the next route still runs'
 });
 
 // The alias owner lacks the app "Ops" a persona holds: a persona route starts with no app and opens it in sf_login_as.
-// bare: every app-less start after the first fails; redOnce: the first route that runs is red once.
-function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false } = {}) {
+// bare: every app-less start after the first fails; redOnce: the first route that runs is red once; mixed: c@x is an
+// Admin persona that only the alias's user holds.
+function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false, mixed = false } = {}) {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[0].app = 'Ops'; // a@x: no persona
   Object.assign(all.combinations[1], { app: 'Ops', validity: { persona: READER } }); // b@x
   all.combinations[2].route[1].args.text = 'plain';
   if (twice) Object.assign(all.combinations[2], { app: 'Ops', validity: { persona: READER } }); // c@x as b@x
+  if (mixed) Object.assign(all.combinations[2], { app: 'Ops', validity: { persona: { ...READER, profile: 'Admin' } } });
   fs.writeFileSync(file, JSON.stringify(all));
   const calls = [];
   const call = async (name, args) => {
@@ -1415,7 +1417,10 @@ function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redO
     const out = await tools.call(name, args);
     return name === 'sf_start' ? { ...out, text: '{"userId":"005self"}' } : out;
   };
-  const query = async (q) => (q.includes('FROM User') ? users : [{ AssigneeId: users[0].Id, PermissionSet: { Name: 'Probe_Read' } }]);
+  const query = async (q) => {
+    const who = q.includes("'Admin'") ? [{ Id: '005self' }] : users;
+    return q.includes('FROM User') ? who : [{ AssigneeId: who[0].Id, PermissionSet: { Name: 'Probe_Read' } }];
+  };
   return { calls, log, run: () => replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call }, only: /^[abc]@/ }) };
 }
 
@@ -1444,6 +1449,14 @@ test('a persona route red in its route reruns through the app-less start and sf_
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => [x.id, x.status, !!x.retried]), [['a@x', 'fail', false], ['b@x', 'pass', true], ['c@x', 'pass', false]]);
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null]]);
+});
+
+test('a persona the alias owner holds fails at once on an app a persona route found the owner lacks', async (t) => {
+  const r = opsRun(t, { mixed: true });
+  const { results } = await r.run();
+  assert.deepEqual(results.map((x) => x.status), ['fail', 'pass', 'fail']);
+  assert.match(results[2].error, /^sf_start in app Ops: .*APP_UNAVAILABLE/);
+  assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b']], 'no browser start for c@x');
 });
 
 test('a persona the alias owner holds still fails on an app the owner lacks: no login opens it', async (t) => {

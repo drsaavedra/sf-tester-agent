@@ -302,8 +302,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           let unavailable; // the alias owner lacks the persona's app: it opens in sf_login_as only, as the agent's step 0 does
           if (!sameApp(want, inApp)) {
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
-            // An app the alias's user lacked earlier is not tried again for a persona who opens it in sf_login_as.
-            const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase()) && (await userOf(persona)) !== self;
+            // An app the alias's user lacked earlier is not tried again for a persona route.
+            const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase());
             let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
             if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
