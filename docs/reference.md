@@ -899,6 +899,7 @@ check refuses) has no `timings`.
 - `org` (string, required): sf CLI alias or username
 - `session` (string, optional): "new" for a session of your own; an id sf_start returned to restart it; leave out for the default session
 - `app` (string, optional): the Lightning app to test in, by developer name or label (any case); a later sf_login_as re-opens it
+- `appLabel` (string, optional): with app as a developer name, the app label the brief quotes: a route sf_scenario end saves names it in place of app, so its replay fails on a rename; ignored without app
 - `headed` (boolean, optional): true opens a visible browser window, for a person who wants to watch the run; a restart that leaves it out keeps the last choice for that session, headless at first
 - `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first
 - `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another
