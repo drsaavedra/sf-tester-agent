@@ -78,8 +78,8 @@ and goes in the report the same way, not under what to fix.
 
 0. Access first, before any tool that opens a record, list, tab or form. When the brief names the app and the users by
    username, call `sf_preflight` before `sf_start`, with no browser: the org alias, those `users` (a persona named only by
-   user Id or alias stays out, and its run finds out), `app` as its developer name (`ns__Name` when packaged; from the
-   brief, or the `applications/<Api>.app-meta.xml` whose label the brief quotes; with none to give, skip the call), and in
+   user Id or alias stays out, and its run finds out), `app` as its developer name (`ns__Name` when packaged) or the
+   label the brief quotes (an `AMBIGUOUS` answer names the developer names to pick from; with no app to give, skip the call), and in
    `objects`, `records` and `components` only what every user in the call is expected to reach: the objects and record
    ids the brief names, a component the diff places. A persona the brief expects to be blocked from one of them goes in
    a call without it. On any `missing` item, open no browser and end the run with the setup list (Report); it is not

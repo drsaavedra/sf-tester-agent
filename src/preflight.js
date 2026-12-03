@@ -21,7 +21,7 @@ const ID = z.string().regex(/^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/, 'a 15 or 18 
 const ARGS = {
   org: z.string().min(1).describe('sf CLI alias or username'),
   users: z.array(z.string().min(1)).min(1).describe('the usernames the brief names'),
-  app: z.string().min(1).describe('the Lightning app developer name the brief names (ns__Name for a packaged one)'),
+  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label; a label two Lightning apps share is refused'),
   objects: z.array(NAME).optional().describe('objects each user must read'),
   records: z.array(ID).optional().describe('ids of records each user must read'),
   components: z.array(z.object({
@@ -55,16 +55,22 @@ async function personas(query, usernames) {
 }
 
 // The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
-// nsRule reads it, the org's own namespace's): its AppDefinition row (UiType, NavType), or why it is not one sf-tester opens.
+// nsRule reads it, the org's own namespace's), else a Lightning app by label in any case, as session.pickApp takes one:
+// its AppDefinition row (UiType, NavType) and developer name, or why it is not one sf-tester opens.
 async function appOf(query, app, orgNs) {
   const [name, ns] = app.split('__').reverse();
   const where = ns ? `NamespacePrefix = '${sq(ns)}'` : `(NamespacePrefix = null OR NamespacePrefix = 'standard'${orgNs ? ` OR NamespacePrefix = '${sq(orgNs)}'` : ''})`;
   // The local app wins, then the org's own namespace, then a standard app: not by how the prefixes sort.
   const rank = (r) => [null, orgNs ?? null, 'standard'].indexOf(r.NamespacePrefix ?? null);
   const def = (await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`)).reduce((best, r) => (!best || rank(r) < rank(best) ? r : best), undefined);
+  if (def?.UiType === 'Lightning') return { def, name: app, console: def.NavType === 'Console' };
+  // A Label filter is case-sensitive here (measured 2026-12-03, sfui-pool-3), so every app is read and folded.
+  const byLabel = (await query('SELECT DeveloperName, NamespacePrefix, Label, UiType, NavType FROM AppDefinition')).filter((r) => r.UiType === 'Lightning' && fold(r.Label) === fold(app));
+  const full = (r) => ([null, undefined, 'standard', orgNs].includes(r.NamespacePrefix) ? r.DeveloperName : `${r.NamespacePrefix}__${r.DeveloperName}`);
+  if (byLabel.length > 1) throw new SfUiError('AMBIGUOUS', `${byLabel.length} Lightning apps are labelled ${app}: name one by developer name, ${byLabel.map(full).join(' or ')}`, { app, developerNames: byLabel.map(full) });
+  if (byLabel.length) return { def: byLabel[0], name: full(byLabel[0]), console: byLabel[0].NavType === 'Console' };
   if (!def) return { why: `there is no app ${app} in the org: deploy it` };
-  if (def.UiType !== 'Lightning') return { why: `${app} is a ${def.UiType} app: sf-tester opens Lightning apps only` };
-  return { def, console: def.NavType === 'Console' };
+  return { why: `${app} is a ${def.UiType} app: sf-tester opens Lightning apps only` };
 }
 
 // The sets among setIds that grant the app: their TabSet rows, named through AppMenuItem by ApplicationId, as validity
@@ -166,8 +172,8 @@ async function preflight({ query, policy, owner, check, namespace }, { users, ap
   const out = await Promise.all(users.map(async (name) => {
     const p = ready.find((r) => fold(r.user.Username) === fold(name));
     if (!p) return { user: name, persona: null, items: [{ item: 'user', status: 'missing', setup: [`no user ${name} in the org: check the username, or create the user`] }] };
-    const appIt = appItem(p, app, found, grantedSet, consoleSet);
-    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app, appOk: appIt.status === 'ok', appWhy: found.why, kinds, check })] };
+    const appIt = appItem(p, found.name ?? app, found, grantedSet, consoleSet);
+    return { user: name, persona: p.persona, items: [loginItem(p, rules, owner), appIt, ...await accessItems(p, { objects, records, components }, { app: found.name ?? app, appOk: appIt.status === 'ok', appWhy: found.why, kinds, check })] };
   }));
   return { users: out, setup: out.flatMap((u) => u.items.flatMap((i) => (i.setup || []).map((s) => `${u.user}: ${s}`))) };
 }

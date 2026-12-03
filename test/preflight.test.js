@@ -183,6 +183,46 @@ test('the org\'s own app wins over a standard app of the same name, whatever the
   assert.doesNotMatch(local.setup.join('\n'), /Aloha/, 'the local Lightning app, not the zz Classic one');
 });
 
+// As sfui-pool-3 holds them (2026-12-03): developer name Sales is the Classic app, LightningSales is labelled Sales.
+const SALES = [{ DeveloperName: 'Sales', NamespacePrefix: 'standard', Label: 'Sales', UiType: 'Aloha', NavType: 'Standard' },
+  { DeveloperName: 'LightningSales', NamespacePrefix: 'standard', Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' },
+  { DeveloperName: 'SalesforceCMS', NamespacePrefix: 'standard', Label: 'Digital Experiences', UiType: 'Lightning', NavType: 'Standard' }];
+function salesOrg(rows = SALES) {
+  const o = org();
+  const base = o.query;
+  o.query = async (q) => {
+    if (/FROM AppDefinition WHERE DeveloperName/.test(q)) return rows.filter((r) => q.includes(`DeveloperName = '${r.DeveloperName}'`));
+    if (/FROM AppDefinition/.test(q)) return rows;
+    if (/FROM AppMenuItem WHERE ApplicationId IN/.test(q)) return [{ ApplicationId: APP18, Name: 'LightningSales', NamespacePrefix: 'standard' }].filter((m) => q.includes(m.ApplicationId));
+    return base(q);
+  };
+  return o;
+}
+const PLACED = [{ object: 'Probe__c', flexiPage: 'Probe_Page', component: 'c:probe' }];
+
+test('an app named by its label opens the Lightning app with that label, not a Classic app of that developer name', async () => {
+  for (const app of ['Sales', 'sales']) {
+    const o = salesOrg();
+    const out = await preflight(o, { users: ['ok@x.org'], app, components: PLACED });
+    const it = items(out, 'ok@x.org');
+    assert.equal(it.app.status, 'ok', `${app}: ${out.setup}`);
+    assert.equal(it.app.app, 'LightningSales');
+    assert.equal(o.ran[0].checks[0].app, 'LightningSales', 'componentVisible reads the page of the app picked');
+  }
+});
+
+test('a Lightning app by developer name wins over another app\'s label', async () => {
+  const rows = [...SALES, { DeveloperName: 'Service', NamespacePrefix: 'standard', Label: 'LightningSales', UiType: 'Lightning', NavType: 'Console' }];
+  const it = items(await preflight(salesOrg(rows), { users: ['ok@x.org'], app: 'LightningSales' }), 'ok@x.org');
+  assert.equal(it.app.status, 'ok');
+  assert.equal(it.app.app, 'LightningSales');
+});
+
+test('a label two Lightning apps share is refused, naming both', async () => {
+  const rows = [...SALES, { DeveloperName: 'Sales_Ops', NamespacePrefix: 'acme', Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' }];
+  await assert.rejects(preflight(salesOrg(rows), { users: ['ok@x.org'], app: 'Sales' }), (e) => e.code === 'AMBIGUOUS' && /LightningSales or acme__Sales_Ops/.test(e.message));
+});
+
 test('an unread policy still reports an inactive or frozen user as missing', async () => {
   const { SfUiError } = require('../src/errors');
   const o = org();
