@@ -193,6 +193,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   `{ profile, permissionSets }`, saves each case as that user and asserts saved or rejected, and the error text.
   Nothing stays in the org. With `--since`, the changed validation rules and fields go into the same validate, and so do the changed autolaunched flows and the changed record-triggered flows that fire on create, whether or not a `flow` check runs them (a screen, scheduled or update-only flow stays out), so the check
   tests the branch before anything deploys; without it, the checks test the org as it is. Each check needs a case that saves and a case that does not, with its error text.
+  Three limits. The test only inserts, so a rule whose formula reads `ISNEW`, `ISCHANGED` or `PRIORVALUE` is tried on one
+  branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
+  name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
+  red. No permission set from the branch goes into the validate, so the persona saves with the grants of the org.
   A save error in a FAIL line starts with its status code and ends with its fields, when it has fields, for example
   `INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c]`. An expected error still matches on the message only.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
@@ -201,7 +205,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. A check that
   names a `flexiPage` must also name the `app`, or it is `BAD_CHECK`, because the app decides which page the persona
   gets. The check finds the persona's page in that app as a `componentVisible` check does. When that page is not the
-  named `flexiPage`, the check is an ERROR that names the two pages. An app that is not on the branch or in the org is
+  named `flexiPage`, the check is an ERROR that names the two pages. When the persona cannot open the app, the check is
+  an ERROR that names the persona and the app, read as for a `componentVisible` check. An app that is not on the branch or in the org is
   an ERROR. When the app gives no page for the persona, the default page of the object decides. The org gives that
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
@@ -227,6 +232,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   sets on the branch that give it (`granted by: SfUi_Probe (branch)`). If none does, one org query names a maximum of
   five org permission sets that give it, custom sets first, with no profile and no group (`granted by: ... (org)`).
   If no set gives it, the FAIL says `no set in the branch or the org grants it`.
+  When the persona holds an object verb that the requirement says it must not have, and the org's rows give it, the
+  FAIL names a maximum of five of the persona's own profile and org sets that hold it, the profile first
+  (`granted by: profile Standard Platform User (org)`). A branch set or Modify All Data is already in the detail.
   A field that is not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted for
   read. For edit, the describe must also say that the field is `updateable` or `createable`. `CreatedDate` and an
   auto-number field are neither, so edit is not granted. A master-detail field that the record cannot move to a new
@@ -404,7 +412,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   after the save; a Custom Error or a flow fault is a `throws`. Anything else hands off with its reason, as for a UNKNOWN
   visibility rule: a **screen flow** (Salesforce refuses `start()`: "Start can't be called on a flow with the process type Screen Flow."),
   a flow that fires on update or delete only, a scheduled, platform-event or orchestration flow, and any flow with an asynchronous or scheduled path or a Wait element, whose work runs after the transaction the case ends in. A hand-off prints `NEEDS BROWSER`,
-  exits 0, is skipped in JUnit and is counted as `needs browser N`, never as passed. Each check needs two or more cases whose `expect`
+  exits 0, is skipped in JUnit and is counted as `needs browser N`, never as passed. A check on a flow that `verify` hands off, such as a
+  screen flow, needs no cases: leave `cases` out or give `[]`; cases it does give are checked as below, so one case alone is a bad check. Any other flow check needs two or more cases whose `expect`
   differ (key order is not a difference), and one of them must expect a `throws` or a value that is not null, so the cases are not all null. That does not prove the flow fired: a value the save produces anyway, such as an echoed input or a field default, passes whether the flow ran or not, as does a case that expects null. The cases run in the `apex` validate, so they need API 67.0 too, and a
   changed flow goes in that validate's payload, which makes it test the branch's flow: its `status` must be `Active` on the branch,
   or the check is an ERROR, because a validate tests only an Active flow for a persona and the org's old version would answer.
@@ -448,13 +457,27 @@ for example the load of the check file and the reads of a `pageRequired` check.
   persona's record page in that app is resolved from the persona's Profile as the org names it, for the `recordType` the
   check names; an object with active record types needs one named, and a record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. When the page is not the named `flexiPage`, the check is an
   ERROR naming both pages.
+  The persona must also open the `app`. When its profile and permission sets give no visibility of the app, each case is
+  an ERROR that names the persona and the app, not a PASS or a FAIL. The visibility comes from a branch set's
+  `applicationVisibilities`, else from the org's `TabSet` setup entity access rows (the profile's own set included), named
+  through `AppMenuItem`. A console app also needs the Lightning Console User permission
+  (`PermissionsLightningConsoleAllowedForUser`), from a branch set's `userPermissions`, else the org's sets; without it
+  each case is an ERROR that names the console app. Whether the app is a console app comes from the branch app file's
+  `navType` (`Console`; a custom app file with no `navType` is standard, a `standard__` file with none asks the org), else
+  from the org's `AppDefinition` `NavType`. The `TabSet`
+  rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
+  open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
+  file on the branch, so a profile change to app visibility counts only after it is deployed.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
   compared with `GT`, `GE`, `LT` or `LE`, `AND` mixed with
   `OR` with no parentheses, or a malformed token. It is a hand-off, not a failure: it prints `NEEDS BROWSER` (with the
   optional `handoff` text, on the check or on a case, naming the route or Jest test that owns it), exits 0, is skipped in
   JUnit and is counted as `needs browser N`, never as passed. A missing component, action or field, or a bad check file, is
-  still an ERROR. `AND` and `OR` still decide when one side settles them. Each check needs a case that shows and one that hides.
+  still an ERROR. `AND` and `OR` still decide when one side settles them. Each check needs a case that shows. It needs
+  a case that hides too when the target has a rule on each placement (its own, its action's or a container's); without
+  one, the check is an ERROR that names the rule. A target with no rule hides only when the persona cannot read it, so
+  its check can run on one case that shows.
   Not measured against the rendered page: operators other than those the fixture rules use, a persona that holds the
   permission only through a muting set, and a record type's field visibility.
   A component placed on the branch with `--since` is selected by a change to its LWC bundle, or to a custom permission that
@@ -463,8 +486,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   namespace name a local bundle. The change selects the check and covers the bundle unless the bundle imports Apex, which
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
-  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read is an ERROR line and
-  the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
+  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
+  the app, is an ERROR line and the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or
   getter that reads the import, or an import no plain directive reads, is `NOT_STATIC` and is left to Jest or a browser; a
@@ -476,17 +499,16 @@ for example the load of the check file and the reads of a `pageRequired` check.
   form factor; `test/page-org.test.js` scores it against the rendered page and prints `checked N, matched M`. A profile name that no row
   spells falls through silently, so use the metadata name (`StandardAul` for Standard Platform User). Not measured: other form factors,
   other actions, perm-set-based page assignment.
-- **`verify --cascade`** shows what ran, from a real debug log. It is the one mode that deploys: a validate writes no
-  ApexLog (measured), so it deploys the generated test class and the branch's changed rules, fields and classes to the org,
-  runs the test with `sf apex run test`, and prints a `RAN` line under each `record` and `apex` result: the flows,
+- **`verify --cascade`** shows what ran, from a real debug log. It deploys nothing: it converts the same payload as
+  a plain `verify` (the generated test class and the branch's changed rules, fields and classes, and each changed flow it runs or that fires on create) to metadata format
+  and sends it as one check-only validate over SOAP, with a `DebuggingHeader` on the deploy call only (the status polls
+  carry none), so the answer brings back the tests' debug log, at most 1 MiB. It then prints a `RAN` line under each `record` and `apex` result: the flows,
   triggers, validation rules (with PASS or FAIL) and classes that ran in that case, or that none did. Its own test class is not in
   that list. When the project has no `namespace`, `verify` reads the org's `NamespacePrefix` to find that class in the log
-  (`<prefix>.SfTesterVerifyTest`); when that read fails, it uses no prefix. It runs on a scratch org only:
-  it exits 2 unless `sf org list` reports the org `isScratch: true`, and with `--plan` or `--matrix`. It sets a trace flag on the
-  org user the test runs as (a persona is built inside the test, so a flag cannot name it; the log follows the persona's
-  `runAs`), and exits 2 before anything deploys if that user already has a `USER_DEBUG` flag, which it never deletes. In a `finally` it deletes its trace
-  flag, its debug level and the generated test class; the changed metadata it deployed stays, and so do the logs, which the org
-  expires. A leftover it cannot delete is an ERROR line. A case whose log the platform cut, or whose log never reached its end, is
+  (`<prefix>.SfTesterVerifyTest`); when that read fails, it uses no prefix. It runs on any org `verify` runs on, a
+  sandbox too, and exits 2 with `--plan` or `--matrix`. It sets no trace flag and no debug level, and writes nothing to the
+  org, so it has nothing to clean up: the log comes from the header, and it follows the persona's `runAs` inside the test.
+  A run whose tests ran but whose answer holds no log of them gets an ERROR row of its own. A case whose log the platform cut, or whose log never reached its end, is
   marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
@@ -507,7 +529,15 @@ for example the load of the check file and the reads of a `pageRequired` check.
     another class or a bundle with no Apex. A `classAccess` check with no `class` covers the classes that its covered
     bundles import.
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
-  may still name an item the check does not read, and that item then counts as covered.
+  may still name an item the check does not read, and it still covers that item. A key of the types above that the
+  check does not read covers nothing: `--plan` prints a line `NOTE <check id>: covers <key>, which it does not read, so
+  it covers nothing`, and with `--since` a changed item of that key is `UNCOVERED` (unless another check covers it). A
+  `sharingRules`, `objects` or `customPermissions` item, a class with no `@AuraEnabled` method and a bundle that imports
+  no Apex are items only where a check reads or selects them, so such an item goes to the `not checkable yet:` line instead.
+- In a project whose `sfdx-project.json` sets a `namespace`, a custom object name with no prefix that the org does
+  not find is read again with the project's prefix (`Obj__c` as `<ns>__Obj__c`). The kinds that read the object's
+  describe do this. A `recordAccess` match field is its own name, else the project's prefixed name, never the name of
+  another package. A `record` check, and the `object` of a `flow` check, use the object name as written.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
   When none exists, the error lists the managed sets and groups of that name, muting sets left out (`did you mean
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set
@@ -521,6 +551,15 @@ for example the load of the check file and the reads of a `pageRequired` check.
   stores no row for it, and the group keeps Read and Edit of the field. Thus a field row in a branch muting set takes
   Read away only when it mutes `readable` and `editable`. A row that mutes only `editable` takes Edit only: this is
   not measured.
+- With `--since`, a changed file maps to an item by its path in a package directory of `sfdx-project.json`: under
+  `main/default/`, under `<folder>/main/default/`, or straight under the package directory. The item key is that path
+  less `main/default/` (or `<folder>/main/default/`) and its `.cls`, `.trigger` or `.<type>-meta.xml` suffix, so
+  `force-app/sales/main/default/classes/Foo.cls` is `classes/Foo` and `.../fields/Bar__c.field-meta.xml` is `.../fields/Bar__c`. The package directory is found in any case on every platform; `main/default` in lower case only. A file
+  under a deeper folder, or under `Main/Default/`, keeps that folder in its key, which is no supported type, so the
+  `not checkable yet:` line lists it with the other changed items `verify` does not check. A file outside every
+  package directory is not an item, and that line does not list it. A package directory of `.` (or `./`) holds every
+  file of the project, so that line also lists a changed file that is not metadata (`README.md`, `package.json`); where
+  a file is under more than one package directory, the longest one names its item.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
@@ -602,6 +641,11 @@ On a new release, read these pages before you trust a green:
 Then run `npm test` with `SF_TESTER_ORG` and `SF_TESTER_USER` (see "Tests") on a scratch org of the new release and
 update the table.
 
+Once per Salesforce release, in the preview window, run `.github/workflows/release-preview.yml` by hand. It makes a
+new scratch org of the next release (`--release preview`), sets up the fixture, replays every route except
+`card-move@kanban`, which needs the one-time Kanban Settings that a new org lacks, and the routes marked `sideEffects`,
+which it does not pass `--side-effects` for, and then runs the fixture's Apex tests.
+
 ## Replay in CI
 
 A saved route ends in steps that fail on a wrong result, so replaying it is a regression test that needs no model
@@ -625,7 +669,11 @@ checked 2, passed 1, failed 1, skipped 0
 
 It exits 0 when every route passes, and 1 when a route fails, any route is stale to remap (also when every route is), a
 record could not be deleted or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
-auth here, or no route run at all for a reason other than a stale route (an `--only` that matches nothing).
+auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
+reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
+records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a red twice stays red. A
+`sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
+route whose validity check threw, a `STALE` red on a changed page and a run that was stopped get no rerun.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
 last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route goes red in its steps, the
 next route restarts the browser session in its app or the run's, so a route that failed between two app switches, or
@@ -638,28 +686,44 @@ alias owner, through the API. On a production org it prints `production org: <al
 name them as test records.
 
 `--since <git-ref>` replays only the routes a change can reach. It reads `git diff <ref>...HEAD`, so a pull request
-is measured from where it branched, and a renamed file counts under both names.
+is measured from where it branched, and a renamed file counts under both names. It reads every `sfdx-project.json`
+in the repo, tracked or new, a project in a subfolder too, and takes each one's package directories under its folder.
 
 - A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it.
-- A changed fixture file selects the routes that name its component as a whole word: an LWC folder, a flow, a quick
+- A changed file under the fixture's `force-app/main/default/`, or under a package directory's `main/default/` (or
+  `<folder>/main/default/`), selects the routes that name its component as a whole word: an LWC folder, a flow, a quick
   action, a list view, else its object. A field, validation rule or record type also adds the smoke slice, because
   a new required field can break a route that never names it. A tab or app selects every route that opens or names it
   by its API name or by its label at the merge base, at HEAD or on disk, in any case, so a rename replays the routes it
-  breaks.
+  breaks. A package file that a route names also adds the smoke slice, since its name is often a generic word
+  (Account, All); a fixture file does not.
+- Any other file under a package directory, and a changed `sfdx-project.json` or `.forceignore` anywhere, select the
+  smoke slice, as `(metadata)` and `(project)` (the fixture's own project files under `test/fixture/` print with no
+  tag). Paths match in any case, and a package directory of `.` holds every
+  file under its project's folder, which for the top `sfdx-project.json` is the whole repo.
 - The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
   `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
-  project outside `force-app`, or a fixture file no route names select it.
+  project outside `force-app`, or a fixture or package file no route names select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
-- Docs and tests select nothing.
+- Docs and tests outside every package directory select nothing. With a package directory of `.`, a doc or a test
+  under that project's folder takes the smoke slice as `(metadata)`, except a file under `test/fixture/` or `src/`,
+  which takes it by the rules above and prints with no tag.
 
-The fixture rules read this repo's `test/fixture` paths; in your own repo, a change under `src/` or to
-`package.json` still selects the smoke slice, and a file of yours with a mapped name (`src/api.js`, `src/form.js`)
-also selects your routes with those steps: more routes than it needs, never fewer. It prints why before it replays:
+A malformed `sfdx-project.json` at the repo top is bad usage: bad JSON, JSON that is not an object, or a
+`packageDirectories` that is not a list of entries each with a string `path`. The run exits 2. A file with no
+`packageDirectories`, or with `null` there, is not malformed: it has no package directories. One below the top prints a warning with its file and the fault, and every file in its folder takes the smoke
+slice.
+
+The fixture rules read this repo's `test/fixture` paths, and the same name rules read each package directory's
+`main/default/`. In your own repo, a change under `src/` or to `package.json` still selects the smoke slice, and a
+file of yours with a mapped name (`src/api.js`, `src/form.js`) also selects your routes with those steps: more routes
+than it needs, never fewer. The `fixture` line counts the routes selected by a component name, from the fixture or a
+package's `main/default/`, and lists those names. It prints why before it replays:
 
 ```
 since origin/main (merge base 5656259), 4 files changed
@@ -692,6 +756,10 @@ and the run exits 1 whether some routes are stale and others pass, or every rout
 SKIP combobox@sidebar 596ms stale (FlexiPage SfUi_Dyn_Record_Page): remap it with the tester
 checked 2, passed 1, failed 0, skipped 1, 1 stale to remap
 ```
+
+`--junit` writes that route as a `<failure>` whose message is its stale reason, and counts it in `failures=`, not
+`skipped=`, so a page change cannot merge green. The console and the report differ on purpose. A rerun does not help,
+because the route stays stale until you remap it with the tester (the `stale` row in "First run, then every push").
 
 So a `STALE` line comes from what only the end of the route can read, the form, or a page other than the saved one.
 `STALE` is a failure. The exit code and the `--junit` failure count stay the same, because the page change can be the
@@ -730,7 +798,8 @@ Each placeholder in the catalogue says how to make its value:
 
 `value` is a template. `create` makes the record as the alias owner, and the value is its Id. `tempFile` writes a
 file and the value is its path. `with` makes another placeholder too, so a name always has its record. `{{stamp}}`
-is one per run and `{{routeIndex}}` one per route, so names stay unique. A placeholder is made once per run, and
+is one per run and `{{routeIndex}}` one per route, so names stay unique. `{{routeIndex}}` is the route's zero-padded
+place in the catalogue's `tested` routes (at least 3 digits), and a rerun's is `r` plus that number. A placeholder is made once per run, and
 only when a route needs it, unless it says `perRoute` or uses one that is made per route. Each record is deleted
 after its route, or after the run. A plain string is a description only: if a route needs it and `--values` does
 not give it, the replay stops before it creates anything. Agents still see only the `about` text.
@@ -874,7 +943,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_map_feature` | `read` | Map a feature from this org's own metadata (Tooling API, read-only), kept for this session until sf_end or an sf_start that restarts it (map again after one) ... |
 | `sf_route` | `read` | The steps to a component (its API name) or a dialog (its label) from this session's sf_map_feature map, opening the record page first, in the shape sf_run_route takes ... |
 | `sf_run_route` | `runsTools` | Run a known route in one call: steps, each another sf-tester tool and its arguments (leave session out: the route's session applies), in order. |
-| `sf_save_route` | `localFile` | Save a route sf_scenario end did not save (its reason says why), or a red route you recovered, to your own catalogue, the file SF_TESTER_COMBINATIONS names, as a candidate that sf_combinations lists at once. |
+| `sf_save_route` | `localFile` | Save a route sf_scenario end did not save (its reason says why), or a red route you recovered, to your own catalogue: the catalogue you pass, else the file your session's sf_start catalogue names, else SF_TESTER_COMBINATIONS, as a candidate that sf_combinations lists at once. |
 | `sf_promote_route` | `localFile` | Promote a candidate route in your own catalogue to tested, so replays and CI run it ... |
 | `sf_end` | `read` | Close the browser session: the default one, or the one session names. |
 
@@ -905,6 +974,7 @@ check refuses) has no `timings`.
 - `headed` (boolean, optional): true opens a visible browser window, for a person who wants to watch the run; a restart that leaves it out keeps the last choice for that session, headless at first
 - `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first
 - `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another
+- `catalogue` (string, optional): absolute path of your own route catalogue (`.json`; the file is made at the first save), such as `<ticket task folder>/assets/routes.json`. `sf_combinations`, `sf_scenario` end, `sf_save_route` and `sf_promote_route` given this session use it instead of `SF_TESTER_COMBINATIONS`. A relative path, a path that does not end in `.json`, a folder that does not exist, a path that is not a file, an existing file that is not a route catalogue (a JSON object with only the keys `about`, `placeholders`, `combinations`, `candidates` and `replaced`, its lists lists; one that cannot be read is refused too) or the bundled `src/combinations.json` is refused with `BAD_ARGS` before the browser opens. It is kept for the session, so parallel testers on different tickets each use their own: a restart on the same org that leaves it out keeps the session's, and a new session, another org or a start after `sf_end` has none until it names one, never another session's. Called with no `catalogue`, `sf_combinations`, `sf_save_route` and `sf_promote_route` refuse with `BAD_ARGS` when no session is given while an open named session keeps one (the error names the open sessions; `"default"` names the default session), and with `NO_SESSION` for a session they cannot find. All three also take `catalogue` themselves, checked the same way and used before the session's, so a ticket's candidate can be promoted after `sf_end`. A route whose validity holds a persona needs no logged-in session, so `sf_save_route` saves it then too, given the `catalogue`. Any other route takes its persona from the session that logged in, so `sf_save_route` refuses it with `BAD_ARGS` for no session while a named session is open, and with `NO_SESSION` for a session it names that has no open browser, whatever `catalogue` says. The tester agent passes a brief's `Catalogue: <path>` line here.
 
 ## Error codes
 
@@ -958,7 +1028,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_TABLE` | 1 | `list.js` | the list shows as {display}, not as a Table: show it with sf_list display Table first |
 | `NOT_WATCHING` | 1 | `watch.js` | no watch on this page: sf_watch start first, or the page loaded since it started (a load ends a watch) |
 | `NO_AUTH` | 1 | `session.js` | no sf CLI alias or username {alias} has auth here; check sf alias list |
-| `NO_CATALOGUE` | 1 | `combinations.js` | set SF_TESTER_COMBINATIONS to your own catalogue file to save routes; the bundled one holds only fixture routes |
+| `NO_CATALOGUE` | 2 | `combinations.js` | pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes; or the file named is not a route catalogue, or not valid JSON |
 | `NO_DISPLAY` | 1 | `session.js` | headed: true needs a display, and this host has none; start without headed, or run where a window can open |
 | `NO_DOWNLOAD` | 1 | `act.js` | "{...}" started no download |
 | `NO_FORM` | 1 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first |
@@ -1060,7 +1130,7 @@ These are the `SF_TESTER_*` variables that the code under `src/` reads.
 | `SF_TESTER_MAX_SESSIONS` | 4 | Browser sessions open at once, one per running tester. At the cap, `sf_start` refuses with `TOO_MANY_SESSIONS`. |
 | `SF_TESTER_IDLE_MS` | 30 minutes | When an idle session closes, in milliseconds |
 | `SF_TESTER_CAP_IDLE_MS` | 2 minutes | At the session cap, the session idle longest past this time (a tester that ended without `sf_end`) gives way to the new one. In milliseconds. |
-| `SF_TESTER_COMBINATIONS` | the bundled `combinations.json`, for reading | Your own combinations catalogue. Routes are saved to it. With it unset, a save is refused with `NO_CATALOGUE`, and `replay` needs `--catalogue`. |
+| `SF_TESTER_COMBINATIONS` | the bundled `combinations.json`, for reading | Your own combinations catalogue, used when the session's `sf_start` was given no `catalogue`: the order is that `catalogue`, then this variable, then the bundled file for reading. Routes are saved to the first of the two that is set; with neither, a save is refused with `NO_CATALOGUE`, and `replay` needs `--catalogue`. |
 | `SF_TESTER_PROMOTE` | `auto` | Who promotes a saved route. `auto` lets the tester promote a route when it saves with `promote`. `manual` leaves every route to a person. An unknown value reads as `manual`, with a warning. |
 | `SF_TESTER_IMPROVEMENTS` | `~/.sf-tester/improvements.jsonl` | Where testers record the gaps they hit |
 | `SF_TESTER_CHECKS` | none | The check file for `verify` when `--checks` is not given. With neither, `verify` stops as bad usage. |

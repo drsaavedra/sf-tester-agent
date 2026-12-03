@@ -2,14 +2,16 @@
 
 // UI combinations with a checked route on the fixture org (combinations.json), so a tester replays a known route with
 // sf_run_route instead of exploring; test/combinations.test.js replays them all, so a stale route goes red.
-// SF_TESTER_COMBINATIONS names a catalogue of the user's own org (same shape) read instead; not there yet is empty.
+// The session's sf_start catalogue (the server passes it as file), else SF_TESTER_COMBINATIONS, names a catalogue of the user's own org (same shape) read instead; not there yet is empty.
 const fs = require('node:fs');
 const path = require('node:path');
 const { SfUiError } = require('./errors');
 const validity = require('./validity');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
-const defaultFile = () => process.env.SF_TESTER_COMBINATIONS || BUNDLED;
+// A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
+const ownFile = () => process.env.SF_TESTER_COMBINATIONS || undefined; // empty is unset, so a default parameter applies
+const defaultFile = () => ownFile() || BUNDLED;
 // The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute.
 function checkPaths(route, file, store = false) {
   const dir = path.dirname(path.resolve(file));
@@ -18,9 +20,10 @@ function checkPaths(route, file, store = false) {
     ...s, args: Object.fromEntries(Object.entries(s.args || {}).map(([k, v]) => [k, ['checksFile', 'project'].includes(k) && typeof v === 'string' ? to(v) : v])) }));
 }
 // Read on every call, so a route saved since the server started is listed.
+const filled = (doc) => ({ placeholders: {}, combinations: [], candidates: [], ...doc });
 function catalogue({ file = defaultFile() } = {}) {
-  if (!fs.existsSync(file)) return { placeholders: {}, combinations: [], candidates: [] };
-  return { placeholders: {}, combinations: [], candidates: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+  if (!fs.existsSync(file)) return filled();
+  return filled(JSON.parse(fs.readFileSync(file, 'utf8')));
 }
 
 // Case, spaces and punctuation aside, so the sf-ui-inputs a tester reads off a component finds a task that says SF UI Inputs.
@@ -61,10 +64,29 @@ function fill(route, values, placeholders) {
   return JSON.parse(text);
 }
 
+// The bundled fixture file, by inode, so another case of the name, a link or a hard link to it is it too.
+function bundled(file) {
+  const at = fs.statSync(file, { throwIfNoEntry: false });
+  const fixture = fs.statSync(BUNDLED);
+  return !!at && at.ino === fixture.ino && at.dev === fixture.dev;
+}
+// A save rewrites the file whole, so one that is there must be a catalogue: a JSON object of a catalogue's keys only,
+// placeholders an object, its lists lists. Gives { doc }, or { why } it is not one; a file that cannot be read throws as it is.
+const LISTS = ['combinations', 'candidates', 'replaced'];
+function readOwn(file) {
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e instanceof SyntaxError) return { why: `is not valid JSON: ${e.message}` }; throw e; }
+  const fits = doc?.constructor === Object && Object.keys(doc).every((k) => ['about', 'placeholders', ...LISTS].includes(k))
+    && LISTS.every((k) => doc[k] === undefined || Array.isArray(doc[k])) && (doc.placeholders === undefined || doc.placeholders?.constructor === Object);
+  return fits ? { doc } : { why: 'is not a route catalogue (a JSON object of about, placeholders, combinations, candidates and replaced only, placeholders an object, its lists lists)' };
+}
 // The user's own catalogue, never the bundled fixture one, which only fixture routes go into.
 const own = (file) => {
-  if (!file || path.resolve(file) === BUNDLED) throw new SfUiError('NO_CATALOGUE', 'set SF_TESTER_COMBINATIONS to your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
-  return catalogue({ file });
+  if (!file || bundled(file)) throw new SfUiError('NO_CATALOGUE', 'pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes', { file });
+  if (!fs.existsSync(file)) return filled();
+  const { doc, why } = readOwn(file);
+  if (why) throw new SfUiError('NO_CATALOGUE', `${file} ${why}; name a new file or a catalogue`, { file });
+  return filled(doc);
 };
 // How many entries carry an id across both lists: the one invariant save and promote keep is at most one.
 const copies = (all, id) => [...all.combinations, ...all.candidates].filter((c) => c.id === id).length;
@@ -83,7 +105,7 @@ const personaId = (id, { profile, permissionSets }) => {
 
 // Appends a route a tester just checked: a candidate, listed at once and replayed only once a person promotes it; or,
 // promoted (auto mode), straight into the tested routes that replays and CI run.
-function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity }, { file = process.env.SF_TESTER_COMBINATIONS, promoted = false } = {}) {
+function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity }, { file = ownFile(), promoted = false } = {}) {
   const all = own(file);
   route = checkPaths(route, file, true); // portable with the catalogue
   if (validity?.persona) id = personaId(id, validity.persona);
@@ -96,7 +118,7 @@ function save({ id, component, container, interaction, task, requirement, replac
 }
 
 // A person's promotion of a candidate to tested, so replays and CI run it.
-function promote(id, { file = process.env.SF_TESTER_COMBINATIONS } = {}) {
+function promote(id, { file = ownFile() } = {}) {
   const all = own(file);
   const at = all.candidates.findIndex((c) => c.id === id);
   if (at < 0) throw new SfUiError('NOT_FOUND', `no candidate ${id} in ${file}`, { id, file, candidates: all.candidates.map((c) => c.id) });
@@ -139,4 +161,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };

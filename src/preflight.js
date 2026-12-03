@@ -169,7 +169,7 @@ async function accessItems(p, { objects = [], records = [], components = [] }, {
     ...checks.componentVisible.map((c) => {
       const what = `${c.component ?? `field ${c.field}`}${c.action ? ` action ${c.action}` : ''} on ${c.flexiPage}`;
       const it = asItem({ item: 'component', component: c.component ?? c.field, flexiPage: c.flexiPage }, of('componentVisible', c), what);
-      // componentVisible finds the persona's page in the app, not whether the persona can open the app (finding 2026-12-02).
+      // componentVisible's own app ERROR comes back unknown; when the app item finds the user cannot open the app, it is missing.
       // An app not in the org, or not Lightning, already has its setup line on the app item: a non-missing answer is unknown.
       if (it.status === 'missing' || appOk) return it;
       const { evidence, detail, ...own } = it; // a pass's evidence does not go on an unknown; the check's own reason stays

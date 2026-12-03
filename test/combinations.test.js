@@ -94,6 +94,14 @@ test('sf_combinations with no filter lists every tested id by component, and can
 });
 
 // A catalogue of the user's own org routes: read in place of the bundled one, fresh on every call; not there yet is empty.
+test('an empty SF_TESTER_COMBINATIONS reads the bundled catalogue', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-empty-combinations', version: '0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_COMBINATIONS: '' } }));
+  t.after(() => client.close());
+  const r = await client.callTool({ name: 'sf_combinations', arguments: { container: 'sidebar' } });
+  assert.deepEqual(JSON.parse(r.content[0].text).combinations.map((c) => c.id), combinations.list({ container: 'sidebar', file: combinations.BUNDLED }).map((c) => c.id));
+});
+
 test('SF_TESTER_COMBINATIONS names a catalogue of your own that sf_combinations reads instead', { timeout: 30_000 }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'combinations.json');
   const own = { about: 'mine', placeholders: { caseId: 'a Case Id' }, combinations: [{ id: 'button@case-page', component: 'lightning-button', container: 'record page', interaction: 'press', task: 'Press Escalate on {{caseId}}', needs: ['caseId'], route: [{ tool: 'sf_click', args: { recordId: '{{caseId}}', role: 'button', name: 'Escalate' } }], status: 'tested' }] };

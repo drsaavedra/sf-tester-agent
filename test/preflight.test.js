@@ -382,6 +382,8 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
   const api = { call: async (s, url) => {
     const q = decodeURIComponent(url.replace(/^\/query\?q=/, ''));
     asked.push(q);
+    // recordAccess reads the object's describe first, for its namespaced names.
+    if (q === '/sobjects/Probe__c/describe') return { name: 'Probe__c', fields: [{ name: 'Id' }] };
     if (/^SELECT Id FROM Probe__c WHERE Id = /.test(q)) return { records: [{ Id: REC }] };
     if (/FROM User WHERE IsActive = true AND Profile\.Name/.test(q)) return { records: PEERS.map(({ Id }) => ({ Id })) };
     if (/FROM PermissionSetAssignment/.test(q)) return { records: PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })) };

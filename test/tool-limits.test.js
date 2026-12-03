@@ -137,7 +137,31 @@ test('a tool that takes file paths runs behind the guard', async () => {
   // sf_api's path is an API path, and sf_screenshot writes a file with a checked path.
   const known = ['sf_api', 'sf_screenshot'];
   assert.deepEqual(takesFiles.filter((t) => !known.includes(t) && !matcher.includes(`mcp__sf-tester__${t}`)), []);
-  for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
+  for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route', 'sf_start']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
+});
+
+// A ticket's routes live in its task folder: the caller briefs a Catalogue: line and the tester starts with it.
+test('the agent passes a brief\'s Catalogue line to sf_start', () => {
+  const text = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  assert.match(text.match(/^description:(.*)$/m)[1], /add the line `Catalogue: <absolute path>`.*passes it to `sf_start`/);
+  const agent = text.replace(/\s+/g, ' ');
+  assert.match(agent, /Pass it as `catalogue` on every `sf_start` of the run, a new id included, and make that `sf_start` before `sf_combinations`/);
+  assert.match(agent, /Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`/);
+});
+
+// A PASS with no typed check saves no route (NO_CHECK), so the agent text asks for one and a redo on weak: true.
+test('the agent asks a PASS for one typed check', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`/);
+  assert.match(agent, /`sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check/);
+  assert.match(agent, /On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it/);
+  assert.doesNotMatch(agent, /report that pass as weak/);
+});
+
+// sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
+test('the agent ends a scenario before sf_start or sf_login_as', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
@@ -203,7 +227,7 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   assert.match(step0, /only what every user in the call is expected to reach/);
   assert.match(step0, /When `sf_preflight` itself fails, report its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`/);
   assert.match(step0, /When two calls' app items carry different `app` values, treat that as an `AMBIGUOUS` from each, listing them, as one call with every user would answer\. On `AMBIGUOUS`, call/);
-  assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`\./);
+  assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the project this step picks \(below, by its order\) that has the quoted label; with none or several there, treat it as a failed preflight and go on to `sf_start`\./);
   assert.match(step0, /When `sf_preflight` returned an app item and you did not treat it as failed, after that retry or not, pass that item's `app` \(the developer name\) as the `app` to `sf_start` and every `sf_login_as`, with the quoted label as `appLabel`, else the quoted label as `app`; either way a saved route carries the quoted label \(step 1\)\./);
   assert.match(step0, /Any `AMBIGUOUS` from `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app\./);
   // The alias owner may lack the persona's app: sf_start drops it, sf_login_as keeps it.
@@ -212,12 +236,62 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
 });
 
+// 0 access steps in 82 client runs: testers skipped with "no check file or project path" while the brief gave a repo path.
+test('agent step 0 takes the brief repo path as the project and skips only on production or when told', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
+  // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
+  // A repo path in the brief is the caller's choice: the start folder is never a fall back, yet a repo path that is the
+  // start folder still picks its own project.
+  // A repo path given in the answer to the BLOCKED replaces the brief's, so a subfolder answer is not BLOCKED again.
+  assert.match(agent, /with a repo path in the answer to the BLOCKED below, else one in the brief, the one at its root, else the only one Glob finds under it, and never fall back to the folder you were started in \(when it is the repo path, its project is the repo path's\); with none in either, the one at the root of the folder you were started in, else the only one Glob finds under that folder\. Glob outside `node_modules`/);
+  assert.doesNotMatch(agent, /the one at the root of the repo path the brief gives, else the one at the root of the folder you were started in/);
+  assert.doesNotMatch(agent, /never one in the folder you were started in/);
+  assert.match(agent, /Say in the report which project you used/);
+  assert.match(agent, /When that order picks none \(none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the answer can be the folder that holds the one to use\), open nothing and end BLOCKED/);
+  assert.match(agent, /Then the app tested in, as `sf_start` returned it, the project the access check ran in \(the `project` or `checksFile` path you passed\)/);
+  assert.match(agent, /A missing check file is never a reason to skip this step/);
+  assert.match(agent, /name a custom object bare \(`Object__c`\) or with its prefix \(`<ns>__Object__c`\): both find it/);
+  // Record and flow checks' generated Apex looks the object up by its name as written, not through describeOf.
+  assert.match(agent, /both find it, except in a `record` check or a `flow` check's `object`, which verify does not resolve: their Apex looks the object up by the name as written, not measured in a namespaced org/);
+  assert.match(agent, /Skip this step only on a production org, when the brief says to, or when resumed with `no repo: skip the access check` \(below\), and say in the report that access was not checked first and why/);
+  assert.match(agent, /end BLOCKED: `BLOCKED: no Salesforce project for the access check\. What is the repo path\?`/);
+  assert.doesNotMatch(agent, /With no project to find, skip this step/);
+  // A ruled componentVisible target with no hidden case is a run ERROR, not a BAD_CHECK, and names its own fix.
+  assert.match(agent, /A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case \(`add a case where it does not show`\) on a check you wrote/);
+  // The caller's contract (the description) and the BLOCKED list name this stop too.
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /checks access first in the Salesforce project under a repo path the brief gives, never in another, or with no repo path in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it cannot pick one, and names the project it used in its report/);
+  assert.match(agent, /When you end BLOCKED \([^)]*no Salesforce project for the access check[^)]*\)/);
+  // The same BLOCKED line offers a no-repo answer, and a tester resumed with it skips step 0 and says so.
+  assert.match(agent, /What is the repo path\?` with ` Or answer: no repo: skip the access check\.` after it on the same line\. Resumed with `no repo: skip the access check`, skip this step and say in the report that access was not checked first because the developer gave no repo/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /answer with the repo path and resume it, or answer `no repo: skip the access check` and it skips the access check and says so in its report/);
+});
+
+// The label lookup reads the project step 0 picks: a brief's or BLOCKED answer's repo path only, never the start folder's fixture.
+test('agent looks a quoted label up in step 0 repo only', () => {
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
+  const description = raw.match(/^description: .*$/m)[0];
+  // A repo path given in the answer to step 0's BLOCKED counts as the brief's, and `no repo` leaves no project to read.
+  assert.match(agent, /look up the label the source sets yourself, with Grep and Glob over the project step 0 picks by its order, from a repo path in the brief or in the answer to its BLOCKED, else from the folder you were started in, and no other folder/);
+  assert.match(agent, /Only when that project does not hold it \(no project, resumed with `no repo: skip the access check`, or a standard label\), write the report so far and end BLOCKED/);
+  assert.doesNotMatch(agent, /over the repo step 0 reads: with a repo path in the brief, only that repo/);
+  assert.doesNotMatch(agent, /the Salesforce project you were started in, or the repo path the brief gives/);
+  assert.match(description, /It looks up a quoted label the org shows under another name in the project the access check picks, from a repo path the brief gives or you answer its BLOCKED with, only there, or with neither in the repo it starts in, and ends `BLOCKED: \.\.\. What label does the source set\?` only when that project does not hold it or you answered `no repo: skip the access check`;/);
+  assert.doesNotMatch(description, /in the repo path the brief gives, only there, or with none in the repo it starts in/);
+  assert.doesNotMatch(description, /your folder, or a repo path the brief gives/);
+});
+
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
 test('sf_verify_checks says when a page check needs a recordType', async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
   assert.match(said, /pageRequired \{ object, field, recordType\? \(required when the object has active record types; without flexiPage, only when the profile's layouts are assigned by record type\), flexiPage\?/);
-  assert.match(said, /componentVisible \{ object, flexiPage, app, component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
+  // A persona that cannot open the app gets an ERROR, never a verdict.
+  assert.match(said, /flexiPage\? with app \(the persona must get that page in the app; an ERROR when the persona cannot open it\), expect: \{ required \}/);
+  assert.match(said, /componentVisible \{ object, flexiPage, app \(an ERROR when the persona cannot open it\), component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
+  // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks.
+  assert.match(said, /one shown, and one hidden when every placement of the target has a visibility rule \(its own, its action's or a container's\)/);
 });
 
 test('sf_screenshot writes only an absolute .png path', async () => {
