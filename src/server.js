@@ -93,6 +93,40 @@ function wrap(out) {
   if (out === null || typeof out !== 'object' || Array.isArray(out) || 'at' in out || !Reflect.ownKeys(out).length) out = { result: out };
   return Object.keys(out).length ? out : { ok: true, ...out }; // a result of moments only (a click) is ok too
 }
+// Edit distance of two names, case ignored, for the nearest real names to a wrong one.
+function distance(a, b) {
+  [a, b] = [a.toLowerCase(), b.toLowerCase()];
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+// An sf_api /query 400 for a wrong name gets the real name in its evidence (by its __<name> ending: an sf_start session
+// has no namespace), or a field's 10 nearest. One describe as admin, the query not resent; a failed describe adds nothing.
+async function nameHint(s, path, e, signal) {
+  const ev = e.evidence;
+  const msg = /^query(All)?$/.test(lib.api.routeOf(path)) ? String(ev?.body?.[0]?.message ?? '') : '';
+  const field = ev?.errorCode === 'INVALID_FIELD' && /No such column '([^']+)' on entity '([^']+)'/.exec(msg);
+  const object = ev?.errorCode === 'INVALID_TYPE' && /sObject type '([^']+)' is not supported/.exec(msg);
+  if (!field && !object) return;
+  const { describeOf, describeField } = require('./verify');
+  // Never the wrong name echoed back: an object can be listed and still not open to a query.
+  const realOf = (fields, name) => describeField({ fields: fields.filter((x) => x.name.toLowerCase() !== name.toLowerCase()) }, name)?.name;
+  try {
+    if (object) {
+      const real = realOf((await lib.api.call(s, '/sobjects', { as: 'admin', signal }))?.sobjects ?? [], object[1]);
+      if (real) e.evidence = { ...ev, realName: real };
+      return;
+    }
+    const d = await describeOf({ s, api: lib.api, proj: { namespace: s.orgNamespace }, signal }, field[2]);
+    const real = d && realOf(d.fields, field[1]);
+    const nearest = d?.fields.map((f) => f.name).sort((a, b) => distance(a, field[1]) - distance(b, field[1])).slice(0, 10);
+    e.evidence = { ...ev, ...(real ? { realName: real } : nearest && { nearest }) };
+  } catch { /* the first error stands */ }
+}
 // sf_start's catalogue: an absolute .json path in a folder that exists, never the bundled fixture file. The file is made at the first save.
 function assertCatalogue(file) {
   if (!(isAbsolute(file) && file.endsWith('.json') && statSync(dirname(file), { throwIfNoEntry: false })?.isDirectory())) throw new lib.SfUiError('BAD_ARGS', `catalogue must be an absolute .json path in a folder that exists, not ${file}`, { catalogue: file });
@@ -885,7 +919,7 @@ tool('sf_verify_live', 'Prove a component runs the deployed build by finding tex
   { recordId: z.string(), lwcApiName: z.string(), marker: z.string().regex(/\S/, 'needs a non-space character') },
   async ({ recordId, lwcApiName, marker }) => ({ live: await lib.deploy.verifyLive(need(), recordId, lwcApiName, marker) }));
 
-tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only (PATH_REFUSED for any other). as=user runs in the page as the current user (UI API only); as=admin uses the token (queries, tooling). The q of /query, /queryAll, /tooling/query, /tooling/queryAll and /search is everything after ?q=, written raw or encoded: it is sent encoded, so % + & # in a literal stay as written (a + is a plus, not a space), while a raw literal that is also an escape (LIKE 'A%20B') decodes; a q with a lone surrogate is INVALID_VALUE. A record read of /ui-api/records or /ui-api/list-records answers text as stored: UI API's entity escapes (R&amp;D) are undone. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }. With expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that result, { result } included, as in {{stepN.path}}) equals expect.equals (polled up to expect.timeoutMs), so a route can fail on what only an API shows.`,
+tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only (PATH_REFUSED for any other). as=user runs in the page as the current user (UI API only); as=admin uses the token (queries, tooling). The q of /query, /queryAll, /tooling/query, /tooling/queryAll and /search is everything after ?q=, written raw or encoded: it is sent encoded, so % + & # in a literal stay as written (a + is a plus, not a space), while a raw literal that is also an escape (LIKE 'A%20B') decodes; a q with a lone surrogate is INVALID_VALUE. A record read of /ui-api/records or /ui-api/list-records answers text as stored: UI API's entity escapes (R&amp;D) are undone. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }. With expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that result, { result } included, as in {{stepN.path}}) equals expect.equals (polled up to expect.timeoutMs), so a route can fail on what only an API shows. A /query or /queryAll API_ERROR for a wrong name (INVALID_FIELD, INVALID_TYPE) carries in evidence realName, the name with its namespace prefix, or for a field nearest, up to 10 of its object's field names; the query is not sent again.`,
   {
     path: z.string().describe('path after /services/data/vXX.X, e.g. /ui-api/object-info/Account'),
     as: z.enum(['user', 'admin']).optional(),
@@ -898,7 +932,8 @@ tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/$
     lib.api.assertRead(path); // here too, so a refusal comes before the session check
     for (const end = Date.now() + (expect?.timeoutMs || 0); ; await new Promise((r) => setTimeout(r, 500))) {
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_api ${path}`, { path }); // stop polling
-      const r = await lib.api.call(need(), path, { as });
+      const s = need();
+      const r = await lib.api.call(s, path, { as }).catch(async (e) => { await nameHint(s, path, e, signal); throw e; });
       const actual = expect && checks.at(wrap(r), expect.path);
       if (!expect || actual === expect.equals) return r;
       if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${JSON.stringify(actual)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual });
