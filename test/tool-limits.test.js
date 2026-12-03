@@ -201,7 +201,7 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
   // A repo path in the brief is the caller's choice: the start folder is never a fall back, yet a repo path that is the
   // start folder still picks its own project.
-  assert.match(agent, /with a repo path in the brief, the one at its root, else the only one Glob finds under it, and never fall back to the folder you were started in \(when it is the repo path, its project is the repo path's\); with none in the brief, the one at the root of the folder you were started in, else the only one Glob finds under that folder\. Glob outside `node_modules`/);
+  assert.match(agent, /with a repo path in the brief or in the answer to the BLOCKED below, the one at its root, else the only one Glob finds under it, and never fall back to the folder you were started in \(when it is the repo path, its project is the repo path's\); with none in either, the one at the root of the folder you were started in, else the only one Glob finds under that folder\. Glob outside `node_modules`/);
   assert.doesNotMatch(agent, /the one at the root of the repo path the brief gives, else the one at the root of the folder you were started in/);
   assert.doesNotMatch(agent, /never one in the folder you were started in/);
   assert.match(agent, /Say in the report which project you used/);
@@ -224,14 +224,18 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /answer with the repo path and resume it, or answer `no repo: skip the access check` and it skips the access check and says so in its report/);
 });
 
-// The label lookup reads the repo step 0 reads: a brief's repo path only, never also the start folder's fixture.
+// The label lookup reads the project step 0 picks: a brief's or BLOCKED answer's repo path only, never the start folder's fixture.
 test('agent looks a quoted label up in step 0 repo only', () => {
   const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
   const agent = raw.replace(/\s+/g, ' ');
   const description = raw.match(/^description: .*$/m)[0];
-  assert.match(agent, /look up the label the source sets yourself, with Grep and Glob over the repo step 0 reads: with a repo path in the brief, only that repo, else the folder you were started in/);
+  // A repo path given in the answer to step 0's BLOCKED counts as the brief's, and `no repo` leaves no project to read.
+  assert.match(agent, /look up the label the source sets yourself, with Grep and Glob over the project step 0 picks by its order, from a repo path in the brief or in the answer to its BLOCKED, else from the folder you were started in, and no other folder/);
+  assert.match(agent, /Only when that project does not hold it \(no project, resumed with `no repo: skip the access check`, or a standard label\), write the report so far and end BLOCKED/);
+  assert.doesNotMatch(agent, /over the repo step 0 reads: with a repo path in the brief, only that repo/);
   assert.doesNotMatch(agent, /the Salesforce project you were started in, or the repo path the brief gives/);
-  assert.match(description, /It looks up a quoted label the org shows under another name in the repo path the brief gives, only there, or with none in the repo it starts in, and ends/);
+  assert.match(description, /It looks up a quoted label the org shows under another name in the project the access check picks, from a repo path the brief gives or you answer its BLOCKED with, only there, or with neither in the repo it starts in, and ends `BLOCKED: \.\.\. What label does the source set\?` only when that project does not hold it or you answered `no repo: skip the access check`;/);
+  assert.doesNotMatch(description, /in the repo path the brief gives, only there, or with none in the repo it starts in/);
   assert.doesNotMatch(description, /your folder, or a repo path the brief gives/);
 });
 
