@@ -520,7 +520,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -557,6 +557,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM ApexClass/.test(q)) return { records: apexClass ? [apexClass] : [] };
     // appSets: the set ids whose TabSet row gives an app; appMenu: the AppMenuItem rows that name it by ApplicationId.
     if (/FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet'/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => appSets.includes(x.replace(/'/g, ''))) ? [{ SetupEntityId: '02uAPP' }] : [] };
+    // consoles: the AppDefinition rows of NavType Console, as { DeveloperName, NamespacePrefix }.
+    if (/FROM AppDefinition WHERE NavType = 'Console'/.test(q)) return { records: consoles };
     if (/FROM AppMenuItem/.test(q)) return { records: appMenu.filter((a) => (q.match(/ApplicationId IN \(([^)]*)\)/)?.[1] ?? '').split(',').includes(`'${a.ApplicationId}'`)) };
     if (/FROM SetupEntityAccess/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => grantedBy.includes(x.replace(/'/g, ''))) ? [{ Id: '0Jx' }] : [] };
     if (/FROM MutingPermissionSet WHERE DeveloperName/.test(q)) return { records: mutingSet ? [{ Id: '0QMm' }] : [] };
@@ -3742,6 +3744,27 @@ test('componentVisible: a persona that cannot open the app is an ERROR per case 
   assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS v shown /);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(false));
   assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+});
+
+test('componentVisible: a console app also needs Lightning Console User; any other app does not ask for it', async (t) => {
+  const p = project(t, [vis('v')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const consoles = [{ DeveloperName: 'SfUi_App', NamespacePrefix: null }];
+  const without = await gov(p, org({ grantedBy: [], consoles }));
+  assert.equal(without.code, 1);
+  assert.equal(without.out[0], 'ERROR v shown Standard Platform User + SfUi_Probe cannot open console app SfUi_App: its profile and permission sets give no Lightning Console User (requirement: req v)', without.out.join('\n'));
+  const held = org({ grantedBy: [], consoles }); held.std = true;
+  assert.match((await gov(p, held)).out[0], /^PASS v shown /);
+  // Another console app is not this one: no Lightning Console User needed.
+  const other = org({ grantedBy: [], consoles: [{ DeveloperName: 'SfUi_B', NamespacePrefix: null }] });
+  assert.match((await gov(p, other)).out[0], /^PASS v shown /);
+  // A standard console app is named bare or standard__X, as its AppMenuItem row is.
+  const std = project(t, [vis('s', { app: 'LightningService' })]);
+  put(std, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const svc = { grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningService', NamespacePrefix: 'standard' }], consoles: [{ DeveloperName: 'LightningService', NamespacePrefix: 'standard' }] };
+  assert.match((await gov(std, org(svc))).out[0], /^ERROR s shown .* cannot open console app LightningService/);
 });
 
 test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {

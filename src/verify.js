@@ -1112,7 +1112,8 @@ async function pageCheck(c, ctx) {
   // The persona must get this page in the app (its record type checked too) and open the app: each an ERROR, never a verdict,
   // and the page first, as for componentVisible, so an app the org lacks says so.
   const lands = c.flexiPage && (await personaLands(c, ctx));
-  if (c.flexiPage && !(await opensApp(c, ctx))) throw new Error(noApp(c));
+  const noApp = c.flexiPage && (await appRefusal(c, ctx));
+  if (noApp) throw new Error(noApp);
   const fromFile = fieldFromFile(c, f, fieldXml);
   const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
@@ -1375,40 +1376,44 @@ async function visibleVerdicts(c, ctx, arms = false) {
   };
 }
 
-// Whether the persona can open the check's app: a branch set's applicationVisibilities, else the org's TabSet rows (the
-// profile's own set's too) named through AppMenuItem. ponytail: a console app's Lightning Console User and a profile file are not read.
+// Why the persona cannot open the check's app, or null: branch applicationVisibilities, else org TabSet rows via AppMenuItem,
+// and Lightning Console User for an org console app. ponytail: no profile or app file; TabSet over-predicts standard apps.
 // One read per persona and app in a run; a failed read is not kept.
-function opensApp(c, ctx) {
-  const seen = ctx.opensApp ?? (ctx.opensApp = new Map());
+function appRefusal(c, ctx) {
+  const seen = ctx.appRefusal ?? (ctx.appRefusal = new Map());
   const key = JSON.stringify([c.persona.profile, ...c.persona.permissionSets, c.app]).toLowerCase();
-  if (!seen.has(key)) seen.set(key, readOpensApp(c, ctx).catch((e) => { seen.delete(key); throw e; }));
+  if (!seen.has(key)) seen.set(key, readAppRefusal(c, ctx).catch((e) => { seen.delete(key); throw e; }));
   return seen.get(key);
 }
-async function readOpensApp(c, ctx) {
+async function readAppRefusal(c, ctx) {
   const { s, api, proj } = ctx;
   const rest = queryOf(s, api);
-  const named = (n) => sameName(proj.namespace, n, c.app);
-  return (await personaGrants(c, {
+  // A standard app may be named bare or standard__X, the spelling the page lookup's CustomApplication row needs.
+  const named = (ns, n) => sameName(proj.namespace, ns ? `${ns}__${n}` : n, c.app) || (ns === 'standard' && sameName(proj.namespace, n, c.app));
+  const visible = (await personaGrants(c, {
     rest, proj,
-    fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? '')) && /<visible>true</.test(b)),
+    fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(null, unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? '')) && /<visible>true</.test(b)),
     // AppMenuItem answers no row to a Name filter for a standard app, so the rows are named by ApplicationId.
     orgGrants: async (ids) => {
       const rows = await rest(`SELECT SetupEntityId FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet' AND ParentId IN (${inList(ids)})`);
       if (!rows.length) return false;
       const apps = await rest(`SELECT Name, NamespacePrefix FROM AppMenuItem WHERE ApplicationId IN (${inList([...new Set(rows.map((r) => r.SetupEntityId))])})`);
-      // A standard app may be named bare or standard__X, the spelling the page lookup's CustomApplication row needs.
-      return apps.some((a) => named(a.NamespacePrefix ? `${a.NamespacePrefix}__${a.Name}` : a.Name) || (a.NamespacePrefix === 'standard' && named(a.Name)));
+      return apps.some((a) => named(a.NamespacePrefix, a.Name));
     },
   })).ok;
+  if (!visible) return `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
+  const consoles = await rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'");
+  if (!consoles.some((a) => named(a.NamespacePrefix, a.DeveloperName)) || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
+  return `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User`;
 }
-const noApp = (c) => `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
 
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
   const { from, rows } = await visibleVerdicts(c, ctx, true);
   // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
-  if (!(await opensApp(c, ctx))) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp(c) }));
+  const noApp = await appRefusal(c, ctx);
+  if (noApp) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp }));
   return rows.map(({ k, got }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
@@ -1451,7 +1456,8 @@ async function matrix(checks, ctx, log) {
       try {
         const c = { ...cs[0], persona, cases };
         ({ rows } = await visibleVerdicts(c, ctx));
-        if (!(await opensApp(c, ctx))) throw new Error(noApp(c));
+        const noApp = await appRefusal(c, ctx);
+        if (noApp) throw new Error(noApp);
       } catch (e) {
         notUsage(e);
         errors.push({ name: `matrix/${key}/${who(persona)}`, message: e.message });

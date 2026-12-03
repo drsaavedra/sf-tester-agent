@@ -455,8 +455,14 @@ for example the load of the check file and the reads of a `pageRequired` check.
   The persona must also open the `app`. When its profile and permission sets give no visibility of the app, each case is
   an ERROR that names the persona and the app, not a PASS or a FAIL. The visibility comes from a branch set's
   `applicationVisibilities`, else from the org's `TabSet` setup entity access rows (the profile's own set included), named
-  through `AppMenuItem`. Not read: the Lightning Console User permission that a console app also needs, and a profile file
-  on the branch.
+  through `AppMenuItem`. A console app (`AppDefinition` `NavType` `Console`) also needs the Lightning Console User
+  permission (`PermissionsLightningConsoleAllowedForUser`), from a branch set's `userPermissions`, else the org's sets;
+  without it each case is an ERROR that names the console app. The `TabSet` rows over-predict standard apps: on a scratch
+  org they gave Standard User 4 standard Lightning apps that the user cannot open (measured 2026-12-02), so a check on a
+  standard app can pass for a persona that cannot open it. Not read: a profile file on the branch, so a profile change to
+  app visibility counts only after it is deployed; and an app file on the branch, since a console app is known only from
+  the org's `AppDefinition`, so an app the branch adds or makes a console app needs no Lightning Console User until it
+  is deployed.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
   compared with `GT`, `GE`, `LT` or `LE`, `AND` mixed with
