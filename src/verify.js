@@ -1451,7 +1451,7 @@ async function readAppRefusal(c, ctx) {
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
-  const { from, rows } = await visibleVerdicts(c, ctx, true);
+  const { from, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
   // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
   const noApp = await appRefusal(c, ctx);
   if (noApp) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp }));

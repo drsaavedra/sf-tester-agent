@@ -376,6 +376,14 @@ test('an app not in the org, or Classic, gives its own setup line, no join line,
   assert.equal(items(failed, 'ok@x.org').component.detail, 'there is no app My_App in the org: deploy it (no app My_App on the branch or in the org)', 'the check\'s own reason stays');
 });
 
+test('the runner asks verify for a component without a hidden case', async () => {
+  const seen = [];
+  const keep = verify.RUNNERS.componentVisible;
+  verify.RUNNERS.componentVisible = async (checks, ctx) => { seen.push(ctx.arms); return []; };
+  try { await runnerOf({ orgNamespace: null }, undefined, { call: async () => ({ records: [] }) })('componentVisible', [], '005A'); } finally { verify.RUNNERS.componentVisible = keep; }
+  assert.deepEqual(seen, [false]);
+});
+
 test('recordAccess through verify\'s runner reads the named user, not the first user of the persona', async () => {
   const PEERS = [USERS[4], USERS[0]]; // ORDER BY Username: o'neil, then ok
   const asked = [];

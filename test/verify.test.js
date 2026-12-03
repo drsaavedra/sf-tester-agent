@@ -4130,6 +4130,18 @@ const gateRun = async (t, c, page = GATE) => {
   return gov(p);
 };
 
+// sf_preflight asks whether a component shows, so its one shown case needs no hidden arm (ctx.arms false).
+test('componentVisible: a caller that sets arms false gets a verdict on a ruled target from a shown case alone', async (t) => {
+  const p = project(t, [gateCheck('d', { cases: [{ name: 'any', record: { Level__c: 'High' }, expect: { visible: true } }] })]);
+  put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
+  const ctx = (arms) => ({ s: { production: false, orgApiVersion: '68.0' }, api: govApi(org({ grantedBy: [] })), proj: verify.loadProject(p.file), unrun: [], time: {}, ...(arms === false && { arms }) });
+  const c = JSON.parse(fs.readFileSync(p.file, 'utf8')).checks[0];
+  const [held] = await verify.RUNNERS.componentVisible([c], ctx());
+  assert.match(held.error ?? '', /add a case where it does not show/, JSON.stringify(held));
+  const [got] = await verify.RUNNERS.componentVisible([c], ctx(false));
+  assert.equal(got.status, 'pass', JSON.stringify(got));
+});
+
 test('componentVisible: a dynamic action follows its own rule, an action with no rule shows, an action not in the list is an ERROR', async (t) => {
   const r = await gateRun(t, gateCheck('a'));
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS a high', 'PASS a low'], r.out.join('\n'));

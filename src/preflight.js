@@ -207,7 +207,8 @@ async function preflight({ query, policy, owner, check, namespace }, { users, ap
 }
 
 // verify's runner for one kind, as a check file with no project runs it: every read from the org, in the org's namespace.
-const runnerOf = (s, signal, a = api) => (kind, checks, self) => verify.RUNNERS[kind](checks, { s, api: a, proj: { root: process.cwd(), dirs: [], namespace: s.orgNamespace }, signal, self, unrun: [], time: {} });
+// arms false: a component item asks only whether it shows, so its one shown case needs no hidden case.
+const runnerOf = (s, signal, a = api) => (kind, checks, self) => verify.RUNNERS[kind](checks, { s, api: a, proj: { root: process.cwd(), dirs: [], namespace: s.orgNamespace }, signal, self, unrun: [], time: {}, arms: false });
 
 // SOQL as the alias's user: every page (a set's app grants can pass one), a blip tried once more, stopped by signal.
 const queryOf = (s, signal) => queryPaged(s, undefined, undefined, undefined, signal);
