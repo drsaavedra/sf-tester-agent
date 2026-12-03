@@ -536,7 +536,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   under a deeper folder, or under `Main/Default/`, keeps that folder in its key, which is no supported type, so the
   `not checkable yet:` line lists it with the other changed items `verify` does not check. A file outside every
   package directory is not an item, and that line does not list it. A package directory of `.` (or `./`) holds every
-  file of the project; where a file is under more than one package directory, the longest one names its item.
+  file of the project, so that line also lists a changed file that is not metadata (`README.md`, `package.json`); where
+  a file is under more than one package directory, the longest one names its item.
 - A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
