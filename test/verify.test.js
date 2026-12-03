@@ -3786,6 +3786,13 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   // An explicit Standard decides, and a navType inside an XML comment is not read.
   put(p, 'applications/SfUi_App.app-meta.xml', appXml('<!-- was <navType>Console</navType> --><navType>Standard</navType>'));
   assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
+  // In namespace ns, ns__SfUi_App finds the branch file written SfUi_App.
+  const ns = project(t, [vis('n', { app: 'ns__SfUi_App' })]);
+  fs.writeFileSync(path.join(ns.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+  put(ns, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(ns, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  put(ns, 'applications/SfUi_App.app-meta.xml', appXml('<navType>Console</navType>'));
+  assert.match((await gov(ns, org({ grantedBy: [] }))).out[0], /^ERROR n shown .* cannot open console app ns__SfUi_App/);
   // A standard app named bare finds its branch file, written standard__X.
   put(std, 'applications/standard__LightningService.app-meta.xml', appXml('<navType>Standard</navType>'));
   assert.match((await gov(std, org(svc))).out[0], /^PASS s shown /);
