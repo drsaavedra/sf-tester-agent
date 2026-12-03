@@ -3796,7 +3796,7 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   // A standard app named bare finds its branch file, written standard__X.
   put(std, 'applications/standard__LightningService.app-meta.xml', appXml('<navType>Standard</navType>'));
   assert.match((await gov(std, org(svc))).out[0], /^PASS s shown /);
-  // A standard__ app file with no navType falls back to the org (ruling 2 c), named bare or standard__X.
+  // A standard__ app file with no navType falls back to the org, named bare or standard__X.
   put(std, 'applications/standard__LightningService.app-meta.xml', appXml(''));
   assert.match((await gov(std, org(svc))).out[0], /^ERROR s shown .* cannot open console app LightningService/);
   const full = project(t, [vis('f', { app: 'standard__LightningService' })]);
