@@ -3761,6 +3761,13 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   assert.equal(without.out[0], 'ERROR v shown Standard Platform User + SfUi_Probe cannot open console app SfUi_App: its profile and permission sets give no Lightning Console User (requirement: req v)', without.out.join('\n'));
   const held = org({ grantedBy: [], consoles }); held.std = true;
   assert.match((await gov(p, held)).out[0], /^PASS v shown /);
+  // A branch set's userPermissions gives it too, by its exact name: the org fake above answers any Permissions column.
+  const lcu = (name) => SET_CP('SfUi_See_More').replace('</PermissionSet>', `<userPermissions><enabled>true</enabled><name>${name}</name></userPermissions></PermissionSet>`);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', lcu('LightningConsoleAllowedForUser'));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', lcu('LightningConsoleUser'));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^ERROR v shown .* cannot open console app SfUi_App/);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
   // Another console app is not this one: no Lightning Console User needed.
   const other = org({ grantedBy: [], consoles: [{ DeveloperName: 'SfUi_B', NamespacePrefix: null }] });
   assert.match((await gov(p, other)).out[0], /^PASS v shown /);
