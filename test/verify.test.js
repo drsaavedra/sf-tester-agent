@@ -3796,6 +3796,14 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   // A standard app named bare finds its branch file, written standard__X.
   put(std, 'applications/standard__LightningService.app-meta.xml', appXml('<navType>Standard</navType>'));
   assert.match((await gov(std, org(svc))).out[0], /^PASS s shown /);
+  // A standard__ app file with no navType falls back to the org (ruling 2 c), named bare or standard__X.
+  put(std, 'applications/standard__LightningService.app-meta.xml', appXml(''));
+  assert.match((await gov(std, org(svc))).out[0], /^ERROR s shown .* cannot open console app LightningService/);
+  const full = project(t, [vis('f', { app: 'standard__LightningService' })]);
+  put(full, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(full, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  put(full, 'applications/standard__LightningService.app-meta.xml', appXml(''));
+  assert.match((await gov(full, org(svc))).out[0], /^ERROR f shown .* cannot open console app standard__LightningService/);
 });
 
 test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {

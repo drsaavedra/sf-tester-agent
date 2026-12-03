@@ -458,7 +458,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   through `AppMenuItem`. A console app also needs the Lightning Console User permission
   (`PermissionsLightningConsoleAllowedForUser`), from a branch set's `userPermissions`, else the org's sets; without it
   each case is an ERROR that names the console app. Whether the app is a console app comes from the branch app file's
-  `navType` (`Console`; a file with no `navType` is standard), else from the org's `AppDefinition` `NavType`. The `TabSet`
+  `navType` (`Console`; a custom app file with no `navType` is standard, a `standard__` file with none asks the org), else
+  from the org's `AppDefinition` `NavType`. The `TabSet`
   rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
   open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
   file on the branch, so a profile change to app visibility counts only after it is deployed.
