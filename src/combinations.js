@@ -10,7 +10,7 @@ const validity = require('./validity');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
 // A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
-const ownFile = () => process.env.SF_TESTER_COMBINATIONS;
+const ownFile = () => process.env.SF_TESTER_COMBINATIONS || undefined; // empty is unset, so a default parameter applies
 const defaultFile = () => ownFile() || BUNDLED;
 // The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute.
 function checkPaths(route, file, store = false) {
