@@ -424,7 +424,8 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
     if (!mark.plan && !mark.start && !mark.end) throw new lib.SfUiError('BAD_ARGS', 'give plan, start or end', {});
     if (!mark.end !== !mark.result) throw new lib.SfUiError('BAD_ARGS', 'end and result go together', { end: mark.end, result: mark.result });
     // A one-call start and end ran no steps, so it can only be a FAIL without trying, never a PASS.
-    if (mark.end && mark.end === mark.start && mark.result === 'PASS') throw new lib.SfUiError('BAD_ARGS', 'a PASS needs its own steps: start the scenario, run them, then end it', { start: mark.start, end: mark.end });
+    // The refusal applies nothing, so a plan sent with it must be sent again.
+    if (mark.end && mark.end === mark.start && mark.result === 'PASS') throw new lib.SfUiError('BAD_ARGS', `a PASS needs its own steps: start the scenario, run them, then end it${mark.plan ? '; the plan in this call was not applied: send it again with the start' : ''}`, { start: mark.start, end: mark.end });
     // A call (or a route) naming no session lands on the default ledger; a named session's checks would miss it.
     if (!state.scoped && (mark.plan || mark.start || mark.end)) {
       const open = openNamed();
