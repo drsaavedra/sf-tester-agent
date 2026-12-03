@@ -115,6 +115,17 @@ test('a scenario that starts on the page the last one left saves a route that op
   const next = await run(call, 'After', 'PASS', [click, ['sf_api', check]]);
   assert.deepEqual(saved().at(-1).route[0], opened, JSON.stringify(next.body)); // Opens later left SfUi_Vf open
 });
+test('a check on the kept record keeps the carry; one on another record is NO_ENTRY', async (t) => {
+  const { call, saved } = await serve(t);
+  const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };
+  const assertOn = (recordId) => ['sf_assert_field', { recordId, field: 'Name', expected: 'x', via: 'ui' }];
+  await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]);
+  const same = await run(call, 'Approves', 'PASS', [click, assertOn('001STUB0000000A')]);
+  assert.equal(same.body.route.saved, true, JSON.stringify(same.body));
+  assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '001STUB0000000A'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
+  await run(call, 'Opens again', 'FAIL', [[record.tool, record.args]]);
+  assert.deepEqual((await run(call, 'Elsewhere', 'PASS', [click, assertOn('001STUB0000000B')])).body.route, { saved: false, reason: 'NO_ENTRY' });
+});
 test('sf_login_as and sf_start drop the page the last scenario left', async (t) => {
   const { call } = await serve(t);
   await run(call, 'Opens', 'PASS', [open, ['sf_api', check]]);

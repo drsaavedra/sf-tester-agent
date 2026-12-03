@@ -331,7 +331,10 @@ async function saveRun(led, title, steps, weak, from) {
     const rest = steps.slice(at);
     // A scenario that starts on the page the last one left, and opens none of its own, opens it with that one's last entry
     // (sf_open_record for a page opener); one that opens its own after a step that is not a look stays NO_ENTRY.
-    if (from && rest[0] && !rest.some(isEntry)) rest.unshift({ ...from, weak: true });
+    // Only a step that moves the page counts: a page opener on the kept record checks the page the scenario started on.
+    const kept = from?.tool === 'sf_open_record' ? String(from.args.recordId).slice(0, 15) : undefined;
+    const moves = (x) => isEntry(x) && (ENTRY.includes(x.tool) || String(x.args.recordId).slice(0, 15) !== kept);
+    if (from && rest[0] && !rest.some(moves)) rest.unshift({ ...from, weak: true });
     const later = rest.map((y) => strings(y.args));
     // The first sf_api that returned each id is the one the swap points at, so a later read of the same id would replay for nothing.
     const first = new Map();
