@@ -201,6 +201,7 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   assert.ok(step0.indexOf('call `sf_preflight` before `sf_start`') > -1 && step0.indexOf('`sf_preflight`') < step0.indexOf('Then `sf_start` (step 1)'), step0.slice(0, 300));
   assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\. An `unknown` item does not stop the run/);
   assert.match(step0, /only what every user in the call is expected to reach/);
+  assert.match(step0, /When `sf_preflight` itself fails, report its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`/);
   assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
 });
 

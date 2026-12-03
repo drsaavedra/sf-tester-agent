@@ -83,7 +83,8 @@ and goes in the report the same way, not under what to fix.
    `objects`, `records` and `components` only what every user in the call is expected to reach: the objects and record
    ids the brief names, a component the diff places. A persona the brief expects to be blocked from one of them goes in
    a call without it. On any `missing` item, open no browser and end the run with the setup list (Report); it is not
-   BLOCKED. An `unknown` item does not stop the run: report it, and carry on.
+   BLOCKED. An `unknown` item does not stop the run: report it, and carry on. When `sf_preflight` itself fails, report
+   its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
    once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
