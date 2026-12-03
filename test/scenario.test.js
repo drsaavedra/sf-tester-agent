@@ -47,6 +47,17 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   assert.equal(untried.isError, undefined, JSON.stringify(untried.body));
   assert.deepEqual(untried.body.checks, []);
   assert.equal('weak' in untried.body, false);
+  // The same call with PASS is refused: a PASS needs steps of its own between its start and its end.
+  const unearned = await call({ start: 'Unearned', end: 'Unearned', result: 'PASS' });
+  assert.deepEqual([unearned.isError, unearned.body.code], [true, 'BAD_ARGS']);
+  assert.match(unearned.body.message, /a PASS needs its own steps/);
+  assert.doesNotMatch(unearned.body.message, /plan/, 'no plan was sent, so the message names none');
+  // The refusal applies nothing: a plan sent with it is not stored, and the message says to send it again.
+  const planned = await call({ plan: [{ title: 'Unearned', kind: 'positive' }], start: 'Unearned', end: 'Unearned', result: 'PASS' });
+  assert.deepEqual([planned.isError, planned.body.code], [true, 'BAD_ARGS']);
+  assert.match(planned.body.message, /the plan in this call was not applied: send it again with the start/);
+  assert.equal((await call({ start: 'Unearned' })).isError, undefined);
+  assert.equal((await call({ end: 'Unearned', result: 'FAIL', reason: 'probe' })).body.unplanned, true, 'the refused plan was not stored');
   assert.equal((await call({ start: 'Next one' })).isError, undefined, 'the scenario is closed again');
   assert.equal((await call({ end: 'Next one', result: 'FAIL', reason: 'probe' })).isError, undefined);
 

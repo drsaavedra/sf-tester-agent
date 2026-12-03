@@ -15,6 +15,7 @@ const { scanGates } = require('./gate');
 const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED } = require('./cascade');
 const ranlog = require('./cascade-log');
 const { esc } = require('./xml');
+const { under, within } = require('./select');
 
 const SUITE = 'sf-tester verify';
 const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
@@ -47,22 +48,35 @@ function readProject(file) {
   return { namespace: j.namespace || null, apiVersion: j.sourceApiVersion, dirs: dirs.map((d) => pkgDir(d.path)) };
 }
 
+// The entry of folder at named seg in any case, an exact name first (macOS and Linux CI differ); none when at is no folder.
+const entryCI = (at, seg) => {
+  const names = fs.existsSync(at) && fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [];
+  return names.find((n) => n === seg) ?? names.find((n) => n.toLowerCase() === seg.toLowerCase());
+};
+// A package directory as the folder on disk spells it, so every lookup joined to it finds the folder on Linux CI too;
+// a folder not on disk keeps the json's spelling.
+const onDisk = (root, d) => d.split('/').reduce((out, seg) => [...out, ['', '.', '..'].includes(seg) ? seg : entryCI(path.join(root, ...out), seg) ?? seg], []).join('/');
+
+// The project at a root, its package directories as the disk spells them: a check file's (loadProject) or sf_verify_checks' project.
+const projectAt = (root) => { const p = readProject(path.join(root, 'sfdx-project.json')); return { root, ...p, dirs: p.dirs.map((d) => onDisk(root, d)) }; };
+
 // The project holding the check file: the nearest folder at or above it with an sfdx-project.json.
 function loadProject(checkFile) {
   for (let dir = path.dirname(path.resolve(checkFile)); ; dir = path.dirname(dir)) {
-    const file = path.join(dir, 'sfdx-project.json');
-    if (fs.existsSync(file)) return { root: dir, ...readProject(file) };
+    if (fs.existsSync(path.join(dir, 'sfdx-project.json'))) return projectAt(dir);
     if (dir === path.dirname(dir)) throw new Usage(`no sfdx-project.json at or above ${checkFile}`);
   }
 }
 
 // A changed file's item key: its path inside its package directory, less main/default/ (or <folder>/main/default/) and the -meta.xml suffix.
-// main/default is matched in lower case only, as rootsOf joins it: a Main/Default folder is no root on Linux CI.
+// The package directory is found in any case on every platform (within(), and projectAt's onDisk); main/default
+// in lower case only, as rootsOf joins it.
 // ponytail: a folder of metadata with no main/default above it, deeper than the package directory itself, is no item; a file outside one is none.
 function itemOf(file, proj) {
-  const dir = proj.dirs.find((d) => file.startsWith(`${d}/`));
-  if (!dir) return null;
-  const rel = file.slice(dir.length + 1).replace(/^([^/]+\/)?main\/default\//, '');
+  // A package at the top ('' or '.') is an empty prefix (under()); the longest prefix that matches wins.
+  const pre = proj.dirs.map(under).filter((p) => within(file, p)).sort((a, b) => b.length - a.length)[0];
+  if (pre === undefined) return null;
+  const rel = file.slice(pre.length).replace(/^([^/]+\/)?main\/default\//, '');
   // A class's source and its meta file are one item, and a file in an LWC bundle is the bundle.
   let key = rel.replace(/\.[^./]+-meta\.xml$/, '').replace(/^(classes\/.+)\.cls$/, '$1').replace(/^(triggers\/.+)\.trigger$/, '$1');
   if (key.startsWith('lwc/')) key = key.split('/').slice(0, 2).join('/');
@@ -772,8 +786,7 @@ function resolveCI(proj, rel, all = false) {
   for (const d of proj.dirs) for (const pre of rootsOf(proj, d)) {
     let at = path.join(proj.root, pre);
     for (const seg of rel.split('/')) {
-      const names = fs.existsSync(at) && fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [];
-      const hit = names.find((n) => n === seg) ?? names.find((n) => n.toLowerCase() === seg.toLowerCase());
+      const hit = entryCI(at, seg);
       at = hit ? path.join(at, hit) : null;
       if (!at) break;
     }
@@ -2051,7 +2064,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (!a.plan && !a.org) throw new Usage('verify needs --org, except with --plan');
     // Parsed checks come with their project root (sf_verify_checks); a copy, as the run writes persona, keys and selects onto each.
     if (a.project) {
-      proj = { root: a.project, ...readProject(path.join(a.project, 'sfdx-project.json')) };
+      proj = projectAt(a.project);
       file = JSON.parse(JSON.stringify({ checks }));
     } else {
       if (!fs.existsSync(checks)) throw new Usage(`no check file at ${checks}`);
