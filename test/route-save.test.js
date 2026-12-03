@@ -1377,6 +1377,22 @@ test('a catalogue given to sf_combinations or sf_promote_route is used before th
   assert.deepEqual([step.body.code, step.body.evidence?.step], ['BAD_ARGS', 0], JSON.stringify(step.body));
 });
 
+test('a persona route is saved to the catalogue it is given after sf_end, and refused with no session while a named one keeps a catalogue', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false });
+  const ticket = path.join(dir, 'ticket.json');
+  const entry = { id: 'p@x', component: 'p', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }], validity: { persona: { profile: 'Read Only', permissionSets: [] } } };
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  const bare = await call('sf_save_route', entry);
+  assert.deepEqual([bare.body.code, bare.body.evidence?.open], ['BAD_ARGS', [one]], `a persona needs no login, but its catalogue still comes from a session: ${JSON.stringify(bare.body)}`);
+  await call('sf_end', { session: one });
+  const saved = await call('sf_save_route', { ...entry, session: one, catalogue: ticket });
+  assert.deepEqual([saved.body.file, saved.body.saved?.id], [ticket, 'p@x~read-only'], JSON.stringify(saved.body));
+  assert.equal(fs.existsSync(env), false, 'the SF_TESTER_COMBINATIONS file is not touched');
+  assert.equal((await call('sf_save_route', { ...entry, id: 'p@y', session: one })).body.code, 'NO_SESSION', 'control: with no catalogue its ended session names none');
+  const bad = await call('sf_save_route', { ...entry, id: 'p@z', catalogue: 'routes.json' });
+  assert.deepEqual([bad.body.code, bad.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], 'checked as sf_start checks it');
+});
+
 test('sf_start refuses a catalogue it cannot own, before the browser opens, and keeps none', async (t) => {
   const { call, dir } = await serve(t, { catalogue: false, started: false });
   const { BUNDLED } = require('../src/combinations');

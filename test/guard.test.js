@@ -480,8 +480,8 @@ test('every agent that can Read runs the guard', () => {
   assert.equal(require('../bench/bench').wiresGuard("---\ntools: Read, Grep, Glob, mcp__playwright__browser_navigate\nhooks:\n    - matcher: \"Read|Grep|Glob\"\n          command: 'node \"x/agents/guard.js\" || exit 2'\n---\n"), false);
 });
 
-test('a catalogue sf_start, sf_combinations or sf_promote_route names is judged like a Read, and a relative one is refused', () => {
-  for (const tool of ['mcp__sf-tester__sf_start', 'mcp__sf-tester__sf_combinations', 'mcp__sf-tester__sf_promote_route']) {
+test('a catalogue sf_start, sf_combinations, sf_save_route or sf_promote_route names is judged like a Read, and a relative one is refused', () => {
+  for (const tool of ['mcp__sf-tester__sf_start', 'mcp__sf-tester__sf_combinations', 'mcp__sf-tester__sf_save_route', 'mcp__sf-tester__sf_promote_route']) {
     assert.ok(denied(tool, { org: 'x', catalogue: path.join(REPO, 'bench', 'defects.json') }), `${tool}: the key`);
     assert.ok(denied(tool, { org: 'x', catalogue: path.join(bench, 'run1', 'routes.json') }), `${tool}: a run folder, file not there yet`);
     assert.ok(denied(tool, { org: 'x', catalogue: 'routes.json' }), `${tool}: relative`);

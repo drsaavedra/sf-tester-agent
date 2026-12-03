@@ -39,8 +39,8 @@ const steps = routeSteps.filter((s) => s?.tool === 'sf_upload_file');
 const verifySteps = routeSteps.filter((s) => s?.tool === 'sf_verify_checks');
 const uploads = routed || ['browser_file_upload', 'browser_drop', 'sf_upload_file'].includes(name);
 const checkFile = name === 'sf_verify_checks';
-// A catalogue sf_combinations reads and a save writes; sf_combinations and sf_promote_route can name one too.
-const startFile = ['sf_start', 'sf_combinations', 'sf_promote_route'].includes(name) && args.catalogue !== undefined;
+// A catalogue sf_combinations reads and a save writes; sf_combinations, sf_save_route and sf_promote_route can name one too.
+const startFile = ['sf_start', 'sf_combinations', 'sf_save_route', 'sf_promote_route'].includes(name) && args.catalogue !== undefined;
 if (!uploads && !checkFile && !startFile && !['Read', 'Grep', 'Glob'].includes(tool)) process.exit(0);
 
 const repo = path.join(__dirname, '..');
@@ -114,6 +114,8 @@ function judgeChecks({ checksFile, project }) {
 }
 // A route's verify step is judged like the call: absolute paths only, as the guard cannot see the server's folder.
 for (const { args: a = {} } of verifySteps) judgeChecks({ checksFile: a.checksFile, project: a.project });
+// A catalogue is judged like a Read; absolute only, as the server's folder is not the guard's to see. Before uploads, which ends sf_save_route.
+if (startFile && (!path.isAbsolute(String(args.catalogue)) || inKey(target(String(args.catalogue))))) deny(`catalogue ${args.catalogue}`);
 if (uploads) {
   // The server resolves a relative path against its own folder, which the guard cannot see: absolute paths only.
   // A {{stepN.x}} value is not known yet, so nothing can judge that path. A saved route's {{name}} is the catalogue's own file.
@@ -128,11 +130,7 @@ if (checkFile) {
   judgeChecks(args);
   process.exit(0);
 }
-// Judged like a Read; absolute only, as the server's folder is not the guard's to see.
-if (startFile) {
-  if (!path.isAbsolute(String(args.catalogue)) || inKey(target(String(args.catalogue)))) deny(`catalogue ${args.catalogue}`);
-  process.exit(0);
-}
+if (startFile) process.exit(0);
 if (tool === 'Read') {
   if (inKey(target(args.file_path))) deny(`Read ${args.file_path}`);
   process.exit(0);
