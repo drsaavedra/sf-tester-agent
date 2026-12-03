@@ -194,8 +194,8 @@ function failure(text) {
   return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes } : { status: 'fail', step: ev.step, error: body.message, ...notes };
 }
 
-// A tool error's code: the server's JSON body, else the text before its first colon.
-function codeOf(text) {
+// A tool error text's code: the server's JSON body's, else the text before its first colon.
+function toolCode(text) {
   try { return JSON.parse(text).code; } catch { return String(text).split(':')[0]; }
 }
 
@@ -306,7 +306,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase()) && (await userOf(persona)) !== self;
             let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
-            if (restarted.isError && want && persona && codeOf(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
+            if (restarted.isError && want && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               lacks.set(want.toLowerCase(), unavailable);
               restarted = await srv.call('sf_start', { org, budget: 0 });
