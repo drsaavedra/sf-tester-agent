@@ -188,8 +188,8 @@ const SALES = [{ DeveloperName: 'Sales', NamespacePrefix: 'standard', Label: 'Sa
   { DeveloperName: 'LightningSales', NamespacePrefix: 'standard', Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' },
   { DeveloperName: 'SalesforceCMS', NamespacePrefix: 'standard', Label: 'Digital Experiences', UiType: 'Lightning', NavType: 'Standard' }];
 // other: the app the users' sets also grant (SetupEntityAccess to OTHER), as AppMenuItem names it.
-function salesOrg(rows = SALES, other) {
-  const o = org(other ? { others: ['0PS000000000001'] } : {});
+function salesOrg(rows = SALES, other, others = ['0PS000000000001']) {
+  const o = org(other ? { others } : {});
   const base = o.query;
   o.query = async (q) => {
     if (/FROM AppDefinition WHERE DeveloperName/.test(q)) return rows.filter((r) => q.includes(`DeveloperName = '${r.DeveloperName}'`));
@@ -260,6 +260,14 @@ test('a developer name that is also the label of another app the users are given
   assert.match(it.app.warning, /LightningSales is also the label of app Service; .* Pass Service to open that one/);
   const none = items(await preflight(salesOrg([...SALES, service]), { users: ['ok@x.org'], app: 'LightningSales' }), 'ok@x.org');
   assert.equal(none.app.warning, undefined, 'control: an app no user is given is not in sf_start\'s list either');
+});
+
+test('of two named users, only the one whose own sets grant the other app gets the name-wins warning', async () => {
+  const service = { DeveloperName: 'Service', NamespacePrefix: 'standard', Label: 'LightningSales', UiType: 'Lightning', NavType: 'Console' };
+  // ok@x.org holds App_Set (LightningSales), noapp@x.org Other_Set, which grants Service only.
+  const out = await preflight(salesOrg([...SALES, service], { Name: 'Service', NamespacePrefix: 'standard' }, ['0PS000000000002']), { users: ['ok@x.org', 'noapp@x.org'], app: 'LightningSales' });
+  assert.equal(items(out, 'ok@x.org').app.warning, undefined, 'sf_start as ok@x.org finds no Service in its list');
+  assert.match(items(out, 'noapp@x.org').app.warning, /LightningSales is also the label of app Service; .* Pass Service to open that one/);
 });
 
 test('an unread policy still reports an inactive or frozen user as missing', async () => {

@@ -21,7 +21,7 @@ const ID = z.string().regex(/^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/, 'a 15 or 18 
 const ARGS = {
   org: z.string().min(1).describe('sf CLI alias or username'),
   users: z.array(z.string().min(1)).min(1).describe('the usernames the brief names'),
-  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label; a label two Lightning apps share is refused unless the users are given only one'),
+  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label; a label two Lightning apps share is refused unless only one of them is given to any named user'),
   objects: z.array(NAME).optional().describe('objects each user must read'),
   records: z.array(ID).optional().describe('ids of records each user must read'),
   components: z.array(z.object({
@@ -70,9 +70,10 @@ async function appRows(query, app, orgNs) {
 
 // The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
 // nsRule reads it, the org's own namespace's), else a Lightning app by label in any case. As session.pickApp reads only
-// the user's own apps, a label two Lightning apps carry counts only those the users' sets (setIds) grant, and a developer
-// name that is also such an app's label gets pickApp's warning. Its AppDefinition row (UiType, NavType), developer name
-// and the sets granting it (granted), or why it is not one sf-tester opens. rows: appRows's reads, made beside personas.
+// the user's own apps, a label two Lightning apps carry counts only those any named user's sets (setIds) grant. Its
+// AppDefinition row (UiType, NavType), developer name and the sets granting it (granted), and for a developer name the
+// apps given that also carry it as a label (others, with their granted sets), or why it is not one sf-tester opens.
+// rows: appRows's reads, made beside personas.
 async function appOf(query, app, orgNs, setIds, { def, labelled }) {
   const lightning = def?.UiType === 'Lightning';
   const byLabel = labelled.filter((r) => r.UiType === 'Lightning');
@@ -82,10 +83,7 @@ async function appOf(query, app, orgNs, setIds, { def, labelled }) {
   const granted = (r) => grants[candidates.indexOf(r)];
   const given = byLabel.filter((r) => granted(r).size); // the label matches a named user is given
   const as = (r) => ({ def: r, name: full(r), console: r.NavType === 'Console', granted: granted(r) });
-  if (lightning) {
-    const { warning } = session.nameWins({ developerName: full(def) }, given.map((r) => ({ developerName: full(r) })), app, 'app', 'developerName');
-    return { ...as(def), name: app, ...(warning && { warning }) };
-  }
+  if (lightning) return { ...as(def), name: app, hit: full(def), others: given.map((r) => ({ developerName: full(r), granted: granted(r) })) };
   // With none given, which to grant is the developer's to name.
   const pick = given.length ? given : byLabel;
   if (pick.length > 1) throw new SfUiError('AMBIGUOUS', `${pick.length} Lightning apps ${given.length ? 'the users are given ' : ''}are labelled ${app}: name one by developer name, ${pick.map(full).join(' or ')}`, { app, developerNames: pick.map(full) });
@@ -125,8 +123,11 @@ function loginItem(p, policy, owner) {
 
 // Predicted from the grants: it matched the user's own /ui-api/apps on every custom app of the fixture orgs, and
 // over-predicted standard apps for Standard User (finding 2026-12-02 preflight reads).
+// pickApp's name-wins warning goes only on a user whose own sets grant an app that carries the name as its label.
 function appItem(p, app, found, granted, consoles) {
-  const out = { item: 'app', app, predicted: true, ...(found.warning && { warning: found.warning }) };
+  const mine = (found.others ?? []).filter((o) => p.setIds.some((id) => o.granted.has(id15(id))));
+  const { warning } = found.hit ? session.nameWins({ developerName: found.hit }, mine, app, 'app', 'developerName') : {};
+  const out = { item: 'app', app, predicted: true, ...(warning && { warning }) };
   if (found.why) return { ...out, status: 'missing', setup: [found.why] };
   const setup = [];
   if (!p.setIds.some((id) => granted.has(id15(id)))) setup.push(`grant app ${app}: a permission set that grants it, or app visibility on profile ${p.persona.profile}`);
