@@ -53,6 +53,16 @@ test('an item key is the path inside its package directory, less main/default an
   assert.equal(verify.itemOf(`${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, proj).type, 'objects');
 });
 
+test('verify --since maps a changed file under a package directory of . or ./ to its item', () => {
+  for (const d of ['.', './']) {
+    const proj = { dirs: [verify.pkgDir(d)] };
+    assert.equal(verify.itemOf(`${D}${RULE}.validationRule-meta.xml`, proj)?.key, RULE, d);
+    assert.equal(verify.itemOf('layouts/A-B.layout-meta.xml', proj)?.key, 'layouts/A-B', `${d}: no main/default`);
+  }
+  const both = { dirs: ['.', 'other/pkg'] };
+  assert.equal(verify.itemOf('other/pkg/layouts/A-B.layout-meta.xml', both).key, 'layouts/A-B', 'the longer package directory wins');
+});
+
 test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);

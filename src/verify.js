@@ -60,9 +60,10 @@ function loadProject(checkFile) {
 // main/default is matched in lower case only, as rootsOf joins it: a Main/Default folder is no root on Linux CI.
 // ponytail: a folder of metadata with no main/default above it, deeper than the package directory itself, is no item; a file outside one is none.
 function itemOf(file, proj) {
-  const dir = proj.dirs.find((d) => file.startsWith(`${d}/`));
-  if (!dir) return null;
-  const rel = file.slice(dir.length + 1).replace(/^([^/]+\/)?main\/default\//, '');
+  // A package at the top ('' or '.') is an empty prefix, as under() in select.js; the longest prefix that matches wins.
+  const pre = proj.dirs.map((d) => (d === '' || d === '.' ? '' : `${d}/`)).filter((p) => file.startsWith(p)).sort((a, b) => b.length - a.length)[0];
+  if (pre === undefined) return null;
+  const rel = file.slice(pre.length).replace(/^([^/]+\/)?main\/default\//, '');
   // A class's source and its meta file are one item, and a file in an LWC bundle is the bundle.
   let key = rel.replace(/\.[^./]+-meta\.xml$/, '').replace(/^(classes\/.+)\.cls$/, '$1').replace(/^(triggers\/.+)\.trigger$/, '$1');
   if (key.startsWith('lwc/')) key = key.split('/').slice(0, 2).join('/');
