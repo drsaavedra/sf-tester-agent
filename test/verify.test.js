@@ -75,11 +75,13 @@ test('a package directory loads as the folder on disk spells it, so a class unde
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'not-here' }] }));
   fs.mkdirSync(path.join(dir, 'Force-App/main/default/classes'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'Force-App/main/default/classes/Foo.cls'), 'public class Foo { @AuraEnabled public static void a() {} }');
+  caseSensitive(t);
+  assert.equal(fs.existsSync(path.join(dir, 'force-app')), false, 'the disk is case-sensitive');
   const proj = verify.loadProject(path.join(dir, 'checks.json'));
-  assert.deepEqual(proj.dirs, ['Force-App', 'not-here'], 'a folder not on disk keeps the json spelling');
   const got = verify.changes(['Force-App/main/default/classes/Foo.cls'], proj, new Set(['classes/Foo']));
   assert.equal(got.items.get('classes/Foo')?.[0].deleted, false);
   assert.deepEqual([...got.gone], []);
+  assert.deepEqual(proj.dirs, ['Force-App', 'not-here'], 'a folder not on disk keeps the json spelling');
 });
 
 // Linux CI's disk on any OS: a path whose case differs from its folder's listing is not there.
