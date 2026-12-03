@@ -61,6 +61,7 @@ const redact = (text) => {
 };
 
 const sessionInput = z.string().min(1).optional().describe('the session id sf_start returned; leave out for the one default session');
+const appLabelInput = z.string().min(1).optional().describe('with app as a developer name, the app label the brief quotes: a route sf_scenario end saves names it in place of app, so its replay fails on a rename; ignored without app');
 
 // Each tool's handler and argument schema by name, so sf_run_route can run tools as steps of one call.
 const handlers = new Map();
@@ -431,7 +432,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     org: z.string().min(1).describe('sf CLI alias or username'),
     session: z.string().min(1).optional().describe('"new" for a session of your own; an id sf_start returned to restart it; leave out for the default session'),
     app: z.string().min(1).optional().describe('the Lightning app to test in, by developer name or label (any case); a later sf_login_as re-opens it'),
-    appLabel: z.string().min(1).optional().describe('with app as a developer name, the app label the brief quotes: a route sf_scenario end saves names it in place of app, so its replay fails on a rename; ignored without app'),
+    appLabel: appLabelInput,
     headed: z.boolean().optional().describe('true opens a visible browser window, for a person who wants to watch the run; a restart that leaves it out keeps the last choice for that session, headless at first'),
     budget: z.number().int().min(0).optional().describe('tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first'),
     saveRoutes: z.boolean().optional().describe('whether sf_scenario end saves a passing scenario\'s route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another'),
@@ -508,7 +509,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
   });
 
 tool('sf_login_as', 'Become another user for this whole session (needs Login As enabled). It can disturb other sessions started from the same alias on their next call (a record page that never loads, or a reload): avoid it while other testers run; a sibling that fails right after it should restart with new. With app it then opens that Lightning app; without, it re-opens the session\'s app (appKept: true), so personas stay in one app. appLabel, with app only, is the app label a route sf_scenario end saves in place of app. Returns app, the app the page is in (with warning when app is a developer name that is also another app\'s label), and timings, the milliseconds each stage took. Throws APP_UNAVAILABLE, listing the apps this user can open, AMBIGUOUS for a label two apps share, and APP_NOT_OPENED when the app\'s page never loads.',
-  { user: z.string().describe('User Id (005...), username or sf CLI alias'), app: z.string().min(1).optional().describe('the Lightning app to open, by label or developer name; leave out to keep the session\'s'), appLabel: z.string().min(1).optional().describe('with app as a developer name, the app label the brief quotes: a route sf_scenario end saves names it in place of app; ignored without app') },
+  { user: z.string().describe('User Id (005...), username or sf CLI alias'), app: z.string().min(1).optional().describe('the Lightning app to open, by label or developer name; leave out to keep the session\'s'), appLabel: appLabelInput },
   async ({ user, app, appLabel }) => {
     const s = need();
     const sw = stopwatch();
