@@ -240,6 +240,19 @@ test('a clone that shares the label and that no named user is given does not mak
   assert.equal(it.app.app, 'LightningSales', 'the app the user is given, as sf_start opens it');
 });
 
+test('the app is read beside the users, not after them', async () => {
+  const o = org();
+  const base = o.query;
+  let seen;
+  const appRead = new Promise((r) => { seen = r; });
+  o.query = async (q) => {
+    if (/FROM AppDefinition/.test(q)) seen();
+    if (/FROM User WHERE/.test(q)) await Promise.race([appRead, new Promise((_, no) => setTimeout(() => no(new Error('the app was read only after the users')), 1000).unref())]);
+    return base(q);
+  };
+  assert.equal(items(await preflight(o, { users: ['ok@x.org'], app: 'My_App' }), 'ok@x.org').app.status, 'ok');
+});
+
 test('a developer name that is also the label of another app the users are given warns, as sf_start does', async () => {
   const service = { DeveloperName: 'Service', NamespacePrefix: 'standard', Label: 'LightningSales', UiType: 'Lightning', NavType: 'Console' };
   const it = items(await preflight(salesOrg([...SALES, service], { Name: 'Service', NamespacePrefix: 'standard' }), { users: ['ok@x.org'], app: 'LightningSales' }), 'ok@x.org');

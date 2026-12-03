@@ -54,20 +54,27 @@ async function personas(query, usernames) {
   });
 }
 
-// The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
-// nsRule reads it, the org's own namespace's), else a Lightning app by label in any case. As session.pickApp reads only
-// the user's own apps, a label two Lightning apps carry counts only those the users' sets (setIds) grant, and a developer
-// name that is also such an app's label gets pickApp's warning. Its AppDefinition row (UiType, NavType), developer name
-// and the sets granting it (granted), or why it is not one sf-tester opens.
-async function appOf(query, app, orgNs, setIds) {
+// appOf's reads, which need no user: the app by developer name, and every app whose label folds to app's.
+async function appRows(query, app, orgNs) {
   const [name, ns] = app.split('__').reverse();
   const where = ns ? `NamespacePrefix = '${sq(ns)}'` : `(NamespacePrefix = null OR NamespacePrefix = 'standard'${orgNs ? ` OR NamespacePrefix = '${sq(orgNs)}'` : ''})`;
   // The local app wins, then the org's own namespace, then a standard app: not by how the prefixes sort.
   const rank = (r) => [null, orgNs ?? null, 'standard'].indexOf(r.NamespacePrefix ?? null);
-  const def = (await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`)).reduce((best, r) => (!best || rank(r) < rank(best) ? r : best), undefined);
+  const [byName, all] = await Promise.all([
+    query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`),
+    // A Label filter is case-sensitive here (measured 2026-12-03, sfui-pool-3), so every app is read and folded.
+    query('SELECT DeveloperName, NamespacePrefix, Label, UiType, NavType FROM AppDefinition'),
+  ]);
+  return { def: byName.reduce((best, r) => (!best || rank(r) < rank(best) ? r : best), undefined), labelled: all.filter((r) => fold(r.Label) === fold(app)) };
+}
+
+// The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
+// nsRule reads it, the org's own namespace's), else a Lightning app by label in any case. As session.pickApp reads only
+// the user's own apps, a label two Lightning apps carry counts only those the users' sets (setIds) grant, and a developer
+// name that is also such an app's label gets pickApp's warning. Its AppDefinition row (UiType, NavType), developer name
+// and the sets granting it (granted), or why it is not one sf-tester opens. rows: appRows's reads, made beside personas.
+async function appOf(query, app, orgNs, setIds, { def, labelled }) {
   const lightning = def?.UiType === 'Lightning';
-  // A Label filter is case-sensitive here (measured 2026-12-03, sfui-pool-3), so every app is read and folded.
-  const labelled = (await query('SELECT DeveloperName, NamespacePrefix, Label, UiType, NavType FROM AppDefinition')).filter((r) => fold(r.Label) === fold(app));
   const byLabel = labelled.filter((r) => r.UiType === 'Lightning');
   const full = (r) => ([null, undefined, 'standard', orgNs].includes(r.NamespacePrefix) ? r.DeveloperName : `${r.NamespacePrefix}__${r.DeveloperName}`);
   const candidates = lightning ? [def, ...byLabel] : byLabel;
@@ -174,13 +181,14 @@ async function accessItems(p, { objects = [], records = [], components = [] }, {
 // check (kind, checks, self): verify's runner for that kind, its results, namespace (the org's, or null) }.
 // Returns { users: [{ user, persona, items }], setup }: setup is every missing item, a line per fix, named by user.
 async function preflight({ query, policy, owner, check, namespace }, { users, app, objects, records, components }) {
-  const [rules, ready] = await Promise.all([
+  const [rows, rules, ready] = await Promise.all([
+    appRows(query, app, namespace),
     // A policy the alias cannot read is an unknown, not a failed preflight.
     policy().catch((e) => { if (!(e instanceof SfUiError) && e?.name !== 'TimeoutError') throw e; return { error: e.message }; }),
     personas(query, users),
   ]);
   const setIds = ready.flatMap((p) => p.setIds);
-  const found = await appOf(query, app, namespace, setIds); // a shared label counts the apps these sets grant
+  const found = await appOf(query, app, namespace, setIds, rows); // a shared label counts the apps these sets grant
   const grantedSet = found.granted ?? new Set();
   // A record id's object, by its prefix: one read for every id.
   const prefixes = [...new Set((records ?? []).map((id) => id.slice(0, 3)))];
