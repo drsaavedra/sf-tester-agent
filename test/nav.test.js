@@ -59,6 +59,14 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
     assert.equal(await main.getByRole('grid', { name: 'Recently Viewed', exact: true }).count(), 1);
   });
 
+  // SfUiHome__c's Tab override (test/fixture, Aura sfUiHomeTab) draws a custom page with no list.
+  await t.test('openList without a list view on a custom home returns the page with a warning', async (st) => {
+    if (await api.call(s, '/sobjects/SfUiHome__c/describe', { as: 'admin' }).then(() => false, () => true)) return st.skip('the org has no test/fixture object SfUiHome__c');
+    const main = await nav.openList(s, 'SfUiHome__c', undefined, { timeout: 30_000 });
+    assert.match(main.warning || '', /custom page/);
+    assert.equal(await main.getByRole('button', { name: 'New SF UI Home', exact: true }).count(), 1);
+  });
+
   // An empty list shows "Nothing to see here" and no grid; SF UI Typed has no record that is not deleted.
   await t.test('openList opens a list with no rows instead of waiting for a grid', async () => {
     const started = Date.now();

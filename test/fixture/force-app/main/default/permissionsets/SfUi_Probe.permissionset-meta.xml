@@ -38,6 +38,15 @@
         <allowEdit>true</allowEdit>
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
+        <object>SfUiHome__c</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>true</allowDelete>
+        <allowEdit>true</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
         <object>SfUiProbe__c</object>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
@@ -53,6 +62,7 @@
     <pageAccesses><apexPage>SfUiProbeVf</apexPage><enabled>true</enabled></pageAccesses>
     <recordTypeVisibilities><recordType>SfUiTyped__c.Alpha_Type</recordType><visible>true</visible></recordTypeVisibilities>
     <recordTypeVisibilities><recordType>SfUiTyped__c.Beta_Type</recordType><visible>true</visible></recordTypeVisibilities>
+    <tabSettings><tab>SfUiHome__c</tab><visibility>Visible</visibility></tabSettings>
     <tabSettings><tab>SfUiProbe__c</tab><visibility>Visible</visibility></tabSettings>
     <tabSettings><tab>SfUi_Vf</tab><visibility>Visible</visibility></tabSettings>
     <tabSettings><tab>SfUi_Inputs_App</tab><visibility>Visible</visibility></tabSettings>
