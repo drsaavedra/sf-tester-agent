@@ -3775,6 +3775,16 @@ test('componentVisible: the app answer is read once per persona and app in a run
   const r = await gov(p, o);
   assert.deepEqual(r.out.filter((l) => / shown /.test(l)).map((l) => l.split(' (')[0]), ['PASS a shown', 'PASS b shown', 'PASS c shown'], r.out.join('\n'));
   assert.equal(o.asked.filter((q) => /SetupEntityType = 'TabSet'/.test(q)).length, 2, o.asked.join('\n'));
+  // The org's console apps are one list for the run, read once for both apps.
+  assert.equal(o.asked.filter((q) => /FROM AppDefinition/.test(q)).length, 1, o.asked.join('\n'));
+  // A failed console read is not kept either: the next app asks again.
+  const c = org({ grantedBy: [] });
+  const cCall = c.api.call;
+  let cFailed = false;
+  c.api.call = async (s, q) => { if (/FROM AppDefinition/.test(decodeURIComponent(q)) && !cFailed) { cFailed = true; throw new Error('boom'); } return cCall(s, q); };
+  const cAgain = await gov(p, c);
+  assert.match(cAgain.out[0], /^ERROR a .*boom/, cAgain.out.join('\n'));
+  assert.deepEqual(cAgain.out.filter((l) => / shown /.test(l)).map((l) => l.split(' (')[0]), ['PASS b shown', 'PASS c shown'], cAgain.out.join('\n'));
   // A failed read is not kept: the next check for the same persona and app asks again.
   const f = org({ grantedBy: [] });
   const call = f.api.call;

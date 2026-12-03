@@ -1402,7 +1402,8 @@ async function readAppRefusal(c, ctx) {
     },
   })).ok;
   if (!visible) return `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
-  const consoles = await rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'");
+  // The org's console apps are one list per run; a failed read is not kept.
+  const consoles = await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }));
   if (!consoles.some((a) => named(a.NamespacePrefix, a.DeveloperName)) || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
   return `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User`;
 }
