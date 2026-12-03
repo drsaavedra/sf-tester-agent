@@ -306,7 +306,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase()) && (await userOf(persona)) !== self;
             let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
-            if (restarted.isError && want && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
+            if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               lacks.set(want.toLowerCase(), unavailable);
               restarted = await srv.call('sf_start', { org, budget: 0 });
