@@ -1377,7 +1377,7 @@ async function visibleVerdicts(c, ctx, arms = false) {
 }
 
 // Why the persona cannot open the check's app, or null: branch applicationVisibilities, else org TabSet rows via AppMenuItem,
-// and Lightning Console User for an org console app. ponytail: no profile or app file; TabSet over-predicts standard apps.
+// and Lightning Console User for a console app (branch app file, else org). ponytail: no profile file; TabSet over-predicts standard apps.
 // One read per persona and app in a run; a failed read is not kept.
 function appRefusal(c, ctx) {
   const seen = ctx.appRefusal ?? (ctx.appRefusal = new Map());
@@ -1402,9 +1402,11 @@ async function readAppRefusal(c, ctx) {
     },
   })).ok;
   if (!visible) return `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
-  // The org's console apps are one list per run; a failed read is not kept.
-  const consoles = await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }));
-  if (!consoles.some((a) => named(a.NamespacePrefix, a.DeveloperName)) || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
+  // A branch app file's navType decides (none is standard), else the org's console apps: one list per run, a failed read not kept.
+  const file = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
+  const isConsole = file != null ? /<navType>\s*Console\s*<\/navType>/.test(file)
+    : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
+  if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
   return `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User`;
 }
 

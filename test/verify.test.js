@@ -3777,6 +3777,12 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
   const svc = { grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningService', NamespacePrefix: 'standard' }], consoles: [{ DeveloperName: 'LightningService', NamespacePrefix: 'standard' }] };
   assert.match((await gov(std, org(svc))).out[0], /^ERROR s shown .* cannot open console app LightningService/);
+  // A branch app file's navType decides over the org: Console asks for the permission, no navType is standard.
+  const appXml = (nav) => `<CustomApplication><actionOverrides><actionName>View</actionName><content>SfUi_Dyn_Gated_Page</content><formFactor>Large</formFactor><pageOrSobjectType>SfUiDyn__c</pageOrSobjectType><type>Flexipage</type></actionOverrides>${nav}</CustomApplication>`;
+  put(p, 'applications/SfUi_App.app-meta.xml', appXml('<navType>Console</navType>'));
+  assert.match((await gov(p, org({ grantedBy: [] }))).out[0], /^ERROR v shown .* cannot open console app SfUi_App/);
+  put(p, 'applications/SfUi_App.app-meta.xml', appXml(''));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
 });
 
 test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {
