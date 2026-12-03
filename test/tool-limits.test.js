@@ -204,7 +204,7 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   assert.match(step0, /When `sf_preflight` itself fails, report its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`/);
   assert.match(step0, /When two calls' app items carry different `app` values, treat that as an `AMBIGUOUS` from each, listing them, as one call with every user would answer\. On `AMBIGUOUS`, call/);
   assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`\./);
-  assert.match(step0, /When `sf_preflight` returned an app item, after that retry or not, pass that item's `app` \(the developer name\) as the `app` to `sf_start` and every `sf_login_as`; a saved route still carries the quoted label \(step 1\)\./);
+  assert.match(step0, /When `sf_preflight` returned an app item and you did not treat it as failed, after that retry or not, pass that item's `app` \(the developer name\) as the `app` to `sf_start` and every `sf_login_as`, else the quoted label; a saved route still carries the quoted label \(step 1\)\./);
   assert.match(step0, /Any `AMBIGUOUS` from `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app\./);
   assert.match(agent, /When you end BLOCKED \(no app, no users, an app label `sf_start` or `sf_login_as` finds `AMBIGUOUS`,/);
   assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
