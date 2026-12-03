@@ -1251,6 +1251,45 @@ test('sf_start\'s catalogue is the one every reader and writer uses, instead of 
   assert.equal((await run(call, 'Kept', 'PASS', [open, ['sf_api', check]])).body.route.file, ticket);
 });
 
+test('each session keeps its own catalogue, and one that names none never reads another session\'s', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false }); // SF_TESTER_COMBINATIONS names env
+  const [a, b] = ['a.json', 'b.json'].map((n) => path.join(dir, n));
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: a })).body.session;
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: b })).body.session; // the last one set, until now the server's
+  const route = [opened, { tool: 'sf_api', args: check }];
+  const save = (session, id) => call('sf_save_route', { ...(session && { session }), id, component: id, container: 'x', interaction: 'i', task: 't', requirement: 'r', route });
+  const ids = async (session) => (await call('sf_combinations', { ...(session && { session }), container: 'x' })).body.combinations.map((c) => c.id);
+  const ends = async (session, title) => {
+    const at = (args) => ({ ...args, session });
+    await call('sf_scenario', at({ plan: [{ title, kind: 'positive' }] }));
+    await call('sf_scenario', at({ start: title }));
+    await call(open[0], at(open[1]));
+    await call('sf_api', at(check));
+    return (await call('sf_scenario', at({ end: title, result: 'PASS' }))).body.route;
+  };
+  assert.equal((await save(one, 'a@x')).body.file, a, 'sf_save_route');
+  assert.equal((await save(two, 'b@x')).body.file, b);
+  assert.equal((await ends(one, 'Ticket A')).file, a, 'the sf_scenario end save');
+  assert.equal((await ends(two, 'Ticket B')).file, b);
+  assert.deepEqual([await ids(one), await ids(two)], [['a@x'], ['b@x']], 'sf_combinations lists its own session\'s');
+  assert.equal((await call('sf_promote_route', { session: one, id: 'a@x' })).body.file, a, 'sf_promote_route');
+  assert.equal((await call('sf_promote_route', { session: one, id: 'b@x' })).body.code, 'NOT_FOUND', 'never the other session\'s');
+  assert.equal((await call('sf_combinations', { session: 'nope' })).body.code, 'NO_SESSION', 'a session it cannot find reads no catalogue');
+  // A later session that names none, a new id or the default one after sf_end, gets SF_TESTER_COMBINATIONS.
+  const three = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  assert.equal((await save(three, 'c@x')).body.file, env, 'a new session');
+  await call('sf_start', { org: 'stub', catalogue: a });
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' });
+  assert.deepEqual(await ids(), ['c@x'], 'the default session after sf_end');
+  assert.equal((await save('default', 'd@x')).body.file, env);
+  // A restart on the same org that leaves it out keeps the session's; another org is a new run with none.
+  await call('sf_start', { org: 'stub', session: one });
+  assert.equal((await save(one, 'e@x')).body.file, a, 'a same-org restart keeps it');
+  await call('sf_start', { org: 'other', session: one });
+  assert.equal((await save(one, 'f@x')).body.file, env, 'another org drops it');
+});
+
 test('sf_start refuses a catalogue it cannot own, before the browser opens, and keeps none', async (t) => {
   const { call, dir } = await serve(t, { catalogue: false, started: false });
   const { BUNDLED } = require('../src/combinations');

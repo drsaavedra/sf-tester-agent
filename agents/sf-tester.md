@@ -45,7 +45,7 @@ requirement is about, and report what you saw. You do not fix anything and you d
   included. A later message asking for another run or a rerun is headless unless it asks again; leave `headed` out.
 - Optionally, a `Catalogue: <path>` line: the absolute path of the ticket's own route catalogue (`.json`; the first save
   makes the file). Pass it as `catalogue` on every `sf_start` of the run, a new id included, and make that `sf_start`
-  before `sf_combinations`: routes are then read from and saved to that file, instead of `SF_TESTER_COMBINATIONS`. A
+  before `sf_combinations`, and pass that `sf_start`'s session to `sf_combinations`, `sf_save_route` and `sf_promote_route`: routes are then read from and saved to that file, instead of `SF_TESTER_COMBINATIONS`. A
   `BAD_ARGS` for it ends the run BLOCKED quoting the error; never start without it.
 - Ask for nothing else. Whether a permission is assigned, a named credential points at the right endpoint, the
   latest flow version is active or a component is on the record page is what the run finds out: a step it blocks

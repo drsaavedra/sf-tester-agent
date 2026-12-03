@@ -2,18 +2,15 @@
 
 // UI combinations with a checked route on the fixture org (combinations.json), so a tester replays a known route with
 // sf_run_route instead of exploring; test/combinations.test.js replays them all, so a stale route goes red.
-// sf_start's catalogue, else SF_TESTER_COMBINATIONS, names a catalogue of the user's own org (same shape) read instead; not there yet is empty.
+// The session's sf_start catalogue (the server passes it as file), else SF_TESTER_COMBINATIONS, names a catalogue of the user's own org (same shape) read instead; not there yet is empty.
 const fs = require('node:fs');
 const path = require('node:path');
 const { SfUiError } = require('./errors');
 const validity = require('./validity');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
-// The run's own catalogue, set by sf_start's catalogue, read instead of SF_TESTER_COMBINATIONS by every reader and writer.
-// ponytail: one per server process, so parallel testers on two tickets share the last one set; per session when that happens.
-let chosen;
-const use = (file) => { chosen = file; };
-const ownFile = () => chosen || process.env.SF_TESTER_COMBINATIONS;
+// A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
+const ownFile = () => process.env.SF_TESTER_COMBINATIONS;
 const defaultFile = () => ownFile() || BUNDLED;
 // The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute.
 function checkPaths(route, file, store = false) {
@@ -164,4 +161,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, use, bundled, readOwn, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };
