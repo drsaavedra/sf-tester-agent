@@ -246,6 +246,91 @@ test('fill chooses a native select option by its label, and names the options on
   await assert.rejects(act.fill(page, { role: 'combobox', name: 'Group By', value: 'Owner' }), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Detail,Kind');
 });
 
+// No org: a combobox that takes no text (a lightning-combobox button, a read-only input) opens its listbox and picks
+// the option; Playwright refused fill on the button and waited 10 s on the read-only input.
+const dropdowns = `<main>
+  <label id="sl">Size</label><button role="combobox" aria-labelledby="sl" aria-controls="sb" aria-expanded="false">Small</button>
+  <div role="listbox" id="sb" hidden><div role="option">Small</div><div role="option">Large</div></div>
+  <input readonly role="combobox" aria-label="Stage" aria-controls="tb" aria-expanded="false" value="">
+  <div role="listbox" id="tb" hidden><div role="option">Open</div><div role="option">Won</div></div>
+  <div><input readonly role="combobox" aria-label="Owner" aria-controls="ob" aria-expanded="false" value="Ann Lee"><button aria-label="Clear Owner Selection">x</button></div>
+  <div role="listbox" id="ob" hidden><div role="option">Bo Chen</div></div>
+  <input disabled role="combobox" aria-label="Model"><textarea readonly aria-label="Requirements"></textarea>
+  <input role="combobox" aria-label="Company" onclick="window.pressed = true">
+  <label id="dl">Delay</label><button role="combobox" aria-labelledby="dl" aria-controls="db" aria-expanded="false" data-late="200">Early</button>
+  <div role="listbox" id="db" hidden><div role="option">Late</div></div>
+</main><script>
+  for (const box of document.querySelectorAll('[aria-controls]')) {
+    const list = document.getElementById(box.getAttribute('aria-controls'));
+    box.addEventListener('click', () => { list.hidden = false; box.setAttribute('aria-expanded', 'true'); });
+    const show = (o) => { if (box.localName === 'button') box.textContent = o.textContent; else box.value = o.textContent; };
+    for (const o of list.children) o.addEventListener('click', () => { setTimeout(() => show(o), Number(box.dataset.late ?? 0)); list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+  }
+</script>`;
+const dropdownPage = async (t) => { const page = await localPage(t); await page.goto(`data:text/html,${encodeURIComponent(dropdowns)}`); return page; };
+
+test('fill picks an option on a combobox button', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Size' }).textContent(), 'Large');
+});
+
+test('fill picks an option on a read-only input combobox', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Stage', value: 'Won', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Stage' }).inputValue(), 'Won');
+});
+
+test('fill on a dropdown with no such option lists the options', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Size', value: 'Huge', timeout: 1_000 }),
+    (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Small,Large');
+});
+
+test('fill refuses a read-only combobox that holds a selection, and leaves it as it was', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Owner', value: 'Bo Chen', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Ann Lee' && e.evidence.clear === 'Clear Owner Selection');
+  assert.equal(await page.getByRole('combobox', { name: 'Owner' }).inputValue(), 'Ann Lee');
+  assert.equal(await page.getByRole('combobox', { name: 'Owner' }).getAttribute('aria-expanded'), 'false');
+});
+
+test('fill on a disabled combobox is FIELD_NOT_EDITABLE at once', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Model', value: 'x', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+});
+
+test('fill on a read-only textarea is FIELD_NOT_EDITABLE at once', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { name: 'Requirements', value: 'zzz', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.readOnly === true);
+});
+
+test('fill on a dropdown waits for text a component shows a moment after the pick', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Delay', value: 'Late', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Delay' }).textContent(), 'Late');
+});
+
+test('fill picks a dropdown option in a dialog under aria-hidden', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div aria-hidden="true"><div role="dialog" aria-modal="true" aria-label="Drawn"><div class="slds-modal__content">
+    <label id="sl">Size</label><button role="combobox" aria-labelledby="sl" aria-controls="sb" aria-expanded="false"
+      onclick="document.getElementById('sb').hidden = false; this.setAttribute('aria-expanded', 'true')">Small</button>
+    <div role="listbox" id="sb" hidden><div role="option" onclick="this.closest('.slds-modal__content').querySelector('button').textContent = 'Large'">Large</div></div>
+  </div></div></div>`);
+  const m = await modal.find({ page }, { timeout: 2_000, body: true });
+  assert.ok(m.hiddenBy);
+  await act.fill(m, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await page.locator('button').textContent(), 'Large');
+});
+
+test('fill on an editable combobox presses it and types, as before', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Company', value: 'Acme', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Company' }).inputValue(), 'Acme');
+  assert.equal(await page.evaluate(() => window.pressed), true);
+});
+
 // No org: an open utility panel or docked composer is a dialog too, and sits after the App Launcher's modal in the
 // page, so "the last dialog" picked the panel; a true modal (aria-modal) is the newest one while it shows.
 test('modal.find takes an open aria-modal dialog over a later non-modal one, and a non-modal one alone', { timeout: 30_000 }, async (t) => {

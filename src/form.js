@@ -421,9 +421,10 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls,
   // or is itself the element the combobox controls.
   const controls = await input.getAttribute('aria-controls');
-  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox'))
+  const includeHidden = Boolean(f.scope.hiddenBy); // a dialog an Aura template page hides from assistive tech (modal.find)
+  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true, includeHidden }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox', { includeHidden }))
     .or(f.s.page.locator(`[id="${controls}"][role=listbox]`));
-  const option = listbox.getByRole('option', { name: String(value), exact: true });
+  const option = listbox.getByRole('option', { name: String(value), exact: true, includeHidden });
   const stuck = (why, visible) => new SfUiError('TIMEOUT', `the ${field.label} option "${value}" took no click: ${why}`, { apiName: field.apiName, value, visible });
   let seen = false; // shown once: a later list without it is no proof that the value is missing
   // A shown listbox with no option (a dependent picklist its controller empties) has no size, so isVisible is false.
@@ -447,7 +448,7 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
       if (failed.name !== 'TimeoutError') throw failed;
       shown = await option.isVisible();
     } else if (!seen && ((await listbox.first().isVisible()) || (await empty())) && !(busy = await loading())) { // only an open list proves that the value is missing
-      const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
+      const options = (await listbox.getByRole('option', { includeHidden }).allInnerTexts()).map((t) => t.trim());
       seen = drawn = options.includes(String(value));
       if (!drawn) {
         // Closed by Escape before the throw, so the next set does not wait on it (on sfui-pool-1 Escape closed only the list,
@@ -966,4 +967,4 @@ async function cancel(f) {
   await f.scope.waitFor({ state: 'hidden' });
 }
 
-module.exports = { editRecord, editInline, createRecord, setFields, filled, save, cancel, stored, valueCheck, wallTime, isoDate };
+module.exports = { editRecord, editInline, createRecord, setFields, filled, save, cancel, stored, valueCheck, wallTime, isoDate, setPicklist };

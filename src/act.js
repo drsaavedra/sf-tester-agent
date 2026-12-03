@@ -17,6 +17,7 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut at 
 const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
 // The page-side reader, loaded on first use. ponytail: lazy, layer.js requires this file.
 const layerRead = () => require('./layer').read;
+const setPicklist = (...a) => require('./form').setPicklist(...a); // form requires act, so loaded on first use
 // Text the aria snapshot lists that another layer paints over, one line each, after the cut. A failure or a pass past
 // 2 s adds a line saying the check did not run, so no covered line never reads as nothing covered.
 async function marked(loc, text) {
@@ -365,13 +366,37 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
+  const { kind, tag, combo, off, readOnly, holds, clear } = await box.evaluate((e) => {
+    // A record picker holding a choice shows it read-only beside a "Clear ... Selection" button, in a container that
+    // holds no other control.
+    let clearBy;
+    for (let n = e.parentNode; n && !clearBy; n = n.parentNode || n.host) {
+      if (n.querySelectorAll('input:not([type=hidden]), textarea, select, [role=combobox]').length > 1) break;
+      clearBy = [...n.querySelectorAll('button')].find((b) => /\bclear\b.*\bselection\b/i.test(b.getAttribute('aria-label') || b.title || b.textContent));
+    }
+    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox', off: e.matches(':disabled'),
+      readOnly: e.readOnly === true, holds: e.value, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
+  }, null, { timeout });
+  // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
+  const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
+  if (off || (readOnly && !combo)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
+  if (dropdown && clear) {
+    throw new SfUiError('SELECTION_HELD', `${name ?? role} holds "${holds}"; clear it first with its "${clear}" button, then fill`, { name: asText, value, holds, clear });
+  }
   // A native select (an Aura dialog, a Visualforce page) takes an option by its label, not typing.
-  const kind = await box.evaluate((e) => (e.localName === 'select' ? 'select' : e.type), null, { timeout });
   if (kind === 'select') {
     // Read off the element: a locator query finds no option in a select a Lightning component renders (F-flow-3).
     const options = await box.evaluate((e) => [...e.options].map((o) => o.label), null, { timeout });
     if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
+  } else if (dropdown) {
+    const page = typeof scope.page === 'function' ? scope.page() : scope;
+    await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) });
+    // A custom component may set the shown text a moment after the pick: wait up to 1 s for it before the read-back.
+    await box.evaluate((e, want) => new Promise((done) => {
+      const end = Date.now() + 1_000;
+      (function look() { if ((['input', 'textarea'].includes(e.localName) ? e.value : e.innerText).trim() === want || Date.now() > end) done(); else setTimeout(look, 50); }());
+    }), String(value).trim(), { timeout });
   } else {
     // A searchable combobox (record picker, lookup) lists its matches only once pressed, as a user does before typing.
     if (role === 'combobox') await box.click({ timeout });
