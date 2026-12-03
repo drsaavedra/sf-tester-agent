@@ -545,6 +545,34 @@ test('createRecord reports a missing New button, not another failure, as ACTION_
   setTimeout(() => page.close(), 300); // the page closes while the wait for New runs
   await assert.rejects(closing, (e) => e.code !== 'ACTION_NOT_AVAILABLE' && /closed/.test(e.message));
 });
+// No org: a record type with a description names its radio "<Type> <description>" (measured on a client org, a 30 s
+// isChecked wait on the exact name); the radio is found by its type, and a longer type that starts with it is not taken.
+test('createRecord picks the named record type when the radios carry descriptions, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const s = { page, origin: 'http://127.0.0.1:1' };
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ fields: [] }));
+  t.mock.method(require('../src/discover'), 'renderedPage', async () => null);
+  const typed = (types) => t.mock.method(api, 'call', async () => ({ createable: true, label: 'Typed', recordTypeInfos: Object.fromEntries(types.map(([n]) => [n, { name: n, available: true, recordTypeId: `012${n}` }])) }));
+  // Next notes the checked radio and swaps the picker for the form; a radio outside its label is one a click cannot check.
+  const next = `onclick="document.body.dataset.picked = document.querySelector('input:checked')?.value || ''; this.closest('[role=dialog]').remove(); document.body.insertAdjacentHTML('beforeend', '<div role=dialog><button>Save</button></div>')"`;
+  const radio = (n, d, inLabel = true) => (inLabel ? `<label><input type="radio" name="rt" value="${n}"> <span>${n}</span> ${d ? `<span>${d}</span>` : ''}</label>` : `<input type="radio" name="rt" value="${n}" aria-label="${n}"> <span>${n}</span>`);
+  const picker = (types) => `<div role="dialog">${types.map(([n, d, inLabel]) => radio(n, d, inLabel)).join('')}<button ${next}>Next</button></div>`;
+  const run = async (types, recordType) => {
+    typed(types);
+    await page.setContent(`<main><button onclick="document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(picker(types)).replace(/"/g, '&quot;')})">New</button></main>`);
+    await page.evaluate(() => { delete document.body.dataset.picked; });
+    await form.createRecord(s, 'Typed__c', { recordType, timeout: 3_000 });
+    return page.evaluate(() => document.body.dataset.picked);
+  };
+  assert.equal(await run([['Alpha', 'The first type'], ['Beta', 'The second type']], 'Beta'), 'Beta', 'a described radio is found by its type');
+  const prefixed = [['Alpha', 'The short one'], ['Alpha Two', 'The long one']];
+  assert.equal(await run(prefixed, 'Alpha'), 'Alpha', 'Alpha Two also starts with Alpha, and is not taken');
+  assert.equal(await run(prefixed, 'Alpha Two'), 'Alpha Two');
+  assert.equal(await run([['Alpha'], ['Alpha Two']], 'Alpha'), 'Alpha', 'no description: the exact name');
+  await assert.rejects(run([['Alpha', 'The first type', false], ['Beta']], 'Alpha'), { code: 'VALUE_NOT_SET' }); // control: a click that checks nothing
+});
 test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

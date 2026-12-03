@@ -100,8 +100,10 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   }
   if (recordType != null) {
     const picker = s.page.getByRole('dialog').filter({ has: s.page.getByRole('button', { name: 'Next', exact: true }) });
-    // The radio is a hidden Aura input; its label text takes the click, as a user's would.
-    const radio = picker.getByRole('radio', { name: recordType, exact: true });
+    // The radio is a hidden Aura input; its label text takes the click, as a user's would. Its name is the type and
+    // then the type's description, if any; a longer type that starts with this one (Alpha, Alpha Two) is ruled out.
+    const longer = names.filter((n) => n.startsWith(`${recordType} `)).map((n) => `(?!\\s${esc(n.slice(recordType.length + 1))}(?:\\s|$))`).join('');
+    const radio = picker.getByRole('radio', { name: new RegExp(`^${esc(recordType)}${longer}(?:\\s|$)`) });
     await picker.getByText(recordType, { exact: true }).click({ timeout });
     if (!(await radio.isChecked())) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
     await picker.getByRole('button', { name: 'Next', exact: true }).click({ timeout });
