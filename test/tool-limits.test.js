@@ -224,6 +224,17 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /answer with the repo path and resume it, or answer `no repo: skip the access check` and it skips the access check and says so in its report/);
 });
 
+// The label lookup reads the repo step 0 reads: a brief's repo path only, never also the start folder's fixture.
+test('agent looks a quoted label up in step 0 repo only', () => {
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
+  const description = raw.match(/^description: .*$/m)[0];
+  assert.match(agent, /look up the label the source sets yourself, with Grep and Glob over the repo step 0 reads: with a repo path in the brief, only that repo, else the folder you were started in/);
+  assert.doesNotMatch(agent, /the Salesforce project you were started in, or the repo path the brief gives/);
+  assert.match(description, /It looks up a quoted label the org shows under another name in the repo path the brief gives, only there, or with none in the repo it starts in, and ends/);
+  assert.doesNotMatch(description, /your folder, or a repo path the brief gives/);
+});
+
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
 test('sf_verify_checks says when a page check needs a recordType', async () => {
   const { tools: listed } = await client.listTools();
