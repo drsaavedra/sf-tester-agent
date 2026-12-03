@@ -250,8 +250,8 @@ function badChecks(file, proj = null) {
       if (!Array.isArray(ks) || ks.some((k) => !k || typeof k.name !== 'string' || !k.name || typeof k.expect?.visible !== 'boolean')) return fail('each case needs a name and expect.visible');
       if (new Set(ks.map((k) => k.name)).size !== ks.length) return fail('two cases have the same name');
       if (ks.some((k) => k.handoff != null && (typeof k.handoff !== 'string' || !k.handoff))) return fail('a case handoff must be text naming the route or test that owns it');
-      // Each check carries its own control arm: a case where the component shows and one where it does not.
-      if (!ks.some((k) => k.expect.visible) || !ks.some((k) => !k.expect.visible)) return fail('needs a case where it shows and a case where it does not');
+      // A shown case always; the hidden arm is required at run time, and only when the target has a rule (a field with none hides only by access).
+      if (!ks.some((k) => k.expect.visible)) return fail('needs a case where it shows');
       if (ks.some((k) => ['record', 'user', 'customPermissions', 'standardPermissions'].some((f) => k[f] != null && (typeof k[f] !== 'object' || Array.isArray(k[f]))))) return fail('record, user, customPermissions and standardPermissions must be objects');
       return;
     }
@@ -527,7 +527,7 @@ ${want}
       ? "        System.assert(res.isSuccess(), 'expected a save, got: ' + msgs);"
       : ["        System.assert(!res.isSuccess(), 'expected a rejection, but it saved');",
         `        Boolean hit = false;\n        for (Database.Error e : res.getErrors()) { if (e.getMessage().equals(${aq(k.expect.error)})) hit = true; }`,
-        `        System.assert(hit, 'expected the error ' + ${aq(k.expect.error)} + ', got: ' + msgs);`].join('\n');
+        `        System.assert(hit, 'expected the error "' + ${aq(k.expect.error)} + '", got: ' + msgs);`].join('\n');
     body.push(`    @IsTest static void ${m}() {
         User u = persona(${aq(c.persona.profile)}, new List<String>{${c.persona.permissionSets.map(aq).join(', ')}});
         Schema.SObjectType t = Schema.getGlobalDescribe().get(${aq(c.object)});
@@ -537,8 +537,12 @@ ${puts.join('\n')}
         Database.SaveResult res;
         // USER_MODE stays explicit, so the check holds whatever API version the class deploys at.
         System.runAs(u) { res = Database.insert(rec, false, AccessLevel.USER_MODE); }
-        String msgs = '';
-        for (Database.Error e : res.getErrors()) { msgs += String.valueOf(e.getStatusCode()) + ': ' + e.getMessage() + (e.getFields().isEmpty() ? '' : ' [' + String.join(e.getFields(), ', ') + ']') + ' | '; }
+        List<String> errs = new List<String>();
+        for (Database.Error e : res.getErrors()) {
+            String f = e.getFields().isEmpty() ? '' : '[' + String.join(e.getFields(), ', ') + ']';
+            errs.add('"' + e.getMessage() + '" (' + String.valueOf(e.getStatusCode()) + (f == '' || e.getMessage().contains(f) ? '' : ' ' + f) + ')');
+        }
+        String msgs = String.join(errs, ' | ');
 ${want}
     }`);
   }));
@@ -1004,7 +1008,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   if (granted) return { ...granted, branch };
   // first: only the first reason is read here, so a hook may skip asking for the others.
   const g = why(await orgGrants(ids, false, true))[0];
-  return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
+  return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g, ids };
 }
 
 // A set file's fieldPermissions rows for the check's field; with none, its compound's rows (BillingAddress for BillingCity).
@@ -1072,10 +1076,10 @@ const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().end
 // A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
 const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
-// by: grantedBy's text, for a fail where the persona lacks the grant; branch: a branch file took part in the answer.
+// by: grantedBy's text for a missing grant, heldBy's for an unexpected one; branch: a branch file took part in the answer.
 const grantResult = (c, name, { from, branch }, ok, want, [can, cannot], by, proves = 'a save') => {
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
-  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
+  return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
 // SObject and WHERE; p the path to its PermissionSet). No `from`: only the branch is searched, and `none` says why.
@@ -1092,6 +1096,13 @@ async function grantedBy(ctx, granted, from, p = '', none) {
   const org = rows.map((r) => memberName(p ? r.Parent : r)).filter((n) => ownFile(proj, setFile, n) == null);
   return org.length ? `granted by: ${org.join(', ')} (org)` : 'no set in the branch or the org grants it';
 }
+// The persona's own profile and org sets (ids) that hold a grant the requirement says it should not: `from` as grantedBy's.
+async function heldBy(ctx, from, ids) {
+  let rows;
+  try { rows = await queryOf(ctx.s, ctx.api)(`SELECT Parent.Name, Parent.NamespacePrefix, Parent.IsOwnedByProfile, Parent.Profile.Name FROM ${from} AND ParentId IN (${inList(ids)}) ORDER BY Parent.IsOwnedByProfile DESC, Parent.Name LIMIT 5`); } catch (e) { notUsage(e); return `granted by: the org lookup failed: ${e.message}`; }
+  const names = rows.map((r) => (r.Parent.IsOwnedByProfile ? `profile ${r.Parent.Profile?.Name}` : memberName(r.Parent)));
+  return names.length ? `granted by: ${names.join(', ')} (org)` : null;
+}
 
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
@@ -1104,16 +1115,18 @@ async function pageCheck(c, ctx) {
   let f;
   // In a namespaced org the describe holds the prefixed names, which FieldPermissions and RecordType queries need.
   let objectName = c.object;
-  try {
-    const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' });
+  const d = await describeOf(ctx, c.object);
+  if (d) {
     objectName = d.name ?? c.object;
     f = describeField(d, c.field);
-  } catch (e) {
-    // A 404 is an object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
-    if (e.evidence?.status !== 404) throw e;
-    if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
-  }
+  // An object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
+  } else if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object}`);
+  // The persona must get this page in the app (its record type checked too) and open the app: each an ERROR, never a verdict,
+  // and the page first, as for componentVisible, so an app the org lacks says so.
+  const lands = c.flexiPage && (await personaLands(c, ctx));
+  const noApp = c.flexiPage && (await appRefusal(c, ctx));
+  if (noApp) throw new Error(noApp);
   const fromFile = fieldFromFile(c, f, fieldXml);
   const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
@@ -1126,8 +1139,7 @@ async function pageCheck(c, ctx) {
   }
   let landed = '';
   if (c.flexiPage) {
-    // The persona must get this page in the app; that also checks the named record type exists and is active.
-    landed = `; the persona gets it from ${(await personaLands(c, ctx)).level}`;
+    landed = `; the persona gets it from ${lands.level}`;
     label = `page ${c.flexiPage}`;
     const { xml, md } = await flexiPageOf(c, proj, q);
     from = xml ? 'branch file' : 'org';
@@ -1241,7 +1253,7 @@ async function personaPage(c, ctx) {
   const profile = (await q(`SELECT FullName FROM Profile WHERE Name = '${sq(c.persona.profile)}' LIMIT 1`))[0]?.FullName;
   if (!profile) throw new Error(`no profile ${c.persona.profile} in the org`);
   // The describe's name is the prefixed one in a namespaced org, and an assignment row may spell either.
-  const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const d = await describeOf(ctx, c.object);
   const names = [...new Set([c.object, d?.name].filter(Boolean))];
   // One query per object answers both guards: an object with active record types needs one named, and a named one must be active.
   // Master has no row and is always valid.
@@ -1326,7 +1338,8 @@ async function readAccess(c, rules, ctx, describe) {
 
 // What the persona sees of a component in each of the check's cases, by evaluating its rule and its containers' rules.
 // The persona's permissions are read; its user fields, the record state and the form factor come from the case.
-async function visibleVerdicts(c, ctx) {
+// arms: a check that must carry a hidden case when the target has a rule on every placement (matrix cases need none).
+async function visibleVerdicts(c, ctx, arms = false) {
   const { s, api, proj } = ctx;
   const got = await personaLands(c, ctx);
   const landed = `page ${got.page} from ${got.level}; `;
@@ -1347,6 +1360,9 @@ async function visibleVerdicts(c, ctx) {
     if (act.rule) groups[0] = rules = [{ by: `action ${act.name}`, rule: act.rule, action: true }, ...rules];
   }
   if (groups.length > 1) rules = groups.flat();
+  const says = (rs) => rs.map((r) => `${r.by}: ${ruleLine(r.rule)}`).join('; ');
+  // A placement with no rule shows whenever the persona can read it, so only a target ruled on every placement needs a hidden case.
+  if (arms && groups.every((g) => g.length) && !c.cases.some((k) => !k.expect.visible)) throw new Error(`${c.action ? `${c.action} on ${c.component}` : what} has a visibility rule (${says(rules)}): add a case where it does not show`);
   const text = JSON.stringify(rules.map((r) => r.rule));
   const need = (kind) => [...new Set([...text.matchAll(new RegExp(`\\{!\\$Permission\\.${kind}\\.([\\w]+)\\}`, 'g'))].map((m) => m[1]))];
   const held = async (kind) => Object.fromEntries(await Promise.all(need(kind).map(async (n) => [n, await personaHas(c, kind, n, ctx)])));
@@ -1356,7 +1372,6 @@ async function visibleVerdicts(c, ctx) {
   const noRead = !access.object ? `cannot read ${c.object}` : access.none.length ? `cannot read ${access.none.join(', ')}` : '';
   // The bundle's gates hide blocks inside the component, not the component: they are listed here, and --matrix tells who holds each.
   const lwc = bundleGates(c, proj)?.gates.map((g) => `${g.permission} ${g.status === 'STATIC' ? 'static' : 'NOT_STATIC'}`).join(', ');
-  const says = (rs) => rs.map((r) => `${r.by}: ${ruleLine(r.rule)}`).join('; ');
   // A field placed twice: each placement's own rules apart, joined by |, and a container rule every placement shares once.
   const shared = groups.length > 1 ? groups[0].filter((r) => groups.every((g) => g.some((x) => x.rule === r.rule))) : [];
   const placed = groups.length > 1 ? `placed ${groups.length} times, shown where any placement is: ${groups.map((g) => says(g.filter((r) => !shared.some((x) => x.rule === r.rule))) || 'no rule of its own').join(' | ')}${shared.length ? `; on every placement: ${says(shared)}` : ''}` : '';
@@ -1374,10 +1389,50 @@ async function visibleVerdicts(c, ctx) {
   };
 }
 
+// Why the persona cannot open the check's app, or null: branch applicationVisibilities, else org TabSet rows via AppMenuItem,
+// and Lightning Console User for a console app (branch app file, else org). ponytail: no profile file; TabSet over-predicts standard apps.
+// One read per persona and app in a run; a failed read is not kept.
+function appRefusal(c, ctx) {
+  const seen = ctx.appRefusal ?? (ctx.appRefusal = new Map());
+  const key = JSON.stringify([c.persona.profile, ...c.persona.permissionSets, c.app]).toLowerCase();
+  if (!seen.has(key)) seen.set(key, readAppRefusal(c, ctx).catch((e) => { seen.delete(key); throw e; }));
+  return seen.get(key);
+}
+async function readAppRefusal(c, ctx) {
+  const { s, api, proj } = ctx;
+  const rest = queryOf(s, api);
+  // A standard app may be named bare or standard__X, the spelling the page lookup's CustomApplication row needs.
+  const named = (ns, n) => sameName(proj.namespace, ns ? `${ns}__${n}` : n, c.app) || (ns === 'standard' && sameName(proj.namespace, n, c.app));
+  const visible = (await personaGrants(c, {
+    rest, proj,
+    fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(...splitNs(unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? ''))) &&/<visible>true</.test(b)),
+    // AppMenuItem answers no row to a Name filter for a standard app, so the rows are named by ApplicationId.
+    orgGrants: async (ids) => {
+      const rows = await rest(`SELECT SetupEntityId FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet' AND ParentId IN (${inList(ids)})`);
+      if (!rows.length) return false;
+      const apps = await rest(`SELECT Name, NamespacePrefix FROM AppMenuItem WHERE ApplicationId IN (${inList([...new Set(rows.map((r) => r.SetupEntityId))])})`);
+      return apps.some((a) => named(a.NamespacePrefix, a.Name));
+    },
+  })).ok;
+  if (!visible) return `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
+  // A branch app file's navType decides (none is standard, but a standard__ file with none asks the org), else the org's
+  // console apps: one list per run, a failed read not kept. A standard app named bare is written standard__X on the branch.
+  const own = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
+  const std = own == null && !c.app.includes('__') ? branchFile(proj, `applications/standard__${c.app}.app-meta.xml`) : null;
+  const nav = (own ?? std)?.replace(/<!--[\s\S]*?-->/g, '').match(/<navType>\s*([^<\s]+)\s*<\/navType>/)?.[1];
+  const isConsole = nav != null || (own != null && !/^standard__/i.test(c.app)) ? nav === 'Console'
+    : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
+  if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
+  return `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User`;
+}
+
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
-  const { from, rows } = await visibleVerdicts(c, ctx);
+  const { from, rows } = await visibleVerdicts(c, ctx, true);
+  // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
+  const noApp = await appRefusal(c, ctx);
+  if (noApp) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp }));
   return rows.map(({ k, got }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
@@ -1417,7 +1472,12 @@ async function matrix(checks, ctx, log) {
     for (const persona of personas.values()) {
       if (ctx.signal?.aborted) { stopped = true; break; }
       let rows;
-      try { ({ rows } = await visibleVerdicts({ ...cs[0], persona, cases }, ctx)); } catch (e) {
+      try {
+        const c = { ...cs[0], persona, cases };
+        ({ rows } = await visibleVerdicts(c, ctx));
+        const noApp = await appRefusal(c, ctx);
+        if (noApp) throw new Error(noApp);
+      } catch (e) {
         notUsage(e);
         errors.push({ name: `matrix/${key}/${who(persona)}`, message: e.message });
         log(`${who(persona)}: ERROR ${e.message}`);
@@ -1516,7 +1576,7 @@ async function grantsCheck(c, ctx) {
   const rest = queryOf(s, api);
   if (c.permission) return [await permissionGrant(c, ctx, rest)];
   // In a namespaced org the describe holds the prefixed name the ObjectPermissions query needs; a 404 is an object only the branch may hold.
-  const d = await api.call(s, `/sobjects/${c.object}/describe`, { as: 'admin' }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const d = await describeOf(ctx, c.object);
   if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
   const sobject = d?.name ?? c.object;
   if (c.field) return fieldGrants(c, ctx, d, sobject);
@@ -1524,7 +1584,8 @@ async function grantsCheck(c, ctx) {
   // The verbs run together, their results in expect's order; a failed verb throws the first in that order.
   const settled = await Promise.allSettled(Object.entries(c.expect).map(async ([verb, want]) => {
     const got = await objectGrant(c, ctx, sobject, verb, memo);
-    const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : null;
+    // A missing grant names the sets that would grant; an unexpected one the org answered names the persona's own holder.
+    const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : !want && got.ids ? await heldBy(ctx, objectFrom(sobject, verb), got.ids) : null;
     // An object the org lacks: whatever grants it there is the branch's answer.
     return grantResult(c, `${verb} ${c.object}`, { ...got, branch: got.branch || !d }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by);
   }));
@@ -1544,7 +1605,8 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
     rest, proj,
     // A muting set mutes only the permission it names, and its row decides nothing.
     fileGrants: (xml, muting) => { const m = objectRows(xml, c, proj); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
-    orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${col} = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
+    // heldBy asks the same WHERE for the holder, so both build it with objectFrom.
+    orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   const all = got.ok ? null : await allData(c, ctx, verb === 'read');
   const ok = got.ok || Boolean(all);
@@ -1552,12 +1614,14 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
   if (!ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
     throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
   }
-  return { ok, from: all?.from ?? got.from, branch: all ? all.branch : got.branch };
+  // ids: the persona's org profile and sets, kept only when the org's rows granted, for heldBy.
+  return { ok, from: all?.from ?? got.from, branch: all ? all.branch : got.branch, ids: got.ok && got.ids };
 }
 
 // The sets that grant one verb on the object, for a fail.
+const objectFrom = (sobject, verb) => `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`;
 const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(xml, c, ctx.proj).some((b) => new RegExp(`<(${VERBS[verb][1]})>true<`).test(b)),
-  `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`, 'Parent.');
+  objectFrom(sobject, verb), 'Parent.');
 
 // Modify All Data grants every object verb and View All Data read, with no rows (the org's are 000 Ids), so they are read
 // as user permissions, sets, groups and muting counted. Returns their source and whether a branch file decided, or null.
@@ -1803,9 +1867,13 @@ async function flowData(c, ctx, xml) {
 }
 
 // An object's describe, undefined for a 404, once per run; a failed one is not kept, so a later check asks again.
+// A namespaced org answers a bare custom name with 404 (measured, PD-2208), so it is tried again as <ns>__<name>.
 function describeOf(ctx, o) {
   const m = (ctx.describes ??= new Map());
-  if (!m.has(o)) m.set(o, ctx.api.call(ctx.s, `/sobjects/${o}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status === 404) return undefined; m.delete(o); throw e; }));
+  const one = (n) => ctx.api.call(ctx.s, `/sobjects/${n}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const ns = ctx.proj?.namespace;
+  const bare = ns && o.split('__').length === 2;
+  if (!m.has(o)) m.set(o, one(o).then((d) => d ?? (bare ? one(`${ns}__${o}`) : undefined)).catch((e) => { m.delete(o); throw e; }));
   return m.get(o);
 }
 
@@ -1875,8 +1943,13 @@ async function recordAccessCheck(c, ctx) {
   if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
-  const where = Object.entries(c.match).map(([f, v]) => `${f} = ${soqlValue(v)}`).join(' AND ');
-  const found = await rest(`SELECT Id FROM ${c.object} WHERE ${where} LIMIT 2`);
+  // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
+  const d = await describeOf(ctx, c.object);
+  const sobject = d?.name ?? c.object;
+  // A bare field is the exact name, else the project's own ns__ one (sameName); another package's field is not it.
+  const own = (f) => (d?.fields.find((x) => x.name.toLowerCase() === f.toLowerCase()) ?? d?.fields.find((x) => sameName(ctx.proj?.namespace, x.name, f)))?.name ?? f;
+  const where = Object.entries(c.match).map(([f, v]) => `${own(f)} = ${soqlValue(v)}`).join(' AND ');
+  const found = await rest(`SELECT Id FROM ${sobject} WHERE ${where} LIMIT 2`);
   if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
   const validity = require('./validity'); // at call time: validity loads the browser helpers
   // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.

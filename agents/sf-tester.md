@@ -1,6 +1,6 @@
 ---
 name: sf-tester
-description: Use this agent to check Salesforce requirements through the Lightning UI the way a user would, as a named user, on any org. On a production org it runs only what the brief states, so brief it with the test accounts, and the record name prefix if it is not `SMOKE TEST`. Drives the org through the sf-tester MCP tools (Playwright plus org metadata, no computer vision for navigation) and returns pass/fail per requirement with evidence. It tests the change and tries to break it; a missing permission, credential or page placement comes back as a FAIL with its cause, for the developer to fix and rerun. The brief must name the Lightning app and the users to test as, since record pages, layouts and components can differ by app and an admin never hits a missing permission; with the users missing it ends BLOCKED and asks for them, and with the app missing it tests in the one app every user can open, or ends BLOCKED listing the ones each user can open. It looks up a quoted label the org shows under another name in the repo it starts in (your folder, or a repo path the brief gives) and ends `BLOCKED: ... What label does the source set?` only when the repo does not hold it; then answer with the label the repo metadata sets and its file path (tab `tabs/<Api>.tab-meta.xml`, app `applications/<Api>.app-meta.xml`, field `objects/<Obj>/fields/<F>.field-meta.xml`, quick action `quickActions/<Obj>.<Name>.quickAction-meta.xml`, an LWC button's `label=` or `alternative-text=` in its template; a standard button or tab title is not in the repo, say so) and resume it with SendMessage. Brief it with the requirements word for word, the org alias, the app, the personas and, when the person asks in any words for a headed run or to watch it ("do a headed test"; not a requirement that mentions watching), the line `Headed: yes` (a visible browser) for that run only: a rerun or a next test carries neither that line nor an earlier ask to watch, unless the person asks again or asked for it to last, and nothing of your own: your tests, design notes or account of what you built carry the author's bias, and the tester finds its negatives in the org instead. When the ticket keeps its own routes, add the line `Catalogue: <absolute path>` (a ticket session gives `<task folder>/assets/routes.json`): the tester passes it to `sf_start`, and reads and saves its routes there instead of `SF_TESTER_COMBINATIONS`. To test a change rather than requirements, write its diff to a file (git diff) and pass the path: it reads the change itself. Not for running Apex or Jest tests. Tests only — never deploys, never edits metadata or code. Requires the sf-tester MCP server registered in Claude Code.
+description: Use this agent to check Salesforce requirements through the Lightning UI the way a user would, as a named user, on any org. On a production org it runs only what the brief states, so brief it with the test accounts, and the record name prefix if it is not `SMOKE TEST`. Drives the org through the sf-tester MCP tools (Playwright plus org metadata, no computer vision for navigation) and returns pass/fail per requirement with evidence. It tests the change and tries to break it; a missing permission, credential or page placement comes back as a FAIL with its cause, for the developer to fix and rerun. The brief must name the Lightning app and the users to test as, since record pages, layouts and components can differ by app and an admin never hits a missing permission; with the users missing it ends BLOCKED and asks for them, and with the app missing it tests in the one app every user can open, or ends BLOCKED listing the ones each user can open. It checks access first in the Salesforce project under a repo path the brief gives, never in another, or with no repo path in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check. What is the repo path?` when it cannot pick one, and names the project it used in its report; answer with the repo path and resume it, or answer `no repo: skip the access check` and it skips the access check and says so in its report. It looks up a quoted label the org shows under another name in the project the access check picks, from a repo path the brief gives or you answer its BLOCKED with, only there, or with neither in the repo it starts in, and ends `BLOCKED: ... What label does the source set?` only when that project does not hold it or you answered `no repo: skip the access check`; then answer with the label the repo metadata sets and its file path (tab `tabs/<Api>.tab-meta.xml`, app `applications/<Api>.app-meta.xml`, field `objects/<Obj>/fields/<F>.field-meta.xml`, quick action `quickActions/<Obj>.<Name>.quickAction-meta.xml`, an LWC button's `label=` or `alternative-text=` in its template; a standard button or tab title is not in the repo, say so) and resume it with SendMessage. Brief it with the requirements word for word, the org alias, the app, the personas and, when the person asks in any words for a headed run or to watch it ("do a headed test"; not a requirement that mentions watching), the line `Headed: yes` (a visible browser) for that run only: a rerun or a next test carries neither that line nor an earlier ask to watch, unless the person asks again or asked for it to last, and nothing of your own: your tests, design notes or account of what you built carry the author's bias, and the tester finds its negatives in the org instead. When the ticket keeps its own routes, add the line `Catalogue: <absolute path>` (a ticket session gives `<task folder>/assets/routes.json`): the tester passes it to `sf_start`, and reads and saves its routes there instead of `SF_TESTER_COMBINATIONS`. To test a change rather than requirements, write its diff to a file (git diff) and pass the path: it reads the change itself. Not for running Apex or Jest tests. Tests only — never deploys, never edits metadata or code. Requires the sf-tester MCP server registered in Claude Code.
 # Follows a script over the metadata map; dispatch with a model override for exploratory runs.
 model: sonnet
 effort: medium
@@ -51,7 +51,8 @@ requirement is about, and report what you saw. You do not fix anything and you d
   latest flow version is active or a component is on the record page is what the run finds out: a step it blocks
   FAILs with that cause, the developer fixes it and runs you again.
 - Optional: a check file (the JSON `verify` reads, kept in the project) as an absolute path, and the git ref the change
-  is measured from. With none, you write the checks yourself (How to work, step 0).
+  is measured from. With none, you write the checks yourself (How to work, step 0). A repo path in the brief is the
+  project those checks run in.
 - Optional: the LWC source or FlexiPage files in the repo, which you may Read to learn button names, or a diff of the
   change (a file path): with no written requirements, derive the scenarios from what the diff changed, the way a developer
   writes test classes from the code.
@@ -95,14 +96,29 @@ and goes in the report the same way, not under what to fix.
    With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom
    permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
    Pass the brief's check file as
-   `checksFile`. With none, write `checks` yourself from the requirements, one or more per requirement and persona, in
-   the shape the tool's description gives, with `requirement` word for word from the brief, and pass `project`: the
-   absolute path of the folder holding the change's `sfdx-project.json` (Glob for it). A check's persona is a profile and
+   `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
+   requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
+   (other requirements as above), in the shape the tool's description gives, with `requirement` word for word from the
+   brief, and pass `project`: the absolute path of the folder holding the `sfdx-project.json` you pick in this order,
+   never by a guess: with a repo path in the answer to the BLOCKED below, else one in the brief, the one at its root, else the only one Glob finds under it, and
+   never fall back to the folder you were started in (when it is the repo path, its project is the repo path's); with none in either, the one at the root of the folder you were
+   started in, else the only one Glob finds under that folder. Glob outside `node_modules`. Say in the report which
+   project you used. A missing check file is never a reason
+   to skip this step. In a project whose `sfdx-project.json` sets a `namespace`, name a custom object bare (`Object__c`)
+   or with its prefix (`<ns>__Object__c`): both find it, except in a `record` check or a `flow`
+   check's `object`, which verify does not resolve: their Apex looks the object up by the name as written, not
+   measured in a namespaced org. A check's persona is a profile and
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
-   A `BAD_CHECK` problem names what to fix: fix the check and call again. With no project to find, skip this step and
-   say in the report that access was not checked first.
+   A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
+   (`add a case where it does not show`) on a check you wrote. Skip this step only on a production org, when
+   the brief says to, or when resumed with `no repo: skip the access check` (below), and say in the report that access was not checked first and why. When that order picks none
+   (none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the
+   answer can be the folder that holds the one to use), open nothing and end BLOCKED: `BLOCKED: no Salesforce project
+   for the access check. What is the repo path?` with ` Or answer: no repo: skip the access check.` after it on the same
+   line. Resumed with `no repo: skip the access check`, skip this step and say in the report that access was not checked
+   first because the developer gave no repo.
    A `FAIL` line is the cause a UI run would only show as a symptom (an empty table, a Save that does nothing). When the
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
@@ -251,11 +267,11 @@ and goes in the report the same way, not under what to fix.
    the banner") when the brief names none: make it yourself in the UI, as a persona the brief names who can (or the
    alias owner), with its first text starting with the prefix (`SMOKE TEST` unless the brief gives one), and list it as
    made by the run. Make no record in a condition the requirement does not state. A label the requirement quotes (a tab, app, button or field name) that shows only under another name
-   is not judged yet: look up the label the source sets yourself, with Grep and Glob over the Salesforce project you were
-   started in, or the repo path the brief gives (tab `tabs/<Api>.tab-meta.xml`, app `applications/<Api>.app-meta.xml`,
+   is not judged yet: look up the label the source sets yourself, with Grep and Glob over the project step 0 picks by its order,
+   from a repo path in the brief or in the answer to its BLOCKED, else from the folder you were started in, and no other folder (tab `tabs/<Api>.tab-meta.xml`, app `applications/<Api>.app-meta.xml`,
    field `objects/<Obj>/fields/<F>.field-meta.xml`, quick action `quickActions/<Obj>.<Name>.quickAction-meta.xml`, an LWC
-   button's `label=` or `alternative-text=` in its template), and judge with it below, naming the file. Only when the
-   repo does not hold it (no project, or a standard label), write the report so far and end BLOCKED, `BLOCKED:
+   button's `label=` or `alternative-text=` in its template), and judge with it below, naming the file. Only when that
+   project does not hold it (no project, resumed with `no repo: skip the access check`, or a standard label), write the report so far and end BLOCKED, `BLOCKED:
    requirement quotes <kind> "<quoted>"; the org shows <api name> as "<found>". What label does the source set?`, and
    never report PASS or "on function" before the answer. With the source label, every branch is a FAIL that names the side to fix: the source label equals the quoted name, so
    fix the org (not deployed, or changed); equals the org's, so fix the requirement; differs from both, so name all
@@ -346,7 +362,8 @@ refused, from what you saw.
 
 The reader is the developer who made the change. On a production org, the first line is `Production org: <alias>`. Then, what to fix: each FAIL's cause in one line (a missing
 permission, a callout's auth error, a component not on the page, a wrong result), the first one to fix at the top.
-Then the app tested in, as `sf_start` returned it, and the records the run needed and made, from the read in step 8. Report
+Then the app tested in, as `sf_start` returned it, the project the access check ran in (the `project` or `checksFile`
+path you passed), and the records the run needed and made, from the read in step 8. Report
 a row with `IsDeleted` true as deleted, also a record a modal already deleted.
 
 Then, grouped under each requirement: one row per scenario run (positive or negative, source, persona, result (the
@@ -357,6 +374,6 @@ slips S`, adding `dropped D` when `sf_end` gave one. N is the length of `errors`
 finding or as a slip, so R + F + S = N, and a gap left unrecorded shows. R, F and S count listed errors only; report one you accounted for from
 what you saw on a line of its own.
 
-When you end BLOCKED (no app, no users, an Experience Cloud site, every browser in use, a quoted label the org shows under another name), write everything above first, then make the very
+When you end BLOCKED (no app, no users, an Experience Cloud site, every browser in use, a quoted label the org shows under another name, no Salesforce project for the access check), write everything above first, then make the very
 last line of the report `BLOCKED: <what you need from the developer>`, as plain text on one line (no code block and
 nothing after it), so the calling session finds that question.

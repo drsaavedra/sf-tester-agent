@@ -205,7 +205,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. A check that
   names a `flexiPage` must also name the `app`, or it is `BAD_CHECK`, because the app decides which page the persona
   gets. The check finds the persona's page in that app as a `componentVisible` check does. When that page is not the
-  named `flexiPage`, the check is an ERROR that names the two pages. An app that is not on the branch or in the org is
+  named `flexiPage`, the check is an ERROR that names the two pages. When the persona cannot open the app, the check is
+  an ERROR that names the persona and the app, read as for a `componentVisible` check. An app that is not on the branch or in the org is
   an ERROR. When the app gives no page for the persona, the default page of the object decides. The org gives that
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
@@ -231,6 +232,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   sets on the branch that give it (`granted by: SfUi_Probe (branch)`). If none does, one org query names a maximum of
   five org permission sets that give it, custom sets first, with no profile and no group (`granted by: ... (org)`).
   If no set gives it, the FAIL says `no set in the branch or the org grants it`.
+  When the persona holds an object verb that the requirement says it must not have, and the org's rows give it, the
+  FAIL names a maximum of five of the persona's own profile and org sets that hold it, the profile first
+  (`granted by: profile Standard Platform User (org)`). A branch set or Modify All Data is already in the detail.
   A field that is not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted for
   read. For edit, the describe must also say that the field is `updateable` or `createable`. `CreatedDate` and an
   auto-number field are neither, so edit is not granted. A master-detail field that the record cannot move to a new
@@ -453,13 +457,27 @@ for example the load of the check file and the reads of a `pageRequired` check.
   persona's record page in that app is resolved from the persona's Profile as the org names it, for the `recordType` the
   check names; an object with active record types needs one named, and a record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. When the page is not the named `flexiPage`, the check is an
   ERROR naming both pages.
+  The persona must also open the `app`. When its profile and permission sets give no visibility of the app, each case is
+  an ERROR that names the persona and the app, not a PASS or a FAIL. The visibility comes from a branch set's
+  `applicationVisibilities`, else from the org's `TabSet` setup entity access rows (the profile's own set included), named
+  through `AppMenuItem`. A console app also needs the Lightning Console User permission
+  (`PermissionsLightningConsoleAllowedForUser`), from a branch set's `userPermissions`, else the org's sets; without it
+  each case is an ERROR that names the console app. Whether the app is a console app comes from the branch app file's
+  `navType` (`Console`; a custom app file with no `navType` is standard, a `standard__` file with none asks the org), else
+  from the org's `AppDefinition` `NavType`. The `TabSet`
+  rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
+  open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
+  file on the branch, so a profile change to app visibility counts only after it is deployed.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
   compared with `GT`, `GE`, `LT` or `LE`, `AND` mixed with
   `OR` with no parentheses, or a malformed token. It is a hand-off, not a failure: it prints `NEEDS BROWSER` (with the
   optional `handoff` text, on the check or on a case, naming the route or Jest test that owns it), exits 0, is skipped in
   JUnit and is counted as `needs browser N`, never as passed. A missing component, action or field, or a bad check file, is
-  still an ERROR. `AND` and `OR` still decide when one side settles them. Each check needs a case that shows and one that hides.
+  still an ERROR. `AND` and `OR` still decide when one side settles them. Each check needs a case that shows. It needs
+  a case that hides too when the target has a rule on each placement (its own, its action's or a container's); without
+  one, the check is an ERROR that names the rule. A target with no rule hides only when the persona cannot read it, so
+  its check can run on one case that shows.
   Not measured against the rendered page: operators other than those the fixture rules use, a persona that holds the
   permission only through a muting set, and a record type's field visibility.
   A component placed on the branch with `--since` is selected by a change to its LWC bundle, or to a custom permission that
@@ -468,8 +486,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   namespace name a local bundle. The change selects the check and covers the bundle unless the bundle imports Apex, which
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
-  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read is an ERROR line and
-  the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
+  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
+  the app, is an ERROR line and the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or
   getter that reads the import, or an import no plain directive reads, is `NOT_STATIC` and is left to Jest or a browser; a
@@ -516,6 +534,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   it covers nothing`, and with `--since` a changed item of that key is `UNCOVERED` (unless another check covers it). A
   `sharingRules`, `objects` or `customPermissions` item, a class with no `@AuraEnabled` method and a bundle that imports
   no Apex are items only where a check reads or selects them, so such an item goes to the `not checkable yet:` line instead.
+- In a project whose `sfdx-project.json` sets a `namespace`, a custom object name with no prefix that the org does
+  not find is read again with the project's prefix (`Obj__c` as `<ns>__Obj__c`). The kinds that read the object's
+  describe do this. A `recordAccess` match field is its own name, else the project's prefixed name, never the name of
+  another package. A `record` check, and the `object` of a `flow` check, use the object name as written.
 - A permission set or group name without a prefix matches a set with no prefix, or one in the project's namespace.
   When none exists, the error lists the managed sets and groups of that name, muting sets left out (`did you mean
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set

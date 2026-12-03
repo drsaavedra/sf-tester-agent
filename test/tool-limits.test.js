@@ -218,12 +218,62 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
 });
 
+// 0 access steps in 82 client runs: testers skipped with "no check file or project path" while the brief gave a repo path.
+test('agent step 0 takes the brief repo path as the project and skips only on production or when told', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
+  // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
+  // A repo path in the brief is the caller's choice: the start folder is never a fall back, yet a repo path that is the
+  // start folder still picks its own project.
+  // A repo path given in the answer to the BLOCKED replaces the brief's, so a subfolder answer is not BLOCKED again.
+  assert.match(agent, /with a repo path in the answer to the BLOCKED below, else one in the brief, the one at its root, else the only one Glob finds under it, and never fall back to the folder you were started in \(when it is the repo path, its project is the repo path's\); with none in either, the one at the root of the folder you were started in, else the only one Glob finds under that folder\. Glob outside `node_modules`/);
+  assert.doesNotMatch(agent, /the one at the root of the repo path the brief gives, else the one at the root of the folder you were started in/);
+  assert.doesNotMatch(agent, /never one in the folder you were started in/);
+  assert.match(agent, /Say in the report which project you used/);
+  assert.match(agent, /When that order picks none \(none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the answer can be the folder that holds the one to use\), open nothing and end BLOCKED/);
+  assert.match(agent, /Then the app tested in, as `sf_start` returned it, the project the access check ran in \(the `project` or `checksFile` path you passed\)/);
+  assert.match(agent, /A missing check file is never a reason to skip this step/);
+  assert.match(agent, /name a custom object bare \(`Object__c`\) or with its prefix \(`<ns>__Object__c`\): both find it/);
+  // Record and flow checks' generated Apex looks the object up by its name as written, not through describeOf.
+  assert.match(agent, /both find it, except in a `record` check or a `flow` check's `object`, which verify does not resolve: their Apex looks the object up by the name as written, not measured in a namespaced org/);
+  assert.match(agent, /Skip this step only on a production org, when the brief says to, or when resumed with `no repo: skip the access check` \(below\), and say in the report that access was not checked first and why/);
+  assert.match(agent, /end BLOCKED: `BLOCKED: no Salesforce project for the access check\. What is the repo path\?`/);
+  assert.doesNotMatch(agent, /With no project to find, skip this step/);
+  // A ruled componentVisible target with no hidden case is a run ERROR, not a BAD_CHECK, and names its own fix.
+  assert.match(agent, /A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case \(`add a case where it does not show`\) on a check you wrote/);
+  // The caller's contract (the description) and the BLOCKED list name this stop too.
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /checks access first in the Salesforce project under a repo path the brief gives, never in another, or with no repo path in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it cannot pick one, and names the project it used in its report/);
+  assert.match(agent, /When you end BLOCKED \([^)]*no Salesforce project for the access check[^)]*\)/);
+  // The same BLOCKED line offers a no-repo answer, and a tester resumed with it skips step 0 and says so.
+  assert.match(agent, /What is the repo path\?` with ` Or answer: no repo: skip the access check\.` after it on the same line\. Resumed with `no repo: skip the access check`, skip this step and say in the report that access was not checked first because the developer gave no repo/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /answer with the repo path and resume it, or answer `no repo: skip the access check` and it skips the access check and says so in its report/);
+});
+
+// The label lookup reads the project step 0 picks: a brief's or BLOCKED answer's repo path only, never the start folder's fixture.
+test('agent looks a quoted label up in step 0 repo only', () => {
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
+  const description = raw.match(/^description: .*$/m)[0];
+  // A repo path given in the answer to step 0's BLOCKED counts as the brief's, and `no repo` leaves no project to read.
+  assert.match(agent, /look up the label the source sets yourself, with Grep and Glob over the project step 0 picks by its order, from a repo path in the brief or in the answer to its BLOCKED, else from the folder you were started in, and no other folder/);
+  assert.match(agent, /Only when that project does not hold it \(no project, resumed with `no repo: skip the access check`, or a standard label\), write the report so far and end BLOCKED/);
+  assert.doesNotMatch(agent, /over the repo step 0 reads: with a repo path in the brief, only that repo/);
+  assert.doesNotMatch(agent, /the Salesforce project you were started in, or the repo path the brief gives/);
+  assert.match(description, /It looks up a quoted label the org shows under another name in the project the access check picks, from a repo path the brief gives or you answer its BLOCKED with, only there, or with neither in the repo it starts in, and ends `BLOCKED: \.\.\. What label does the source set\?` only when that project does not hold it or you answered `no repo: skip the access check`;/);
+  assert.doesNotMatch(description, /in the repo path the brief gives, only there, or with none in the repo it starts in/);
+  assert.doesNotMatch(description, /your folder, or a repo path the brief gives/);
+});
+
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
 test('sf_verify_checks says when a page check needs a recordType', async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
   assert.match(said, /pageRequired \{ object, field, recordType\? \(required when the object has active record types; without flexiPage, only when the profile's layouts are assigned by record type\), flexiPage\?/);
-  assert.match(said, /componentVisible \{ object, flexiPage, app, component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
+  // A persona that cannot open the app gets an ERROR, never a verdict.
+  assert.match(said, /flexiPage\? with app \(the persona must get that page in the app; an ERROR when the persona cannot open it\), expect: \{ required \}/);
+  assert.match(said, /componentVisible \{ object, flexiPage, app \(an ERROR when the persona cannot open it\), component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
+  // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks.
+  assert.match(said, /one shown, and one hidden when every placement of the target has a visibility rule \(its own, its action's or a container's\)/);
 });
 
 test('sf_screenshot writes only an absolute .png path', async () => {
