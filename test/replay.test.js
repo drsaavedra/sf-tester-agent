@@ -1429,7 +1429,7 @@ test('a persona the alias owner holds still fails on an app the owner lacks: no 
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['fail', 'fail', 'fail'], 'c@x does not run in the app-less session b@x left');
   assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE/);
-  assert.equal(r.calls.filter(([n]) => n === 'sf_login_as').length, 0);
+  assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', 'Ops']], 'no app-less start for a persona no login can open the app for');
 });
 
 test('a persona name with a quote stays one SOQL string', async (t) => {

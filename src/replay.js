@@ -263,6 +263,11 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
     const users = new Map();
+    const userOf = async (persona) => {
+      const key = JSON.stringify(persona);
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
+      return users.get(key);
+    };
     for (const p of plans) {
       if (signal?.aborted) break; // stopped (a cancelled CI job): no more routes, cleanup still runs
       // The requirement a saved route proves rides with its result, so a reader judges the pass against it.
@@ -297,7 +302,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           if (!sameApp(want, inApp)) {
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
             let restarted = await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
-            if (restarted.isError && want && persona && codeOf(restarted.text) === 'APP_UNAVAILABLE') {
+            // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
+            if (restarted.isError && want && persona && codeOf(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               restarted = await srv.call('sf_start', { org, budget: 0 });
             }
@@ -306,10 +312,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
           }
           if (persona) {
-            const key = JSON.stringify(persona);
-            if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
-            const user = users.get(key);
-            if (user === self && unavailable) throw new Error(`sf_start in app ${want}: ${unavailable}`); // no login opens it
+            const user = await userOf(persona);
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
               const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) });
