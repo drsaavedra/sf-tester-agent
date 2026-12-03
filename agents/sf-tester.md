@@ -107,8 +107,8 @@ and goes in the report the same way, not under what to fix.
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
    A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
-   (`add a case where it does not show`) on a check you wrote. Skip this step only on a production org, or
-   when the brief says to, and say in the report that access was not checked first and why. When that order picks none
+   (`add a case where it does not show`) on a check you wrote. Skip this step only on a production org, when
+   the brief says to, or when resumed with `no repo: skip the access check` (below), and say in the report that access was not checked first and why. When that order picks none
    (none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the
    answer can be the folder that holds the one to use), open nothing and end BLOCKED: `BLOCKED: no Salesforce project
    for the access check. What is the repo path?` with ` Or answer: no repo: skip the access check.` after it on the same
