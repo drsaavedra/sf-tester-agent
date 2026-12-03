@@ -44,7 +44,8 @@ const noSession = (id) => new lib.SfUiError('NO_SESSION', `no open session ${id}
 const catalogueOf = (orEnv = false, given = undefined) => {
   if (given !== undefined) { assertCatalogue(given); return given; } // a ticket's file after sf_end dropped its session
   // A call that forgot its session would read the env file and miss the ticket's routes: refuse, as sf_save_route does.
-  const holders = [...ledgers].filter(([k, l]) => k !== 'default' && l.catalogue).map(([k]) => k);
+  // Only an open session counts: one whose browser closed keeps its ledger, and sf_scenario would let the call through.
+  const holders = openNamed().filter((k) => ledgers.get(k)?.catalogue);
   if (!state.scoped && holders.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session keeps its own catalogue, so this would read another file; pass your session (open: ${holders.join(', ')})`, { open: holders });
   if (state.scoped && !known(state.id) && !orEnv) throw noSession(state.id); // a mistyped session would read the wrong file
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();

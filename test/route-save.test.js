@@ -1330,6 +1330,21 @@ test('with no session given, sf_combinations and sf_promote_route refuse while a
   assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'after its sf_end nothing holds a catalogue');
 });
 
+test('a named session whose browser closed does not refuse a call with no session', async (t) => {
+  const { call, dir } = await serve(t, { started: false, env: { SF_TESTER_IDLE_MS: '1000' } });
+  const [own, ticket] = ['own.json', 'ticket.json'].map((n) => path.join(dir, n));
+  await call('sf_start', { org: 'stub', catalogue: own });
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  assert.equal((await call('sf_combinations', { container: 'x' })).body.code, 'BAD_ARGS', 'control: refused while its browser is open');
+  await call('sf_api', { session: one, path: '/fails' }); // an error keeps its ledger past the idle close
+  await new Promise((r) => setTimeout(r, 1500));
+  await call('sf_start', { org: 'stub' }); // closes the idle session's browser
+  const end = await run(call, 'Opens', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(end.body.route.file, own, JSON.stringify(end.body.route));
+  assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'the default session reads its own');
+  assert.ok((await call('sf_end', { session: one })).body.improvements, 'control: its ledger outlived the browser');
+});
+
 test('a catalogue given to sf_combinations or sf_promote_route is used before the session\'s, so a ticket\'s candidate is promoted after sf_end', async (t) => {
   const { call, dir, file: env } = await serve(t, { started: false });
   const [ticket, other] = ['ticket.json', 'other.json'].map((n) => path.join(dir, n));
