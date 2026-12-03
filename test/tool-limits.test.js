@@ -211,6 +211,9 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   // The caller's contract (the description) and the BLOCKED list name this stop too.
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /checks access first in the Salesforce project under a repo path the brief gives, else in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it finds none/);
   assert.match(agent, /When you end BLOCKED \([^)]*no Salesforce project for the access check[^)]*\)/);
+  // The same BLOCKED line offers a no-repo answer, and a tester resumed with it skips step 0 and says so.
+  assert.match(agent, /What is the repo path\?` with ` Or answer: no repo: skip the access check\.` after it on the same line\. Resumed with `no repo: skip the access check`, skip this step and say in the report that access was not checked first because the developer gave no repo/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /answer with the repo path and resume it, or answer `no repo: skip the access check` and it skips the access check and says so in its report/);
 });
 
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
