@@ -1392,7 +1392,7 @@ async function readAppRefusal(c, ctx) {
   const named = (ns, n) => sameName(proj.namespace, ns ? `${ns}__${n}` : n, c.app) || (ns === 'standard' && sameName(proj.namespace, n, c.app));
   const visible = (await personaGrants(c, {
     rest, proj,
-    fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(null, unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? '')) && /<visible>true</.test(b)),
+    fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(...splitNs(unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? ''))) &&/<visible>true</.test(b)),
     // AppMenuItem answers no row to a Name filter for a standard app, so the rows are named by ApplicationId.
     orgGrants: async (ids) => {
       const rows = await rest(`SELECT SetupEntityId FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet' AND ParentId IN (${inList(ids)})`);

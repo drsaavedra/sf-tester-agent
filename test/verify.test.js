@@ -3744,6 +3744,11 @@ test('componentVisible: a persona that cannot open the app is an ERROR per case 
   assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS v shown /);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(false));
   assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // A branch file writes a standard app standard__X, which a check may name bare, as the org rows allow.
+  const svc = project(t, [vis('s', { app: 'LightningService' })]);
+  put(svc, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(svc, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(true).replace('SfUi_App', 'standard__LightningService'));
+  assert.match((await gov(svc, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS s shown /);
 });
 
 test('componentVisible: a console app also needs Lightning Console User; any other app does not ask for it', async (t) => {
