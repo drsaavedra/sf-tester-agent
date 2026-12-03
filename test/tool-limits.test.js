@@ -202,7 +202,7 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\. An `unknown` item does not stop the run/);
   assert.match(step0, /only what every user in the call is expected to reach/);
   assert.match(step0, /When `sf_preflight` itself fails, report its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`/);
-  assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the repo that has the quoted label; with none in the repo, treat it as a failed preflight and go on to `sf_start`/);
+  assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`, and when `sf_start` itself answers `AMBIGUOUS`, end BLOCKED naming the developer names it lists and asking which app\./);
   assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
 });
 
