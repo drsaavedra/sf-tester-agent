@@ -763,6 +763,22 @@ test('pageRequired on a flexiPage is an ERROR naming both pages when the persona
   assert.equal(same.out[0], 'PASS dyn Size__c (page SfUi_Dyn_Typed from org: required; readable from org; the persona gets it from appProfile) [predicted]');
 });
 
+test('pageRequired on a flexiPage is an ERROR naming the persona and the app when the persona cannot open the app; a layout check asks no app', async (t) => {
+  const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
+  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
+  // Control: the profile's own set gives the app, so the verdict is the page's.
+  assert.match((await go(p, org({ flexi }))).out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from org: required;/);
+  const none = await go(p, org({ flexi, appSets: [] }));
+  assert.equal(none.code, 1, none.out.join('\n'));
+  assert.equal(none.out[0], 'ERROR dyn Size__c Standard Platform User cannot open app SfUi_App: its profile and permission sets give no visibility of it');
+  // The page comes first: an app the org lacks is named as missing, not as one the persona cannot open.
+  assert.match((await go(p, org({ flexi, appSets: [], appMd: null }))).out[0], /^ERROR dyn Size__c no app SfUi_App on the branch or in the org/);
+  // A layout check names no app: no TabSet row is read and the layout decides.
+  const o = org({ md: ORG_MD('Required'), appSets: [] });
+  assert.match((await go(pageProject(t), o)).out[0], /^PASS size Size__c \(layout SF UI Typed Layout from org/);
+  assert.equal(o.asked.filter((q) => /SetupEntityType = 'TabSet'/.test(q)).length, 0, o.asked.join('\n'));
+});
+
 test('the fixture check file is valid and every item it covers is a file in the fixture', () => {
   const file = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture/verify-checks.json'), 'utf8'));
   // With its project, as main reads it: a screen-flow check there gives no cases.

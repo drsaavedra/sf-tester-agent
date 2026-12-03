@@ -1109,6 +1109,10 @@ async function pageCheck(c, ctx) {
   // An object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
   } else if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object}`);
+  // The persona must get this page in the app (its record type checked too) and open the app: each an ERROR, never a verdict,
+  // and the page first, as for componentVisible, so an app the org lacks says so.
+  const lands = c.flexiPage && (await personaLands(c, ctx));
+  if (c.flexiPage && !(await opensApp(c, ctx))) throw new Error(noApp(c));
   const fromFile = fieldFromFile(c, f, fieldXml);
   const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
@@ -1121,8 +1125,7 @@ async function pageCheck(c, ctx) {
   }
   let landed = '';
   if (c.flexiPage) {
-    // The persona must get this page in the app; that also checks the named record type exists and is active.
-    landed = `; the persona gets it from ${(await personaLands(c, ctx)).level}`;
+    landed = `; the persona gets it from ${lands.level}`;
     label = `page ${c.flexiPage}`;
     const { xml, md } = await flexiPageOf(c, proj, q);
     from = xml ? 'branch file' : 'org';

@@ -201,7 +201,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. A check that
   names a `flexiPage` must also name the `app`, or it is `BAD_CHECK`, because the app decides which page the persona
   gets. The check finds the persona's page in that app as a `componentVisible` check does. When that page is not the
-  named `flexiPage`, the check is an ERROR that names the two pages. An app that is not on the branch or in the org is
+  named `flexiPage`, the check is an ERROR that names the two pages. When the persona cannot open the app, the check is
+  an ERROR that names the persona and the app, read as for a `componentVisible` check. An app that is not on the branch or in the org is
   an ERROR. When the app gives no page for the persona, the default page of the object decides. The org gives that
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because

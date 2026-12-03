@@ -53,7 +53,8 @@ test('pageRequired confirms the persona gets the named page in the app, on the o
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const proj = { root, dirs: ['force-app'], namespace: null };
   // page-cases.js: a Standard Platform User gets SfUi_Typed_AppRtProfile_Page for Beta_Type in SfUi_App. Name is on no FLS.
-  const check = (flexiPage) => ({ id: 'p', kind: 'pageRequired', persona: { profile: 'Standard Platform User', permissionSets: [] }, object: 'SfUiTyped__c', recordType: 'Beta_Type', app: 'SfUi_App', flexiPage, field: 'Name', expect: { required: true } });
+  // The profile opens only standard__Platform (measured 2026-12-03), so SfUi_Probe gives the app, as in the calibration above.
+  const check = (flexiPage) => ({ id: 'p', kind: 'pageRequired', persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiTyped__c', recordType: 'Beta_Type', app: 'SfUi_App', flexiPage, field: 'Name', expect: { required: true } });
   const [gets, other] = await verify.RUNNERS.pageRequired([check('SfUi_Typed_AppRtProfile_Page'), check('SfUi_Typed_App_Page')], { s, api, proj });
   console.log(JSON.stringify({ gets, other }));
   assert.notEqual(gets.status, 'error', gets.error);
