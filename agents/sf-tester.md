@@ -86,8 +86,10 @@ and goes in the report the same way, not under what to fix.
    BLOCKED. An `unknown` item does not stop the run: report it, and carry on. When `sf_preflight` itself fails, report
    its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`. On `AMBIGUOUS`, call
    `sf_preflight` once more with the developer name it lists (`ns__Name` when packaged) whose part after any `ns__` is
-   the `<Api>` of the `applications/<Api>.app-meta.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`, and when `sf_start` itself answers `AMBIGUOUS`,
-   end BLOCKED naming the developer names it lists and asking which app.
+   the `<Api>` of the `applications/<Api>.app-meta.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`.
+   When `sf_preflight` named a developer name on its app item, after that retry or not, pass that name as the `app` to
+   `sf_start` and every `sf_login_as`; a saved route still carries the quoted label (step 1). Any `AMBIGUOUS` from
+   `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
    once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
@@ -370,6 +372,6 @@ requirements not run; make the very last line `SETUP NEEDED: <the setup lines, j
 one line (no code block and nothing after it). It is not BLOCKED: there is no question to answer; the developer sets it
 up and runs you again.
 
-When you end BLOCKED (no app, no users, an Experience Cloud site, every browser in use, a quoted label the org shows under another name), write everything above first, then make the very
+When you end BLOCKED (no app, no users, an app label `sf_start` or `sf_login_as` finds `AMBIGUOUS`, an Experience Cloud site, every browser in use, a quoted label the org shows under another name), write everything above first, then make the very
 last line of the report `BLOCKED: <what you need from the developer>`, as plain text on one line (no code block and
 nothing after it), so the calling session finds that question.
