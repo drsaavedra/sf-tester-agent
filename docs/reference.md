@@ -462,7 +462,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   standard app can pass for a persona that cannot open it. Not read: a profile file on the branch, so a profile change to
   app visibility counts only after it is deployed; and an app file on the branch, since a console app is known only from
   the org's `AppDefinition`, so an app the branch adds or makes a console app needs no Lightning Console User until it
-  is deployed.
+  is deployed, and a console app the branch changes to standard navigation still needs it until then.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
   compared with `GT`, `GE`, `LT` or `LE`, `AND` mixed with
