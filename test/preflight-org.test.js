@@ -29,7 +29,7 @@ test('sf_preflight reads each probe user\'s app, object, record and component, l
   assert.deepEqual(rows('Probe NoKind'), ['loginAs ok', 'app SfUi_App ok', ...objRec('ok', 'missing', 'ok'), 'component force:highlightsPanel missing'], said);
   assert.deepEqual(rows('Probe Platform'), ['loginAs ok', 'app SfUi_App missing', ...objRec('ok', 'missing', 'ok'), 'component force:highlightsPanel missing'], said);
   assert.deepEqual(rows('Probe Breaker'), ['loginAs ok', 'app SfUi_App missing', ...objRec('ok', 'ok', 'ok'), 'component force:highlightsPanel missing'], said);
-  // Probe Standard's component is missing for its app alone: its page is the object's default, SfUi_Dyn_Record_Page, not the one named.
+  // Probe Standard's component is missing because it cannot open SfUi_App, whatever its page check answers (the readMetadata read is the next test's).
   assert.deepEqual(rows('Probe Standard'), ['loginAs ok', 'app SfUi_App missing', ...objRec('missing', 'missing', 'missing'), 'component force:highlightsPanel missing'], said);
   // The join: Platform's page shows the component, and the app it is in is one Platform cannot open.
   assert.ok(got.setup.includes(`${by['Probe Platform']}: force:highlightsPanel on SfUi_Dyn_Gated_Page: it is in app SfUi_App, which the user cannot open`), said);
