@@ -125,6 +125,10 @@ test('a check on the kept record keeps the carry; one on another record is NO_EN
   assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '001STUB0000000A'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
   await run(call, 'Opens again', 'FAIL', [[record.tool, record.args]]);
   assert.deepEqual((await run(call, 'Elsewhere', 'PASS', [click, assertOn('001STUB0000000B')])).body.route, { saved: false, reason: 'NO_ENTRY' });
+  await run(call, 'Opens once more', 'FAIL', [[record.tool, record.args]]);
+  const first = await run(call, 'Asserts first', 'PASS', [assertOn('001STUB0000000A'), click]);
+  assert.equal(first.body.route.saved, true, JSON.stringify(first.body));
+  assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_assert_field', 'sf_click'], 'a first step that opens the kept record needs no carry');
 });
 test('sf_login_as and sf_start drop the page the last scenario left', async (t) => {
   const { call } = await serve(t);
