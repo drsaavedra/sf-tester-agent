@@ -245,7 +245,7 @@ tool('sf_improvements', 'Known gaps and workarounds in the sf-tester tools, most
 tool('sf_combinations', 'UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route: on the sf-tester fixture org, or on your own org when the catalogue your session\'s sf_start named (pass that session), or else SF_TESTER_COMBINATIONS, names your catalogue file. Optionally filtered by component or container (any part, any case). Each gives a user-terms task, the placeholders it needs and a route: fill the {{name}} placeholders and run it with sf_run_route instead of exploring. An entry that has a validity (what the route was saved against: app and page hashes, and the persona it ran as) lists it: pass it to sf_run_route with the id, and log in as a user who matches a persona in it first. With no filter it gives an index: components, each with what the route does and the containers it is tested in (an id is component@container, e.g. slider@record-tab), a legend of those containers, and candidates (routes not yet promoted to tested); pass an id as component for that entry\'s route. An sf_verify_checks step\'s checksFile or project, stored relative to the catalogue\'s folder, comes absolute. Needs no open browser.',
   { component: z.string().optional().describe('any part of the component, an entry id, or its task or requirement (case, spaces and punctuation aside), so the name of the card or field the requirement names finds its route'), container: z.string().optional() },
   async ({ component, container }) => {
-    const file = catalogueOf() || lib.combinations.BUNDLED;
+    const file = catalogueOf(); // none: the bundled one
     const list = lib.combinations.list({ component, container, file });
     const placeholders = lib.combinations.describe(lib.combinations.catalogue({ file }).placeholders);
     // The whole catalogue is too big to read in one result, so no filter gives an index to pick from.
@@ -380,7 +380,7 @@ async function saveRun(led, title, steps, weak, from) {
       return step;
     });
     try { planRoute(route); } catch (e) { return no('BAD_ARGS', { message: e.message }); }
-    const into = led.catalogue || lib.combinations.ownFile(); // the session's own catalogue
+    const into = catalogueOf(); // the session's own catalogue
     lib.combinations.own(into); // NO_CATALOGUE before any org read
     const own = (await lib.validity.read(state.s)) || {};
     const persona = own.persona ?? await lib.validity.personaOf(state.s); // the read already names a logged-in user
