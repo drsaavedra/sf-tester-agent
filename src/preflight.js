@@ -70,10 +70,9 @@ async function appRows(query, app, orgNs) {
 
 // The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
 // nsRule reads it, the org's own namespace's), else a Lightning app by label in any case. As session.pickApp reads only
-// the user's own apps, a label two Lightning apps carry counts only those any named user's sets (setIds) grant. Its
-// AppDefinition row (UiType, NavType), developer name and the sets granting it (granted), and for a developer name the
-// apps given that also carry it as a label (others, with their granted sets), or why it is not one sf-tester opens.
-// rows: appRows's reads, made beside personas.
+// the user's own apps, a label two Lightning apps carry counts only those any named user's sets (setIds) grant.
+// Returns its AppDefinition row, developer name, granted sets and, by developer name, the given apps labelled so
+// (others), or why sf-tester cannot open it. rows: appRows's reads, made beside personas.
 async function appOf(query, app, orgNs, setIds, { def, labelled }) {
   const lightning = def?.UiType === 'Lightning';
   const byLabel = labelled.filter((r) => r.UiType === 'Lightning');
