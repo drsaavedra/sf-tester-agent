@@ -905,8 +905,8 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_login_as` | `login` | Become another user for this whole session (needs Login As enabled). |
 | `sf_whoami` | `read` | The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read ... |
 | `sf_open_record` | `readSideEffect` | Open a record page and wait until it has loaded. |
-| `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name or its label (a Visualforce, Lightning component or web tab), as the App Launcher would. |
-| `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), or the object home when listView is left out. |
+| `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name, its label, or its API name without a managed package's ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. |
+| `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out ... |
 | `sf_open_related_list` | `readSideEffect` | Open a record's related list by relationship name (Contacts, Things__r). |
 | `sf_list` | `uiWrite` | Act on the list view sf_open_list opened, as a user does; each action is confirmed apart from its click, from the server where it can. |
 | `sf_search` | `readSideEffect` | Global search from the header box, as a user types it. |
@@ -915,7 +915,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_form_model` | `readSideEffect` | The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. |
 | `sf_object_context` | `read` | The Salesforce facts a tester cannot see on the page, for one object ... |
 | `sf_edit_record` | `readSideEffect` | Open the standard Edit dialog for a record as this user. |
-| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user ... |
+| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user (CUSTOM_HOME when the object home is a custom page) ... |
 | `sf_edit_inline` | `readSideEffect` | Open inline edit from the pencil on one view field of a record page (the detail panel becomes a form with a footer Save). |
 | `sf_set_fields` | `read` | Set fields on the open edit form by API name. |
 | `sf_save` | `uiWrite` | Save the open form. |
@@ -923,7 +923,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_lwc_read` | `readSideEffect` | Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. |
 | `sf_upload_file` | `uiWrite` | Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would ... |
 | `sf_click` | `uiWrite` | Click by role and accessible name (name "" for an unnamed icon button), or by exact text for an element with no role, in a component (recordId + lwcApiName, opens the record), the newest modal (inModal), or the current page ... |
-| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select takes value as an option label; VALUE_NOT_FOUND lists the options) ... |
+| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select, or a combobox that takes no text such as a button or a read-only box, takes value as an option label and picks it; VALUE_NOT_FOUND lists the options) ... |
 | `sf_press` | `uiWrite` | Press a key on whatever has focus ... |
 | `sf_on_top` | `readSideEffect` | Stacking and clipping check on a target ... |
 | `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page), so a tooltip opens or a hover style applies ... |
@@ -936,7 +936,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
 | `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
-| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other). |
+| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName or nearest. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for pixel or layout measurement only, never for navigation. |
@@ -985,7 +985,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 7 | `action.js`, `form.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 14 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 15 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
@@ -1001,7 +1001,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
-| `FIELD_NOT_EDITABLE` | 2 | `form.js` | {apiName} is read-only for this user |
+| `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
 | `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
@@ -1053,6 +1053,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
 | `SEARCH_FAILED` | 5 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
+| `SELECTION_HELD` | 1 | `act.js` | {name} holds "{holds}"; clear it first with its "{clear}" button, then fill |
 | `SELECTION_MISMATCH` | 2 | `list.js` | the status line counts {x.selected} selected, not {n} |
 | `SESSION_REPLACED` | 1 | `server.js` | another sf_start or sf_end on {id} ran while this one started, so this browser was closed |
 | `SF_CORE_LOAD_FAILED` | 1 | `session.js` | the sf CLI's @salesforce/core did not load on Node v{node}: {e.message}. {next} |
