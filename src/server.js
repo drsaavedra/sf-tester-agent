@@ -461,6 +461,7 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       const made = (x) => steps.slice(0, steps.lastIndexOf(x)).some((y) => y.recordId && !has(y, y.recordId) && has(x, y.recordId));
       const kept = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
       // A record page is kept only while the page still shows it: a click may have moved to another record since.
+      // ponytail: a tab, list, related list or search entry is not checked against the URL; check it if such a replay fails.
       led.lastEntry = kept?.tool === 'sf_open_record' && !lib.nav.showsRecord(state.s?.page?.url?.() ?? '', kept.args.recordId) ? undefined : kept;
       // The code's verdict decides, so a PASS that a failed check overruled saves nothing.
       if (out.verdict === 'PASS') out.route = await saveRun(led, mark.end, steps, out.weak, from);
