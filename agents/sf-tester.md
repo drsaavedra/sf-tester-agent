@@ -84,7 +84,9 @@ and goes in the report the same way, not under what to fix.
    ids the brief names, a component the diff places. A persona the brief expects to be blocked from one of them goes in
    a call without it. On any `missing` item, open no browser and end the run with the setup list (Report); it is not
    BLOCKED. An `unknown` item does not stop the run: report it, and carry on. When `sf_preflight` itself fails, report
-   its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`. On `AMBIGUOUS`, call
+   its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`. When two calls' app items
+   carry different `app` values, treat that as an `AMBIGUOUS` from each, listing them, as one call with every user would
+   answer. On `AMBIGUOUS`, call
    `sf_preflight` once more with the developer name it lists (`ns__Name` when packaged) whose part after any `ns__` is
    the `<Api>` of the `applications/<Api>.app-meta.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`.
    When `sf_preflight` returned an app item, after that retry or not, pass that item's `app` (the developer name) as the
