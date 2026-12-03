@@ -56,6 +56,8 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   const planned = await call({ plan: [{ title: 'Unearned', kind: 'positive' }], start: 'Unearned', end: 'Unearned', result: 'PASS' });
   assert.deepEqual([planned.isError, planned.body.code], [true, 'BAD_ARGS']);
   assert.match(planned.body.message, /the plan in this call was not applied: send it again with the start/);
+  assert.equal((await call({ start: 'Unearned' })).isError, undefined);
+  assert.equal((await call({ end: 'Unearned', result: 'FAIL', reason: 'probe' })).body.unplanned, true, 'the refused plan was not stored');
   assert.equal((await call({ start: 'Next one' })).isError, undefined, 'the scenario is closed again');
   assert.equal((await call({ end: 'Next one', result: 'FAIL', reason: 'probe' })).isError, undefined);
 
