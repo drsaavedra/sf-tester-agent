@@ -40,8 +40,9 @@ const server = new McpServer({ name: 'sf-tester', version: require('../package.j
 
 const noSession = (id) => new lib.SfUiError('NO_SESSION', `no open session ${id}: never started, ended, or closed after ${IDLE_MS / 60_000} min idle (${CAP_IDLE_MS / 60_000} min at the session cap); sf_start opens one`, { session: id });
 // The calling session's own catalogue (its sf_start's), else SF_TESTER_COMBINATIONS: never another session's.
-const catalogueOf = () => {
-  if (state.scoped && !known(state.id)) throw noSession(state.id); // a mistyped session would read the wrong file
+// With orEnv, a session it cannot find names no catalogue, so SF_TESTER_COMBINATIONS instead of NO_SESSION.
+const catalogueOf = (orEnv = false) => {
+  if (state.scoped && !known(state.id) && !orEnv) throw noSession(state.id); // a mistyped session would read the wrong file
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();
 };
 const openNamed = () => [...sessions].filter(([k, v]) => k !== 'default' && v.s).map(([k]) => k);
@@ -1072,7 +1073,7 @@ tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason say
     replaces: z.string().min(1).optional().describe('the id of the saved route sf_run_route refused as STALE_ROUTE, which this route was found again for; the stale route is left as it is until a person promotes a remap of it'),
   },
   async ({ promote, ...entry }) => {
-    const file = catalogueOf();
+    const file = catalogueOf(!!entry.validity?.persona); // a route that holds its persona needs no session
     planRoute(entry.route);
     // A step's user is a username, which no other org has, and a green one leaves the next route on that user.
     if (entry.route.some((r) => r.tool === 'sf_login_as')) throw new lib.SfUiError('BAD_ARGS', 'a saved route has no sf_login_as step: log in first, and the route keeps that user\'s persona', { id: entry.id });

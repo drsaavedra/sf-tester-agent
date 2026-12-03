@@ -638,7 +638,9 @@ test('sf_save_route keeps who the session logged in as, on the id too, and refus
   await call('sf_login_as', { user: '005qb', session: started }, 10_000);
   assert.deepEqual((await call('sf_save_route', { ...entry, id: 'c@named', session: started }, 10_000)).body.saved.validity, { persona }, 'a session of its own, named');
   assert.equal((await call('sf_save_route', { ...entry, id: 'c@gone', session: 'nope' }, 10_000)).body.code, 'NO_SESSION');
-  assert.ok((await call('sf_save_route', { ...entry, id: 'c@kept', session: 'nope', validity: { persona } }, 10_000)).body.saved, 'a route that holds its persona needs no session');
+  const kept = (await call('sf_save_route', { ...entry, id: 'c@kept', session: 'nope', validity: { persona } }, 10_000)).body;
+  assert.ok(kept.saved, 'a route that holds its persona needs no session');
+  assert.equal(kept.file, file, 'a session it cannot find names no catalogue: SF_TESTER_COMBINATIONS');
   assert.equal((await call('sf_save_route', { ...entry, id: 'c@bare' }, 10_000)).body.code, 'BAD_ARGS', 'no session with a named one open could lose the persona');
   const step = await call('sf_save_route', { ...entry, id: 'c@y', route: [{ tool: 'sf_login_as', args: { user: 'a@b.c' } }, ...route] }, 10_000);
   assert.equal(step.body.code, 'BAD_ARGS');
