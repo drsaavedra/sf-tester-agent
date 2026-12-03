@@ -102,6 +102,18 @@ function caseSensitive(t) {
   t.mock.method(fs, 'readdirSync', (p, ...o) => { if (!exact(p)) throw gone(p); return readdirSync(p, ...o); });
 }
 
+test('a path segment takes the exact name over a differently cased one, for the package directory and under it', (t) => {
+  const { dir, file } = project(t, []);
+  touch(dir, [`${D}classes/Foo.cls`]);
+  const { readdirSync } = fs;
+  // A differently cased twin listed first, as a case-sensitive disk may hold one beside the exact name.
+  const twins = { [dir]: 'FORCE-APP', [path.join(dir, 'force-app/main/default')]: 'CLASSES' };
+  t.mock.method(fs, 'readdirSync', (p, ...o) => (twins[p] && !o.length ? [twins[p], ...readdirSync(p)] : readdirSync(p, ...o)));
+  const proj = verify.loadProject(file);
+  assert.deepEqual(proj.dirs, ['force-app']);
+  assert.equal(verify.resolveCI({ root: dir, dirs: ['force-app'] }, 'classes/Foo.cls'), path.join(dir, D, 'classes/Foo.cls'));
+});
+
 test('sf_verify_checks\' project loads its package directories as the disk spells them, as a check file\'s does', async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE])]);
   const changed = [`Force-App/main/default/classes/Foo.cls`, `Force-App/main/default/${RULE}.validationRule-meta.xml`];

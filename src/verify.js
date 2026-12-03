@@ -48,13 +48,14 @@ function readProject(file) {
   return { namespace: j.namespace || null, apiVersion: j.sourceApiVersion, dirs: dirs.map((d) => pkgDir(d.path)) };
 }
 
-// A package directory as the folder on disk spells it, matched in any case at each segment (an exact name wins), so
-// every lookup joined to it finds the folder on Linux CI too; a folder not on disk keeps the json's spelling.
-const onDisk = (root, d) => d.split('/').reduce((out, seg) => {
-  const at = path.join(root, ...out);
-  const names = ['', '.', '..'].includes(seg) || !fs.existsSync(at) || !fs.statSync(at).isDirectory() ? [] : fs.readdirSync(at);
-  return [...out, names.includes(seg) ? seg : names.find((n) => n.toLowerCase() === seg.toLowerCase()) ?? seg];
-}, []).join('/');
+// The entry of folder at named seg in any case, an exact name first (macOS and Linux CI differ); none when at is no folder.
+const entryCI = (at, seg) => {
+  const names = fs.existsSync(at) && fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [];
+  return names.find((n) => n === seg) ?? names.find((n) => n.toLowerCase() === seg.toLowerCase());
+};
+// A package directory as the folder on disk spells it, so every lookup joined to it finds the folder on Linux CI too;
+// a folder not on disk keeps the json's spelling.
+const onDisk = (root, d) => d.split('/').reduce((out, seg) => [...out, ['', '.', '..'].includes(seg) ? seg : entryCI(path.join(root, ...out), seg) ?? seg], []).join('/');
 
 // The project at a root, its package directories as the disk spells them: a check file's (loadProject) or sf_verify_checks' project.
 const projectAt = (root) => { const p = readProject(path.join(root, 'sfdx-project.json')); return { root, ...p, dirs: p.dirs.map((d) => onDisk(root, d)) }; };
@@ -781,8 +782,7 @@ function resolveCI(proj, rel, all = false) {
   for (const d of proj.dirs) for (const pre of rootsOf(proj, d)) {
     let at = path.join(proj.root, pre);
     for (const seg of rel.split('/')) {
-      const names = fs.existsSync(at) && fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [];
-      const hit = names.find((n) => n === seg) ?? names.find((n) => n.toLowerCase() === seg.toLowerCase());
+      const hit = entryCI(at, seg);
       at = hit ? path.join(at, hit) : null;
       if (!at) break;
     }
