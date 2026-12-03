@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -63,7 +63,9 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   if (types.length > 1 && recordType == null) throw new SfUiError('RECORD_TYPE_REQUIRED', `${objectApiName} asks for a record type first; pass recordType`, { objectApiName, recordTypes: names });
   // New is pressed on the object home as a user does: a button named New or New <object label>, or that item in the
   // home's overflow menu (the Task split view). A home with none is the answer, never a reason to open the form by URL.
-  await nav.openList(s, objectApiName, undefined, { timeout });
+  const home = await nav.openList(s, objectApiName, undefined, { timeout });
+  // A custom page in place of the home has its own New, whose dialog is no standard form: never pressed.
+  if (home?.customHome) throw new SfUiError('CUSTOM_HOME', `the ${objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill`, { objectApiName, url: s.page.url(), snapshot: await snapshot(home) });
   const label = esc(String(info.label || '').trim());
   const main = s.page.getByRole('main');
   // New or New <label>, as a button or a menu item; both showing, the exact New, so neither clashes; two of the one

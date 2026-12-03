@@ -997,6 +997,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
+| `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |

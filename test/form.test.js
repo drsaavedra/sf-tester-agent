@@ -358,6 +358,19 @@ test('createRecord asks for a record type when the object has several, no org', 
   await assert.rejects(form.createRecord({}, 'Typed__c'), /opened the home/); // control: one type goes on to the home
 });
 
+// No org: a home that openList reports as a custom page is CUSTOM_HOME with its snapshot, and its own New is never pressed.
+test('createRecord refuses a custom object home with its snapshot and presses nothing, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const s = { page, origin: 'http://127.0.0.1:1' };
+  await page.setContent(`<main><h1>Thing Home</h1><button onclick="document.body.dataset.pressed = 1">New Thing</button></main>`);
+  t.mock.method(nav, 'openList', async () => Object.assign(page.getByRole('main'), { customHome: true, warning: 'custom' }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Thing', recordTypeInfos: {} }));
+  await assert.rejects(form.createRecord(s, 'ns__Thing__c', { timeout: 3_000 }), (e) => e.code === 'CUSTOM_HOME' && e.evidence.objectApiName === 'ns__Thing__c'
+    && /Thing Home/.test(e.evidence.snapshot) && /sf_open_list, then use sf_click and sf_fill/.test(e.message) && 'url' in e.evidence);
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), undefined, 'New Thing not pressed');
+});
+
 // No org: only a wait that ran out is "no New button"; two of them is a strict-mode clash the caller must see as it is.
 // No org: the Task home (a split view) has no New button; New Task sits in its "Show 2 more actions" menu (measured on
 // sfui-s4-flow, 2026-11-12). A menu without New is still ACTION_NOT_AVAILABLE.

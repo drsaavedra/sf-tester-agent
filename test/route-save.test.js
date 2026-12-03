@@ -97,6 +97,19 @@ test('a scenario that begins mid-page with no page left open is NO_ENTRY; a page
   assert.equal(second.body.route.saved, true, JSON.stringify(second.body));
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }]);
 });
+test('a scenario that enters by an sf_open_list on a custom home, which warns, saves its route: not NO_ENTRY', async (t) => {
+  const { call, saved } = await serve(t);
+  const home = { tool: 'sf_open_list', args: { objectApiName: 'CustomHome__c' } };
+  await call('sf_scenario', { plan: [{ title: 'Custom home', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Custom home' });
+  const opened = await call(home.tool, home.args);
+  assert.match(opened.body.warning, /custom page and not a list/, JSON.stringify(opened.body)); // the warning reaches the result
+  assert.match(opened.body.snapshot, /^custom home/);
+  await call('sf_api', check);
+  const end = await call('sf_scenario', { end: 'Custom home', result: 'PASS' });
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route, [home, { tool: 'sf_api', args: check }]);
+});
 test('a scenario that starts on the page the last one left saves a route that opens it', async (t) => {
   const { call, saved } = await serve(t);
   const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };

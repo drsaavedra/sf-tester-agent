@@ -67,13 +67,19 @@ async function displayOf(page, gridName) {
 
 // The list in any display, or the list's own error card, which ends the wait as LIST_UNAVAILABLE. That card stands in
 // place of the list: inside main on the org, or a page with no main; one elsewhere or beside a rendered list is not it.
-async function listShown(s, what, timeout, gridName) {
+// home: on an object home, a check that its home is a custom page, asked once when no list shows by HOME_MS; true
+// returns customHome, false lets the wait go on as before.
+async function listShown(s, what, timeout, gridName, home) {
   const end = Date.now() + timeout;
   const main = s.page.getByRole('main');
   const inMain = main.getByRole('heading', { name: 'Something went wrong' }).first();
   const failed = inMain.or(s.page.locator('body:not(:has(main, [role=main]))').getByRole('heading', { name: 'Something went wrong' })).first();
   const shown = Object.values(displays(s.page, gridName)).reduce((a, b) => a.or(b)).first();
-  await shown.or(failed).first().waitFor({ timeout });
+  if (home) {
+    const quick = await shown.or(failed).first().waitFor({ timeout: Math.min(HOME_MS, timeout) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+    if (!quick && (await home(end - Date.now()))) return 'customHome'; // main is up: listLoaded waited for it
+  }
+  await shown.or(failed).first().waitFor({ timeout: home ? Math.max(1, end - Date.now()) : timeout });
   // A card on a page with no main counts once the page has finished loading: no main 3 s on (Lightning mounts it late).
   if (!(await shown.or(inMain).first().isVisible()) && (await main.first().waitFor({ timeout: Math.max(1, Math.min(3_000, end - Date.now())) }).then(() => true, () => false))) {
     await shown.or(inMain).first().waitFor({ timeout: Math.max(1, end - Date.now()) });
@@ -83,12 +89,12 @@ async function listShown(s, what, timeout, gridName) {
 
 // A list page has loaded when it shows the list in any display; Lightning's error card means it never will. Kanban and
 // Split View do not carry the list's label, so for them the URL must name the list (listViews: the names it may take).
-async function listLoaded(s, what, timeout, gridName, listViews) {
+async function listLoaded(s, what, timeout, gridName, listViews, home) {
   const main = s.page.getByRole('main');
   const failed = s.page.getByRole('heading', { name: 'Something went wrong' });
   await main.or(failed).first().waitFor({ timeout }); // the error card has no main
   await requireEnglish(s); // Aura is up once either renders
-  await listShown(s, what, timeout, gridName);
+  if (await listShown(s, what, timeout, gridName, home)) return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   const shown = await displayOf(s.page, gridName);
   if (shown === 'Table' || !listViews) return main;
   const at = new URL(s.page.url()).searchParams.get('filterName');
@@ -107,6 +113,15 @@ async function listInfo(s, objectApiName, listViewApiName) {
   const info = await api.call(s, `/ui-api/list-info/${objectApiName}/${encodeURIComponent(listViewApiName)}`);
   return { ...info, label: info.label && unxml(info.label), ...(info.displayColumns && { displayColumns: info.displayColumns.map((c) => ({ ...c, label: c.label && unxml(c.label) })) }) };
 }
+
+// ponytail: a fixed first window before the custom-home read; a signal that a home has finished drawing would replace it.
+const HOME_MS = 5_000; // a list or its error card inside it: today's path, with no read
+// An object home replaced by a custom page (a Tab override that is not default or standard) shows no list. The read is
+// verify's, at call time (verify loads the browser helpers); a failed read is no custom home, never a new failure.
+const customHome = (s, objectApiName) => Object.assign(async (ms) => {
+  const obj = await require('./verify').orgObject([objectApiName], { s, signal: AbortSignal.timeout(Math.max(1, ms)) }).catch(() => undefined);
+  return (obj?.actionOverrides ?? []).some((o) => fold(o.actionName) === 'tab' && !['default', 'standard'].includes(fold(o.type)));
+}, { object: objectApiName });
 
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
 // The list view is looked up first, so an unknown name fails at once and the grid must carry its label.
@@ -130,7 +145,7 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
     }
   }
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
-  const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id]);
+  const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], !listViewApiName && customHome(s, objectApiName));
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
 }
