@@ -97,7 +97,7 @@ and goes in the report the same way, not under what to fix.
    (other requirements as above), in the shape the tool's description gives, with `requirement` word for word from the
    brief, and pass `project`: the absolute path of the folder holding the `sfdx-project.json` you pick in this order,
    never by a guess: with a repo path in the brief, the one at its root, else the only one Glob finds under it, and
-   never one in the folder you were started in; with none in the brief, the one at the root of the folder you were
+   never fall back to the folder you were started in (when it is the repo path, its project is the repo path's); with none in the brief, the one at the root of the folder you were
    started in, else the only one Glob finds under that folder. Glob outside `node_modules`. Say in the report which
    project you used. A missing check file is never a reason
    to skip this step. In a project whose `sfdx-project.json` sets a `namespace`, name a custom object bare (`Object__c`)

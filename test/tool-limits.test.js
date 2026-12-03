@@ -199,9 +199,11 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
   // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
-  // A repo path in the brief is the caller's choice: a project in the start folder never stands in for it.
-  assert.match(agent, /with a repo path in the brief, the one at its root, else the only one Glob finds under it, and never one in the folder you were started in; with none in the brief, the one at the root of the folder you were started in, else the only one Glob finds under that folder\. Glob outside `node_modules`/);
+  // A repo path in the brief is the caller's choice: the start folder is never a fall back, yet a repo path that is the
+  // start folder still picks its own project.
+  assert.match(agent, /with a repo path in the brief, the one at its root, else the only one Glob finds under it, and never fall back to the folder you were started in \(when it is the repo path, its project is the repo path's\); with none in the brief, the one at the root of the folder you were started in, else the only one Glob finds under that folder\. Glob outside `node_modules`/);
   assert.doesNotMatch(agent, /the one at the root of the repo path the brief gives, else the one at the root of the folder you were started in/);
+  assert.doesNotMatch(agent, /never one in the folder you were started in/);
   assert.match(agent, /Say in the report which project you used/);
   assert.match(agent, /When that order picks none \(none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the answer can be the folder that holds the one to use\), open nothing and end BLOCKED/);
   assert.match(agent, /Then the app tested in, as `sf_start` returned it, the project the access check ran in \(the `project` or `checksFile` path you passed\)/);
