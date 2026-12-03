@@ -1396,8 +1396,9 @@ test('a login that fails is a red for that route, and the next route still runs'
   assert.equal(log.filter((l) => l === 'call sf_start').length, 2, 'a failed login still restarts the next route, and a refusal before the route gets no rerun');
 });
 
-// The alias owner lacks the app "Ops" a persona holds (ruling T1 b): a persona route starts with no app and opens it in sf_login_as.
-function opsRun(t, { users = [{ Id: '005b' }], twice = false } = {}) {
+// The alias owner lacks the app "Ops" a persona holds: a persona route starts with no app and opens it in sf_login_as.
+// bare: every app-less start after the first fails; redOnce: the first route that runs is red once.
+function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false } = {}) {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[0].app = 'Ops'; // a@x: no persona
@@ -1409,6 +1410,8 @@ function opsRun(t, { users = [{ Id: '005b' }], twice = false } = {}) {
   const call = async (name, args) => {
     if (/^sf_(start|login_as)$/.test(name)) calls.push([name, args.app ?? null, ...(args.user ? [args.user] : [])]);
     if (name === 'sf_start' && args.app === 'Ops') return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops is not a Lightning app this user can open' }) };
+    if (bare && name === 'sf_start' && !args.app && calls.length > 1) return { isError: true, text: JSON.stringify({ code: 'START_TIMEOUT', message: 'START_TIMEOUT: the login ran out' }) };
+    if (redOnce && name === 'sf_run_route' && !(redOnce = false)) return { isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'step 0 failed', evidence: { step: 0 } }) };
     const out = await tools.call(name, args);
     return name === 'sf_start' ? { ...out, text: '{"userId":"005self"}' } : out;
   };
@@ -1429,6 +1432,18 @@ test('an app the alias owner lacked is not started again for a later persona rou
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['fail', 'pass', 'pass']);
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null], ['sf_login_as', 'Ops', '005b']]);
+});
+
+test('a failed app-less start reports the app it fell back from', async (t) => {
+  const { results } = await opsRun(t, { bare: true }).run();
+  assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE.*; with no app: .*START_TIMEOUT/);
+});
+
+test('a persona route red in its route reruns through the app-less start and sf_login_as', async (t) => {
+  const r = opsRun(t, { redOnce: true });
+  const { results } = await r.run();
+  assert.deepEqual(results.map((x) => [x.id, x.status, !!x.retried]), [['a@x', 'fail', false], ['b@x', 'pass', true], ['c@x', 'pass', false]]);
+  assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null]]);
 });
 
 test('a persona the alias owner holds still fails on an app the owner lacks: no login opens it', async (t) => {
