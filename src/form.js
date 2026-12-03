@@ -100,12 +100,12 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   }
   if (recordType != null) {
     const picker = s.page.getByRole('dialog').filter({ has: s.page.getByRole('button', { name: 'Next', exact: true }) });
-    // The radio is a hidden Aura input; its label text takes the click, as a user's would. Its name is the type and
-    // then the type's description, if any; a longer type that starts with this one (Alpha, Alpha Two) is ruled out.
-    const longer = names.filter((n) => n.startsWith(`${recordType} `)).map((n) => `(?!\\s${esc(n.slice(recordType.length + 1))}(?:\\s|$))`).join('');
-    const radio = picker.getByRole('radio', { name: new RegExp(`^${esc(recordType)}${longer}(?:\\s|$)`) });
-    await picker.getByText(recordType, { exact: true }).click({ timeout });
-    if (!(await radio.isChecked())) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
+    // The radio is a hidden Aura input; its label text takes the click, as a user's would. The radio read is that
+    // label's own, never one found by name, since a type's description joins its name; gone or unchecked, in time.
+    const text = picker.getByText(recordType, { exact: true });
+    await text.click({ timeout });
+    const checked = await text.evaluate((el) => el.closest('label')?.control?.checked === true, null, { timeout: Math.min(timeout, 1_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+    if (!checked) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
     await picker.getByRole('button', { name: 'Next', exact: true }).click({ timeout });
   }
   await s.page.getByRole('dialog').first().waitFor({ timeout });
