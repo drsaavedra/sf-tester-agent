@@ -1374,7 +1374,14 @@ async function visibleVerdicts(c, ctx, arms = false) {
 
 // Whether the persona can open the check's app: a branch set's applicationVisibilities, else the org's TabSet rows (the
 // profile's own set's too) named through AppMenuItem. ponytail: a console app's Lightning Console User and a profile file are not read.
-async function opensApp(c, ctx) {
+// One read per persona and app in a run; a failed read is not kept.
+function opensApp(c, ctx) {
+  const seen = ctx.opensApp ?? (ctx.opensApp = new Map());
+  const key = JSON.stringify([c.persona.profile, ...c.persona.permissionSets, c.app]).toLowerCase();
+  if (!seen.has(key)) seen.set(key, readOpensApp(c, ctx).catch((e) => { seen.delete(key); throw e; }));
+  return seen.get(key);
+}
+async function readOpensApp(c, ctx) {
   const { s, api, proj } = ctx;
   const rest = queryOf(s, api);
   const named = (n) => sameName(proj.namespace, n, c.app);

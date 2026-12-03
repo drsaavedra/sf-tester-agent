@@ -3728,6 +3728,24 @@ test('componentVisible: a persona that cannot open the app is an ERROR per case 
   assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
 });
 
+test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {
+  const p = project(t, [vis('a'), vis('b'), vis('c', { app: 'SfUi_B' })]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const o = org({ grantedBy: [] });
+  const r = await gov(p, o);
+  assert.deepEqual(r.out.filter((l) => / shown /.test(l)).map((l) => l.split(' (')[0]), ['PASS a shown', 'PASS b shown', 'PASS c shown'], r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /SetupEntityType = 'TabSet'/.test(q)).length, 2, o.asked.join('\n'));
+  // A failed read is not kept: the next check for the same persona and app asks again.
+  const f = org({ grantedBy: [] });
+  const call = f.api.call;
+  let failed = false;
+  f.api.call = async (s, q) => { if (/SetupEntityType = 'TabSet'/.test(decodeURIComponent(q)) && !failed) { failed = true; throw new Error('boom'); } return call(s, q); };
+  const again = await gov(p, f);
+  assert.match(again.out[0], /^ERROR a .*boom/, again.out.join('\n'));
+  assert.match(again.out.find((l) => l.startsWith('PASS b ') || l.startsWith('ERROR b ')), /^PASS b shown/, again.out.join('\n'));
+});
+
 test('matrix: a persona that cannot open the app is an ERROR line, and the matrix goes on, red', async (t) => {
   const r = await mat(matrixProject(t, [vis('a'), vis('b', { persona: readPersona })]), org({ grantedBy: [], appSets: [] }));
   assert.equal(r.code, 1, r.out.join('\n'));
