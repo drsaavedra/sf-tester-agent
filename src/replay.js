@@ -194,6 +194,11 @@ function failure(text) {
   return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes } : { status: 'fail', step: ev.step, error: body.message, ...notes };
 }
 
+// A tool error text's code: the server's JSON body's, else the text before its first colon.
+function toolCode(text) {
+  try { return JSON.parse(text).code; } catch { return String(text).split(':')[0]; }
+}
+
 // A green route's read of its page, for --baseline, and what changed since it was saved, as a note.
 function passed(text) {
   let body = {};
@@ -258,6 +263,12 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
     const users = new Map();
+    const userOf = async (persona) => {
+      const key = JSON.stringify(persona);
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
+      return users.get(key);
+    };
+    const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
     for (const p of plans) {
       if (signal?.aborted) break; // stopped (a cancelled CI job): no more routes, cleanup still runs
       // The requirement a saved route proves rides with its result, so a reader judges the pass against it.
@@ -288,17 +299,24 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // An entry's own app restarts the session in it; the next entry without one goes back to the run's.
           const want = p.entry.app ?? app;
           // ponytail: a restart relaunches the browser and logs in again; openApp in the live session would save that.
+          let unavailable; // the alias owner lacks the persona's app: it opens in sf_login_as only, as the agent's step 0 does
           if (!sameApp(want, inApp)) {
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
-            const restarted = await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
-            if (restarted.isError) throw new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${restarted.text}`);
-            inApp = want;
+            // An app the alias's user lacked earlier is not tried again for a persona route.
+            const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase());
+            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
+            // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
+            if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
+              unavailable = restarted.text;
+              lacks.set(want.toLowerCase(), unavailable);
+              restarted = await srv.call('sf_start', { org, budget: 0 });
+            }
+            if (restarted.isError) throw new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`);
+            if (!unavailable) inApp = want;
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
           }
           if (persona) {
-            const key = JSON.stringify(persona);
-            if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
-            const user = users.get(key);
+            const user = await userOf(persona);
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
               const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) });

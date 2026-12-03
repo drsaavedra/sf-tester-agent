@@ -53,6 +53,77 @@ test('an item key is the path inside its package directory, less main/default an
   assert.equal(verify.itemOf(`${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, proj).type, 'objects');
 });
 
+test('verify --since maps a changed file under a package directory of . or ./ to its item', () => {
+  for (const d of ['.', './']) {
+    const proj = { dirs: [verify.pkgDir(d)] };
+    assert.equal(verify.itemOf(`${D}${RULE}.validationRule-meta.xml`, proj)?.key, RULE, d);
+    assert.equal(verify.itemOf('layouts/A-B.layout-meta.xml', proj)?.key, 'layouts/A-B', `${d}: no main/default`);
+  }
+  const both = { dirs: ['.', 'other/pkg'] };
+  assert.equal(verify.itemOf('other/pkg/layouts/A-B.layout-meta.xml', both).key, 'layouts/A-B', 'the longer package directory wins');
+});
+
+test('verify --since matches a package directory in any case, main/default in lower case only', () => {
+  const proj = { dirs: ['force-app'] };
+  assert.equal(verify.itemOf('Force-App/main/default/classes/Foo.cls', proj)?.key, 'classes/Foo');
+  assert.equal(verify.itemOf('Force-App/Main/Default/classes/Foo.cls', proj)?.key, 'Main/Default/classes/Foo.cls', 'no supported type');
+});
+
+test('a package directory loads as the folder on disk spells it, so a class under it stays live on a case-sensitive disk', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'not-here' }] }));
+  fs.mkdirSync(path.join(dir, 'Force-App/main/default/classes'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'Force-App/main/default/classes/Foo.cls'), 'public class Foo { @AuraEnabled public static void a() {} }');
+  caseSensitive(t);
+  assert.equal(fs.existsSync(path.join(dir, 'force-app')), false, 'the disk is case-sensitive');
+  const proj = verify.loadProject(path.join(dir, 'checks.json'));
+  const got = verify.changes(['Force-App/main/default/classes/Foo.cls'], proj, new Set(['classes/Foo']));
+  assert.equal(got.items.get('classes/Foo')?.[0].deleted, false);
+  assert.deepEqual([...got.gone], []);
+  assert.deepEqual(proj.dirs, ['Force-App', 'not-here'], 'a folder not on disk keeps the json spelling');
+});
+
+// Linux CI's disk on any OS: a path whose case differs from its folder's listing is not there.
+function caseSensitive(t) {
+  const { existsSync, statSync, readdirSync } = fs;
+  const exact = (p) => {
+    const full = path.resolve(String(p));
+    let at = path.parse(full).root;
+    for (const seg of full.split(path.sep).filter(Boolean)) {
+      try { if (!readdirSync(at).includes(seg)) return false; } catch { return false; }
+      at = path.join(at, seg);
+    }
+    return true;
+  };
+  const gone = (p) => Object.assign(new Error(`ENOENT: no such file or directory, '${p}'`), { code: 'ENOENT' });
+  t.mock.method(fs, 'existsSync', (p) => existsSync(p) && exact(p));
+  t.mock.method(fs, 'statSync', (p, ...o) => { if (!exact(p)) throw gone(p); return statSync(p, ...o); });
+  t.mock.method(fs, 'readdirSync', (p, ...o) => { if (!exact(p)) throw gone(p); return readdirSync(p, ...o); });
+}
+
+test('a path segment takes the exact name over a differently cased one, for the package directory and under it', (t) => {
+  const { dir, file } = project(t, []);
+  touch(dir, [`${D}classes/Foo.cls`]);
+  const { readdirSync } = fs;
+  // A differently cased twin listed first, as a case-sensitive disk may hold one beside the exact name.
+  const twins = { [dir]: 'FORCE-APP', [path.join(dir, 'force-app/main/default')]: 'CLASSES' };
+  t.mock.method(fs, 'readdirSync', (p, ...o) => (twins[p] && !o.length ? [twins[p], ...readdirSync(p)] : readdirSync(p, ...o)));
+  const proj = verify.loadProject(file);
+  assert.deepEqual(proj.dirs, ['force-app']);
+  assert.equal(verify.resolveCI({ root: dir, dirs: ['force-app'] }, 'classes/Foo.cls'), path.join(dir, D, 'classes/Foo.cls'));
+});
+
+test('sf_verify_checks\' project loads its package directories as the disk spells them, as a check file\'s does', async (t) => {
+  const { dir, file } = project(t, [rec('count-rule', [RULE])]);
+  const changed = [`Force-App/main/default/classes/Foo.cls`, `Force-App/main/default/${RULE}.validationRule-meta.xml`];
+  touch(dir, changed);
+  caseSensitive(t);
+  assert.equal(fs.existsSync(path.join(dir, 'force-app')), false, 'the disk is case-sensitive');
+  const plan = async (a) => { const out = []; assert.equal(await verify.main({ plan: true, since: 'main', ...a }, { git: gitOf(changed), log: (l) => out.push(l), warn: (l) => out.push(l) }), 0, out.join('\n')); return out; };
+  for (const a of [{ checks: file }, { checks: [rec('count-rule', [RULE])], project: dir }]) assert.ok((await plan(a)).includes('would carry: Foo'), JSON.stringify(a));
+});
+
 test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
@@ -101,8 +172,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element) and grantedBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 11);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy and heldBy org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 12);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -361,8 +432,16 @@ test('the generator emits a method per case with the persona, the put, the inser
   assert.match(apex, /System\.runAs\(u\) \{ res = Database\.insert\(rec, false, AccessLevel\.USER_MODE\); \}/);
   assert.match(apex, /e\.getMessage\(\)\.equals\('Count cannot be negative'\)/);
   assert.match(apex, /System\.assert\(res\.isSuccess\(\), 'expected a save, got: ' \+ msgs\);/);
-  // Each error in msgs carries its status code and, when it names any, its fields: INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c].
-  assert.ok(apex.includes("msgs += String.valueOf(e.getStatusCode()) + ': ' + e.getMessage() + (e.getFields().isEmpty() ? '' : ' [' + String.join(e.getFields(), ', ') + ']') + ' | ';"), apex);
+  // Each error is its message quoted once, then its code and its fields unless the message names them already,
+  // joined by ' | ' with none after the last: "Required fields are missing: [Name]" (REQUIRED_FIELD_MISSING).
+  assert.ok(apex.includes(`        List<String> errs = new List<String>();
+        for (Database.Error e : res.getErrors()) {
+            String f = e.getFields().isEmpty() ? '' : '[' + String.join(e.getFields(), ', ') + ']';
+            errs.add('"' + e.getMessage() + '" (' + String.valueOf(e.getStatusCode()) + (f == '' || e.getMessage().contains(f) ? '' : ' ' + f) + ')');
+        }
+        String msgs = String.join(errs, ' | ');
+`), apex);
+  assert.ok(apex.includes(`System.assert(hit, 'expected the error "' + 'Count cannot be negative' + '", got: ' + msgs);`), apex);
   assert.match(apex, /System\.runAs\(new User\(Id = UserInfo\.getUserId\(\)\)\) \{\n            try \{ insert as system usr; \} catch \(DmlException e\) \{ System\.assert\(false, 'SETUP: '/);
 });
 
@@ -512,7 +591,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -524,7 +603,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
     // models: the InternalSharingModel and ExternalSharingModel of entity, the one QualifiedApiName with a row.
     if (/FROM EntityDefinition/.test(q)) return { records: q.includes(`QualifiedApiName = '${entity}'`) ? [{ InternalSharingModel: models[0], ExternalSharingModel: models[1] }] : [] };
-    if (/FROM SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
+    if (/FROM (\w+__)?SfUiPrivate__c WHERE/.test(q)) return { records: Array.from({ length: matched }, (_, i) => ({ Id: `a0T00000000000${i}` })) };
+    // holders: the persona's own sets (Parent rows) an unexpected grant's lookup finds, whatever it asks.
+    if (/^SELECT Parent\.Name, Parent\.NamespacePrefix, Parent\.IsOwnedByProfile/.test(q)) { if (holders === 'fail') throw new Error('lookup down'); return { records: holders.map((Parent) => ({ Parent })) }; }
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
     if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
@@ -545,6 +626,11 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // readable: true, false, or the list of fields the persona can read.
     if (/FROM FieldPermissions/.test(q)) return { records: readable === true || (Array.isArray(readable) && readable.some((f) => q.includes(`.${f}'`))) ? [{ Id: '01k' }] : [] };
     if (/FROM ApexClass/.test(q)) return { records: apexClass ? [apexClass] : [] };
+    // appSets: the set ids whose TabSet row gives an app; appMenu: the AppMenuItem rows that name it by ApplicationId.
+    if (/FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet'/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => appSets.includes(x.replace(/'/g, ''))) ? [{ SetupEntityId: '02uAPP' }] : [] };
+    // consoles: the AppDefinition rows of NavType Console, as { DeveloperName, NamespacePrefix }.
+    if (/FROM AppDefinition WHERE NavType = 'Console'/.test(q)) return { records: consoles };
+    if (/FROM AppMenuItem/.test(q)) return { records: appMenu.filter((a) => (q.match(/ApplicationId IN \(([^)]*)\)/)?.[1] ?? '').split(',').includes(`'${a.ApplicationId}'`)) };
     if (/FROM SetupEntityAccess/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => grantedBy.includes(x.replace(/'/g, ''))) ? [{ Id: '0Jx' }] : [] };
     if (/FROM MutingPermissionSet WHERE DeveloperName/.test(q)) return { records: mutingSet ? [{ Id: '0QMm' }] : [] };
     if (/NamespacePrefix != null/.test(q)) return { records: (/FROM PermissionSetGroup /.test(q) ? managed.groups : managed.sets).map((NamespacePrefix) => ({ NamespacePrefix })) };
@@ -558,7 +644,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSet WHERE Profile.Name/.test(q)) return { records: noProfile ? [] : [{ Id: '0PSprofile', PermissionsViewAllData: allData === 'view', PermissionsModifyAllData: allData === 'modify' }] };
     // groupSet: the name is a group, found as its own set of Type Group; groupStatus is the group's recalculation Status.
     if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
-    if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd', Metadata: { actionOverrides: [] } }] };
+    // The org has no Metadata column on Tooling CustomObject (400 at v60, sfui-pool-3); a page assignment is read by readMetadata (soap below).
+    if (/SELECT Metadata FROM CustomObject/.test(q)) throw Object.assign(new Error("No such column 'Metadata' on entity 'CustomObject'"), { evidence: { status: 400 } });
+    if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd' }] };
     // typed: the object has record types (Beta_Type, or the names listed), active unless typeActive is false. Master has no RecordType row.
     if (/FROM RecordType/.test(q)) return { records: typed ? [].concat(typed === true ? 'Beta_Type' : typed).map((DeveloperName) => ({ Id: '0129H000000beta', DeveloperName, NamespacePrefix: null, IsActive: typeActive })) : [] };
     if (/FROM ProfileLayout/.test(q)) return { records: rows || [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }, { LayoutId: '00hBETA', Layout: { Name: layout }, RecordTypeId: '0129H000000betaQAA' }, { LayoutId: '00hOTHER', Layout: { Name: 'Other' }, RecordTypeId: '0129H000000zzzzQAA' }] };
@@ -569,7 +657,16 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (p.startsWith('/sobjects/')) return { name: objectName, fields: [].concat(describe) };
     throw new Error(`unexpected ${p}`);
   };
-  return { api: { call, PINNED_VERSION: '60.0' }, asked };
+  // readMetadata CustomObject: each fullName asked, in order, a record unless noObject or in unread, holding objectViews ([page] or [page, formFactor]),
+  // or viewsOf[name], as View overrides; one view is one element, which xmlObj gives as an object.
+  const soap = async (s, body) => {
+    asked.push(body);
+    if (!body.includes('<met:type>CustomObject</met:type>')) throw new Error(`unexpected SOAP ${body}`);
+    const views = (n) => (viewsOf[n] ?? objectViews).map(([page, ff = 'Large']) => `<actionOverrides><actionName>View</actionName><content>${page}</content><formFactor>${ff}</formFactor><type>Flexipage</type></actionOverrides>`).join('');
+    const recs = [...body.matchAll(/<met:fullNames>([^<]*)<\/met:fullNames>/g)].map(([, n]) => (noObject || unread.includes(n) ? '<records xsi:nil="true"/>' : `<records xsi:type="CustomObject"><fullName>${n}</fullName>${views(n)}</records>`));
+    return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result>${recs.join('')}</result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
+  };
+  return { api: { call, PINNED_VERSION: '60.0' }, asked, soap };
 }
 const ORG_MD = (b) => ({ layoutSections: [{ layoutColumns: [{ layoutItems: [{ field: 'Name', behavior: 'Required' }, { field: 'Size__c', behavior: b }] }] }] });
 const pageProject = (t, layoutXml, fieldXml) => {
@@ -585,7 +682,7 @@ const go = (p, o, extra = []) => {
   const call = o.api.call;
   // beta: false leaves an empty RecordType result empty, for a test of the missing-type error.
   o.api.call = async (s, q) => { const r = await call(s, q); return o.beta !== false && /FROM RecordType/.test(decodeURIComponent(q)) && !r.records.length ? { records: [BETA] } : r; };
-  return run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: o.api, sf: async () => assert.fail('a page check runs no sf') });
+  return run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: o.api, soap: o.soap, sf: async () => assert.fail('a page check runs no sf') });
 };
 
 test('pageRequired takes the layout from the branch first, the org otherwise, and says which', async (t) => {
@@ -750,6 +847,22 @@ test('pageRequired on a flexiPage is an ERROR naming both pages when the persona
   assert.equal(same.out[0], 'PASS dyn Size__c (page SfUi_Dyn_Typed from org: required; readable from org; the persona gets it from appProfile) [predicted]');
 });
 
+test('pageRequired on a flexiPage is an ERROR naming the persona and the app when the persona cannot open the app; a layout check asks no app', async (t) => {
+  const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
+  const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
+  // Control: the profile's own set gives the app, so the verdict is the page's.
+  assert.match((await go(p, org({ flexi }))).out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from org: required;/);
+  const none = await go(p, org({ flexi, appSets: [] }));
+  assert.equal(none.code, 1, none.out.join('\n'));
+  assert.equal(none.out[0], 'ERROR dyn Size__c Standard Platform User cannot open app SfUi_App: its profile and permission sets give no visibility of it');
+  // The page comes first: an app the org lacks is named as missing, not as one the persona cannot open.
+  assert.match((await go(p, org({ flexi, appSets: [], appMd: null }))).out[0], /^ERROR dyn Size__c no app SfUi_App on the branch or in the org/);
+  // A layout check names no app: no TabSet row is read and the layout decides.
+  const o = org({ md: ORG_MD('Required'), appSets: [] });
+  assert.match((await go(pageProject(t), o)).out[0], /^PASS size Size__c \(layout SF UI Typed Layout from org/);
+  assert.equal(o.asked.filter((q) => /SetupEntityType = 'TabSet'/.test(q)).length, 0, o.asked.join('\n'));
+});
+
 test('the fixture check file is valid and every item it covers is a file in the fixture', () => {
   const file = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture/verify-checks.json'), 'utf8'));
   // With its project, as main reads it: a screen-flow check there gives no cases.
@@ -759,6 +872,15 @@ test('the fixture check file is valid and every item it covers is a file in the 
   const covers = file.checks.flatMap((c) => c.covers);
   assert.equal(covers.length, 27);
   assert.deepEqual(covers.filter((k) => !keys.has(k)), []);
+});
+
+// The fixture org's profiles hold no SfUi_App TabSet row (System Administrator measured 2026-12-03), so a branch set must give it.
+test('every fixture componentVisible persona holds a branch set that makes its app visible', () => {
+  const sets = path.join(__dirname, 'fixture/force-app/main/default/permissionsets');
+  const gives = (set, app) => { const f = path.join(sets, `${set}.permissionset-meta.xml`); return fs.existsSync(f) && new RegExp(`<application>${app}</application><visible>true</visible>`).test(fs.readFileSync(f, 'utf8')); };
+  const vis = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture/verify-checks.json'), 'utf8')).checks.filter((c) => c.kind === 'componentVisible');
+  assert.equal(vis.length, 5);
+  assert.deepEqual(vis.filter((c) => !c.persona.permissionSets.some((s) => gives(s, c.app))).map((c) => c.id), []);
 });
 
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
@@ -2341,12 +2463,32 @@ test('grants FAIL with no branch set that grants names up to five org sets, cust
   assert.match((await gog(p, org({ objectGrants: [], grantors: 'fail' }))).out[0], /^FAIL g delete SfUiProbe__c .* cannot delete SfUiProbe__c; granted by: the org lookup failed: lookup down \(org; /);
 });
 
+test('grants FAIL for an unexpected object grant names the persona\'s own profile or set that holds it', async (t) => {
+  const p = project(t, [grants('g', { edit: false })]);
+  const o = org({ objectGrants: ['Edit'] });
+  const r = await gog(p, o);
+  assert.equal(r.out[0], `FAIL g edit SfUiProbe__c Standard Platform User + SfUi_Probe can edit SfUiProbe__c, the requirement says not; granted by: profile Standard Platform User (org) (org; ${NOTE}) [verified] (requirement: req g)`, r.out.join('\n'));
+  assert.ok(o.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix, Parent.IsOwnedByProfile, Parent.Profile.Name FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' AND PermissionsEdit = true AND ParentId IN ('0PSprofile','0PSnamed') ORDER BY Parent.IsOwnedByProfile DESC, Parent.Name LIMIT 5"), o.asked.join('\n'));
+  // A persona set rather than the profile is named as a set; a failed lookup leaves the FAIL a FAIL and says so.
+  assert.match((await gog(p, org({ objectGrants: ['Edit'], holders: [{ Name: 'Org_Edit', NamespacePrefix: 'ns', IsOwnedByProfile: false, Profile: null }] }))).out[0], /the requirement says not; granted by: ns__Org_Edit \(org\) \(org; /);
+  assert.match((await gog(p, org({ objectGrants: ['Edit'], holders: 'fail' }))).out[0], /the requirement says not; granted by: the org lookup failed: lookup down \(org; /);
+  // Modify All Data, not a row, granted: the detail names it, and no row lookup is asked.
+  const m = org({ objectGrants: [], allData: 'modify' });
+  assert.match((await gog(p, m)).out[0], /can edit SfUiProbe__c, the requirement says not \([^)]*Modify All Data; /);
+  assert.ok(!m.asked.some((q) => /Parent\.IsOwnedByProfile, /.test(q)), m.asked.join('\n'));
+  // A branch set that grants is named in the detail already: no org lookup.
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true, allowEdit: true }));
+  const b = org({ objectGrants: [] });
+  assert.match((await gog(p, b)).out[0], /can edit SfUiProbe__c, the requirement says not \(branch permission set SfUi_Probe; /);
+  assert.ok(!b.asked.some((q) => /Parent\.IsOwnedByProfile, /.test(q)), b.asked.join('\n'));
+});
+
 test('grants asks who grants only for a FAIL where the persona lacks the grant', async (t) => {
   const pass = org({ objectGrants: ['Read'], grantors: ['Org_A'] });
   assert.equal((await gog(project(t, [grants('g', { read: true })]), pass)).code, 0);
   const over = org({ objectGrants: ['Delete'], grantors: ['Org_A'] });
   const r = await gog(project(t, [grants('g', { delete: false })]), over);
-  assert.match(r.out[0], /can delete SfUiProbe__c, the requirement says not \(org; /, r.out.join('\n'));
+  assert.match(r.out[0], /can delete SfUiProbe__c, the requirement says not; granted by: profile Standard Platform User \(org\) \(org; /, r.out.join('\n'));
   const lack = org({ objectGrants: [], grantors: ['Org_A'] });
   assert.match((await gog(project(t, [grants('g', { read: true })]), lack)).out[0], /granted by: Org_A \(org\)/, 'control: a lacking FAIL asks');
   const field = org({ describe: SIZE_F, fieldGrants: ['Read'], grantors: ['Org_A'] });
@@ -3499,13 +3641,14 @@ const govApi = (o) => {
   o.api.call = async (s, q) => (/FROM CustomPermission/.test(decodeURIComponent(q)) ? (o.asked.push(decodeURIComponent(q).split('q=')[1]), { records: [{ Id: '01qCP' }] }) : /FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(decodeURIComponent(q)) ? { records: o.std ? [{ Id: '0PS' }] : [] } : call(s, q));
   return o.api;
 };
-const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), sf: async () => assert.fail('a visibility check runs no sf'), ...more });
+const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), soap: o.soap, sf: async () => assert.fail('a visibility check runs no sf'), ...more });
 
-test('componentVisible: BAD_CHECK without both arms, a plain page name, a boolean expectation', () => {
+test('componentVisible: BAD_CHECK without a shown case, a plain page name, a boolean expectation', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   const [shown, hidden] = vis('a').cases;
   assert.deepEqual(verify.badChecks({ checks: [vis('a')] }), []);
-  assert.match(bad(vis('a', { cases: [shown] })), /^a: needs a case where it shows and a case where it does not/);
+  // A shown case alone loads: only the page says whether the target has a rule that needs the hidden arm.
+  assert.deepEqual(verify.badChecks({ checks: [vis('a', { cases: [shown] })] }), []);
   assert.match(bad(vis('a', { cases: [hidden] })), /^a: needs a case where it shows/);
   assert.match(bad(vis('a', { flexiPage: '../x' })), /^a: flexiPage must be a plain API name/);
   assert.match(bad(vis('a', { component: '' })), /^a: no component/);
@@ -3678,6 +3821,137 @@ test('componentVisible: a component not placed, or placed twice, is an ERROR', a
   assert.match((await gov(twice)).out[0], /^ERROR d d c:sfUiMore is placed 2 times/);
 });
 
+test('componentVisible: a persona that cannot open the app is an ERROR per case naming the persona and the app; one that can keeps its verdict', async (t) => {
+  const p = project(t, [vis('v')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  // Control: the profile's own set gives the app, so the verdict is the rule's.
+  assert.deepEqual((await gov(p)).out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS v shown', 'PASS v hidden']);
+  const none = await gov(p, org({ grantedBy: [], appSets: [] }));
+  assert.equal(none.code, 1);
+  assert.deepEqual(none.out.slice(0, 2), ['ERROR v shown Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it (requirement: req v)', 'ERROR v hidden Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it (requirement: req v)'], none.out.join('\n'));
+  // Another app's TabSet row is no visibility of this one.
+  assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // The app is named only through the TabSet rows' ids: an AppMenuItem row of an app no row gives is no visibility.
+  assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uOTHER', Name: 'SfUi_App', NamespacePrefix: null }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // A standard app's AppMenuItem row carries the standard prefix, which a check does not name.
+  const std = project(t, [vis('s', { app: 'LightningSales' })]);
+  put(std, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  assert.match((await gov(std, org({ grantedBy: [], appMd: { ...APP_MD }, appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningSales', NamespacePrefix: 'standard' }] }))).out[0], /^PASS s shown /);
+  // A check may name it standard__LightningSales, the spelling the page lookup's CustomApplication row needs.
+  const stdNs = project(t, [vis('s', { app: 'standard__LightningSales' })]);
+  put(stdNs, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(stdNs, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  assert.match((await gov(stdNs, org({ grantedBy: [], appMd: { ...APP_MD }, appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningSales', NamespacePrefix: 'standard' }] }))).out[0], /^PASS s shown /);
+  // Only the standard prefix may be left out: another namespace's app of the same name is not this one.
+  assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'other' }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // A branch set that makes the app visible decides; visible false is no visibility.
+  const app = (v) => `<PermissionSet><applicationVisibilities><application>SfUi_App</application><visible>${v}</visible></applicationVisibilities><customPermissions><enabled>true</enabled><name>SfUi_See_More</name></customPermissions></PermissionSet>`;
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(true));
+  assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS v shown /);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(false));
+  assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // A branch file writes a standard app standard__X, which a check may name bare, as the org rows allow.
+  const svc = project(t, [vis('s', { app: 'LightningService' })]);
+  put(svc, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(svc, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(true).replace('SfUi_App', 'standard__LightningService'));
+  assert.match((await gov(svc, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS s shown /);
+});
+
+test('componentVisible: a console app also needs Lightning Console User; any other app does not ask for it', async (t) => {
+  const p = project(t, [vis('v')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const consoles = [{ DeveloperName: 'SfUi_App', NamespacePrefix: null }];
+  const without = await gov(p, org({ grantedBy: [], consoles }));
+  assert.equal(without.code, 1);
+  assert.equal(without.out[0], 'ERROR v shown Standard Platform User + SfUi_Probe cannot open console app SfUi_App: its profile and permission sets give no Lightning Console User (requirement: req v)', without.out.join('\n'));
+  const held = org({ grantedBy: [], consoles }); held.std = true;
+  assert.match((await gov(p, held)).out[0], /^PASS v shown /);
+  // A branch set's userPermissions gives it too, by its exact name: the org fake above answers any Permissions column.
+  const lcu = (name) => SET_CP('SfUi_See_More').replace('</PermissionSet>', `<userPermissions><enabled>true</enabled><name>${name}</name></userPermissions></PermissionSet>`);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', lcu('LightningConsoleAllowedForUser'));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', lcu('LightningConsoleUser'));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^ERROR v shown .* cannot open console app SfUi_App/);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  // Another console app is not this one: no Lightning Console User needed.
+  const other = org({ grantedBy: [], consoles: [{ DeveloperName: 'SfUi_B', NamespacePrefix: null }] });
+  assert.match((await gov(p, other)).out[0], /^PASS v shown /);
+  // A standard console app is named bare or standard__X, as its AppMenuItem row is.
+  const std = project(t, [vis('s', { app: 'LightningService' })]);
+  put(std, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const svc = { grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningService', NamespacePrefix: 'standard' }], consoles: [{ DeveloperName: 'LightningService', NamespacePrefix: 'standard' }] };
+  assert.match((await gov(std, org(svc))).out[0], /^ERROR s shown .* cannot open console app LightningService/);
+  // A branch app file's navType decides over the org: Console asks for the permission, no navType is standard.
+  const appXml = (nav) => `<CustomApplication><actionOverrides><actionName>View</actionName><content>SfUi_Dyn_Gated_Page</content><formFactor>Large</formFactor><pageOrSobjectType>SfUiDyn__c</pageOrSobjectType><type>Flexipage</type></actionOverrides>${nav}</CustomApplication>`;
+  put(p, 'applications/SfUi_App.app-meta.xml', appXml('<navType>Console</navType>'));
+  assert.match((await gov(p, org({ grantedBy: [] }))).out[0], /^ERROR v shown .* cannot open console app SfUi_App/);
+  put(p, 'applications/SfUi_App.app-meta.xml', appXml(''));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
+  // An explicit Standard decides, and a navType inside an XML comment is not read.
+  put(p, 'applications/SfUi_App.app-meta.xml', appXml('<!-- was <navType>Console</navType> --><navType>Standard</navType>'));
+  assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
+  // In namespace ns, ns__SfUi_App finds the branch file written SfUi_App.
+  const ns = project(t, [vis('n', { app: 'ns__SfUi_App' })]);
+  fs.writeFileSync(path.join(ns.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+  put(ns, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(ns, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  put(ns, 'applications/SfUi_App.app-meta.xml', appXml('<navType>Console</navType>'));
+  assert.match((await gov(ns, org({ grantedBy: [] }))).out[0], /^ERROR n shown .* cannot open console app ns__SfUi_App/);
+  // A standard app named bare finds its branch file, written standard__X.
+  put(std, 'applications/standard__LightningService.app-meta.xml', appXml('<navType>Standard</navType>'));
+  assert.match((await gov(std, org(svc))).out[0], /^PASS s shown /);
+  // A standard__ app file with no navType falls back to the org, named bare or standard__X.
+  put(std, 'applications/standard__LightningService.app-meta.xml', appXml(''));
+  assert.match((await gov(std, org(svc))).out[0], /^ERROR s shown .* cannot open console app LightningService/);
+  const full = project(t, [vis('f', { app: 'standard__LightningService' })]);
+  put(full, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(full, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  put(full, 'applications/standard__LightningService.app-meta.xml', appXml(''));
+  assert.match((await gov(full, org(svc))).out[0], /^ERROR f shown .* cannot open console app standard__LightningService/);
+  // An empty navType is no navType: the org still decides.
+  put(full, 'applications/standard__LightningService.app-meta.xml', appXml('<navType> </navType>'));
+  assert.match((await gov(full, org(svc))).out[0], /^ERROR f shown .* cannot open console app standard__LightningService/);
+});
+
+test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {
+  const p = project(t, [vis('a'), vis('b'), vis('c', { app: 'SfUi_B' })]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  const o = org({ grantedBy: [] });
+  const r = await gov(p, o);
+  assert.deepEqual(r.out.filter((l) => / shown /.test(l)).map((l) => l.split(' (')[0]), ['PASS a shown', 'PASS b shown', 'PASS c shown'], r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /SetupEntityType = 'TabSet'/.test(q)).length, 2, o.asked.join('\n'));
+  // The org's console apps are one list for the run, read once for both apps.
+  assert.equal(o.asked.filter((q) => /FROM AppDefinition/.test(q)).length, 1, o.asked.join('\n'));
+  // A failed console read is not kept either: the next app asks again.
+  const c = org({ grantedBy: [] });
+  const cCall = c.api.call;
+  let cFailed = false;
+  c.api.call = async (s, q) => { if (/FROM AppDefinition/.test(decodeURIComponent(q)) && !cFailed) { cFailed = true; throw new Error('boom'); } return cCall(s, q); };
+  const cAgain = await gov(p, c);
+  assert.match(cAgain.out[0], /^ERROR a .*boom/, cAgain.out.join('\n'));
+  assert.deepEqual(cAgain.out.filter((l) => / shown /.test(l)).map((l) => l.split(' (')[0]), ['PASS b shown', 'PASS c shown'], cAgain.out.join('\n'));
+  // A failed read is not kept: the next check for the same persona and app asks again.
+  const f = org({ grantedBy: [] });
+  const call = f.api.call;
+  let failed = false;
+  f.api.call = async (s, q) => { if (/SetupEntityType = 'TabSet'/.test(decodeURIComponent(q)) && !failed) { failed = true; throw new Error('boom'); } return call(s, q); };
+  const again = await gov(p, f);
+  assert.match(again.out[0], /^ERROR a .*boom/, again.out.join('\n'));
+  assert.match(again.out.find((l) => l.startsWith('PASS b ') || l.startsWith('ERROR b ')), /^PASS b shown/, again.out.join('\n'));
+});
+
+test('matrix: a persona that cannot open the app is an ERROR line, and the matrix goes on, red', async (t) => {
+  const r = await mat(matrixProject(t, [vis('a'), vis('b', { persona: readPersona })]), org({ grantedBy: [], appSets: [] }));
+  assert.equal(r.code, 1, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(1, 3), ['Standard Platform User + SfUi_Probe: ERROR Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it', 'Standard Platform User + SfUi_Probe_Read: ERROR Standard Platform User + SfUi_Probe_Read cannot open app SfUi_App: its profile and permission sets give no visibility of it'], r.out.join('\n'));
+  assert.match(r.out.at(-1), /^matrix 1 component\(s\), 0 cells, 0 UNKNOWN, 2 ERROR/);
+});
+
 test('componentVisible: a standard permission is read from the set\'s column, and a name that is not one is refused', async (t) => {
   const rule = (name) => GATED.replace('{!$Permission.CustomPermission.SfUi_See_More}', `{!$Permission.StandardPermission.${name}}`);
   const cases = [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }];
@@ -3832,6 +4106,13 @@ test('matrix: every persona of the checks against every state, whatever each exp
   ]);
 });
 
+// The matrix lists states, not a check's arms: a ruled target with a shown case alone still gets its cells.
+test('matrix: a check with only a shown case on a ruled target gives cells, not an ERROR', async (t) => {
+  const r = await mat(matrixProject(t, [vis('a', { cases: [vis('a').cases[0]] })]));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.deepEqual(r.out, ['matrix SfUi_App SfUi_Dyn_Gated_Page c:sfUiMore: shown', 'Standard Platform User + SfUi_Probe: shown', 'matrix 1 component(s), 1 cells, 0 UNKNOWN']);
+});
+
 test('matrix: checks that differ in app or recordType are separate groups, each resolved in its own app', async (t) => {
   const r = await matx(matrixProject(t, [vis('a', { recordType: 'Beta_Type' }), vis('b', { app: 'SfUi_B', recordType: 'Beta_Type' }), vis('c', { recordType: 'Alpha_Type' })]), [], {}, { typed: ['Beta_Type', 'Alpha_Type'] });
   assert.match(r.out.at(-1), /^matrix 3 component\(s\), 6 cells/, r.out.join('\n'));
@@ -3875,6 +4156,18 @@ const gateRun = async (t, c, page = GATE) => {
   return gov(p);
 };
 
+// sf_preflight asks whether a component shows, so its one shown case needs no hidden arm (ctx.arms false).
+test('componentVisible: a caller that sets arms false gets a verdict on a ruled target from a shown case alone', async (t) => {
+  const p = project(t, [gateCheck('d', { cases: [{ name: 'any', record: { Level__c: 'High' }, expect: { visible: true } }] })]);
+  put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
+  const ctx = (arms) => ({ s: { production: false, orgApiVersion: '68.0' }, api: govApi(org({ grantedBy: [] })), proj: verify.loadProject(p.file), unrun: [], time: {}, ...(arms === false && { arms }) });
+  const c = JSON.parse(fs.readFileSync(p.file, 'utf8')).checks[0];
+  const [held] = await verify.RUNNERS.componentVisible([c], ctx());
+  assert.match(held.error ?? '', /add a case where it does not show/, JSON.stringify(held));
+  const [got] = await verify.RUNNERS.componentVisible([c], ctx(false));
+  assert.equal(got.status, 'pass', JSON.stringify(got));
+});
+
 test('componentVisible: a dynamic action follows its own rule, an action with no rule shows, an action not in the list is an ERROR', async (t) => {
   const r = await gateRun(t, gateCheck('a'));
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS a high', 'PASS a low'], r.out.join('\n'));
@@ -3882,6 +4175,29 @@ test('componentVisible: a dynamic action follows its own rule, an action with no
   const edit = await gateRun(t, gateCheck('e', { action: 'Edit', cases: [{ name: 'low', record: { Level__c: 'Low' }, expect: { visible: true } }, { name: 'never', record: {}, expect: { visible: false } }] }));
   assert.deepEqual(edit.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS e low', 'FAIL e never Edit on force:highlightsPanel is shown, the requirement says hidden'], edit.out.join('\n'));
   assert.match((await gateRun(t, gateCheck('m', { action: 'Nope' }))).out[0], /^ERROR m m Nope is not one of the dynamic actions/);
+});
+
+test('componentVisible: a target with no rule runs on a shown case alone; a target with a rule still needs a hidden case', async (t) => {
+  const one = [{ name: 'any', record: { Level__c: 'Low' }, expect: { visible: true } }];
+  const edit = await gateRun(t, gateCheck('e', { action: 'Edit', cases: one }));
+  assert.equal(edit.code, 0, edit.out.join('\n'));
+  assert.match(edit.out[0], /^PASS e any .*no rule/);
+  const del = await gateRun(t, gateCheck('d', { cases: one }));
+  assert.equal(del.code, 1, del.out.join('\n'));
+  assert.match(del.out[0], /^ERROR d d Delete on force:highlightsPanel has a visibility rule \(action Delete: \{!Record.Level__c\} EQUAL High\): add a case where it does not show/);
+  // A field placed twice, once with no rule (in the header, outside the ruled section): a shown case alone runs.
+  const header = '<itemInstances><fieldInstance><fieldItem>Record.Note__c</fieldItem><identifier>RecordNoteHeader</identifier></fieldInstance></itemInstances>\n        <name>header</name>';
+  const twice = GATE.replace('<name>header</name>', header);
+  assert.notEqual(twice, GATE);
+  const fp = project(t, [gateCheck('f', { component: undefined, action: undefined, field: 'Note__c', cases: one })]);
+  put(fp, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', twice);
+  const field = await gov(fp, org({ readable: ['Level__c', 'Note__c'], describe: ['Level__c', 'Note__c'].map((name) => ({ name, permissionable: true })) }));
+  assert.match(field.out[0], /^PASS f any .*placed 2 times.*no rule of its own/, field.out.join('\n'));
+  // The control arm on a no-rule target is the persona's access: one with no read on the object fails the shown case.
+  const bp = project(t, [gateCheck('b', { action: 'Edit', cases: one })]);
+  put(bp, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
+  const blind = await gov(bp, org({ objectReadable: false }));
+  assert.match(blind.out[0], /^FAIL b any .*Edit on force:highlightsPanel is hidden, the requirement says shown/);
 });
 
 test('componentVisible: an action hidden from every persona is red whichever way the expectation is read', async (t) => {
@@ -4139,7 +4455,7 @@ test('componentVisible: the app\'s assignments come from the org when the branch
   assert.match((await gov(withApp(t, landing(), { app: null }), org({ appMd: null }))).out[0], /^ERROR p p no app SfUi_App on the branch or in the org/);
 });
 
-test('componentVisible: a standard object needs no object file when the app decides the page; it does when the app does not', async (t) => {
+test('componentVisible: a standard object needs no object file when the app decides the page; when the app does not, the org\'s default does', async (t) => {
   const appXml = (rows) => `<CustomApplication>${rows}</CustomApplication>`;
   const row = '<actionOverrides><actionName>View</actionName><content>SfUi_Gate_Record_Page</content><formFactor>Large</formFactor><pageOrSobjectType>Account</pageOrSobjectType><type>Flexipage</type></actionOverrides>';
   const account = (app) => {
@@ -4150,7 +4466,7 @@ test('componentVisible: a standard object needs no object file when the app deci
   };
   const o = () => org({ readable: true, describe: GATE_FIELDS });
   assert.match((await gov(account(row), o())).out[0], /^PASS p high \(page SfUi_Gate_Record_Page from app;/, 'the app row decides, with no Account object file');
-  assert.match((await gov(account(''), o())).out[0], /^ERROR p p the page assignment of Account is not readable/, 'no app row and no object file');
+  assert.match((await gov(account(''), o())).out[0], /^ERROR p p .*gets Lightning's own page \(none\) for Account in SfUi_App, not SfUi_Gate_Record_Page/, 'no app row: the org\'s Account, here with no View, decides');
 });
 
 test('componentVisible: an app row spelled with the namespace, or in another case, still matches the check\'s object and profile', async (t) => {
@@ -4173,12 +4489,64 @@ test('componentVisible: the org lookups of an app and a FlexiPage take the unpre
   assert.ok(has(/FROM FlexiPage WHERE DeveloperName = 'SfUi_Gate_Record_Page' AND \(NamespacePrefix = null OR NamespacePrefix = 'ns'\) ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/), o.asked.join('\n'));
 });
 
-test('componentVisible: the org lookup of an object\'s page assignment takes the unprefixed row first', async (t) => {
+test('componentVisible: the object\'s org default page is read by readMetadata, the unprefixed name first, and decides the page', async (t) => {
   const p = project(t, [vis('d')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
-  const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] } });
-  await gov(p, o);
-  assert.ok(o.asked.some((q) => /SELECT Metadata FROM CustomObject WHERE DeveloperName = 'SfUiDyn' AND NamespacePrefix = null ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/.test(q)), o.asked.join('\n'));
+  const noApp = { actionOverrides: [], profileActionOverrides: [] };
+  const read = (o) => o.asked.filter((q) => q.includes('<met:readMetadata>'));
+  // The org's default for the object is the check's page: the persona lands on it, so the check runs past the page guard.
+  const lands = org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  const r = await gov(p, lands);
+  assert.deepEqual(read(lands), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>SfUiDyn__c</met:fullNames></met:readMetadata>']);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  // A default for the small form factor only is no View for this one: Lightning's own page, an ERROR naming both.
+  const small = await gov(p, org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page', 'Small']] }));
+  assert.match(small.out.join('\n'), /^ERROR d .*gets Lightning's own page \(none\) for SfUiDyn__c in SfUi_App, not SfUi_Dyn_Gated_Page/m);
+  // In a namespaced project the bare name is asked first, then the project's prefixed one.
+  inNamespace(p, 'ns');
+  // Both found: the bare one, first, decides; the prefixed one's page would be an ERROR.
+  const ns = org({ grantedBy: [], appMd: noApp, viewsOf: { SfUiDyn__c: [['SfUi_Dyn_Gated_Page']], ns__SfUiDyn__c: [['Other_Page']] } });
+  const both = await gov(p, ns);
+  assert.ok(!both.out.some((l) => /^ERROR /.test(l)), both.out.join('\n'));
+  assert.deepEqual(read(ns), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>SfUiDyn__c</met:fullNames><met:fullNames>ns__SfUiDyn__c</met:fullNames></met:readMetadata>']);
+  // The org has only the prefixed object: its record, the second, is the one read.
+  const prefixed = await gov(p, org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']], unread: ['SfUiDyn__c'] }));
+  assert.ok(!prefixed.out.some((l) => /^ERROR /.test(l)), prefixed.out.join('\n'));
+});
+
+test('componentVisible: a standard object\'s org default page is read by readMetadata under its own name', async (t) => {
+  const p = project(t, [vis('d', { object: 'Account' })]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  inNamespace(p, 'ns');
+  // readMetadata CustomObject reads Account too (sfui-pool-3: 54 actionOverrides, three of them View); no namespace on a standard name.
+  const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  const r = await gov(p, o);
+  assert.deepEqual(o.asked.filter((q) => q.includes('<met:readMetadata>')), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>Account</met:fullNames></met:readMetadata>']);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  // The org has no record for it: an ERROR that no longer says only a custom object's is read.
+  const none = await gov(p, org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, noObject: true }));
+  assert.match(none.out.join('\n'), /^ERROR d .*the page assignment of Account is not readable: no object file on the branch, and none in the org/m);
+});
+
+test('componentVisible: an object\'s org default page is read once per run, however many checks need it', async (t) => {
+  const p = project(t, [vis('d'), vis('e')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  const r = await gov(p, o);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => q.includes('<met:readMetadata>')).length, 1);
+});
+
+test('componentVisible: a standard app by its bare developer name is read from the org\'s standard row', async (t) => {
+  const p = project(t, [vis('d', { app: 'LightningSales' })]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  // The persona opens the standard app, so only the page lookup is under test.
+  const o = org({ grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningSales', NamespacePrefix: 'standard' }] });
+  // Tooling keeps a standard app under NamespacePrefix 'standard' (sfui-pool-3, 2026-12-03): no row for a local one.
+  const call = o.api.call;
+  o.api.call = async (s, q) => (/FROM CustomApplication/.test(decodeURIComponent(q)) && !decodeURIComponent(q).includes("NamespacePrefix = 'standard'") ? { records: [] } : call(s, q));
+  const r = await gov(p, o);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
 });
 
 test('componentVisible: the org lookup of a custom permission takes the unprefixed row first', async (t) => {
@@ -5230,4 +5598,97 @@ test('evidence: an org yes beside a branch set that does not grant is verified; 
   const o = project(t, [grants('g', { read: true })]);
   put(o, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
   assert.match((await gog(o, gone(org({ objectGrants: [], objectRows: false, allData: 'modify' })))).out[0], /^PASS g read SfUiProbe__c \(org, Modify All Data; .*\) \[predicted\]$/);
+});
+
+// ---- a namespaced project: the org's REST API knows a custom object only as pk__<name>, so a bare name is resolved ----
+// A bare name 404s on describe, 400s in SOQL, has no record types; found false hides the prefixed one too; seen logs paths.
+const pkOrg = (o, found = true) => {
+  const call = o.api.call;
+  o.seen = [];
+  o.api.call = async (s, p) => {
+    o.seen.push(decodeURIComponent(p));
+    if (/FROM RecordType WHERE SobjectType = '(?!pk__)\w+__c'/.test(decodeURIComponent(p))) return { records: [] };
+    // A bare custom field in the WHERE of a prefixed object is INVALID_FIELD (measured on PD-2208).
+    if (/(^|[\s(])(?!pk__)[A-Za-z]\w*__c =/.test(decodeURIComponent(p).match(/ FROM pk__\w+ WHERE (.*)/)?.[1] ?? '')) throw Object.assign(new Error('INVALID_FIELD'), { evidence: { status: 400 } });
+    const name = p.match(/^\/sobjects\/(\w+)\/describe/)?.[1] ?? decodeURIComponent(p).match(/ FROM (\w+__c) /)?.[1];
+    if (name && (!found || !name.startsWith('pk__'))) throw Object.assign(new Error(`${name} answered INVALID_TYPE`), { evidence: { status: p.startsWith('/sobjects/') ? 404 : 400 } });
+    return call(s, name ? p.replace(`FROM%20${name}`, `FROM%20${name.slice(4)}`) : p);
+  };
+  return o;
+};
+const pkProject = (p) => { inNamespace(p, 'pk'); return p; };
+
+test('namespaced project: recordAccess queries the prefixed object and match fields a bare name resolves to', async (t) => {
+  const o = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'pk__Shared__c' }] }));
+  const r = await gora(pkProject(project(t, [ra('ra', { read: true })])), o);
+  assert.match(r.out[0], /^PASS ra SfUiPrivate__c a0T000000000000 /, r.out.join('\n'));
+  assert.ok(o.seen.some((q) => q.includes("SELECT Id FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), o.seen.join('\n'));
+});
+
+test('namespaced project: a grants field check reads the org through the prefixed object, not "the org lacks the field"', async (t) => {
+  const p = pkProject(project(t, [grants('g', { read: true }, { field: 'Size__c', covers: ['permissionsets/SfUi_Probe'] })]));
+  // The package source names the object bare, as the client's branch does.
+  put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
+  const o = pkOrg(org({ objectName: 'pk__SfUiProbe__c', describe: { name: 'pk__Size__c', permissionable: true }, objectGrants: ['Read'], fieldGrants: ['Read'] }));
+  const r = await gog(p, o);
+  assert.match(r.out[0], /^PASS g read SfUiProbe__c\.Size__c \(.*org/, r.out.join('\n'));
+  assert.ok(o.seen.some((q) => /FROM FieldPermissions/.test(q) && q.includes("'pk__SfUiProbe__c.pk__Size__c'")), o.seen.join('\n'));
+});
+
+test('namespaced project: pageRequired finds the prefixed object instead of "check the name"', async (t) => {
+  const r = await go(pkProject(pageProject(t)), pkOrg(org({ md: ORG_MD('Required'), objectName: 'pk__SfUiTyped__c' })));
+  assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from org: Required/, r.out.join('\n'));
+});
+
+test('namespaced project: the page a persona gets is read with the prefixed object\'s record types', async (t) => {
+  const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
+  const p = pkProject(project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Beta_Type' }]));
+  // The pageCheck describe is routed too; personaPage's own describe is what this test reads.
+  const o = pkOrg(org({ flexi, typed: true, objectName: 'pk__SfUiTyped__c' }));
+  o.beta = false;
+  const r = await go(p, o);
+  assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from org/, r.out.join('\n'));
+  assert.ok(o.seen.some((q) => q.includes("FROM RecordType WHERE SobjectType = 'pk__SfUiTyped__c'")), o.seen.join('\n'));
+});
+
+test('namespaced project: flowAccess data reads the prefixed object\'s describe', async (t) => {
+  const r = await gofa(pkProject(faProject(t, fa('f'))), pkOrg(faOrg({ objectName: 'pk__SfUiProbe__c' })));
+  assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
+});
+
+test('namespaced project: a name neither form finds keeps today\'s answer, after asking both', async (t) => {
+  const o = pkOrg(org(), false);
+  const r = await gog(pkProject(project(t, [grants('g', { read: true })])), o);
+  assert.match(r.out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/, r.out.join('\n'));
+  assert.deepEqual(o.seen.filter((q) => q.startsWith('/sobjects/')), ['/sobjects/SfUiProbe__c/describe', '/sobjects/pk__SfUiProbe__c/describe']);
+  // Only a bare custom name in a namespaced project is tried again.
+  const describes = async (p) => { const x = pkOrg(org(), false); await gog(p, x); return x.seen.filter((q) => q.startsWith('/sobjects/')); };
+  assert.deepEqual(await describes(project(t, [grants('g', { read: true })])), ['/sobjects/SfUiProbe__c/describe'], 'no namespace');
+  assert.deepEqual(await describes(pkProject(project(t, [grants('g', { read: true }, { object: 'pk__SfUiProbe__c' })]))), ['/sobjects/pk__SfUiProbe__c/describe'], 'a prefixed name');
+  const page = await go(pkProject(pageProject(t)), pkOrg(org({ md: ORG_MD('Required') }), false));
+  assert.match(page.out[0], /^ERROR size Size__c no object SfUiTyped__c: check the name/, page.out.join('\n'));
+});
+
+// Another package's ns__Shared__c is not the match's Shared__c: only the project's own prefix resolves a bare name.
+test('recordAccess: a bare match field resolves only to the project namespace, never another package\'s field', async (t) => {
+  const plain = org({ access: [URA(true)], objectName: 'SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }] });
+  await gora(project(t, [ra('ra', { read: true })]), plain);
+  assert.ok(plain.asked.some((q) => q.includes("FROM SfUiPrivate__c WHERE Name = 'Shared' AND Shared__c = true")), plain.asked.join('\n'));
+  const both = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }, { name: 'pk__Shared__c' }] }));
+  await gora(pkProject(project(t, [ra('ra', { read: true })])), both);
+  assert.ok(both.seen.some((q) => q.includes("FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), both.seen.join('\n'));
+  // No namespace adds no candidate: a package whose prefix is the text "null" is another package too.
+  const odd = org({ access: [URA(true)], objectName: 'SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'null__Shared__c' }] });
+  await gora(project(t, [ra('ra', { read: true })]), odd);
+  assert.ok(odd.asked.some((q) => q.includes("WHERE Name = 'Shared' AND Shared__c = true")), odd.asked.join('\n'));
+});
+
+// The missing hidden arm is known once the page's rules are: no permission or access read is spent on it.
+test('componentVisible: a ruled target with no hidden case is an ERROR before any access read', async (t) => {
+  const p = project(t, [gateCheck('d', { cases: [{ name: 'any', record: { Level__c: 'Low' }, expect: { visible: true } }] })]);
+  put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
+  const o = org({ grantedBy: [] });
+  const r = await gov(p, o);
+  assert.match(r.out[0], /^ERROR d d Delete on force:highlightsPanel has a visibility rule/, r.out.join('\n'));
+  assert.ok(!o.asked.some((q) => /FROM (ObjectPermissions|FieldPermissions|CustomPermission)/.test(q)), o.asked.join('\n'));
 });

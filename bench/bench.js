@@ -482,7 +482,7 @@ function cliOk(cmd, opt) {
 }
 
 // The tools that can reach a local file, each of which the guard must see before it runs.
-const GUARDED = ['Read', 'Grep', 'Glob', 'mcp__playwright__browser_navigate', 'mcp__playwright__browser_tabs', 'mcp__playwright__browser_file_upload', 'mcp__playwright__browser_drop', 'mcp__sf-tester__sf_upload_file', 'mcp__sf-tester__sf_run_route', 'mcp__sf-tester__sf_save_route', 'mcp__sf-tester__sf_verify_checks'];
+const GUARDED = ['Read', 'Grep', 'Glob', 'mcp__playwright__browser_navigate', 'mcp__playwright__browser_tabs', 'mcp__playwright__browser_file_upload', 'mcp__playwright__browser_drop', 'mcp__sf-tester__sf_upload_file', 'mcp__sf-tester__sf_run_route', 'mcp__sf-tester__sf_save_route', 'mcp__sf-tester__sf_verify_checks', 'mcp__sf-tester__sf_start', 'mcp__sf-tester__sf_combinations', 'mcp__sf-tester__sf_promote_route'];
 // An agent file's frontmatter runs agents/guard.js before every guarded tool it lists.
 function wiresGuard(text) {
   const head = text.split('\n---')[0];

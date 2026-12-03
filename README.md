@@ -4,7 +4,7 @@
 
 > **Preview.** This is a working proof of concept, not a finished tool. What it gets wrong is listed below and in [docs/known-limits.md](docs/known-limits.md).
 
-**Access first**: a read of each user's grants, or Apex under `System.runAs` in a check-only deploy, nothing stays in the org · **Then the page**: 51 MCP tools built for Lightning, driven by Playwright, proved from the saved data · **Then replay**: a saved route took 4 model turns where finding it took 10, and in CI it needs no model at all
+**Access first**: a read of each user's grants, or Apex under `System.runAs` in a check-only deploy, nothing stays in the org · **Then the page**: 52 MCP tools built for Lightning, driven by Playwright, proved from the saved data · **Then replay**: a saved route took 4 model turns where finding it took 10, and in CI it needs no model at all
 
 [Install](#install) · [Use](#use) · [How it works](#how-it-works) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
 
@@ -43,7 +43,7 @@ mkdir -p ~/.claude/agents && ln -s "$PWD/agents/sf-tester.md" ~/.claude/agents/s
 <summary>No Chrome, saving routes</summary>
 
 - **No Chrome:** set `SF_TESTER_BROWSER=chromium` and run `npx playwright-core install chromium`.
-- **Saving routes:** set `SF_TESTER_COMBINATIONS` to a catalogue file in your project. Replays and CI run only promoted routes. The tester promotes a route it replayed green. A route run as another user stays a draft until you promote it with `sf_promote_route`, and `SF_TESTER_PROMOTE=manual` leaves every route to you.
+- **Saving routes:** give the tester a `Catalogue: <absolute path>` line in its brief, such as a file in the ticket's task folder; it passes the path to `sf_start`. Without one, set `SF_TESTER_COMBINATIONS` to a catalogue file in your project: the brief's file comes first, then that variable. Replays and CI run only promoted routes. The tester promotes a route it replayed green. A route run as another user stays a draft until you promote it with `sf_promote_route`, and `SF_TESTER_PROMOTE=manual` leaves every route to you.
 
 </details>
 
@@ -81,11 +81,11 @@ Without the users, it stops and asks. A missing permission or a component not on
 ## How it works
 
 1. **Maps from metadata.** The route comes from the org's metadata, not from the screen: the FlexiPage says where a component is, the layout says which fields are required, the permission sets say what each user can do.
-2. **Checks access first, with no browser.** Nine check kinds (`record`, `pageRequired`, `classAccess`, `apex`, `flow`, `componentVisible`, `grants`, `recordAccess`, `flowAccess`). `grants` reads whether the user can read, create, edit or delete an object or field, or holds a permission, with no deploy. It proves the grant, not that a save works. `recordAccess` reads whether a real user with the persona's access can read, edit or delete one record, sharing included. Each PASS or FAIL says `[verified]` when the org answered and `[predicted]` when only a file did. The Apex ones run as the persona in a generated test inside a check-only validate, so nothing stays in the org. `runAs` does not check Apex class access or layout-required fields, so those are read from metadata instead.
+2. **Checks access first, with no browser.** First `sf_preflight` reads whether each user the brief names is ready: Login As, the app, read on the objects and records the brief names, and a changed component's placement. A gap ends the run with one setup list, before any page opens. Nine check kinds (`record`, `pageRequired`, `classAccess`, `apex`, `flow`, `componentVisible`, `grants`, `recordAccess`, `flowAccess`). `grants` reads whether the user can read, create, edit or delete an object or field, or holds a permission, with no deploy. It proves the grant, not that a save works. `recordAccess` reads whether a real user with the persona's access can read, edit or delete one record, sharing included. Each PASS or FAIL says `[verified]` when the org answered and `[predicted]` when only a file did. The Apex ones run as the persona in a generated test inside a check-only validate, so nothing stays in the org. `runAs` does not check Apex class access or layout-required fields, so those are read from metadata instead.
 3. **Then tests the page as that user.** Each Lightning action (open a record, set fields, save, click) is one MCP tool, so a test is built from small known pieces. Playwright clicks in a real Chrome. The proof is the saved data, not what the page seemed to show.
 4. **Saves the route and replays it.** A passing scenario saves its route with the persona it ran as. Once it is promoted, a replay runs in CI with no model, as a regression test. Before it runs, it checks the route against the org (app, page, permissions). If the org changed, it refuses the route and names what changed.
 
-Guardrails: every one of the 51 tools carries a safety class, and a test fails for a tool with none. The agent's own hook keeps it off anything that deploys or edits. Every flag, check kind and error code: [docs/reference.md](docs/reference.md)
+Guardrails: every one of the 52 tools carries a safety class, and a test fails for a tool with none. The agent's own hook keeps it off anything that deploys or edits. Every flag, check kind and error code: [docs/reference.md](docs/reference.md)
 
 ## Where it loses
 

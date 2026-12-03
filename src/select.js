@@ -73,7 +73,7 @@ const TOOLS = {
 };
 // Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
 const WIDE = ['act', 'anchors', 'cascade', 'cascade-log', 'checks', 'cli', 'combinations', 'errors', 'gate', 'improvements', 'index', 'iso', 'navmap', 'page',
-  'replay', 'rule', 'select', 'server', 'session', 'tool-limits', 'validity', 'verify', 'wait', 'xml'].map((m) => `src/${m}.js`);
+  'preflight', 'replay', 'rule', 'select', 'server', 'session', 'tool-limits', 'validity', 'verify', 'wait', 'xml'].map((m) => `src/${m}.js`);
 
 // The first tested route of each container, in catalogue order: one route through every kind of page.
 function smoke(entries) {
@@ -160,4 +160,4 @@ function select(files, before, after, labels = {}, packages = []) {
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }
 
-module.exports = { select, names, rootOf, smoke, FIXTURE, TOOLS, WIDE };
+module.exports = { select, names, rootOf, under, within, smoke, FIXTURE, TOOLS, WIDE };

@@ -12,14 +12,16 @@ const CLASSES = {
   // sf_fill: a component that saves on change saves what it types.
   uiWrite: ['sf_save', 'sf_click', 'sf_press', 'sf_upload_file', 'sf_launch_action', 'sf_list', 'sf_fill'],
   // sf_verify_checks also runs a check-only validate as the persona: its Apex rolls back, the org keeps the deploy's status.
-  apiRead: ['sf_api', 'sf_verify_checks'],
+  // sf_preflight reads the Login As policy through readMetadata too, as sf_login_as does.
+  apiRead: ['sf_api', 'sf_verify_checks', 'sf_preflight'],
   runsTools: ['sf_run_route'],
   localFile: ['sf_screenshot', 'sf_scenario', 'sf_save_route', 'sf_promote_route', 'sf_record_improvement', 'sf_fix_improvement'],
 };
 
 // A route step skips the agent's tools line and its hooks, so a tool that writes a record of the run never is one;
 // sf_verify_checks reads a local file, so agents/guard.js judges its steps in sf_run_route and sf_save_route.
-const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', ...CLASSES.localFile.filter((t) => t !== 'sf_screenshot')];
+// sf_preflight names its own org, which a step on the route session's org must not.
+const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', 'sf_preflight', ...CLASSES.localFile.filter((t) => t !== 'sf_screenshot')];
 
 // What a scenario's route never holds: the tools that cannot be steps, the ones that change who or what a route is about, and
 // the planners (sf_map_feature, sf_route) whose answer the agent acts on with steps of its own, so no replayed step reads it.

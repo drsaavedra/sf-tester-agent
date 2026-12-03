@@ -37,19 +37,19 @@ const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
   return ns ? `${ns}__${name}` : name;
 };
 
-// A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then.
-async function retryOnce(go, deadline = Infinity) {
+// A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then or signal stopped the wait.
+async function retryOnce(go, deadline = Infinity, signal) {
   try { return await go(); } catch (e) {
     if (!transient(e)) throw e;
-    await timers.setTimeout(RETRY_MS);
+    await timers.setTimeout(RETRY_MS, undefined, { signal });
     if (Date.now() >= deadline) throw e;
     return go();
   }
 }
 
 // One query page as the alias's user (a later page by nextRecordsUrl), SOQL or, with root /tooling/query, Tooling as
-// navmap reads it; a blip is tried once more after RETRY_MS unless the deadline passed.
-const pageOf = (s, q, next, deadline, version = api.PINNED_VERSION, root = '/query') => retryOnce(() => api.call({ ...s, apiVersion: version }, next ? next.replace(/^\/services\/data\/v[\d.]+/, '') : `${root}?q=${encodeURIComponent(q)}`, { as: 'admin' }), deadline);
+// navmap reads it; a blip is tried once more after RETRY_MS unless the deadline passed. signal stops the read.
+const pageOf = (s, q, next, deadline, version = api.PINNED_VERSION, root = '/query', signal) => retryOnce(() => api.call({ ...s, apiVersion: version }, next ? next.replace(/^\/services\/data\/v[\d.]+/, '') : `${root}?q=${encodeURIComponent(q)}`, { as: 'admin', signal }), deadline, signal);
 
 // A query whose cut result would read as sets a user does not hold, so a second page is refused, not used.
 const queryAs = (s) => async (q) => {
@@ -60,10 +60,10 @@ const queryAs = (s) => async (q) => {
 
 // Every page of a query, for rows that can pass one page (a big set's field permissions).
 // root '/tooling/query' reads Tooling.
-const queryPaged = (s, deadline, version, root) => async (q) => {
-  let page = await pageOf(s, q, undefined, deadline, version, root);
+const queryPaged = (s, deadline, version, root, signal) => async (q) => {
+  let page = await pageOf(s, q, undefined, deadline, version, root, signal);
   const rows = [...page.records];
-  while (page.nextRecordsUrl) rows.push(...(page = await pageOf(s, q, page.nextRecordsUrl, deadline, version)).records);
+  while (page.nextRecordsUrl) rows.push(...(page = await pageOf(s, q, page.nextRecordsUrl, deadline, version, undefined, signal)).records);
   return rows;
 };
 
@@ -179,7 +179,7 @@ async function userFor(query, { profile, permissionSets }, self, same = (a, b) =
     return true;
   });
   const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id).map(permName)));
-  const user = matches.find((u) => u.Id === self) ?? matches[0]; // the alias's user needs no Login As
+  const user = matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
   if (!user) throw new SfUiError('NO_PERSONA_USER', `no active user with profile ${profile} has exactly these perm sets: ${permissionSets.join(', ') || 'none'}`, { profile, permissionSets });
   return user.Id;
 }
@@ -333,4 +333,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { read, readParts, changed, check, guarded, shape, hash, personaOf, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, retryOnce, formNote };
+module.exports = { SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, retryOnce, formNote };
