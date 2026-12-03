@@ -21,7 +21,7 @@ const ID = z.string().regex(/^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/, 'a 15 or 18 
 const ARGS = {
   org: z.string().min(1).describe('sf CLI alias or username'),
   users: z.array(z.string().min(1)).min(1).describe('the usernames the brief names'),
-  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label; a label two Lightning apps share is refused'),
+  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label; a label two Lightning apps share is refused unless the users are given only one'),
   objects: z.array(NAME).optional().describe('objects each user must read'),
   records: z.array(ID).optional().describe('ids of records each user must read'),
   components: z.array(z.object({
@@ -55,34 +55,51 @@ async function personas(query, usernames) {
 }
 
 // The app by developer name (ns__Name for a packaged one, an unprefixed name also a standard app's or, as verify's
-// nsRule reads it, the org's own namespace's), else a Lightning app by label in any case, as session.pickApp takes one:
-// its AppDefinition row (UiType, NavType) and developer name, or why it is not one sf-tester opens.
-async function appOf(query, app, orgNs) {
+// nsRule reads it, the org's own namespace's), else a Lightning app by label in any case. As session.pickApp reads only
+// the user's own apps, a label two Lightning apps carry counts only those the users' sets (setIds) grant, and a developer
+// name that is also such an app's label gets pickApp's warning. Its AppDefinition row (UiType, NavType), developer name
+// and the sets granting it (granted), or why it is not one sf-tester opens.
+async function appOf(query, app, orgNs, setIds) {
   const [name, ns] = app.split('__').reverse();
   const where = ns ? `NamespacePrefix = '${sq(ns)}'` : `(NamespacePrefix = null OR NamespacePrefix = 'standard'${orgNs ? ` OR NamespacePrefix = '${sq(orgNs)}'` : ''})`;
   // The local app wins, then the org's own namespace, then a standard app: not by how the prefixes sort.
   const rank = (r) => [null, orgNs ?? null, 'standard'].indexOf(r.NamespacePrefix ?? null);
   const def = (await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`)).reduce((best, r) => (!best || rank(r) < rank(best) ? r : best), undefined);
-  if (def?.UiType === 'Lightning') return { def, name: app, console: def.NavType === 'Console' };
+  const lightning = def?.UiType === 'Lightning';
   // A Label filter is case-sensitive here (measured 2026-12-03, sfui-pool-3), so every app is read and folded.
   const labelled = (await query('SELECT DeveloperName, NamespacePrefix, Label, UiType, NavType FROM AppDefinition')).filter((r) => fold(r.Label) === fold(app));
   const byLabel = labelled.filter((r) => r.UiType === 'Lightning');
   const full = (r) => ([null, undefined, 'standard', orgNs].includes(r.NamespacePrefix) ? r.DeveloperName : `${r.NamespacePrefix}__${r.DeveloperName}`);
-  if (byLabel.length > 1) throw new SfUiError('AMBIGUOUS', `${byLabel.length} Lightning apps are labelled ${app}: name one by developer name, ${byLabel.map(full).join(' or ')}`, { app, developerNames: byLabel.map(full) });
-  if (byLabel.length) return { def: byLabel[0], name: full(byLabel[0]), console: byLabel[0].NavType === 'Console' };
+  const candidates = lightning ? [def, ...byLabel] : byLabel;
+  const grants = await grantsOf(query, candidates, setIds);
+  const granted = (r) => grants[candidates.indexOf(r)];
+  const given = byLabel.filter((r) => granted(r).size); // the label matches a named user is given
+  const as = (r) => ({ def: r, name: full(r), console: r.NavType === 'Console', granted: granted(r) });
+  if (lightning) {
+    const { warning } = session.nameWins({ developerName: full(def) }, given.map((r) => ({ developerName: full(r) })), app, 'app', 'developerName');
+    return { ...as(def), name: app, ...(warning && { warning }) };
+  }
+  // With none given, which to grant is the developer's to name.
+  const pick = given.length ? given : byLabel;
+  if (pick.length > 1) throw new SfUiError('AMBIGUOUS', `${pick.length} Lightning apps ${given.length ? 'the users are given ' : ''}are labelled ${app}: name one by developer name, ${pick.map(full).join(' or ')}`, { app, developerNames: pick.map(full) });
+  if (pick.length) return as(pick[0]);
   const other = def ?? labelled[0]; // a Classic app by developer name, else by label
   if (!other) return { why: `there is no app ${app} in the org: deploy it` };
   return { why: `${app} is a ${other.UiType} app: sf-tester opens Lightning apps only` };
 }
 
-// The sets among setIds that grant the app: their TabSet rows, named through AppMenuItem by ApplicationId, as validity
-// names them. AppMenuItem answers no row to a Name filter for a standard app (measured 2026-12-02, sfui-pool-3).
-async function grantsOf(query, def, setIds) {
+// For each of defs, the sets among setIds that grant it: their TabSet rows, named through AppMenuItem by ApplicationId,
+// as validity names them. AppMenuItem answers no row to a Name filter for a standard app (measured 2026-12-02, sfui-pool-3).
+async function grantsOf(query, defs, setIds) {
+  const none = defs.map(() => new Set());
+  if (!defs.length || !setIds.length) return none;
   const rows = await query(`SELECT ParentId, SetupEntityId FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet' AND ParentId IN (${inList(setIds)})`);
-  if (!rows.length) return new Set();
+  if (!rows.length) return none;
   const menus = await query(`SELECT ApplicationId, Name, NamespacePrefix FROM AppMenuItem WHERE ApplicationId IN (${inList(rows.map((r) => r.SetupEntityId))})`);
-  const ids = new Set(menus.filter((m) => m.Name === def.DeveloperName && (m.NamespacePrefix ?? null) === (def.NamespacePrefix ?? null)).map((m) => id15(m.ApplicationId)));
-  return new Set(rows.filter((r) => ids.has(id15(r.SetupEntityId))).map((r) => id15(r.ParentId)));
+  return defs.map((def) => {
+    const ids = new Set(menus.filter((m) => m.Name === def.DeveloperName && (m.NamespacePrefix ?? null) === (def.NamespacePrefix ?? null)).map((m) => id15(m.ApplicationId)));
+    return new Set(rows.filter((r) => ids.has(id15(r.SetupEntityId))).map((r) => id15(r.ParentId)));
+  });
 }
 
 function loginItem(p, policy, owner) {
@@ -102,7 +119,7 @@ function loginItem(p, policy, owner) {
 // Predicted from the grants: it matched the user's own /ui-api/apps on every custom app of the fixture orgs, and
 // over-predicted standard apps for Standard User (finding 2026-12-02 preflight reads).
 function appItem(p, app, found, granted, consoles) {
-  const out = { item: 'app', app, predicted: true };
+  const out = { item: 'app', app, predicted: true, ...(found.warning && { warning: found.warning }) };
   if (found.why) return { ...out, status: 'missing', setup: [found.why] };
   const setup = [];
   if (!p.setIds.some((id) => granted.has(id15(id)))) setup.push(`grant app ${app}: a permission set that grants it, or app visibility on profile ${p.persona.profile}`);
@@ -157,17 +174,17 @@ async function accessItems(p, { objects = [], records = [], components = [] }, {
 // check (kind, checks, self): verify's runner for that kind, its results, namespace (the org's, or null) }.
 // Returns { users: [{ user, persona, items }], setup }: setup is every missing item, a line per fix, named by user.
 async function preflight({ query, policy, owner, check, namespace }, { users, app, objects, records, components }) {
-  const [found, rules, ready] = await Promise.all([
-    appOf(query, app, namespace),
+  const [rules, ready] = await Promise.all([
     // A policy the alias cannot read is an unknown, not a failed preflight.
     policy().catch((e) => { if (!(e instanceof SfUiError) && e?.name !== 'TimeoutError') throw e; return { error: e.message }; }),
     personas(query, users),
   ]);
   const setIds = ready.flatMap((p) => p.setIds);
+  const found = await appOf(query, app, namespace, setIds); // a shared label counts the apps these sets grant
+  const grantedSet = found.granted ?? new Set();
   // A record id's object, by its prefix: one read for every id.
   const prefixes = [...new Set((records ?? []).map((id) => id.slice(0, 3)))];
-  const [grantedSet, consoleSet, kinds] = await Promise.all([
-    found.def && setIds.length ? grantsOf(query, found.def, setIds) : new Set(),
+  const [consoleSet, kinds] = await Promise.all([
     found.console && setIds.length ? query(`SELECT Id FROM PermissionSet WHERE PermissionsLightningConsoleAllowedForUser = true AND Id IN (${inList(setIds)})`).then((r) => new Set(r.map((x) => id15(x.Id)))) : new Set(),
     prefixes.length ? query(`SELECT QualifiedApiName, KeyPrefix FROM EntityDefinition WHERE KeyPrefix IN (${inList(prefixes)})`).then((r) => new Map(r.map((x) => [x.KeyPrefix, x.QualifiedApiName]))) : new Map(),
   ]);

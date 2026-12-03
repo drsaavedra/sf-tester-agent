@@ -187,13 +187,14 @@ test('the org\'s own app wins over a standard app of the same name, whatever the
 const SALES = [{ DeveloperName: 'Sales', NamespacePrefix: 'standard', Label: 'Sales', UiType: 'Aloha', NavType: 'Standard' },
   { DeveloperName: 'LightningSales', NamespacePrefix: 'standard', Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' },
   { DeveloperName: 'SalesforceCMS', NamespacePrefix: 'standard', Label: 'Digital Experiences', UiType: 'Lightning', NavType: 'Standard' }];
-function salesOrg(rows = SALES) {
-  const o = org();
+// other: the app the users' sets also grant (SetupEntityAccess to OTHER), as AppMenuItem names it.
+function salesOrg(rows = SALES, other) {
+  const o = org(other ? { others: ['0PS000000000001'] } : {});
   const base = o.query;
   o.query = async (q) => {
     if (/FROM AppDefinition WHERE DeveloperName/.test(q)) return rows.filter((r) => q.includes(`DeveloperName = '${r.DeveloperName}'`));
     if (/FROM AppDefinition/.test(q)) return rows;
-    if (/FROM AppMenuItem WHERE ApplicationId IN/.test(q)) return [{ ApplicationId: APP18, Name: 'LightningSales', NamespacePrefix: 'standard' }].filter((m) => q.includes(m.ApplicationId));
+    if (/FROM AppMenuItem WHERE ApplicationId IN/.test(q)) return [{ ApplicationId: APP18, Name: 'LightningSales', NamespacePrefix: 'standard' }, ...(other ? [{ ApplicationId: OTHER, ...other }] : [])].filter((m) => q.includes(m.ApplicationId));
     return base(q);
   };
   return o;
@@ -225,9 +226,27 @@ test('a label only a Classic app carries is that app\'s Classic reason, not a mi
   assert.deepEqual(it.app.setup, ['field ops is a Aloha app: sf-tester opens Lightning apps only']);
 });
 
-test('a label two Lightning apps share is refused, naming both', async () => {
+test('a label two Lightning apps the users are given share is refused, naming both', async () => {
   const rows = [...SALES, { DeveloperName: 'Sales_Ops', NamespacePrefix: 'acme', Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' }];
-  await assert.rejects(preflight(salesOrg(rows), { users: ['ok@x.org'], app: 'Sales' }), (e) => e.code === 'AMBIGUOUS' && /LightningSales or acme__Sales_Ops/.test(e.message));
+  await assert.rejects(preflight(salesOrg(rows, { Name: 'Sales_Ops', NamespacePrefix: 'acme' }), { users: ['ok@x.org'], app: 'Sales' }), (e) => e.code === 'AMBIGUOUS' && /LightningSales or acme__Sales_Ops/.test(e.message));
+  // No user is given either: which one to grant is the developer's to name.
+  await assert.rejects(preflight(salesOrg(rows), { users: ['noapp@x.org'], app: 'Sales' }), (e) => e.code === 'AMBIGUOUS' && /LightningSales or acme__Sales_Ops/.test(e.message));
+});
+
+test('a clone that shares the label and that no named user is given does not make the label ambiguous', async () => {
+  const rows = [...SALES, { DeveloperName: 'Sales_Clone', NamespacePrefix: null, Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' }];
+  const it = items(await preflight(salesOrg(rows), { users: ['ok@x.org'], app: 'Sales' }), 'ok@x.org');
+  assert.equal(it.app.status, 'ok');
+  assert.equal(it.app.app, 'LightningSales', 'the app the user is given, as sf_start opens it');
+});
+
+test('a developer name that is also the label of another app the users are given warns, as sf_start does', async () => {
+  const service = { DeveloperName: 'Service', NamespacePrefix: 'standard', Label: 'LightningSales', UiType: 'Lightning', NavType: 'Console' };
+  const it = items(await preflight(salesOrg([...SALES, service], { Name: 'Service', NamespacePrefix: 'standard' }), { users: ['ok@x.org'], app: 'LightningSales' }), 'ok@x.org');
+  assert.equal(it.app.app, 'LightningSales');
+  assert.match(it.app.warning, /LightningSales is also the label of app Service; .* Pass Service to open that one/);
+  const none = items(await preflight(salesOrg([...SALES, service]), { users: ['ok@x.org'], app: 'LightningSales' }), 'ok@x.org');
+  assert.equal(none.app.warning, undefined, 'control: an app no user is given is not in sf_start\'s list either');
 });
 
 test('an unread policy still reports an inactive or frozen user as missing', async () => {
