@@ -164,6 +164,7 @@ async function navItems(s, { within = 5_000 } = {}) {
 // with the tabs to pick from.
 const API_NAME = /^[A-Za-z][\w-]*$/; // a value that can be a tab's API name, standard-ActionHub included
 const named = (list, tab) => list.find((t) => fold(t.name) === fold(tab));
+const NS = /^[A-Za-z]\w*?__(?=.)/; // a managed package's namespace prefix on a tab name, to its first __ (Apttus_Config2__)
 function pickTab(items, tab) {
   const list = tabsOf(items);
   const pages = pagesOf(items);
@@ -172,6 +173,10 @@ function pickTab(items, tab) {
   if (byName) return nameWins(byName, byLabel, tab, 'tab', 'name');
   if (byLabel.length > 1) throw new SfUiError('AMBIGUOUS', `${byLabel.length} tabs are labelled ${tab}: name one by its API name`, { tab, names: byLabel.map((t) => t.name) });
   if (!byLabel.length) {
+    // A name typed without its namespace prefix: the one tab whose name after <ns>__ it is; two or more is AMBIGUOUS.
+    const bare = distinct(pages.filter((t) => NS.test(t.name) && fold(t.name.replace(NS, '')) === fold(tab)), 'name');
+    if (bare.length > 1) throw new SfUiError('AMBIGUOUS', `${bare.length} tabs are named ${tab} after a namespace prefix: name one with its prefix`, { tab, names: bare.map((t) => t.name) });
+    if (bare.length) return { ...bare[0], warning: `${tab} has no namespace prefix; opened the tab named ${bare[0].name}` };
     // The label of an sObject tab: not a custom tab, but the object's list opens through sf_open_list.
     const object = items.find((i) => i.pageReference?.type === 'standard__objectPage' && fold(i.label) === fold(tab))?.pageReference.attributes?.objectApiName;
     throw new SfUiError('TAB_UNAVAILABLE', `${tab} is not a tab this user can open${object ? `; it is the ${object} object tab: open it with sf_open_list` : ''}`, { tab, tabs: list, ...(object && { objectTab: object }) });

@@ -777,6 +777,29 @@ const stub = (refused = [], also = []) => {
   return { s: { origin: '', page }, opened };
 };
 
+// A managed package's tab, typed by its API name with no namespace prefix: the one tab after <ns>__, never a guess.
+const nsTab = (name, label) => ({ ...items[1], developerName: name, label, pageReference: { ...items[1].pageReference, attributes: { apiName: name } } });
+test('pickTab finds a namespaced tab by its name without the prefix, and two namespaces are AMBIGUOUS', async (t) => {
+  const acme = nsTab('acme__Hand_Book', 'Handbook');
+  assert.deepEqual(nav.pickTab([...items, acme], 'hand_book'), { name: 'acme__Hand_Book', label: 'Handbook', warning: 'hand_book has no namespace prefix; opened the tab named acme__Hand_Book' });
+  assert.deepEqual(nav.pickTab([...items, acme, acme], 'Hand_Book').name, 'acme__Hand_Book', 'a tab listed twice is one tab');
+  assert.throws(() => nav.pickTab([...items, acme, nsTab('beta__Hand_Book', 'Book')], 'Hand_Book'),
+    (e) => e.code === 'AMBIGUOUS' && JSON.stringify(e.evidence.names) === '["acme__Hand_Book","beta__Hand_Book"]');
+  // The full name and the label keep their order: each wins over a tab that has the typed value after a prefix.
+  assert.deepEqual(nav.pickTab([...items, acme, nsTab('Hand_Book', 'Local')], 'hand_book'), { name: 'Hand_Book', label: 'Local' });
+  assert.deepEqual(nav.pickTab([...items, acme], 'acme__hand_book'), { name: 'acme__Hand_Book', label: 'Handbook' });
+  assert.deepEqual(nav.pickTab([...items, acme, nsTab('Other_Tab', 'Hand_Book')], 'Hand_Book'), { name: 'Other_Tab', label: 'Hand_Book' });
+  assert.equal(nav.pickTab([...items, nsTab('Acme_Pkg__Hand_Book', 'x')], 'Hand_Book').name, 'Acme_Pkg__Hand_Book', 'a namespace may hold one underscore');
+  assert.throws(() => nav.pickTab([...items, nsTab('acme_Hand_Book', 'x')], 'Hand_Book'), (e) => e.code === 'TAB_UNAVAILABLE', 'one underscore is no prefix');
+  // openTab sends the browser to the full name, and says why it differs from the typed one.
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  api.call = async () => ({ navItems: [...items, acme], nextPageUrl: null });
+  const { s, opened } = stub([], ['acme__Hand_Book']);
+  assert.deepEqual((await nav.openTab(s, 'Hand_Book')).tab, { name: 'acme__Hand_Book', label: 'Handbook', warning: 'Hand_Book has no namespace prefix; opened the tab named acme__Hand_Book' });
+  assert.deepEqual(opened, ['acme__Hand_Book']);
+});
+
 // An item with no apiName is no tab, and a null label is an empty one: neither throws on the open or in the pick.
 test('a nav item with no apiName or no label does not break openTab or pickTab, no org', async (t) => {
   const real = api.call;
