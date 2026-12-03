@@ -268,6 +268,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
       if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
       return users.get(key);
     };
+    const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
     for (const p of plans) {
       if (signal?.aborted) break; // stopped (a cancelled CI job): no more routes, cleanup still runs
       // The requirement a saved route proves rides with its result, so a reader judges the pass against it.
@@ -301,10 +302,13 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           let unavailable; // the alias owner lacks the persona's app: it opens in sf_login_as only, as the agent's step 0 does
           if (!sameApp(want, inApp)) {
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
-            let restarted = await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
+            // An app the alias's user lacked earlier is not tried again for a persona who opens it in sf_login_as.
+            const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase()) && (await userOf(persona)) !== self;
+            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
             if (restarted.isError && want && persona && codeOf(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
+              lacks.set(want.toLowerCase(), unavailable);
               restarted = await srv.call('sf_start', { org, budget: 0 });
             }
             if (restarted.isError) throw new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`);

@@ -1424,6 +1424,13 @@ test('a persona route whose app the alias owner lacks starts with no app and ope
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null]]);
 });
 
+test('an app the alias owner lacked is not started again for a later persona route in it', async (t) => {
+  const r = opsRun(t, { twice: true });
+  const { results } = await r.run();
+  assert.deepEqual(results.map((x) => x.status), ['fail', 'pass', 'pass']);
+  assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null], ['sf_login_as', 'Ops', '005b']]);
+});
+
 test('a persona the alias owner holds still fails on an app the owner lacks: no login opens it', async (t) => {
   const r = opsRun(t, { users: [{ Id: '005self' }], twice: true });
   const { results } = await r.run();
