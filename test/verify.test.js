@@ -557,7 +557,7 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM ApexClass/.test(q)) return { records: apexClass ? [apexClass] : [] };
     // appSets: the set ids whose TabSet row gives an app; appMenu: the AppMenuItem rows that name it by ApplicationId.
     if (/FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet'/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => appSets.includes(x.replace(/'/g, ''))) ? [{ SetupEntityId: '02uAPP' }] : [] };
-    if (/FROM AppMenuItem/.test(q)) return { records: appMenu };
+    if (/FROM AppMenuItem/.test(q)) return { records: appMenu.filter((a) => (q.match(/ApplicationId IN \(([^)]*)\)/)?.[1] ?? '').split(',').includes(`'${a.ApplicationId}'`)) };
     if (/FROM SetupEntityAccess/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => grantedBy.includes(x.replace(/'/g, ''))) ? [{ Id: '0Jx' }] : [] };
     if (/FROM MutingPermissionSet WHERE DeveloperName/.test(q)) return { records: mutingSet ? [{ Id: '0QMm' }] : [] };
     if (/NamespacePrefix != null/.test(q)) return { records: (/FROM PermissionSetGroup /.test(q) ? managed.groups : managed.sets).map((NamespacePrefix) => ({ NamespacePrefix })) };
@@ -3706,6 +3706,8 @@ test('componentVisible: a persona that cannot open the app is an ERROR per case 
   assert.deepEqual(none.out.slice(0, 2), ['ERROR v shown Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it (requirement: req v)', 'ERROR v hidden Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it (requirement: req v)'], none.out.join('\n'));
   // Another app's TabSet row is no visibility of this one.
   assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // The app is named only through the TabSet rows' ids: an AppMenuItem row of an app no row gives is no visibility.
+  assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uOTHER', Name: 'SfUi_App', NamespacePrefix: null }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
   // A standard app's AppMenuItem row carries the standard prefix, which a check does not name.
   const std = project(t, [vis('s', { app: 'LightningSales' })]);
   put(std, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
