@@ -15,7 +15,7 @@ const { scanGates } = require('./gate');
 const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED } = require('./cascade');
 const ranlog = require('./cascade-log');
 const { esc } = require('./xml');
-const { under } = require('./select');
+const { under, within } = require('./select');
 
 const SUITE = 'sf-tester verify';
 const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
@@ -58,11 +58,12 @@ function loadProject(checkFile) {
 }
 
 // A changed file's item key: its path inside its package directory, less main/default/ (or <folder>/main/default/) and the -meta.xml suffix.
-// main/default is matched in lower case only, as rootsOf joins it: a Main/Default folder is no root on Linux CI.
+// The package directory matches in any case, as select's within() does; main/default in lower case only, as rootsOf
+// joins it: a Main/Default folder is no root on Linux CI.
 // ponytail: a folder of metadata with no main/default above it, deeper than the package directory itself, is no item; a file outside one is none.
 function itemOf(file, proj) {
   // A package at the top ('' or '.') is an empty prefix (under()); the longest prefix that matches wins.
-  const pre = proj.dirs.map(under).filter((p) => file.startsWith(p)).sort((a, b) => b.length - a.length)[0];
+  const pre = proj.dirs.map(under).filter((p) => within(file, p)).sort((a, b) => b.length - a.length)[0];
   if (pre === undefined) return null;
   const rel = file.slice(pre.length).replace(/^([^/]+\/)?main\/default\//, '');
   // A class's source and its meta file are one item, and a file in an LWC bundle is the bundle.

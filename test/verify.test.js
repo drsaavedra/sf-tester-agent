@@ -63,6 +63,12 @@ test('verify --since maps a changed file under a package directory of . or ./ to
   assert.equal(verify.itemOf('other/pkg/layouts/A-B.layout-meta.xml', both).key, 'layouts/A-B', 'the longer package directory wins');
 });
 
+test('verify --since matches a package directory in any case, main/default in lower case only', () => {
+  const proj = { dirs: ['force-app'] };
+  assert.equal(verify.itemOf('Force-App/main/default/classes/Foo.cls', proj)?.key, 'classes/Foo');
+  assert.equal(verify.itemOf('Force-App/Main/Default/classes/Foo.cls', proj)?.key, 'Main/Default/classes/Foo.cls', 'no supported type');
+});
+
 test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);

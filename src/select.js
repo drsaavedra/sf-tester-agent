@@ -160,4 +160,4 @@ function select(files, before, after, labels = {}, packages = []) {
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }
 
-module.exports = { select, names, rootOf, under, smoke, FIXTURE, TOOLS, WIDE };
+module.exports = { select, names, rootOf, under, within, smoke, FIXTURE, TOOLS, WIDE };
