@@ -1256,8 +1256,8 @@ async function personaPage(c, ctx) {
   if (got.level === 'none') {
     const [ons, bareObject] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
     // Unprefixed first, then the project's namespace, as the org resolves a bare name.
-    const names = ons ? [c.object] : [`${bareObject}__c`, ...(proj.namespace ? [`${proj.namespace}__${bareObject}__c`] : [])];
-    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (bareObject && (await orgObject(names, ctx)));
+    const fullNames = ons ? [c.object] : [`${bareObject}__c`, ...(proj.namespace ? [`${proj.namespace}__${bareObject}__c`] : [])];
+    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (bareObject && (await orgObject(fullNames, ctx)));
     if (!object) throw new Error(`the page assignment of ${c.object} is not readable: no object file on the branch, and the org gives only a custom object's`);
     got = levels(overrides(object, 'actionOverrides'));
   }
