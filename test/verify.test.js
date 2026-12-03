@@ -774,6 +774,15 @@ test('the fixture check file is valid and every item it covers is a file in the 
   assert.deepEqual(covers.filter((k) => !keys.has(k)), []);
 });
 
+// The fixture org's profiles hold no SfUi_App TabSet row (System Administrator measured 2026-12-03), so a branch set must give it.
+test('every fixture componentVisible persona holds a branch set that makes its app visible', () => {
+  const sets = path.join(__dirname, 'fixture/force-app/main/default/permissionsets');
+  const gives = (set, app) => { const f = path.join(sets, `${set}.permissionset-meta.xml`); return fs.existsSync(f) && new RegExp(`<application>${app}</application><visible>true</visible>`).test(fs.readFileSync(f, 'utf8')); };
+  const vis = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture/verify-checks.json'), 'utf8')).checks.filter((c) => c.kind === 'componentVisible');
+  assert.equal(vis.length, 5);
+  assert.deepEqual(vis.filter((c) => !c.persona.permissionSets.some((s) => gives(s, c.app))).map((c) => c.id), []);
+});
+
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
 const ORG = process.env.SF_TESTER_ORG;
 const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed' };

@@ -78,7 +78,7 @@
     {
       "id": "gate-delete-action", "kind": "componentVisible", "requirement": "Delete is offered on a High record, to an administrator",
       "covers": ["flexipages/SfUi_Gate_Record_Page"],
-      "persona": { "profile": "System Administrator", "permissionSets": ["SfUi_Gate_Access"] },
+      "persona": { "profile": "System Administrator", "permissionSets": ["SfUi_Gate_Access", "SfUi_Probe_NoKind"] },
       "object": "SfUiGate__c", "app": "SfUi_App", "flexiPage": "SfUi_Gate_Record_Page", "component": "force:highlightsPanel", "action": "Delete",
       "cases": [
         { "name": "offered when High", "record": { "Level__c": "High" }, "expect": { "visible": true } },
