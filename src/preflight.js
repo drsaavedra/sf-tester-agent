@@ -124,13 +124,14 @@ function loginItem(p, policy, owner) {
 // over-predicted standard apps for Standard User (finding 2026-12-02 preflight reads).
 // pickApp's name-wins warning goes only on a user whose own sets grant an app that carries the name as its label.
 function appItem(p, app, found, granted, consoles) {
-  const mine = (found.others ?? []).filter((o) => p.setIds.some((id) => o.granted.has(id15(id))));
+  const holds = (sets) => p.setIds.some((id) => sets.has(id15(id)));
+  const mine = (found.others ?? []).filter((o) => holds(o.granted));
   const { warning } = found.hit ? session.nameWins({ developerName: found.hit }, mine, app, 'app', 'developerName') : {};
   const out = { item: 'app', app, predicted: true, ...(warning && { warning }) };
   if (found.why) return { ...out, status: 'missing', setup: [found.why] };
   const setup = [];
-  if (!p.setIds.some((id) => granted.has(id15(id)))) setup.push(`grant app ${app}: a permission set that grants it, or app visibility on profile ${p.persona.profile}`);
-  if (found.console && !p.setIds.some((id) => consoles.has(id15(id)))) setup.push(`grant the Lightning Console User permission: ${app} is a console app`);
+  if (!holds(granted)) setup.push(`grant app ${app}: a permission set that grants it, or app visibility on profile ${p.persona.profile}`);
+  if (found.console && !holds(consoles)) setup.push(`grant the Lightning Console User permission: ${app} is a console app`);
   return { ...out, status: setup.length ? 'missing' : 'ok', ...(setup.length && { setup }) };
 }
 
