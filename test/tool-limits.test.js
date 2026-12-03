@@ -206,6 +206,8 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`\./);
   assert.match(step0, /When `sf_preflight` returned an app item and you did not treat it as failed, after that retry or not, pass that item's `app` \(the developer name\) as the `app` to `sf_start` and every `sf_login_as`, else the quoted label; a saved route still carries the quoted label \(step 1\)\./);
   assert.match(step0, /Any `AMBIGUOUS` from `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app\./);
+  // The alias owner may lack the persona's app: sf_start drops it, sf_login_as keeps it.
+  assert.match(step0, /When `sf_start` answers `APP_UNAVAILABLE` on the developer name from `sf_preflight`, call `sf_start` again with no `app` and pass the name to every `sf_login_as` only \(a later `sf_start` goes without it too\), since no requirement runs as the alias owner\./);
   assert.match(agent, /When you end BLOCKED \(no app, no users, an app label `sf_start` or `sf_login_as` finds `AMBIGUOUS`,/);
   assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
 });

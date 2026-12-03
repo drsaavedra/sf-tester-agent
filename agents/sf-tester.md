@@ -92,6 +92,9 @@ and goes in the report the same way, not under what to fix.
    When `sf_preflight` returned an app item and you did not treat it as failed, after that retry or not, pass that item's
    `app` (the developer name) as the `app` to `sf_start` and every `sf_login_as`, else the quoted label; a saved route still carries the quoted label (step 1). Any `AMBIGUOUS` from
    `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app.
+   When `sf_start` answers `APP_UNAVAILABLE` on the developer name from `sf_preflight`, call `sf_start` again with no
+   `app` and pass the name to every `sf_login_as` only (a later `sf_start` goes without it too), since no requirement
+   runs as the alias owner.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
    once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
