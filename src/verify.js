@@ -56,17 +56,19 @@ const onDisk = (root, d) => d.split('/').reduce((out, seg) => {
   return [...out, names.includes(seg) ? seg : names.find((n) => n.toLowerCase() === seg.toLowerCase()) ?? seg];
 }, []).join('/');
 
+// The project at a root, its package directories as the disk spells them: a check file's (loadProject) or sf_verify_checks' project.
+const projectAt = (root) => { const p = readProject(path.join(root, 'sfdx-project.json')); return { root, ...p, dirs: p.dirs.map((d) => onDisk(root, d)) }; };
+
 // The project holding the check file: the nearest folder at or above it with an sfdx-project.json.
 function loadProject(checkFile) {
   for (let dir = path.dirname(path.resolve(checkFile)); ; dir = path.dirname(dir)) {
-    const file = path.join(dir, 'sfdx-project.json');
-    if (fs.existsSync(file)) { const p = readProject(file); return { root: dir, ...p, dirs: p.dirs.map((d) => onDisk(dir, d)) }; }
+    if (fs.existsSync(path.join(dir, 'sfdx-project.json'))) return projectAt(dir);
     if (dir === path.dirname(dir)) throw new Usage(`no sfdx-project.json at or above ${checkFile}`);
   }
 }
 
 // A changed file's item key: its path inside its package directory, less main/default/ (or <folder>/main/default/) and the -meta.xml suffix.
-// The package directory is found in any case on every platform (within(), and loadProject's onDisk); main/default
+// The package directory is found in any case on every platform (within(), and projectAt's onDisk); main/default
 // in lower case only, as rootsOf joins it.
 // ponytail: a folder of metadata with no main/default above it, deeper than the package directory itself, is no item; a file outside one is none.
 function itemOf(file, proj) {
@@ -1989,7 +1991,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (!a.plan && !a.org) throw new Usage('verify needs --org, except with --plan');
     // Parsed checks come with their project root (sf_verify_checks); a copy, as the run writes persona, keys and selects onto each.
     if (a.project) {
-      proj = { root: a.project, ...readProject(path.join(a.project, 'sfdx-project.json')) };
+      proj = projectAt(a.project);
       file = JSON.parse(JSON.stringify({ checks }));
     } else {
       if (!fs.existsSync(checks)) throw new Usage(`no check file at ${checks}`);

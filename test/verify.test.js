@@ -82,6 +82,34 @@ test('a package directory loads as the folder on disk spells it, so a class unde
   assert.deepEqual([...got.gone], []);
 });
 
+// Linux CI's disk on any OS: a path whose case differs from its folder's listing is not there.
+function caseSensitive(t) {
+  const { existsSync, statSync, readdirSync } = fs;
+  const exact = (p) => {
+    const full = path.resolve(String(p));
+    let at = path.parse(full).root;
+    for (const seg of full.split(path.sep).filter(Boolean)) {
+      try { if (!readdirSync(at).includes(seg)) return false; } catch { return false; }
+      at = path.join(at, seg);
+    }
+    return true;
+  };
+  const gone = (p) => Object.assign(new Error(`ENOENT: no such file or directory, '${p}'`), { code: 'ENOENT' });
+  t.mock.method(fs, 'existsSync', (p) => existsSync(p) && exact(p));
+  t.mock.method(fs, 'statSync', (p, ...o) => { if (!exact(p)) throw gone(p); return statSync(p, ...o); });
+  t.mock.method(fs, 'readdirSync', (p, ...o) => { if (!exact(p)) throw gone(p); return readdirSync(p, ...o); });
+}
+
+test('sf_verify_checks\' project loads its package directories as the disk spells them, as a check file\'s does', async (t) => {
+  const { dir, file } = project(t, [rec('count-rule', [RULE])]);
+  const changed = [`Force-App/main/default/classes/Foo.cls`, `Force-App/main/default/${RULE}.validationRule-meta.xml`];
+  touch(dir, changed);
+  caseSensitive(t);
+  assert.equal(fs.existsSync(path.join(dir, 'force-app')), false, 'the disk is case-sensitive');
+  const plan = async (a) => { const out = []; assert.equal(await verify.main({ plan: true, since: 'main', ...a }, { git: gitOf(changed), log: (l) => out.push(l), warn: (l) => out.push(l) }), 0, out.join('\n')); return out; };
+  for (const a of [{ checks: file }, { checks: [rec('count-rule', [RULE])], project: dir }]) assert.ok((await plan(a)).includes('would carry: Foo'), JSON.stringify(a));
+});
+
 test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
