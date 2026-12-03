@@ -1245,7 +1245,9 @@ async function personaPage(c, ctx) {
   if (!c.recordType && rts.some((r) => r.IsActive)) throw new Error(`name a recordType: ${c.object} has record types`);
   const rt = namedType(c, rts, proj);
   const [ans, bareApp] = splitNs(c.app);
-  const app = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${nsRule('NamespacePrefix', ans, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
+  const appMd = async (rule) => (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${rule} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
+  // A bare name that is no local app may be a standard one, which Tooling keeps under NamespacePrefix 'standard'.
+  const app = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'"));
   if (!app) throw new Error(`no app ${c.app} on the branch or in the org`);
   const key = { object: names, profile, recordType: rt ? c.recordType : null, namespace: proj.namespace };
   const levels = (objectOverrides) => resolvePage({ app: { actionOverrides: overrides(app, 'actionOverrides'), profileActionOverrides: overrides(app, 'profileActionOverrides') }, objectOverrides }, key);

@@ -4180,6 +4180,17 @@ test('componentVisible: the object\'s org default page is read by readMetadata, 
   assert.ok(!prefixed.out.some((l) => /^ERROR /.test(l)), prefixed.out.join('\n'));
 });
 
+test('componentVisible: a standard app by its bare developer name is read from the org\'s standard row', async (t) => {
+  const p = project(t, [vis('d', { app: 'LightningSales' })]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  const o = org({ grantedBy: [] });
+  // Tooling keeps a standard app under NamespacePrefix 'standard' (sfui-pool-3, 2026-12-03): no row for a local one.
+  const call = o.api.call;
+  o.api.call = async (s, q) => (/FROM CustomApplication/.test(decodeURIComponent(q)) && !decodeURIComponent(q).includes("NamespacePrefix = 'standard'") ? { records: [] } : call(s, q));
+  const r = await gov(p, o);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+});
+
 test('componentVisible: the org lookup of a custom permission takes the unprefixed row first', async (t) => {
   const p = project(t, [vis('d')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
