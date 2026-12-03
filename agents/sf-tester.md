@@ -87,8 +87,8 @@ and goes in the report the same way, not under what to fix.
    its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`. On `AMBIGUOUS`, call
    `sf_preflight` once more with the developer name it lists (`ns__Name` when packaged) whose part after any `ns__` is
    the `<Api>` of the `applications/<Api>.app-meta.xml` in the repo that has the quoted label; with none or several in the repo, treat it as a failed preflight and go on to `sf_start`.
-   When `sf_preflight` named a developer name on its app item, after that retry or not, pass that name as the `app` to
-   `sf_start` and every `sf_login_as`; a saved route still carries the quoted label (step 1). Any `AMBIGUOUS` from
+   When `sf_preflight` returned an app item, after that retry or not, pass that item's `app` (the developer name) as the
+   `app` to `sf_start` and every `sf_login_as`; a saved route still carries the quoted label (step 1). Any `AMBIGUOUS` from
    `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
