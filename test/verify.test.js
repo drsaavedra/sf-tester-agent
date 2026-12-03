@@ -3783,6 +3783,9 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   assert.match((await gov(p, org({ grantedBy: [] }))).out[0], /^ERROR v shown .* cannot open console app SfUi_App/);
   put(p, 'applications/SfUi_App.app-meta.xml', appXml(''));
   assert.match((await gov(p, org({ grantedBy: [], consoles }))).out[0], /^PASS v shown /);
+  // A standard app named bare finds its branch file, written standard__X.
+  put(std, 'applications/standard__LightningService.app-meta.xml', appXml('<navType>Standard</navType>'));
+  assert.match((await gov(std, org(svc))).out[0], /^PASS s shown /);
 });
 
 test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {

@@ -1403,7 +1403,8 @@ async function readAppRefusal(c, ctx) {
   })).ok;
   if (!visible) return `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
   // A branch app file's navType decides (none is standard), else the org's console apps: one list per run, a failed read not kept.
-  const file = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
+  // A standard app named bare is written standard__X on the branch, as named() allows.
+  const file = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (c.app.includes('__') ? null : branchFile(proj, `applications/standard__${c.app}.app-meta.xml`));
   const isConsole = file != null ? /<navType>\s*Console\s*<\/navType>/.test(file)
     : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
   if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
