@@ -112,11 +112,33 @@ async function listInfo(s, objectApiName, listViewApiName) {
 // The list view is looked up first, so an unknown name fails at once and the grid must carry its label.
 async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
   segment(objectApiName);
-  const info = listViewApiName && await listInfo(s, objectApiName, listViewApiName).catch((e) => {
-    throw new SfUiError('LIST_UNAVAILABLE', `${objectApiName} has no list view ${listViewApiName} for this user`, { objectApiName, listViewApiName, status: e.evidence && e.evidence.status });
-  });
+  const typed = listViewApiName;
+  let info, warning;
+  if (typed) {
+    const unavailable = (e, more) => new SfUiError('LIST_UNAVAILABLE', `${objectApiName} has no list view ${typed} for this user`, { objectApiName, listViewApiName: typed, status: e.evidence && e.evidence.status, ...more });
+    info = await listInfo(s, objectApiName, typed).catch((e) => ({ missing: e }));
+    if (info.missing) {
+      if (info.missing.evidence?.status !== 404) throw unavailable(info.missing);
+      // On the 404 only: the one list view whose label, or API name without its ns__ prefix, is the typed name.
+      const views = await listViews(s, objectApiName).catch((r) => r);
+      if (!Array.isArray(views)) throw unavailable(info.missing, { listViewsUnread: views.message });
+      const hits = views.filter((v) => fold(v.apiName.replace(NS, '')) === fold(typed) || fold(v.label) === fold(typed));
+      if (hits.length !== 1) throw unavailable(info.missing, { listViews: views, ...(hits.length && { matches: hits.map((v) => v.apiName) }) });
+      listViewApiName = hits[0].apiName;
+      info = await listInfo(s, objectApiName, listViewApiName).catch((e) => { throw unavailable(e); });
+      warning = `${typed} is not a list view API name; opened ${listViewApiName} (${hits[0].label})`;
+    }
+  }
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
-  return listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id]);
+  const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id]);
+  if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
+  return main;
+}
+
+// An object's list views this user can see, API name and label, read once on a list-info 404.
+async function listViews(s, objectApiName) {
+  const { lists = [] } = await api.call(s, `/ui-api/list-ui/${objectApiName}?pageSize=2000`);
+  return lists.map((l) => ({ apiName: l.apiName, label: l.label && unxml(l.label) }));
 }
 
 // A record's related list by relationship name (Contacts, Opportunities, Things__r); the record page names the object.

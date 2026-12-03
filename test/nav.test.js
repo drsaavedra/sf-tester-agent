@@ -1063,6 +1063,53 @@ test('listInfo gives column labels as the page shows them, no org', async (t) =>
   assert.deepEqual([info.label, info.displayColumns.map((c) => c.label), info.displayColumns[0].fieldApiName], ["Today's Agenda", ['Start Date & Time', 'Subject'], 'StartDateTime']);
 });
 
+// No org: a list view typed by its label or by its DeveloperName without ns__ (client runs, finding 7.3) 404s in
+// list-info; the object's list views are read once and the one match opens. A name that resolves makes no extra call.
+test('openList finds a list view by its label or its name without the prefix, no org', { timeout: 60_000 }, async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const page = await localPage(t);
+  const origin = 'https://x.lightning.force.com';
+  let title = 'Open Things';
+  await page.route(`${origin}/**`, (r) => r.fulfill({ contentType: 'text/html', body: `<main><h1><span>Things</span> <span>${title}</span></h1><table role="grid"><tr><td>A</td></tr></table></main>` }));
+  let views = [{ apiName: 'ns__Open_Things', label: 'Open Things' }, { apiName: 'ns__All', label: 'All' }];
+  const calls = [];
+  t.mock.method(api, 'call', async (s, path) => {
+    calls.push(path);
+    if (path.startsWith('/ui-api/list-ui/')) return { lists: views };
+    const name = decodeURIComponent(path.split('/').pop());
+    const v = views.find((x) => x.apiName === name);
+    if (!v) throw new SfUiError('API_ERROR', `GET ${path} as user answered 404`, { status: 404 });
+    return { label: v.label, listReference: { listViewApiName: v.apiName } };
+  });
+  const s = { page, origin };
+  for (const typed of ['Open Things', 'Open_Things']) {
+    calls.length = 0;
+    const main = await nav.openList(s, 'ns__Thing__c', typed, { timeout: 3_000 });
+    assert.equal(await main.count(), 1);
+    assert.match(main.warning, /opened ns__Open_Things \(Open Things\)/, typed);
+    assert.equal(new URL(page.url()).searchParams.get('filterName'), 'ns__Open_Things', typed);
+    assert.equal(calls.filter((p) => p.startsWith('/ui-api/list-ui/')).length, 1, typed);
+  }
+  calls.length = 0; // control: the API name opens at once, with no list view read and no warning
+  const direct = await nav.openList(s, 'ns__Thing__c', 'ns__Open_Things', { timeout: 3_000 });
+  assert.deepEqual([calls.length, direct.warning], [1, undefined]);
+  title = 'All'; // a view whose label is its own name
+  assert.match((await nav.openList(s, 'ns__Thing__c', 'All', { timeout: 3_000 })).warning, /opened ns__All \(All\)/);
+  title = 'Open Things';
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Closed', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE'
+    && e.evidence.status === 404 && e.evidence.listViews.length === 2 && e.evidence.listViews[1].label === 'All' && !e.evidence.matches);
+  views = [...views, { apiName: 'other__Open_Things', label: 'Open' }];
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Open_Things', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE'
+    && e.evidence.listViews.length === 3 && e.evidence.matches.join() === 'ns__Open_Things,other__Open_Things');
+  const answer = api.call; // a list view read that fails keeps LIST_UNAVAILABLE, saying why
+  t.mock.method(api, 'call', async (s2, path) => { if (path.startsWith('/ui-api/list-ui/')) throw new SfUiError('API_ERROR', 'GET list-ui as user answered 500', { status: 500 }); return answer(s2, path); });
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Open Things', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.status === 404 && /500/.test(e.evidence.listViewsUnread));
+  calls.length = 0; // another failure than a 404 reads no list views
+  t.mock.method(api, 'call', async (_, path) => { calls.push(path); throw new SfUiError('API_ERROR', 'GET as user answered 403', { status: 403 }); });
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Open Things', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.status === 403);
+  assert.equal(calls.length, 1);
+});
+
 // No org, the delta's row 2: in the SF UI App an empty split list's hidden pane and its "No items to display." sit
 // outside main, which holds only "No record selected", drawn first (measured on sfui-s4-map, SfUiProbe__c Kanban_Probes).
 test('openList takes an empty split list whose pane is outside main as loaded, no org', { timeout: 30_000 }, async (t) => {
