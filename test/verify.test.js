@@ -3702,6 +3702,13 @@ test('componentVisible: a persona that cannot open the app is an ERROR per case 
   put(std, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
   assert.match((await gov(std, org({ grantedBy: [], appMd: { ...APP_MD }, appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningSales', NamespacePrefix: 'standard' }] }))).out[0], /^PASS s shown /);
+  // A check may name it standard__LightningSales, the spelling the page lookup's CustomApplication row needs.
+  const stdNs = project(t, [vis('s', { app: 'standard__LightningSales' })]);
+  put(stdNs, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(stdNs, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  assert.match((await gov(stdNs, org({ grantedBy: [], appMd: { ...APP_MD }, appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningSales', NamespacePrefix: 'standard' }] }))).out[0], /^PASS s shown /);
+  // Only the standard prefix may be left out: another namespace's app of the same name is not this one.
+  assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'other' }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
   // A branch set that makes the app visible decides; visible false is no visibility.
   const app = (v) => `<PermissionSet><applicationVisibilities><application>SfUi_App</application><visible>${v}</visible></applicationVisibilities><customPermissions><enabled>true</enabled><name>SfUi_See_More</name></customPermissions></PermissionSet>`;
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(true));

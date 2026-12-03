@@ -1386,7 +1386,8 @@ async function opensApp(c, ctx) {
       const rows = await rest(`SELECT SetupEntityId FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet' AND ParentId IN (${inList(ids)})`);
       if (!rows.length) return false;
       const apps = await rest(`SELECT Name, NamespacePrefix FROM AppMenuItem WHERE ApplicationId IN (${inList([...new Set(rows.map((r) => r.SetupEntityId))])})`);
-      return apps.some((a) => named(a.NamespacePrefix && a.NamespacePrefix !== 'standard' ? `${a.NamespacePrefix}__${a.Name}` : a.Name));
+      // A standard app may be named bare or standard__X, the spelling the page lookup's CustomApplication row needs.
+      return apps.some((a) => named(a.NamespacePrefix ? `${a.NamespacePrefix}__${a.Name}` : a.Name) || (a.NamespacePrefix === 'standard' && named(a.Name)));
     },
   })).ok;
 }
