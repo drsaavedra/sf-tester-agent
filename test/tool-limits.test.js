@@ -218,7 +218,8 @@ test('sf_verify_checks says when a page check needs a recordType', async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
   assert.match(said, /pageRequired \{ object, field, recordType\? \(required when the object has active record types; without flexiPage, only when the profile's layouts are assigned by record type\), flexiPage\?/);
-  assert.match(said, /componentVisible \{ object, flexiPage, app, component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
+  // A persona that cannot open the app gets an ERROR, never a verdict.
+  assert.match(said, /componentVisible \{ object, flexiPage, app \(an ERROR when the persona cannot open it\), component or field, action\?, recordType\? \(required when the object has active record types\), cases/);
   // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks.
   assert.match(said, /one shown, and one hidden when every placement of the target has a visibility rule \(its own, its action's or a container's\)/);
 });

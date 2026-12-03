@@ -68,7 +68,7 @@
     {
       "id": "dyn-more-needs-permission", "kind": "componentVisible", "requirement": "More stays hidden from a user without See More, whatever the record",
       "covers": ["flexipages/SfUi_Dyn_Gated_Page"],
-      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Probe_Read"] },
+      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Probe_Read", "SfUi_Probe_NoKind"] },
       "object": "SfUiDyn__c", "app": "SfUi_App", "flexiPage": "SfUi_Dyn_Gated_Page", "component": "c:sfUiMore",
       "cases": [
         { "name": "hidden although High and open", "record": { "Level__c": "High", "Note__c": "open" }, "expect": { "visible": false } },
@@ -88,7 +88,7 @@
     {
       "id": "gate-delete-action-user", "kind": "componentVisible", "requirement": "Delete is offered on a High record, to a platform user",
       "covers": ["flexipages/SfUi_Gate_Record_Page"],
-      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Gate_Access"] },
+      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Gate_Access", "SfUi_Probe_NoKind"] },
       "object": "SfUiGate__c", "app": "SfUi_App", "flexiPage": "SfUi_Gate_Record_Page", "component": "force:highlightsPanel", "action": "Delete",
       "cases": [
         { "name": "offered when High", "record": { "Level__c": "High" }, "expect": { "visible": true } },
@@ -98,7 +98,7 @@
     {
       "id": "gate-note-field", "kind": "componentVisible", "requirement": "Note shows unless the level is Low",
       "covers": ["flexipages/SfUi_Gate_Record_Page"],
-      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Gate_Access"] },
+      "persona": { "profile": "Standard Platform User", "permissionSets": ["SfUi_Gate_Access", "SfUi_Probe_NoKind"] },
       "object": "SfUiGate__c", "app": "SfUi_App", "flexiPage": "SfUi_Gate_Record_Page", "field": "Note__c",
       "cases": [
         { "name": "shown when High", "record": { "Level__c": "High", "Note__c": null }, "expect": { "visible": true } },

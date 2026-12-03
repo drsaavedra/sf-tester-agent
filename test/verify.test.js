@@ -520,7 +520,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -555,6 +555,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // readable: true, false, or the list of fields the persona can read.
     if (/FROM FieldPermissions/.test(q)) return { records: readable === true || (Array.isArray(readable) && readable.some((f) => q.includes(`.${f}'`))) ? [{ Id: '01k' }] : [] };
     if (/FROM ApexClass/.test(q)) return { records: apexClass ? [apexClass] : [] };
+    // appSets: the set ids whose TabSet row gives an app; appMenu: the AppMenuItem rows that name it by ApplicationId.
+    if (/FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet'/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => appSets.includes(x.replace(/'/g, ''))) ? [{ SetupEntityId: '02uAPP' }] : [] };
+    if (/FROM AppMenuItem/.test(q)) return { records: appMenu };
     if (/FROM SetupEntityAccess/.test(q)) return { records: q.match(/ParentId IN \(([^)]*)\)/)[1].split(',').some((x) => grantedBy.includes(x.replace(/'/g, ''))) ? [{ Id: '0Jx' }] : [] };
     if (/FROM MutingPermissionSet WHERE DeveloperName/.test(q)) return { records: mutingSet ? [{ Id: '0QMm' }] : [] };
     if (/NamespacePrefix != null/.test(q)) return { records: (/FROM PermissionSetGroup /.test(q) ? managed.groups : managed.sets).map((NamespacePrefix) => ({ NamespacePrefix })) };
@@ -3681,6 +3684,37 @@ test('componentVisible: a component not placed, or placed twice, is an ERROR', a
   const twice = project(t, [vis('d')]);
   put(twice, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED.replace('</FlexiPage>', '').replace(/(<flexiPageRegions>[\s\S]*?<name>gatedTabContent<\/name>[\s\S]*?<\/flexiPageRegions>)/, '$1$1') + '</FlexiPage>');
   assert.match((await gov(twice)).out[0], /^ERROR d d c:sfUiMore is placed 2 times/);
+});
+
+test('componentVisible: a persona that cannot open the app is an ERROR per case naming the persona and the app; one that can keeps its verdict', async (t) => {
+  const p = project(t, [vis('v')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  // Control: the profile's own set gives the app, so the verdict is the rule's.
+  assert.deepEqual((await gov(p)).out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS v shown', 'PASS v hidden']);
+  const none = await gov(p, org({ grantedBy: [], appSets: [] }));
+  assert.equal(none.code, 1);
+  assert.deepEqual(none.out.slice(0, 2), ['ERROR v shown Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it (requirement: req v)', 'ERROR v hidden Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it (requirement: req v)'], none.out.join('\n'));
+  // Another app's TabSet row is no visibility of this one.
+  assert.match((await gov(p, org({ grantedBy: [], appMenu: [{ ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+  // A standard app's AppMenuItem row carries the standard prefix, which a check does not name.
+  const std = project(t, [vis('s', { app: 'LightningSales' })]);
+  put(std, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
+  assert.match((await gov(std, org({ grantedBy: [], appMd: { ...APP_MD }, appMenu: [{ ApplicationId: '02uAPP', Name: 'LightningSales', NamespacePrefix: 'standard' }] }))).out[0], /^PASS s shown /);
+  // A branch set that makes the app visible decides; visible false is no visibility.
+  const app = (v) => `<PermissionSet><applicationVisibilities><application>SfUi_App</application><visible>${v}</visible></applicationVisibilities><customPermissions><enabled>true</enabled><name>SfUi_See_More</name></customPermissions></PermissionSet>`;
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(true));
+  assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS v shown /);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', app(false));
+  assert.match((await gov(p, org({ grantedBy: [], appSets: [] }))).out[0], /^ERROR v shown .* cannot open app SfUi_App/);
+});
+
+test('matrix: a persona that cannot open the app is an ERROR line, and the matrix goes on, red', async (t) => {
+  const r = await mat(matrixProject(t, [vis('a'), vis('b', { persona: readPersona })]), org({ grantedBy: [], appSets: [] }));
+  assert.equal(r.code, 1, r.out.join('\n'));
+  assert.deepEqual(r.out.slice(1, 3), ['Standard Platform User + SfUi_Probe: ERROR Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it', 'Standard Platform User + SfUi_Probe_Read: ERROR Standard Platform User + SfUi_Probe_Read cannot open app SfUi_App: its profile and permission sets give no visibility of it'], r.out.join('\n'));
+  assert.match(r.out.at(-1), /^matrix 1 component\(s\), 0 cells, 0 UNKNOWN, 2 ERROR/);
 });
 
 test('componentVisible: a standard permission is read from the set\'s column, and a name that is not one is refused', async (t) => {

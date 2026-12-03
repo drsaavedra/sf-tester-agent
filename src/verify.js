@@ -1372,10 +1372,32 @@ async function visibleVerdicts(c, ctx, arms = false) {
   };
 }
 
+// Whether the persona can open the check's app: a branch set's applicationVisibilities, else the org's TabSet rows (the
+// profile's own set's too) named through AppMenuItem. ponytail: a console app's Lightning Console User and a profile file are not read.
+async function opensApp(c, ctx) {
+  const { s, api, proj } = ctx;
+  const rest = queryOf(s, api);
+  const named = (n) => sameName(proj.namespace, n, c.app);
+  return (await personaGrants(c, {
+    rest, proj,
+    fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? '')) && /<visible>true</.test(b)),
+    // AppMenuItem answers no row to a Name filter for a standard app, so the rows are named by ApplicationId.
+    orgGrants: async (ids) => {
+      const rows = await rest(`SELECT SetupEntityId FROM SetupEntityAccess WHERE SetupEntityType = 'TabSet' AND ParentId IN (${inList(ids)})`);
+      if (!rows.length) return false;
+      const apps = await rest(`SELECT Name, NamespacePrefix FROM AppMenuItem WHERE ApplicationId IN (${inList([...new Set(rows.map((r) => r.SetupEntityId))])})`);
+      return apps.some((a) => named(a.NamespacePrefix && a.NamespacePrefix !== 'standard' ? `${a.NamespacePrefix}__${a.Name}` : a.Name));
+    },
+  })).ok;
+}
+const noApp = (c) => `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
+
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
   const { from, rows } = await visibleVerdicts(c, ctx, true);
+  // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
+  if (!(await opensApp(c, ctx))) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp(c) }));
   return rows.map(({ k, got }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
@@ -1415,7 +1437,11 @@ async function matrix(checks, ctx, log) {
     for (const persona of personas.values()) {
       if (ctx.signal?.aborted) { stopped = true; break; }
       let rows;
-      try { ({ rows } = await visibleVerdicts({ ...cs[0], persona, cases }, ctx)); } catch (e) {
+      try {
+        const c = { ...cs[0], persona, cases };
+        ({ rows } = await visibleVerdicts(c, ctx));
+        if (!(await opensApp(c, ctx))) throw new Error(noApp(c));
+      } catch (e) {
         notUsage(e);
         errors.push({ name: `matrix/${key}/${who(persona)}`, message: e.message });
         log(`${who(persona)}: ERROR ${e.message}`);

@@ -451,6 +451,11 @@ for example the load of the check file and the reads of a `pageRequired` check.
   persona's record page in that app is resolved from the persona's Profile as the org names it, for the `recordType` the
   check names; an object with active record types needs one named, and a record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. When the page is not the named `flexiPage`, the check is an
   ERROR naming both pages.
+  The persona must also open the `app`. When its profile and permission sets give no visibility of the app, each case is
+  an ERROR that names the persona and the app, not a PASS or a FAIL. The visibility comes from a branch set's
+  `applicationVisibilities`, else from the org's `TabSet` setup entity access rows (the profile's own set included), named
+  through `AppMenuItem`. Not read: the Lightning Console User permission that a console app also needs, and a profile file
+  on the branch.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
   compared with `GT`, `GE`, `LT` or `LE`, `AND` mixed with
@@ -469,8 +474,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   namespace name a local bundle. The change selects the check and covers the bundle unless the bundle imports Apex, which
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
-  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read is an ERROR line and
-  the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
+  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
+  the app, is an ERROR line and the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or
   getter that reads the import, or an import no plain directive reads, is `NOT_STATIC` and is left to Jest or a browser; a
