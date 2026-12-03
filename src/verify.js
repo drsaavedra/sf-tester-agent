@@ -1222,7 +1222,14 @@ const ruleLine = ({ criteria, booleanFilter }) => criteria.map((k, i) => `${bool
 
 // An org object's actionOverrides from Metadata API readMetadata: Tooling's CustomObject has no Metadata column (400 at v60).
 // Records come back in the order of names, a missing one self-closed (null), so the first found wins (measured on sfui-pool-3).
-async function orgObject(names, { s, signal, soap = ranlog.soapPost }) {
+// Once per run, as describeOf: a whole object is a large read; a failed one is not kept.
+function orgObject(names, ctx) {
+  const m = (ctx.orgObjects ??= new Map());
+  const key = names.join(' ');
+  if (!m.has(key)) m.set(key, readObject(names, ctx).catch((e) => { m.delete(key); throw e; }));
+  return m.get(key);
+}
+async function readObject(names, { s, signal, soap = ranlog.soapPost }) {
   const text = await soap(s, `<met:readMetadata><met:type>CustomObject</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
   const rec = [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
   return rec && { actionOverrides: [].concat(rec.actionOverrides ?? []) };

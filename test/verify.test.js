@@ -4183,6 +4183,15 @@ test('componentVisible: the object\'s org default page is read by readMetadata, 
   assert.ok(!prefixed.out.some((l) => /^ERROR /.test(l)), prefixed.out.join('\n'));
 });
 
+test('componentVisible: an object\'s org default page is read once per run, however many checks need it', async (t) => {
+  const p = project(t, [vis('d'), vis('e')]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  const r = await gov(p, o);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => q.includes('<met:readMetadata>')).length, 1);
+});
+
 test('componentVisible: a standard app by its bare developer name is read from the org\'s standard row', async (t) => {
   const p = project(t, [vis('d', { app: 'LightningSales' })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
