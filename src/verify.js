@@ -1407,7 +1407,7 @@ async function readAppRefusal(c, ctx) {
   const own = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
   const std = own == null && !c.app.includes('__') ? branchFile(proj, `applications/standard__${c.app}.app-meta.xml`) : null;
   const nav = (own ?? std)?.replace(/<!--[\s\S]*?-->/g, '').match(/<navType>\s*([^<\s]+)\s*<\/navType>/)?.[1];
-  const isConsole = (own ?? std) != null && (nav != null || (std == null && !/^standard__/i.test(c.app))) ? nav === 'Console'
+  const isConsole = nav != null || (own != null && !/^standard__/i.test(c.app)) ? nav === 'Console'
     : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
   if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
   return `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User`;
