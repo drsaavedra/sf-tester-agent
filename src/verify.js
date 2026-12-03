@@ -1245,6 +1245,21 @@ const overlay = (base, over) => {
 };
 const ruleLine = ({ criteria, booleanFilter }) => criteria.map((k, i) => `${booleanFilter ? `${i + 1}: ` : ''}${k.leftValue} ${k.operator} ${k.rightValue ?? ''}`.trim()).join(booleanFilter ? ', ' : ' AND ') + (booleanFilter ? ` (${booleanFilter})` : '');
 
+// An org object's actionOverrides from Metadata API readMetadata: Tooling's CustomObject has no Metadata column (400 at v60).
+// Records come back in the order of names, a missing one self-closed (null), so the first found wins (measured on sfui-pool-3).
+// Once per run, as describeOf: a whole object is a large read; a failed one is not kept.
+function orgObject(names, ctx) {
+  const m = (ctx.orgObjects ??= new Map());
+  const key = names.join(' ');
+  if (!m.has(key)) m.set(key, readObject(names, ctx).catch((e) => { m.delete(key); throw e; }));
+  return m.get(key);
+}
+async function readObject(names, { s, signal, soap = ranlog.soapPost }) {
+  const text = await soap(s, `<met:readMetadata><met:type>CustomObject</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
+  const rec = [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
+  return rec && { actionOverrides: [].concat(rec.actionOverrides ?? []) };
+}
+
 // The record page the persona gets in the check's app: its Profile as the org names it (Admin for System Administrator),
 // the app's and the object's page assignments from the branch file, else the org. ponytail: View and the large form factor only.
 async function personaPage(c, ctx) {
@@ -1262,7 +1277,9 @@ async function personaPage(c, ctx) {
   if (!c.recordType && rts.some((r) => r.IsActive)) throw new Error(`name a recordType: ${c.object} has record types`);
   const rt = namedType(c, rts, proj);
   const [ans, bareApp] = splitNs(c.app);
-  const app = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${nsRule('NamespacePrefix', ans, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
+  const appMd = async (rule) => (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${rule} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
+  // A bare name that is no local app may be a standard one, which Tooling keeps under NamespacePrefix 'standard'.
+  const app = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'"));
   if (!app) throw new Error(`no app ${c.app} on the branch or in the org`);
   const key = { object: names, profile, recordType: rt ? c.recordType : null, namespace: proj.namespace };
   const levels = (objectOverrides) => resolvePage({ app: { actionOverrides: overrides(app, 'actionOverrides'), profileActionOverrides: overrides(app, 'profileActionOverrides') }, objectOverrides }, key);
@@ -1270,8 +1287,10 @@ async function personaPage(c, ctx) {
   // Only when the app's rows miss does the object's own default decide, so only then is its file needed.
   if (got.level === 'none') {
     const [ons, bareObject] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
-    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (bareObject && (await q(`SELECT Metadata FROM CustomObject WHERE DeveloperName = '${sq(bareObject)}'${nsRule('NamespacePrefix', ons, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata);
-    if (!object) throw new Error(`the page assignment of ${c.object} is not readable: no object file on the branch, and the org gives only a custom object's`);
+    // Unprefixed first, then the project's namespace, as the org resolves a bare name. A standard object (Account) is read by its own name.
+    const fullNames = ons || !bareObject ? [c.object] : [`${bareObject}__c`, ...(proj.namespace ? [`${proj.namespace}__${bareObject}__c`] : [])];
+    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (await orgObject(fullNames, ctx));
+    if (!object) throw new Error(`the page assignment of ${c.object} is not readable: no object file on the branch, and none in the org`);
     got = levels(overrides(object, 'actionOverrides'));
   }
   return { profile, describe: d, ...got };
@@ -1348,7 +1367,7 @@ async function visibleVerdicts(c, ctx, arms = false) {
   const all = components(xml ?? md);
   const what = target(c);
   const hit = c.field ? all.filter((x) => x.field?.toLowerCase() === c.field.toLowerCase()) : all.filter((x) => x.componentName === c.component || x.identifier === c.component);
-  if (!hit.length) throw new Error(`${what} is not placed on ${c.flexiPage}`);
+  if (!hit.length) throw new Error(`${what} ${NOT_PLACED} ${c.flexiPage}`);
   if (hit.length > 1 && !c.field) throw new Error(`${what} is placed ${hit.length} times on ${c.flexiPage}: name its identifier`);
   // A field check names no identifier: a field placed more than once shows where any one placement's rules all hold.
   const groups = hit.map((h) => rulesFor(all, h));
@@ -1388,6 +1407,9 @@ async function visibleVerdicts(c, ctx, arms = false) {
     }),
   };
 }
+
+// The words of a component-not-placed ERROR, which sf_preflight reports as a setup step.
+const NOT_PLACED = 'is not placed on';
 
 // Why the persona cannot open the check's app, or null: branch applicationVisibilities, else org TabSet rows via AppMenuItem,
 // and Lightning Console User for a console app (branch app file, else org). ponytail: no profile file; TabSet over-predicts standard apps.
@@ -1429,7 +1451,7 @@ async function readAppRefusal(c, ctx) {
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 async function visibleCheck(c, ctx) {
-  const { from, rows } = await visibleVerdicts(c, ctx, true);
+  const { from, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
   // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
   const noApp = await appRefusal(c, ctx);
   if (noApp) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp }));
@@ -1953,7 +1975,10 @@ async function recordAccessCheck(c, ctx) {
   if (found.length !== 1) throw new Error(`match finds ${found.length ? '2 or more' : 'no'} ${c.object} records; it must find exactly 1`);
   const validity = require('./validity'); // at call time: validity loads the browser helpers
   // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.
-  const user = await validity.userFor(rest, c.persona, undefined, (a, b) => sameName(ctx.proj.namespace, a, b));
+  // ctx.self: the user a caller names (sf_preflight), read when it has the persona; verify names none.
+  const user = await validity.userFor(rest, c.persona, ctx.self, (a, b) => sameName(ctx.proj.namespace, a, b));
+  // userFor falls back to another match (one page, or a set name paired otherwise): never answer for the named user with it.
+  if (ctx.self && user !== ctx.self) throw new Error(`the named user ${ctx.self} is not among the users read for this persona, so another user's access would answer`);
   const [who] = await rest(`SELECT Username FROM User WHERE Id = '${sq(user)}'`);
   // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
@@ -2270,4 +2295,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
+module.exports = { NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };

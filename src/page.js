@@ -11,7 +11,7 @@ const field = (b, tag) => { const m = b.match(new RegExp(`<${tag}>([^<]*)</${tag
 
 // The overrides in an app or object file: { content, object, profile, recordType, formFactor } for each View of a FlexiPage.
 function overrides(src, tag) {
-  // src is the file's XML, or the Tooling Metadata JSON of the same app or object.
+  // src is the file's XML, an app's Tooling Metadata JSON, or an object's readMetadata record as xmlObj reads it.
   const rows = typeof src === 'string'
     ? block(src, tag).map((b) => ({ action: field(b, 'actionName'), type: field(b, 'type'), content: field(b, 'content'), object: field(b, 'pageOrSobjectType'), profile: field(b, 'profile'), recordType: field(b, 'recordType'), formFactor: field(b, 'formFactor') }))
     : (src?.[tag] || []).map((o) => ({ action: o.actionName ?? null, type: o.type ?? null, content: o.content ?? null, object: o.pageOrSobjectType ?? null, profile: o.profile ?? null, recordType: o.recordType ?? null, formFactor: o.formFactor ?? null }));

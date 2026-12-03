@@ -920,6 +920,17 @@ test('the app is saved as sf_start or sf_login_as took it, not as the developer 
   assert.deepEqual(saved().map((x) => x.app), ['sf ui app', 'sf ui console']);
 });
 
+test('appLabel is saved in place of the developer name sf_start or sf_login_as opened', async (t) => {
+  const { call, saved } = await serve(t, { started: false });
+  await call('sf_start', { org: 'stub', app: 'SfUi_App', appLabel: 'SF UI App' });
+  await run(call, 'Label at start', 'PASS', [open, ['sf_api', check]]);
+  await call('sf_login_as', { user: '005other', app: 'SfUi_Console', appLabel: 'SF UI Console' });
+  await run(call, 'Label at login', 'PASS', [open, ['sf_api', check]]);
+  await call('sf_start', { org: 'stub', appLabel: 'SF UI App' }); // no app: nothing opened, so no label either
+  await run(call, 'Label alone', 'PASS', [open, ['sf_api', check]]);
+  assert.deepEqual(saved().map((x) => x.app), ['SF UI App', 'SF UI Console', undefined]);
+});
+
 test('an app sf_login_as could not open leaves a route with no app, until one opens', async (t) => {
   const { call, saved } = await serve(t, { app: 'sf ui app' });
   const login = await call('sf_login_as', { user: '005other', app: 'No Such App' });

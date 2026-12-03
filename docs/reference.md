@@ -15,7 +15,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
-- [All tools](#all-tools): the 51 tools with their safety class, and the `sf_start` parameters
+- [All tools](#all-tools): the 52 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Tests](#tests)
@@ -772,7 +772,9 @@ what each set grants, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
 permission sets, so Login As must be on, unless the alias's user matches. If no user matches, the route fails with
-`NO_PERSONA_USER`. On a production org, the replay skips the route and logs in as no one. A page is compared only between
+`NO_PERSONA_USER`. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
+with no app and opens the app in `sf_login_as`, as the tester does; a route with no persona, or a persona that the
+alias's user holds, fails on that app. An `--app` that the alias's user cannot open stops the whole replay. On a production org, the replay skips the route and logs in as no one. A page is compared only between
 reads of the same persona. A persona's route that runs as another persona gives `persona: saved as ...` in `stale`.
 
 A baseline belongs to the kind of org that you read it on. A standard app and the form of a standard object can differ
@@ -876,7 +878,7 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 ## All tools
 
-The server has 51 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
+The server has 52 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
 
 The safety class says what a tool can do to the org and the disk. The classes are defined in [tool-guidelines.md](tool-guidelines.md):
 
@@ -895,6 +897,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_improvements` | `read` | Known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. |
 | `sf_combinations` | `read` | UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route ... |
 | `sf_verify_checks` | `apiRead` | Check access before the UI, with no browser: runs sf-tester verify, each check as its persona, on a check file kept in the project (checksFile) or on checks you write (checks, with project). |
+| `sf_preflight` | `apiRead` | Before sf_start, whether each user the brief names is ready, with no browser: per user, its persona (profile and assigned permission sets and groups) and items, each ok, missing (with the setup step) or unknown (with why)... |
 | `sf_fix_improvement` | `localFile` | Mark a recorded improvement fixed by a commit, so testing stops working around it. |
 | `sf_record_improvement` | `localFile` | Record something the sf-tester tools could not do, or did only by a workaround, so the tools improve. |
 | `sf_scenario` | `localFile` | Mark the scenarios you test the requirements with, so the transcript shows each one under its requirement and `end` can judge it. |
@@ -967,6 +970,7 @@ check refuses) has no `timings`.
 - `org` (string, required): sf CLI alias or username
 - `session` (string, optional): "new" for a session of your own; an id sf_start returned to restart it; leave out for the default session
 - `app` (string, optional): the Lightning app to test in, by developer name or label (any case); a later sf_login_as re-opens it
+- `appLabel` (string, optional): with app as a developer name, the app label the brief quotes: a route sf_scenario end saves names it in place of app, so its replay fails on a rename; ignored without app
 - `headed` (boolean, optional): true opens a visible browser window, for a person who wants to watch the run; a restart that leaves it out keeps the last choice for that session, headless at first
 - `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first
 - `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another
@@ -981,7 +985,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 7 | `action.js`, `form.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 13 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 14 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |

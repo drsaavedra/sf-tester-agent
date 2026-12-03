@@ -96,11 +96,11 @@ test('every tool has exactly one class: a new tool is classed in src/tool-limits
 
 test('a route step cannot reach a tool outside the tester\'s tools line, nor a tool that records the run', () => {
   assert.deepEqual(tools.filter((t) => !testerTools.includes(t) && !NOT_A_STEP.includes(t)), []);
-  assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
+  assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
 test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', async () => {
-  for (const tool of ['sf_promote_route', 'sf_fix_improvement', 'sf_record_improvement', 'sf_save_route']) {
+  for (const tool of ['sf_promote_route', 'sf_fix_improvement', 'sf_record_improvement', 'sf_save_route', 'sf_preflight']) {
     const r = await answer('sf_run_route', { steps: [{ tool, args: {} }] });
     assert.equal(r.code, 'BAD_ARGS', tool);
     assert.match(r.message, /cannot be a route step/, tool);
@@ -216,6 +216,24 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(agent, /A `grants` PASS proves the grant, not that a save succeeds/);
   assert.match(agent.replace(/\s+/g, ' '), /A requirement about one record \("can she see this Case", "can he edit an Opportunity he does not own"\) is a `recordAccess` check, read for a real user with exactly the persona's profile and sets; it does not see restriction rules/);
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
+});
+
+// The agent reads each named user's readiness before the browser, and a gap ends the run with a setup list, not BLOCKED.
+test('the agent runs sf_preflight before sf_start and stops on a missing item with the setup list', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  const step0 = agent.slice(agent.indexOf('0. Access first'), agent.indexOf('1. `sf_improvements` first'));
+  assert.ok(step0.indexOf('call `sf_preflight` before `sf_start`') > -1 && step0.indexOf('`sf_preflight`') < step0.indexOf('Then `sf_start` (step 1)'), step0.slice(0, 300));
+  assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\. An `unknown` item does not stop the run/);
+  assert.match(step0, /only what every user in the call is expected to reach/);
+  assert.match(step0, /When `sf_preflight` itself fails, report its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`/);
+  assert.match(step0, /When two calls' app items carry different `app` values, treat that as an `AMBIGUOUS` from each, listing them, as one call with every user would answer\. On `AMBIGUOUS`, call/);
+  assert.match(step0, /On `AMBIGUOUS`, call `sf_preflight` once more with the developer name it lists \(`ns__Name` when packaged\) whose part after any `ns__` is the `<Api>` of the `applications\/<Api>\.app-meta\.xml` in the project this step picks \(below, by its order\) that has the quoted label; with none or several there, treat it as a failed preflight and go on to `sf_start`\./);
+  assert.match(step0, /When `sf_preflight` returned an app item and you did not treat it as failed, after that retry or not, pass that item's `app` \(the developer name\) as the `app` to `sf_start` and every `sf_login_as`, with the quoted label as `appLabel`, else the quoted label as `app`; either way a saved route carries the quoted label \(step 1\)\./);
+  assert.match(step0, /Any `AMBIGUOUS` from `sf_start` or `sf_login_as` on the app ends BLOCKED naming the developer names it lists and asking which app\./);
+  // The alias owner may lack the persona's app: sf_start drops it, sf_login_as keeps it.
+  assert.match(step0, /When `sf_start` answers `APP_UNAVAILABLE` on the developer name from `sf_preflight`, call `sf_start` again with no `app` and pass the name, with the quoted label as `appLabel`, to every `sf_login_as` only \(a later `sf_start` goes without it too\), since no requirement runs as the alias owner\./);
+  assert.match(agent, /When you end BLOCKED \(no app, no users, an app label `sf_start` or `sf_login_as` finds `AMBIGUOUS`,/);
+  assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
 });
 
 // 0 access steps in 82 client runs: testers skipped with "no check file or project path" while the brief gave a repo path.
