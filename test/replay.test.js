@@ -1462,7 +1462,7 @@ test('a persona the alias owner holds fails at once on an app a persona route fo
 test('a persona the alias owner holds still fails on an app the owner lacks: no login opens it', async (t) => {
   const r = opsRun(t, { users: [{ Id: '005self' }], twice: true });
   const { results } = await r.run();
-  assert.deepEqual(results.map((x) => x.status), ['fail', 'fail', 'fail'], 'c@x does not run in the app-less session b@x left');
+  assert.deepEqual(results.map((x) => x.status), ['fail', 'fail', 'fail'], 'c@x fails on its own app start, as b@x does');
   assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE/);
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', 'Ops']], 'no app-less start for a persona no login can open the app for');
 });
