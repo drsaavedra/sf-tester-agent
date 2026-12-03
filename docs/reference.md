@@ -532,7 +532,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
 - With `--since`, a changed file maps to an item by its path in a package directory of `sfdx-project.json`: under
   `main/default/`, under `<folder>/main/default/`, or straight under the package directory. The item key is that path
   less `main/default/` (or `<folder>/main/default/`) and its `.cls`, `.trigger` or `.<type>-meta.xml` suffix, so
-  `force-app/sales/main/default/classes/Foo.cls` is `classes/Foo` and `.../fields/Bar__c.field-meta.xml` is `.../fields/Bar__c`. The package directory matches in any case, `main/default` in lower case only. A file
+  `force-app/sales/main/default/classes/Foo.cls` is `classes/Foo` and `.../fields/Bar__c.field-meta.xml` is `.../fields/Bar__c`. The package directory is found in any case on every platform; `main/default` in lower case only. A file
   under a deeper folder, or under `Main/Default/`, keeps that folder in its key, which is no supported type, so the
   `not checkable yet:` line lists it with the other changed items `verify` does not check. A file outside every
   package directory is not an item, and that line does not list it. A package directory of `.` (or `./`) holds every

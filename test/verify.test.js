@@ -69,6 +69,19 @@ test('verify --since matches a package directory in any case, main/default in lo
   assert.equal(verify.itemOf('Force-App/Main/Default/classes/Foo.cls', proj)?.key, 'Main/Default/classes/Foo.cls', 'no supported type');
 });
 
+test('a package directory loads as the folder on disk spells it, so a class under it stays live on a case-sensitive disk', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'not-here' }] }));
+  fs.mkdirSync(path.join(dir, 'Force-App/main/default/classes'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'Force-App/main/default/classes/Foo.cls'), 'public class Foo { @AuraEnabled public static void a() {} }');
+  const proj = verify.loadProject(path.join(dir, 'checks.json'));
+  assert.deepEqual(proj.dirs, ['Force-App', 'not-here'], 'a folder not on disk keeps the json spelling');
+  const got = verify.changes(['Force-App/main/default/classes/Foo.cls'], proj, new Set(['classes/Foo']));
+  assert.equal(got.items.get('classes/Foo')?.[0].deleted, false);
+  assert.deepEqual([...got.gone], []);
+});
+
 test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);

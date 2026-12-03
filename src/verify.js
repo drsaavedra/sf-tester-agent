@@ -48,18 +48,26 @@ function readProject(file) {
   return { namespace: j.namespace || null, apiVersion: j.sourceApiVersion, dirs: dirs.map((d) => pkgDir(d.path)) };
 }
 
+// A package directory as the folder on disk spells it, matched in any case at each segment (an exact name wins), so
+// every lookup joined to it finds the folder on Linux CI too; a folder not on disk keeps the json's spelling.
+const onDisk = (root, d) => d.split('/').reduce((out, seg) => {
+  const at = path.join(root, ...out);
+  const names = ['', '.', '..'].includes(seg) || !fs.existsSync(at) || !fs.statSync(at).isDirectory() ? [] : fs.readdirSync(at);
+  return [...out, names.includes(seg) ? seg : names.find((n) => n.toLowerCase() === seg.toLowerCase()) ?? seg];
+}, []).join('/');
+
 // The project holding the check file: the nearest folder at or above it with an sfdx-project.json.
 function loadProject(checkFile) {
   for (let dir = path.dirname(path.resolve(checkFile)); ; dir = path.dirname(dir)) {
     const file = path.join(dir, 'sfdx-project.json');
-    if (fs.existsSync(file)) return { root: dir, ...readProject(file) };
+    if (fs.existsSync(file)) { const p = readProject(file); return { root: dir, ...p, dirs: p.dirs.map((d) => onDisk(dir, d)) }; }
     if (dir === path.dirname(dir)) throw new Usage(`no sfdx-project.json at or above ${checkFile}`);
   }
 }
 
 // A changed file's item key: its path inside its package directory, less main/default/ (or <folder>/main/default/) and the -meta.xml suffix.
-// The package directory matches in any case, as select's within() does; main/default in lower case only, as rootsOf
-// joins it: a Main/Default folder is no root on Linux CI.
+// The package directory is found in any case on every platform (within(), and loadProject's onDisk); main/default
+// in lower case only, as rootsOf joins it.
 // ponytail: a folder of metadata with no main/default above it, deeper than the package directory itself, is no item; a file outside one is none.
 function itemOf(file, proj) {
   // A package at the top ('' or '.') is an empty prefix (under()); the longest prefix that matches wins.
