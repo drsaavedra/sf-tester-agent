@@ -1377,7 +1377,7 @@ test('a catalogue given to sf_combinations or sf_promote_route is used before th
   assert.deepEqual([step.body.code, step.body.evidence?.step], ['BAD_ARGS', 0], JSON.stringify(step.body));
 });
 
-test('a persona route is saved to the catalogue it is given after sf_end, and refused with no session while a named one keeps a catalogue', async (t) => {
+test('a persona route is saved to the catalogue it is given after sf_end, and refused with no session while a named one keeps a catalogue; a catalogue given comes before a live session\'s', async (t) => {
   const { call, dir, file: env } = await serve(t, { started: false });
   const ticket = path.join(dir, 'ticket.json');
   const entry = { id: 'p@x', component: 'p', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }], validity: { persona: { profile: 'Read Only', permissionSets: [] } } };
@@ -1391,6 +1391,14 @@ test('a persona route is saved to the catalogue it is given after sf_end, and re
   assert.equal((await call('sf_save_route', { ...entry, id: 'p@y', session: one })).body.code, 'NO_SESSION', 'control: with no catalogue its ended session names none');
   const bad = await call('sf_save_route', { ...entry, id: 'p@z', catalogue: 'routes.json' });
   assert.deepEqual([bad.body.code, bad.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], 'checked as sf_start checks it');
+  const { validity, ...plain } = entry; // a route with no persona takes it from its open session, catalogue or not
+  assert.equal((await call('sf_save_route', { ...plain, id: 'q@x', session: one, catalogue: ticket })).body.code, 'NO_SESSION', 'after sf_end only a persona route');
+  // Before the session's: a live session on another file saves to the one given.
+  const other = path.join(dir, 'other.json');
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: other })).body.session;
+  assert.equal((await call('sf_save_route', { ...plain, id: 'q@y', session: two, catalogue: ticket })).body.file, ticket);
+  assert.equal(fs.existsSync(other), false, 'the session\'s own file is not touched');
+  assert.equal((await call('sf_save_route', { ...plain, id: 'q@z', session: two })).body.file, other, 'control: with none given, the session\'s');
 });
 
 test('sf_start refuses a catalogue it cannot own, before the browser opens, and keeps none', async (t) => {
