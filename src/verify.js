@@ -1220,6 +1220,14 @@ const overlay = (base, over) => {
 };
 const ruleLine = ({ criteria, booleanFilter }) => criteria.map((k, i) => `${booleanFilter ? `${i + 1}: ` : ''}${k.leftValue} ${k.operator} ${k.rightValue ?? ''}`.trim()).join(booleanFilter ? ', ' : ' AND ') + (booleanFilter ? ` (${booleanFilter})` : '');
 
+// An org object's actionOverrides from Metadata API readMetadata: Tooling's CustomObject has no Metadata column (400 at v60).
+// Records come back in the order of names, a missing one self-closed (null), so the first found wins (measured on sfui-pool-3).
+async function orgObject(names, { s, signal, soap = ranlog.soapPost }) {
+  const text = await soap(s, `<met:readMetadata><met:type>CustomObject</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
+  const rec = [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
+  return rec && { actionOverrides: [].concat(rec.actionOverrides ?? []) };
+}
+
 // The record page the persona gets in the check's app: its Profile as the org names it (Admin for System Administrator),
 // the app's and the object's page assignments from the branch file, else the org. ponytail: View and the large form factor only.
 async function personaPage(c, ctx) {
@@ -1245,7 +1253,9 @@ async function personaPage(c, ctx) {
   // Only when the app's rows miss does the object's own default decide, so only then is its file needed.
   if (got.level === 'none') {
     const [ons, bareObject] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
-    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (bareObject && (await q(`SELECT Metadata FROM CustomObject WHERE DeveloperName = '${sq(bareObject)}'${nsRule('NamespacePrefix', ons, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata);
+    // Unprefixed first, then the project's namespace, as the org resolves a bare name.
+    const names = ons ? [c.object] : [`${bareObject}__c`, ...(proj.namespace ? [`${proj.namespace}__${bareObject}__c`] : [])];
+    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (bareObject && (await orgObject(names, ctx)));
     if (!object) throw new Error(`the page assignment of ${c.object} is not readable: no object file on the branch, and the org gives only a custom object's`);
     got = levels(overrides(object, 'actionOverrides'));
   }

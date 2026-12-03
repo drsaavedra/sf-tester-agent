@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -558,7 +558,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSet WHERE Profile.Name/.test(q)) return { records: noProfile ? [] : [{ Id: '0PSprofile', PermissionsViewAllData: allData === 'view', PermissionsModifyAllData: allData === 'modify' }] };
     // groupSet: the name is a group, found as its own set of Type Group; groupStatus is the group's recalculation Status.
     if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
-    if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd', Metadata: { actionOverrides: [] } }] };
+    // The org has no Metadata column on Tooling CustomObject (400 at v60, sfui-pool-3); a page assignment is read by readMetadata (soap below).
+    if (/SELECT Metadata FROM CustomObject/.test(q)) throw Object.assign(new Error("No such column 'Metadata' on entity 'CustomObject'"), { evidence: { status: 400 } });
+    if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd' }] };
     // typed: the object has record types (Beta_Type, or the names listed), active unless typeActive is false. Master has no RecordType row.
     if (/FROM RecordType/.test(q)) return { records: typed ? [].concat(typed === true ? 'Beta_Type' : typed).map((DeveloperName) => ({ Id: '0129H000000beta', DeveloperName, NamespacePrefix: null, IsActive: typeActive })) : [] };
     if (/FROM ProfileLayout/.test(q)) return { records: rows || [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }, { LayoutId: '00hBETA', Layout: { Name: layout }, RecordTypeId: '0129H000000betaQAA' }, { LayoutId: '00hOTHER', Layout: { Name: 'Other' }, RecordTypeId: '0129H000000zzzzQAA' }] };
@@ -569,7 +571,15 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (p.startsWith('/sobjects/')) return { name: objectName, fields: [].concat(describe) };
     throw new Error(`unexpected ${p}`);
   };
-  return { api: { call, PINNED_VERSION: '60.0' }, asked };
+  // readMetadata CustomObject: each fullName asked, in order, a record unless noObject or in unread, holding objectViews ([page] or [page, formFactor]) as View overrides; one view is one element, which xmlObj gives as an object.
+  const soap = async (s, body) => {
+    asked.push(body);
+    if (!body.includes('<met:type>CustomObject</met:type>')) throw new Error(`unexpected SOAP ${body}`);
+    const views = objectViews.map(([page, ff = 'Large']) => `<actionOverrides><actionName>View</actionName><content>${page}</content><formFactor>${ff}</formFactor><type>Flexipage</type></actionOverrides>`).join('');
+    const recs = [...body.matchAll(/<met:fullNames>([^<]*)<\/met:fullNames>/g)].map(([, n]) => (noObject || unread.includes(n) ? '<records xsi:nil="true"/>' : `<records xsi:type="CustomObject"><fullName>${n}</fullName>${views}</records>`));
+    return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result>${recs.join('')}</result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
+  };
+  return { api: { call, PINNED_VERSION: '60.0' }, asked, soap };
 }
 const ORG_MD = (b) => ({ layoutSections: [{ layoutColumns: [{ layoutItems: [{ field: 'Name', behavior: 'Required' }, { field: 'Size__c', behavior: b }] }] }] });
 const pageProject = (t, layoutXml, fieldXml) => {
@@ -585,7 +595,7 @@ const go = (p, o, extra = []) => {
   const call = o.api.call;
   // beta: false leaves an empty RecordType result empty, for a test of the missing-type error.
   o.api.call = async (s, q) => { const r = await call(s, q); return o.beta !== false && /FROM RecordType/.test(decodeURIComponent(q)) && !r.records.length ? { records: [BETA] } : r; };
-  return run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: o.api, sf: async () => assert.fail('a page check runs no sf') });
+  return run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: o.api, soap: o.soap, sf: async () => assert.fail('a page check runs no sf') });
 };
 
 test('pageRequired takes the layout from the branch first, the org otherwise, and says which', async (t) => {
@@ -3473,7 +3483,7 @@ const govApi = (o) => {
   o.api.call = async (s, q) => (/FROM CustomPermission/.test(decodeURIComponent(q)) ? (o.asked.push(decodeURIComponent(q).split('q=')[1]), { records: [{ Id: '01qCP' }] }) : /FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(decodeURIComponent(q)) ? { records: o.std ? [{ Id: '0PS' }] : [] } : call(s, q));
   return o.api;
 };
-const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), sf: async () => assert.fail('a visibility check runs no sf'), ...more });
+const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), soap: o.soap, sf: async () => assert.fail('a visibility check runs no sf'), ...more });
 
 test('componentVisible: BAD_CHECK without both arms, a plain page name, a boolean expectation', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
@@ -4147,12 +4157,27 @@ test('componentVisible: the org lookups of an app and a FlexiPage take the unpre
   assert.ok(has(/FROM FlexiPage WHERE DeveloperName = 'SfUi_Gate_Record_Page' AND \(NamespacePrefix = null OR NamespacePrefix = 'ns'\) ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/), o.asked.join('\n'));
 });
 
-test('componentVisible: the org lookup of an object\'s page assignment takes the unprefixed row first', async (t) => {
+test('componentVisible: the object\'s org default page is read by readMetadata, the unprefixed name first, and decides the page', async (t) => {
   const p = project(t, [vis('d')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
-  const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] } });
-  await gov(p, o);
-  assert.ok(o.asked.some((q) => /SELECT Metadata FROM CustomObject WHERE DeveloperName = 'SfUiDyn' AND NamespacePrefix = null ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/.test(q)), o.asked.join('\n'));
+  const noApp = { actionOverrides: [], profileActionOverrides: [] };
+  const read = (o) => o.asked.filter((q) => q.includes('<met:readMetadata>'));
+  // The org's default for the object is the check's page: the persona lands on it, so the check runs past the page guard.
+  const lands = org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  const r = await gov(p, lands);
+  assert.deepEqual(read(lands), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>SfUiDyn__c</met:fullNames></met:readMetadata>']);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  // A default for the small form factor only is no View for this one: Lightning's own page, an ERROR naming both.
+  const small = await gov(p, org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page', 'Small']] }));
+  assert.match(small.out.join('\n'), /^ERROR d .*gets Lightning's own page \(none\) for SfUiDyn__c in SfUi_App, not SfUi_Dyn_Gated_Page/m);
+  // In a namespaced project the bare name is asked first, then the project's prefixed one.
+  inNamespace(p, 'ns');
+  const ns = org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  await gov(p, ns);
+  assert.deepEqual(read(ns), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>SfUiDyn__c</met:fullNames><met:fullNames>ns__SfUiDyn__c</met:fullNames></met:readMetadata>']);
+  // The org has only the prefixed object: its record, the second, is the one read.
+  const prefixed = await gov(p, org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']], unread: ['SfUiDyn__c'] }));
+  assert.ok(!prefixed.out.some((l) => /^ERROR /.test(l)), prefixed.out.join('\n'));
 });
 
 test('componentVisible: the org lookup of a custom permission takes the unprefixed row first', async (t) => {

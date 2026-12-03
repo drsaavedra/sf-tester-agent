@@ -29,9 +29,18 @@ test('sf_preflight reads each probe user\'s app, object, record and component, l
   assert.deepEqual(rows('Probe NoKind'), ['loginAs ok', 'app SfUi_App ok', ...objRec('ok', 'missing', 'ok'), 'component force:highlightsPanel missing'], said);
   assert.deepEqual(rows('Probe Platform'), ['loginAs ok', 'app SfUi_App missing', ...objRec('ok', 'missing', 'ok'), 'component force:highlightsPanel missing'], said);
   assert.deepEqual(rows('Probe Breaker'), ['loginAs ok', 'app SfUi_App missing', ...objRec('ok', 'ok', 'ok'), 'component force:highlightsPanel missing'], said);
-  // Probe Standard's component is missing for its app alone: its page read errors (verify.js object-default fallback).
+  // Probe Standard's component is missing for its app alone: its page is the object's default, SfUi_Dyn_Record_Page, not the one named.
   assert.deepEqual(rows('Probe Standard'), ['loginAs ok', 'app SfUi_App missing', ...objRec('missing', 'missing', 'missing'), 'component force:highlightsPanel missing'], said);
   // The join: Platform's page shows the component, and the app it is in is one Platform cannot open.
   assert.ok(got.setup.includes(`${by['Probe Platform']}: force:highlightsPanel on SfUi_Dyn_Gated_Page: it is in app SfUi_App, which the user cannot open`), said);
   assert.ok(got.setup.includes(`${by['Probe NoKind']}: force:highlightsPanel on SfUi_Dyn_Gated_Page: force:highlightsPanel is hidden, the requirement says shown`), said);
+});
+
+test('sf_preflight reads a component on the object\'s org default page, live', { skip, timeout: 180_000 }, async () => {
+  const s = await session.fromAlias(env.org);
+  // The admin's profile has no SfUi_App row for SfUiDyn__c, so the object's own default, SfUi_Dyn_Record_Page, read by readMetadata, decides.
+  const at = (component) => ({ object: 'SfUiDyn__c', flexiPage: 'SfUi_Dyn_Record_Page', component });
+  const got = await preflight.run({ org: env.org, users: [s.username], app: 'SfUi_App', components: [at('force:highlightsPanel'), at('flexipage:tabset')] });
+  const said = JSON.stringify(got, null, 1);
+  assert.deepEqual(got.users[0].items.filter((i) => i.item === 'component').map((i) => `${i.component} ${i.status}`), ['force:highlightsPanel ok', 'flexipage:tabset missing'], said);
 });
