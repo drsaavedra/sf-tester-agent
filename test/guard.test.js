@@ -468,8 +468,10 @@ test('every agent that can Read runs the guard', () => {
   assert.equal(require('../bench/bench').wiresGuard(open), false, 'a tester whose routes skip the guard');
   const unsaved = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace('|mcp__sf-tester__sf_save_route', '');
   assert.equal(require('../bench/bench').wiresGuard(unsaved), false, 'a tester whose saved routes skip the guard');
-  const started = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace('|mcp__sf-tester__sf_start"', '"');
+  const started = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace('|mcp__sf-tester__sf_start|', '|');
   assert.equal(require('../bench/bench').wiresGuard(started), false, 'a tester whose catalogue skips the guard');
+  const listed = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace('|mcp__sf-tester__sf_combinations"', '"');
+  assert.equal(require('../bench/bench').wiresGuard(listed), false, 'a tester whose sf_combinations catalogue skips the guard');
   const { wiresGuard } = require('../bench/bench');
   const cmd = `          command: 'node "x/agents/guard.js" || exit 2'`;
   assert.equal(wiresGuard(`---\nhooks:\n    - matcher: "Read|Grep|Glob"\n${cmd}\n---\n`), false, 'no tools line: the agent has every tool');
@@ -478,11 +480,12 @@ test('every agent that can Read runs the guard', () => {
   assert.equal(require('../bench/bench').wiresGuard("---\ntools: Read, Grep, Glob, mcp__playwright__browser_navigate\nhooks:\n    - matcher: \"Read|Grep|Glob\"\n          command: 'node \"x/agents/guard.js\" || exit 2'\n---\n"), false);
 });
 
-test('sf_start\'s catalogue is judged like a Read, and a relative one is refused', () => {
-  const tool = 'mcp__sf-tester__sf_start';
-  assert.ok(denied(tool, { org: 'x', catalogue: path.join(REPO, 'bench', 'defects.json') }), 'the key');
-  assert.ok(denied(tool, { org: 'x', catalogue: path.join(bench, 'run1', 'routes.json') }), 'a run folder, file not there yet');
-  assert.ok(denied(tool, { org: 'x', catalogue: 'routes.json' }), 'relative');
-  allowed(tool, { org: 'x', catalogue: path.join(tmp, 'ticket', 'routes.json') });
-  allowed(tool, { org: 'x' });
+test('a catalogue sf_start, sf_combinations or sf_promote_route names is judged like a Read, and a relative one is refused', () => {
+  for (const tool of ['mcp__sf-tester__sf_start', 'mcp__sf-tester__sf_combinations', 'mcp__sf-tester__sf_promote_route']) {
+    assert.ok(denied(tool, { org: 'x', catalogue: path.join(REPO, 'bench', 'defects.json') }), `${tool}: the key`);
+    assert.ok(denied(tool, { org: 'x', catalogue: path.join(bench, 'run1', 'routes.json') }), `${tool}: a run folder, file not there yet`);
+    assert.ok(denied(tool, { org: 'x', catalogue: 'routes.json' }), `${tool}: relative`);
+    allowed(tool, { org: 'x', catalogue: path.join(tmp, 'ticket', 'routes.json') });
+    allowed(tool, { org: 'x' });
+  }
 });

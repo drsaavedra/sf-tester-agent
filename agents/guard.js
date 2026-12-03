@@ -39,7 +39,8 @@ const steps = routeSteps.filter((s) => s?.tool === 'sf_upload_file');
 const verifySteps = routeSteps.filter((s) => s?.tool === 'sf_verify_checks');
 const uploads = routed || ['browser_file_upload', 'browser_drop', 'sf_upload_file'].includes(name);
 const checkFile = name === 'sf_verify_checks';
-const startFile = name === 'sf_start' && args.catalogue !== undefined; // a catalogue sf_combinations reads and a save writes
+// A catalogue sf_combinations reads and a save writes; sf_combinations and sf_promote_route can name one too.
+const startFile = ['sf_start', 'sf_combinations', 'sf_promote_route'].includes(name) && args.catalogue !== undefined;
 if (!uploads && !checkFile && !startFile && !['Read', 'Grep', 'Glob'].includes(tool)) process.exit(0);
 
 const repo = path.join(__dirname, '..');

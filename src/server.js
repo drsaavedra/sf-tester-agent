@@ -39,9 +39,13 @@ const assertPng = (path) => {
 const server = new McpServer({ name: 'sf-tester', version: require('../package.json').version });
 
 const noSession = (id) => new lib.SfUiError('NO_SESSION', `no open session ${id}: never started, ended, or closed after ${IDLE_MS / 60_000} min idle (${CAP_IDLE_MS / 60_000} min at the session cap); sf_start opens one`, { session: id });
-// The calling session's own catalogue (its sf_start's), else SF_TESTER_COMBINATIONS: never another session's.
+// A catalogue the call names, else the calling session's own (its sf_start's), else SF_TESTER_COMBINATIONS: never another session's.
 // With orEnv, a session it cannot find names no catalogue, so SF_TESTER_COMBINATIONS instead of NO_SESSION.
-const catalogueOf = (orEnv = false) => {
+const catalogueOf = (orEnv = false, given = undefined) => {
+  if (given !== undefined) { assertCatalogue(given); return given; } // a ticket's file after sf_end dropped its session
+  // A call that forgot its session would read the env file and miss the ticket's routes: refuse, as sf_save_route does.
+  const holders = [...ledgers].filter(([k, l]) => k !== 'default' && l.catalogue).map(([k]) => k);
+  if (!state.scoped && holders.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session keeps its own catalogue, so this would read another file; pass your session (open: ${holders.join(', ')})`, { open: holders });
   if (state.scoped && !known(state.id) && !orEnv) throw noSession(state.id); // a mistyped session would read the wrong file
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();
 };
@@ -67,6 +71,7 @@ const redact = (text) => {
 };
 
 const sessionInput = z.string().min(1).optional().describe('the session id sf_start returned; leave out for the one default session');
+const catalogueInput = z.string().min(1).optional().describe('absolute path of a route catalogue (.json) to use instead of the session\'s, such as <ticket task folder>/assets/routes.json after sf_end; checked as sf_start checks its catalogue');
 
 // Each tool's handler and argument schema by name, so sf_run_route can run tools as steps of one call.
 const handlers = new Map();
@@ -242,10 +247,10 @@ tool('sf_improvements', 'Known gaps and workarounds in the sf-tester tools, most
   { area: z.string().optional(), all: z.boolean().optional().describe('include entries already marked fixed') },
   async ({ area, all }) => { const l = lib.improvements.list({ area, all }); return { improvements: l, ...(l.skipped && { skipped: l.skipped }) }; });
 
-tool('sf_combinations', 'UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route: on the sf-tester fixture org, or on your own org when the catalogue your session\'s sf_start named (pass that session), or else SF_TESTER_COMBINATIONS, names your catalogue file. Optionally filtered by component or container (any part, any case). Each gives a user-terms task, the placeholders it needs and a route: fill the {{name}} placeholders and run it with sf_run_route instead of exploring. An entry that has a validity (what the route was saved against: app and page hashes, and the persona it ran as) lists it: pass it to sf_run_route with the id, and log in as a user who matches a persona in it first. With no filter it gives an index: components, each with what the route does and the containers it is tested in (an id is component@container, e.g. slider@record-tab), a legend of those containers, and candidates (routes not yet promoted to tested); pass an id as component for that entry\'s route. An sf_verify_checks step\'s checksFile or project, stored relative to the catalogue\'s folder, comes absolute. Needs no open browser.',
-  { component: z.string().optional().describe('any part of the component, an entry id, or its task or requirement (case, spaces and punctuation aside), so the name of the card or field the requirement names finds its route'), container: z.string().optional() },
-  async ({ component, container }) => {
-    const file = catalogueOf() || lib.combinations.BUNDLED; // an empty SF_TESTER_COMBINATIONS too
+tool('sf_combinations', 'UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route: on the sf-tester fixture org, or on your own org when the catalogue your session\'s sf_start named (pass that session), or else SF_TESTER_COMBINATIONS, names your catalogue file. Optionally filtered by component or container (any part, any case). Each gives a user-terms task, the placeholders it needs and a route: fill the {{name}} placeholders and run it with sf_run_route instead of exploring. An entry that has a validity (what the route was saved against: app and page hashes, and the persona it ran as) lists it: pass it to sf_run_route with the id, and log in as a user who matches a persona in it first. With no filter it gives an index: components, each with what the route does and the containers it is tested in (an id is component@container, e.g. slider@record-tab), a legend of those containers, and candidates (routes not yet promoted to tested); pass an id as component for that entry\'s route. An sf_verify_checks step\'s checksFile or project, stored relative to the catalogue\'s folder, comes absolute. catalogue reads that file instead of the session\'s, such as a ticket\'s after sf_end. With no session and no catalogue given while a named session keeps its own catalogue, it refuses BAD_ARGS: pass that session. Needs no open browser.',
+  { component: z.string().optional().describe('any part of the component, an entry id, or its task or requirement (case, spaces and punctuation aside), so the name of the card or field the requirement names finds its route'), container: z.string().optional(), catalogue: catalogueInput },
+  async ({ component, container, catalogue }) => {
+    const file = catalogueOf(false, catalogue) || lib.combinations.BUNDLED; // an empty SF_TESTER_COMBINATIONS too
     const list = lib.combinations.list({ component, container, file });
     const placeholders = lib.combinations.describe(lib.combinations.catalogue({ file }).placeholders);
     // The whole catalogue is too big to read in one result, so no filter gives an index to pick from.
@@ -939,6 +944,8 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_api' && plain(path)) lib.api.assertRead(path);
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules
+  // A step runs around the agent's guard hook, which judges the catalogue file of a call only.
+  if (name === 'sf_combinations' && rest.catalogue !== undefined) throw new lib.SfUiError('BAD_ARGS', 'a route step reads the route session\'s catalogue: leave catalogue out', { catalogue: rest.catalogue });
   lib.nav.segment(...[recordId, objectApiName].filter(plain));
 }
 // Every step checked before any runs: a tool that may be a step, its arguments, its limits, no reference ahead of itself.
@@ -1106,9 +1113,9 @@ tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason say
     return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(!known && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
   });
 
-tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tested, so replays and CI run it: a person\'s call; a remap (a candidate with replaces) also retires the stale route it names (retired), kept under replaced in the file, the way routes are promoted when SF_TESTER_PROMOTE is manual. Refuses NO_CATALOGUE when neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, NO_SESSION for a session it cannot find, NOT_FOUND, listing the candidates, for an id that is not one, DUPLICATE_ID for an id that appears more than once in the file, and ALREADY_REPLACED for a remap whose stale route another remap already retired (run the remap again against that route). Pass the session whose sf_start named the catalogue; needs no open browser.',
-  { id: z.string().min(1).describe('the candidate\'s id, component@container') },
-  async ({ id }) => lib.combinations.promote(id, { file: catalogueOf() }));
+tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tested, so replays and CI run it: a person\'s call; a remap (a candidate with replaces) also retires the stale route it names (retired), kept under replaced in the file, the way routes are promoted when SF_TESTER_PROMOTE is manual. Refuses NO_CATALOGUE when neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, NO_SESSION for a session it cannot find, NOT_FOUND, listing the candidates, for an id that is not one, DUPLICATE_ID for an id that appears more than once in the file, and ALREADY_REPLACED for a remap whose stale route another remap already retired (run the remap again against that route). BAD_ARGS for a catalogue sf_start would refuse, or for no session and no catalogue given while a named session keeps its own catalogue. Pass the session whose sf_start named the catalogue, or, after its sf_end, the catalogue itself; needs no open browser.',
+  { id: z.string().min(1).describe('the candidate\'s id, component@container'), catalogue: catalogueInput },
+  async ({ id, catalogue }) => lib.combinations.promote(id, { file: catalogueOf(false, catalogue) }));
 
 tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
   if (session && !known(session)) throw noSession(session);

@@ -1303,13 +1303,58 @@ test('each session keeps its own catalogue, and one that names none never reads 
   await call('sf_start', { org: 'stub', catalogue: a });
   await call('sf_end', {});
   await call('sf_start', { org: 'stub' });
-  assert.deepEqual(await ids(), ['c@x'], 'the default session after sf_end');
+  assert.deepEqual(await ids('default'), ['c@x'], 'the default session after sf_end');
   assert.equal((await save('default', 'd@x')).body.file, env);
   // A restart on the same org that leaves it out keeps the session's; another org is a new run with none.
   await call('sf_start', { org: 'stub', session: one });
   assert.equal((await save(one, 'e@x')).body.file, a, 'a same-org restart keeps it');
   await call('sf_start', { org: 'other', session: one });
   assert.equal((await save(one, 'f@x')).body.file, env, 'another org drops it');
+});
+
+// A call that forgot its session would read SF_TESTER_COMBINATIONS and miss the ticket's routes.
+test('with no session given, sf_combinations and sf_promote_route refuse while a named session keeps its own catalogue', async (t) => {
+  const { call, dir } = await serve(t, { started: false });
+  const ticket = path.join(dir, 'ticket.json');
+  const plain = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'control: a named session with no catalogue of its own is not affected');
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  for (const [name, args] of [['sf_combinations', { container: 'x' }], ['sf_promote_route', { id: 'a@x' }]]) {
+    const r = await call(name, args);
+    assert.deepEqual([r.body.code, r.body.evidence?.open], ['BAD_ARGS', [one]], `${name}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.message, new RegExp(`pass your session \\(open: ${one}\\)`), name);
+  }
+  assert.equal((await call('sf_combinations', { session: one, container: 'x' })).isError, false, 'its session given, it reads');
+  assert.equal((await call('sf_combinations', { session: plain, container: 'x' })).isError, false, 'another session given, it reads its own');
+  await call('sf_end', { session: one });
+  assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'after its sf_end nothing holds a catalogue');
+});
+
+test('a catalogue given to sf_combinations or sf_promote_route is used before the session\'s, so a ticket\'s candidate is promoted after sf_end', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false });
+  const [ticket, other] = ['ticket.json', 'other.json'].map((n) => path.join(dir, n));
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  const saved = await call('sf_save_route', { session: one, id: 'k@x', component: 'k', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }] });
+  assert.equal(saved.body.file, ticket, JSON.stringify(saved.body));
+  await call('sf_end', { session: one });
+  assert.equal((await call('sf_promote_route', { session: one, id: 'k@x' })).body.code, 'NO_SESSION', 'control: its session is gone');
+  assert.equal((await call('sf_combinations', { catalogue: ticket })).body.candidates.length, 1, 'the candidate is listed from the file');
+  const promoted = await call('sf_promote_route', { id: 'k@x', catalogue: ticket });
+  assert.equal(promoted.body.file, ticket, JSON.stringify(promoted.body));
+  assert.deepEqual((await call('sf_combinations', { catalogue: ticket, component: 'k@x' })).body.combinations.map((c) => c.id), ['k@x'], 'now tested');
+  assert.equal(fs.existsSync(env), false, 'the SF_TESTER_COMBINATIONS file is not touched');
+  // Before the session's: a session on another file still reads the one given.
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: other })).body.session;
+  assert.deepEqual((await call('sf_combinations', { session: two, catalogue: ticket, component: 'k@x' })).body.combinations.map((c) => c.id), ['k@x']);
+  assert.deepEqual((await call('sf_combinations', { session: two, component: 'k@x' })).body.combinations, [], 'control: the session\'s own has none');
+  // Checked as sf_start checks it.
+  for (const name of ['sf_combinations', 'sf_promote_route']) {
+    const r = await call(name, { id: 'k@x', catalogue: 'routes.json' });
+    assert.deepEqual([r.body.code, r.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], `${name}: ${JSON.stringify(r.body)}`);
+  }
+  // A route step runs around the guard hook, which judges a call's catalogue only.
+  const step = await call('sf_save_route', { session: two, id: 'c@x', component: 'c', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [{ tool: 'sf_combinations', args: { catalogue: ticket } }, opened, { tool: 'sf_api', args: check }] });
+  assert.deepEqual([step.body.code, step.body.evidence?.step], ['BAD_ARGS', 0], JSON.stringify(step.body));
 });
 
 test('sf_start refuses a catalogue it cannot own, before the browser opens, and keeps none', async (t) => {
