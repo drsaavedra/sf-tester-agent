@@ -198,7 +198,11 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
 test('agent step 0 takes the brief repo path as the project and skips only on production or when told', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
-  assert.match(agent, /the folder holding the change's `sfdx-project.json` under the repo path the brief gives, else under the folder you were started in/);
+  // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
+  assert.match(agent, /the one at the root of the repo path the brief gives, else the one at the root of the folder you were started in, else the only one Glob finds under the repo path \(with none in the brief, under the folder you were started in\), outside `node_modules`/);
+  assert.match(agent, /Say in the report which project you used/);
+  assert.match(agent, /When that order picks none \(none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the answer can be the folder that holds the one to use\), open nothing and end BLOCKED/);
+  assert.match(agent, /Then the app tested in, as `sf_start` returned it, the project the access check ran in \(the `project` or `checksFile` path you passed\)/);
   assert.match(agent, /A missing check file is never a reason to skip this step/);
   assert.match(agent, /name a custom object bare \(`Object__c`\) or with its prefix \(`<ns>__Object__c`\): both find it/);
   // Record and flow checks' generated Apex looks the object up by its name as written, not through describeOf.
@@ -209,7 +213,7 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
   // A ruled componentVisible target with no hidden case is a run ERROR, not a BAD_CHECK, and names its own fix.
   assert.match(agent, /A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case \(`add a case where it does not show`\) on a check you wrote/);
   // The caller's contract (the description) and the BLOCKED list name this stop too.
-  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /checks access first in the Salesforce project under a repo path the brief gives, else in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it finds none/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^description: .*$/m)[0], /checks access first in the Salesforce project under a repo path the brief gives, else in the one it starts in, and ends `BLOCKED: no Salesforce project for the access check\. What is the repo path\?` when it cannot pick one, and names the project it used in its report/);
   assert.match(agent, /When you end BLOCKED \([^)]*no Salesforce project for the access check[^)]*\)/);
   // The same BLOCKED line offers a no-repo answer, and a tester resumed with it skips step 0 and says so.
   assert.match(agent, /What is the repo path\?` with ` Or answer: no repo: skip the access check\.` after it on the same line\. Resumed with `no repo: skip the access check`, skip this step and say in the report that access was not checked first because the developer gave no repo/);
