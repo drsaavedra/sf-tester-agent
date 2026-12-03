@@ -1262,10 +1262,10 @@ async function personaPage(c, ctx) {
   // Only when the app's rows miss does the object's own default decide, so only then is its file needed.
   if (got.level === 'none') {
     const [ons, bareObject] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
-    // Unprefixed first, then the project's namespace, as the org resolves a bare name.
-    const fullNames = ons ? [c.object] : [`${bareObject}__c`, ...(proj.namespace ? [`${proj.namespace}__${bareObject}__c`] : [])];
-    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (bareObject && (await orgObject(fullNames, ctx)));
-    if (!object) throw new Error(`the page assignment of ${c.object} is not readable: no object file on the branch, and the org gives only a custom object's`);
+    // Unprefixed first, then the project's namespace, as the org resolves a bare name. A standard object (Account) is read by its own name.
+    const fullNames = ons || !bareObject ? [c.object] : [`${bareObject}__c`, ...(proj.namespace ? [`${proj.namespace}__${bareObject}__c`] : [])];
+    const object = ownFile(proj, objectFile, c.object, { object: true }) ?? (await orgObject(fullNames, ctx));
+    if (!object) throw new Error(`the page assignment of ${c.object} is not readable: no object file on the branch, and none in the org`);
     got = levels(overrides(object, 'actionOverrides'));
   }
   return { profile, describe: d, ...got };

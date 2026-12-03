@@ -4124,7 +4124,7 @@ test('componentVisible: the app\'s assignments come from the org when the branch
   assert.match((await gov(withApp(t, landing(), { app: null }), org({ appMd: null }))).out[0], /^ERROR p p no app SfUi_App on the branch or in the org/);
 });
 
-test('componentVisible: a standard object needs no object file when the app decides the page; it does when the app does not', async (t) => {
+test('componentVisible: a standard object needs no object file when the app decides the page; when the app does not, the org\'s default does', async (t) => {
   const appXml = (rows) => `<CustomApplication>${rows}</CustomApplication>`;
   const row = '<actionOverrides><actionName>View</actionName><content>SfUi_Gate_Record_Page</content><formFactor>Large</formFactor><pageOrSobjectType>Account</pageOrSobjectType><type>Flexipage</type></actionOverrides>';
   const account = (app) => {
@@ -4135,7 +4135,7 @@ test('componentVisible: a standard object needs no object file when the app deci
   };
   const o = () => org({ readable: true, describe: GATE_FIELDS });
   assert.match((await gov(account(row), o())).out[0], /^PASS p high \(page SfUi_Gate_Record_Page from app;/, 'the app row decides, with no Account object file');
-  assert.match((await gov(account(''), o())).out[0], /^ERROR p p the page assignment of Account is not readable/, 'no app row and no object file');
+  assert.match((await gov(account(''), o())).out[0], /^ERROR p p .*gets Lightning's own page \(none\) for Account in SfUi_App, not SfUi_Gate_Record_Page/, 'no app row: the org\'s Account, here with no View, decides');
 });
 
 test('componentVisible: an app row spelled with the namespace, or in another case, still matches the check\'s object and profile', async (t) => {
@@ -4181,6 +4181,20 @@ test('componentVisible: the object\'s org default page is read by readMetadata, 
   // The org has only the prefixed object: its record, the second, is the one read.
   const prefixed = await gov(p, org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']], unread: ['SfUiDyn__c'] }));
   assert.ok(!prefixed.out.some((l) => /^ERROR /.test(l)), prefixed.out.join('\n'));
+});
+
+test('componentVisible: a standard object\'s org default page is read by readMetadata under its own name', async (t) => {
+  const p = project(t, [vis('d', { object: 'Account' })]);
+  put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
+  inNamespace(p, 'ns');
+  // readMetadata CustomObject reads Account too (sfui-pool-3: 54 actionOverrides, three of them View); no namespace on a standard name.
+  const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, objectViews: [['SfUi_Dyn_Gated_Page']] });
+  const r = await gov(p, o);
+  assert.deepEqual(o.asked.filter((q) => q.includes('<met:readMetadata>')), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>Account</met:fullNames></met:readMetadata>']);
+  assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
+  // The org has no record for it: an ERROR that no longer says only a custom object's is read.
+  const none = await gov(p, org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, noObject: true }));
+  assert.match(none.out.join('\n'), /^ERROR d .*the page assignment of Account is not readable: no object file on the branch, and none in the org/m);
 });
 
 test('componentVisible: an object\'s org default page is read once per run, however many checks need it', async (t) => {
