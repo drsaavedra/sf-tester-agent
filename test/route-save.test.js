@@ -145,6 +145,17 @@ test('a step that acts on the page and fails drops the page the last scenario le
   await run(call, 'Opens again', 'PASS', [record, ['sf_api', { path: '/fails' }], ['sf_api', check]]); // control: a failed look moves nothing
   assert.equal((await run(call, 'After a failed look', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
 });
+test('a scenario that clicks from record X to record Y keeps no X entry; a tab or list entry is kept as before', async (t) => {
+  const { call, saved } = await serve(t);
+  const x = ['sf_open_record', { recordId: '001STUB0000000B' }];
+  await run(call, 'Opens X, lands on Y', 'PASS', [x, ['sf_click', { text: 'navigate' }], ['sf_api', check]]); // the stub moves to 001STUB0000000A
+  assert.deepEqual((await run(call, 'After the move', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'not X');
+  await run(call, 'Opens X, stays', 'PASS', [x, click, ['sf_api', check]]); // control: a click that moves nothing
+  assert.equal((await run(call, 'After staying', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+  assert.deepEqual(saved().at(-1).route[0], { tool: x[0], args: x[1] });
+  await run(call, 'Opens a tab', 'PASS', [open, ['sf_click', { text: 'navigate' }], ['sf_api', check]]); // a tab entry is not checked against the URL
+  assert.equal((await run(call, 'After the tab', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+});
 test('an entry that ran but was not recorded drops the page the last scenario left', async (t) => {
   const { call } = await serve(t);
   await run(call, 'Opens', 'PASS', [['sf_open_record', { recordId: '001STUB0000000A' }], ['sf_api', check]]);
