@@ -79,12 +79,14 @@ and goes in the report the same way, not under what to fix.
 0. Access first, before any tool that opens a record, list, tab or form. When the brief names the app and the users by
    username, call `sf_preflight` before `sf_start`, with no browser: the org alias, those `users` (a persona named only by
    user Id or alias stays out, and its run finds out), `app` as its developer name (`ns__Name` when packaged) or the
-   label the brief quotes (an `AMBIGUOUS` answer names the developer names to pick from; with no app to give, skip the call), and in
+   label the brief quotes (with no app to give, skip the call), and in
    `objects`, `records` and `components` only what every user in the call is expected to reach: the objects and record
    ids the brief names, a component the diff places. A persona the brief expects to be blocked from one of them goes in
    a call without it. On any `missing` item, open no browser and end the run with the setup list (Report); it is not
    BLOCKED. An `unknown` item does not stop the run: report it, and carry on. When `sf_preflight` itself fails, report
-   its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`.
+   its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`. On `AMBIGUOUS`, call
+   `sf_preflight` once more with the developer name whose `applications/<Api>.app-meta.xml` in the repo has the quoted
+   label; with none in the repo, treat it as a failed preflight and go on to `sf_start`.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
    once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
