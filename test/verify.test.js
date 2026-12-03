@@ -1685,6 +1685,15 @@ test('a failed component query is not kept: a later read of the same group asks 
   assert.equal(n, 2, 'the second read asks again');
 });
 
+test('a branch group file\'s org members are looked up once per run, however many checks name the group', async (t) => {
+  const p = project(t, ['g1', 'g2'].map((id) => klass(id, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })));
+  put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['Other']));
+  const o = org({ apexClass: CLS, grantedBy: ['0PSnamed'] });
+  const r = await goc(p, o);
+  assert.equal(r.out.filter((l) => /^PASS g[12] SfUiProbeController \(org member of branch group Grp; /.test(l)).length, 2, r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /FROM PermissionSet WHERE Name = 'Other'/.test(q)).length, 1, o.asked.join('\n'));
+});
+
 test('--plan names a group member key as dropped, and says it reads no org', async (t) => {
   const r = await run(['verify', '--plan', '--checks', grpCheck(t, true).file]);
   assert.ok(r.out.includes('NOTE g: covers permissionsets/SfUi_Probe, which it does not read, so it covers nothing (--plan reads no org, so a member of a permission set group the persona names is not known)'), r.out.join('\n'));
@@ -1952,6 +1961,23 @@ const grants = (id, expect, extra = {}) => ({ id, kind: 'grants', requirement: `
 const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(tags).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}<object>SfUiProbe__c</object></objectPermissions></PermissionSet>`;
 const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
 const NOTE = 'a grant read: it proves the grant, not that a save succeeds';
+
+test('grants: a persona\'s profile is read once per run, however many checks and verbs ask and in any case; a failed read is asked again', async (t) => {
+  const p = project(t, [grants('a', { read: true, edit: true }), grants('b', { read: true }, { persona: { profile: 'standard platform user', permissionSets: ['SfUi_Probe'] } })]);
+  const o = org({ objectGrants: ['Read', 'Edit'] });
+  const r = await gog(p, o);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out.filter((l) => l.startsWith('PASS ')).length, 3, r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /WHERE Profile\.Name = /.test(q)).length, 1, o.asked.join('\n'));
+  const f = org({ objectGrants: ['Read', 'Edit'] });
+  const call = f.api.call;
+  let n = 0;
+  f.api.call = async (s, q, ...x) => (/WHERE Profile\.Name = /.test(decodeURIComponent(q)) && n++ === 0 ? Promise.reject(new Error('profile down')) : call(s, q, ...x));
+  const e = await gog(p, f);
+  assert.match(e.out[0], /^ERROR a SfUiProbe__c profile down/, e.out.join('\n'));
+  assert.match(e.out.find((l) => / b /.test(l)), /^PASS b read /, e.out.join('\n'));
+  assert.equal(n, 2, 'the failed read is not kept: the next check asks again');
+});
 
 test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets, fields and custom permissions', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
