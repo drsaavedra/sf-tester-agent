@@ -218,6 +218,13 @@ test('a Lightning app by developer name wins over another app\'s label', async (
   assert.equal(it.app.app, 'LightningSales');
 });
 
+test('a label only a Classic app carries is that app\'s Classic reason, not a missing app', async () => {
+  const rows = [...SALES, { DeveloperName: 'Field_Ops', NamespacePrefix: null, Label: 'Field Ops', UiType: 'Aloha', NavType: 'Standard' }];
+  const it = items(await preflight(salesOrg(rows), { users: ['ok@x.org'], app: 'field ops' }), 'ok@x.org');
+  assert.equal(it.app.status, 'missing');
+  assert.deepEqual(it.app.setup, ['field ops is a Aloha app: sf-tester opens Lightning apps only']);
+});
+
 test('a label two Lightning apps share is refused, naming both', async () => {
   const rows = [...SALES, { DeveloperName: 'Sales_Ops', NamespacePrefix: 'acme', Label: 'Sales', UiType: 'Lightning', NavType: 'Standard' }];
   await assert.rejects(preflight(salesOrg(rows), { users: ['ok@x.org'], app: 'Sales' }), (e) => e.code === 'AMBIGUOUS' && /LightningSales or acme__Sales_Ops/.test(e.message));

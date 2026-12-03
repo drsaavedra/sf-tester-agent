@@ -65,12 +65,14 @@ async function appOf(query, app, orgNs) {
   const def = (await query(`SELECT DeveloperName, NamespacePrefix, UiType, NavType FROM AppDefinition WHERE DeveloperName = '${sq(name)}' AND ${where}`)).reduce((best, r) => (!best || rank(r) < rank(best) ? r : best), undefined);
   if (def?.UiType === 'Lightning') return { def, name: app, console: def.NavType === 'Console' };
   // A Label filter is case-sensitive here (measured 2026-12-03, sfui-pool-3), so every app is read and folded.
-  const byLabel = (await query('SELECT DeveloperName, NamespacePrefix, Label, UiType, NavType FROM AppDefinition')).filter((r) => r.UiType === 'Lightning' && fold(r.Label) === fold(app));
+  const labelled = (await query('SELECT DeveloperName, NamespacePrefix, Label, UiType, NavType FROM AppDefinition')).filter((r) => fold(r.Label) === fold(app));
+  const byLabel = labelled.filter((r) => r.UiType === 'Lightning');
   const full = (r) => ([null, undefined, 'standard', orgNs].includes(r.NamespacePrefix) ? r.DeveloperName : `${r.NamespacePrefix}__${r.DeveloperName}`);
   if (byLabel.length > 1) throw new SfUiError('AMBIGUOUS', `${byLabel.length} Lightning apps are labelled ${app}: name one by developer name, ${byLabel.map(full).join(' or ')}`, { app, developerNames: byLabel.map(full) });
   if (byLabel.length) return { def: byLabel[0], name: full(byLabel[0]), console: byLabel[0].NavType === 'Console' };
-  if (!def) return { why: `there is no app ${app} in the org: deploy it` };
-  return { why: `${app} is a ${def.UiType} app: sf-tester opens Lightning apps only` };
+  const other = def ?? labelled[0]; // a Classic app by developer name, else by label
+  if (!other) return { why: `there is no app ${app} in the org: deploy it` };
+  return { why: `${app} is a ${other.UiType} app: sf-tester opens Lightning apps only` };
 }
 
 // The sets among setIds that grant the app: their TabSet rows, named through AppMenuItem by ApplicationId, as validity
