@@ -512,7 +512,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -571,12 +571,13 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (p.startsWith('/sobjects/')) return { name: objectName, fields: [].concat(describe) };
     throw new Error(`unexpected ${p}`);
   };
-  // readMetadata CustomObject: each fullName asked, in order, a record unless noObject or in unread, holding objectViews ([page] or [page, formFactor]) as View overrides; one view is one element, which xmlObj gives as an object.
+  // readMetadata CustomObject: each fullName asked, in order, a record unless noObject or in unread, holding objectViews ([page] or [page, formFactor]),
+  // or viewsOf[name], as View overrides; one view is one element, which xmlObj gives as an object.
   const soap = async (s, body) => {
     asked.push(body);
     if (!body.includes('<met:type>CustomObject</met:type>')) throw new Error(`unexpected SOAP ${body}`);
-    const views = objectViews.map(([page, ff = 'Large']) => `<actionOverrides><actionName>View</actionName><content>${page}</content><formFactor>${ff}</formFactor><type>Flexipage</type></actionOverrides>`).join('');
-    const recs = [...body.matchAll(/<met:fullNames>([^<]*)<\/met:fullNames>/g)].map(([, n]) => (noObject || unread.includes(n) ? '<records xsi:nil="true"/>' : `<records xsi:type="CustomObject"><fullName>${n}</fullName>${views}</records>`));
+    const views = (n) => (viewsOf[n] ?? objectViews).map(([page, ff = 'Large']) => `<actionOverrides><actionName>View</actionName><content>${page}</content><formFactor>${ff}</formFactor><type>Flexipage</type></actionOverrides>`).join('');
+    const recs = [...body.matchAll(/<met:fullNames>([^<]*)<\/met:fullNames>/g)].map(([, n]) => (noObject || unread.includes(n) ? '<records xsi:nil="true"/>' : `<records xsi:type="CustomObject"><fullName>${n}</fullName>${views(n)}</records>`));
     return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result>${recs.join('')}</result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
   };
   return { api: { call, PINNED_VERSION: '60.0' }, asked, soap };
@@ -4172,8 +4173,10 @@ test('componentVisible: the object\'s org default page is read by readMetadata, 
   assert.match(small.out.join('\n'), /^ERROR d .*gets Lightning's own page \(none\) for SfUiDyn__c in SfUi_App, not SfUi_Dyn_Gated_Page/m);
   // In a namespaced project the bare name is asked first, then the project's prefixed one.
   inNamespace(p, 'ns');
-  const ns = org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']] });
-  await gov(p, ns);
+  // Both found: the bare one, first, decides; the prefixed one's page would be an ERROR.
+  const ns = org({ grantedBy: [], appMd: noApp, viewsOf: { SfUiDyn__c: [['SfUi_Dyn_Gated_Page']], ns__SfUiDyn__c: [['Other_Page']] } });
+  const both = await gov(p, ns);
+  assert.ok(!both.out.some((l) => /^ERROR /.test(l)), both.out.join('\n'));
   assert.deepEqual(read(ns), ['<met:readMetadata><met:type>CustomObject</met:type><met:fullNames>SfUiDyn__c</met:fullNames><met:fullNames>ns__SfUiDyn__c</met:fullNames></met:readMetadata>']);
   // The org has only the prefixed object: its record, the second, is the one read.
   const prefixed = await gov(p, org({ grantedBy: [], appMd: noApp, objectViews: [['SfUi_Dyn_Gated_Page']], unread: ['SfUiDyn__c'] }));
