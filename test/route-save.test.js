@@ -24,8 +24,8 @@ async function serve(t, { catalogue = true, broken = false, env: more, prefix = 
   const client = new Client({ name: 'sf-route-save', version: '0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')], env }));
   t.after(() => client.close());
-  const call = async (name, args = {}) => {
-    const r = await client.callTool({ name, arguments: args }, undefined, { timeout: 10_000 });
+  const call = async (name, args = {}, timeout = 10_000) => {
+    const r = await client.callTool({ name, arguments: args }, undefined, { timeout });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
   };
   if (started) await call('sf_start', { org, ...(app && { app }) });
@@ -88,15 +88,112 @@ test('a negative scenario is NEGATIVE and writes nothing', async (t) => {
   assert.deepEqual(saved(), []);
 });
 
-test('a scenario that begins mid-page is NO_ENTRY; a page opened after the last end and before start counts', async (t) => {
+const click = ['sf_click', { name: 'Approve' }]; // acts on the page that is open
+test('a scenario that begins mid-page with no page left open is NO_ENTRY; a page opened after the last end and before start counts', async (t) => {
   const { call, saved } = await serve(t);
-  await run(call, 'First', 'PASS', [open, ['sf_api', check]]);
-  const click = ['sf_click', { name: 'Approve' }]; // acts on a page the scenario never opened
-  assert.deepEqual((await run(call, 'Blind', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }); // First's page is not carried
+  assert.deepEqual((await run(call, 'Blind', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
   await call(...open); // between the last end and this start: part of the scenario
   const second = await run(call, 'Second', 'PASS', [['sf_api', check]]); // the check follows the open, so it is kept
   assert.equal(second.body.route.saved, true, JSON.stringify(second.body));
-  assert.deepEqual(saved()[1].route, [opened, { tool: 'sf_api', args: check }]);
+  assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }]);
+});
+test('a scenario that starts on the page the last one left saves a route that opens it', async (t) => {
+  const { call, saved } = await serve(t);
+  const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };
+  await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]); // a FAIL leaves its page open too
+  const end = await run(call, 'Clicks', 'PASS', [click, ['sf_api', check]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route, [record, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }]);
+  // The page it started on, not one it opened later; and that entry's check is not this scenario's.
+  await run(call, 'Asserts', 'PASS', [['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }]]);
+  assert.deepEqual((await run(call, 'Check before', 'PASS', [['sf_api', check], click])).body.route, { saved: false, reason: 'NO_CHECK' }); // the kept page's check does not count
+  const kept = await run(call, 'Clicks on Asserts\' page', 'PASS', [click, ['sf_api', check]]);
+  assert.equal(kept.body.route.saved, true, JSON.stringify(kept.body));
+  assert.deepEqual(saved().at(-1).route, [{ tool: 'sf_open_record', args: { recordId: '001STUB' } }, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }], 'Asserts\' page, not its check');
+  // One that opens its own page after a step that is not a look is NO_ENTRY: the kept page is not put first.
+  assert.deepEqual((await run(call, 'Opens later', 'PASS', [click, open, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+  const next = await run(call, 'After', 'PASS', [click, ['sf_api', check]]);
+  assert.deepEqual(saved().at(-1).route[0], opened, JSON.stringify(next.body)); // Opens later left SfUi_Vf open
+});
+test('a check on the kept record keeps the carry; one on another record is NO_ENTRY', async (t) => {
+  const { call, saved } = await serve(t);
+  const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };
+  const assertOn = (recordId) => ['sf_assert_field', { recordId, field: 'Name', expected: 'x', via: 'ui' }];
+  await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]);
+  const same = await run(call, 'Approves', 'PASS', [click, assertOn('001STUB0000000A')]);
+  assert.equal(same.body.route.saved, true, JSON.stringify(same.body));
+  assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '001STUB0000000A'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
+  await run(call, 'Opens again', 'FAIL', [[record.tool, record.args]]);
+  assert.deepEqual((await run(call, 'Elsewhere', 'PASS', [click, assertOn('001STUB0000000B')])).body.route, { saved: false, reason: 'NO_ENTRY' });
+  await run(call, 'Opens once more', 'FAIL', [[record.tool, record.args]]);
+  const first = await run(call, 'Asserts first', 'PASS', [assertOn('001STUB0000000A'), click]);
+  assert.equal(first.body.route.saved, true, JSON.stringify(first.body));
+  assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_assert_field', 'sf_click'], 'a first step that opens the kept record needs no carry');
+});
+test('sf_login_as and sf_start drop the page the last scenario left', async (t) => {
+  const { call } = await serve(t);
+  await run(call, 'Opens', 'PASS', [open, ['sf_api', check]]);
+  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
+  assert.deepEqual((await run(call, 'As another user', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+  await run(call, 'Opens again', 'PASS', [open, ['sf_api', check]]);
+  await call('sf_start', { org: 'stub' });
+  assert.deepEqual((await run(call, 'Restarted', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+});
+test('a scenario after one that created a record keeps no page, so its route never writes again', async (t) => {
+  const { call } = await serve(t);
+  const made = await run(call, 'Creates', 'PASS', [['sf_create_record', { objectApiName: 'Stub__c' }], ['sf_api', check]]);
+  assert.equal(made.body.route.saved, true, JSON.stringify(made.body)); // the create itself counted as its entry
+  assert.deepEqual((await run(call, 'After create', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+});
+test('a step that acts on the page and fails drops the page the last scenario left', async (t) => {
+  const { call } = await serve(t);
+  const record = ['sf_open_record', { recordId: '001STUB0000000A' }];
+  const nowhere = ['sf_click', { name: 'Nowhere' }]; // the stub throws NOT_FOUND
+  await run(call, 'Opens', 'PASS', [record, ['sf_api', check]]);
+  // A route that opened another page and then failed: its steps are unwound, the page it opened is still there.
+  const routed = await run(call, 'Routed', 'PASS', [['sf_run_route', { steps: [{ tool: open[0], args: open[1] }, { tool: nowhere[0], args: nowhere[1] }] }], click, ['sf_api', check]]);
+  assert.deepEqual(routed.body.route, { saved: false, reason: 'NO_ENTRY' }, 'not Opens\' record');
+  await run(call, 'Opens first', 'PASS', [record, ['sf_api', check]]);
+  const looked = await run(call, 'Routed to a look', 'PASS', [['sf_run_route', { steps: [{ tool: open[0], args: open[1] }, { tool: 'sf_api', args: { path: '/fails' } }] }], click, ['sf_api', check]]);
+  assert.deepEqual(looked.body.route, { saved: false, reason: 'NO_ENTRY' }, 'a route that failed on a look after its entry');
+  await run(call, 'Opens then fails', 'FAIL', [record, nowhere]); // after its own entry
+  assert.deepEqual((await run(call, 'After the failure', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'a failure after the entry');
+  await run(call, 'Opens again', 'PASS', [record, ['sf_api', { path: '/fails' }], ['sf_api', check]]); // control: a failed look moves nothing
+  assert.equal((await run(call, 'After a failed look', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+});
+test('a scenario that clicks from record X to record Y keeps no X entry; a tab or list entry is kept as before', async (t) => {
+  const { call, saved } = await serve(t);
+  const x = ['sf_open_record', { recordId: '001STUB0000000B' }];
+  await run(call, 'Opens X, lands on Y', 'PASS', [x, ['sf_click', { text: 'navigate' }], ['sf_api', check]]); // the stub moves to 001STUB0000000A
+  assert.deepEqual((await run(call, 'After the move', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'not X');
+  await run(call, 'Opens X, stays', 'PASS', [x, click, ['sf_api', check]]); // control: a click that moves nothing
+  assert.equal((await run(call, 'After staying', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+  assert.deepEqual(saved().at(-1).route[0], { tool: x[0], args: x[1] });
+  await run(call, 'Opens a tab', 'PASS', [open, ['sf_click', { text: 'navigate' }], ['sf_api', check]]); // a tab entry is not checked against the URL
+  assert.equal((await run(call, 'After the tab', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+});
+test('an entry that ran but was not recorded drops the page the last scenario left', async (t) => {
+  const { call } = await serve(t);
+  await run(call, 'Opens', 'PASS', [['sf_open_record', { recordId: '001STUB0000000A' }], ['sf_api', check]]);
+  await call('sf_scenario', { plan: [{ title: 'Late open', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Late open' });
+  await assert.rejects(call('sf_open_record', { recordId: '001SLOW00000000' }, 300), /timed out/i); // cancelled, as an interrupt does
+  await new Promise((r) => setTimeout(r, 1200)); // past the stub's open: the page is 001SLOW now
+  await call(...click);
+  await call('sf_api', check);
+  const end = await call('sf_scenario', { end: 'Late open', result: 'PASS' });
+  assert.deepEqual(end.body.route, { saved: false, reason: 'NO_ENTRY' }, 'not Opens\' record');
+});
+test('a page whose id a step of that scenario returned is not kept, so no route opens it by a literal id', async (t) => {
+  const { call } = await serve(t);
+  const made = await run(call, 'Finds', 'PASS', [['sf_api', { path: '/created' }], ['sf_open_record', { recordId: '001STUB' }], ['sf_api', check]]);
+  assert.equal(made.body.route.saved, true, JSON.stringify(made.body)); // its own route opens {{step0.recordId}}
+  assert.deepEqual((await run(call, 'After find', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+  await run(call, 'Opens by id', 'PASS', [['sf_open_record', { recordId: '001STUB0000000A' }], ['sf_api', check]]); // control: an id only the open itself returned
+  assert.equal((await run(call, 'After open', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
+  const twice = { recordId: '001STUB0000000A' }; // an open echoes its id: opening it again, or asserting on it, makes nothing
+  await run(call, 'Opens twice', 'PASS', [['sf_open_record', twice], ['sf_assert_field', { ...twice, field: 'Name', expected: 'x', via: 'ui' }], ['sf_api', check]]);
+  assert.equal((await run(call, 'After two opens', 'PASS', [click, ['sf_api', check]])).body.route.saved, true, 'an echoed id is not a made one');
 });
 test('an id an earlier step returned is saved as a {{stepN.recordId}} reference, and the id itself is not stored', async (t) => {
   const { call, saved } = await serve(t);
@@ -153,7 +250,7 @@ test('reads before the scenario opens its page are dropped, and what is left mus
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }]); // the leading read and the leading api check are gone
   const only = await run(call, 'Look only', 'PASS', [['sf_api', check], open, ['sf_api', { path: '/string' }]]); // its one check was before the page
   assert.deepEqual(only.body.route, { saved: false, reason: 'NO_CHECK' });
-  // A step that sets state is replayed, so it is not dropped, and a route that starts with one has no entry.
+  // A step that sets state before the scenario opens its own page leaves NO_ENTRY: the last scenario's page is not put first.
   const sized = await run(call, 'Sized first', 'PASS', [['sf_viewport', { width: 600, height: 800 }], open, ['sf_api', check]]);
   assert.deepEqual(sized.body.route, { saved: false, reason: 'NO_ENTRY' });
   // A leading look whose id a later step uses stays, so the reference is made.
@@ -800,7 +897,7 @@ test('with no SF_TESTER_COMBINATIONS the end succeeds and says NO_CATALOGUE', as
   const end = await run(call, 'Nowhere', 'PASS', [open, ['sf_api', check]]);
   const { message, ...rest } = end.body.route;
   assert.deepEqual([end.isError, rest], [false, { saved: false, reason: 'NO_CATALOGUE' }]);
-  assert.match(message, /SF_TESTER_COMBINATIONS/);
+  assert.match(message, /sf_start[^]*SF_TESTER_COMBINATIONS/, 'the sf_start parameter is named first');
   assert.equal((await call('sf_api', { path: '/reads' })).body.reads, 0); // no page or persona read was paid for it
   assert.equal('improvements' in (await call('sf_end')).body, false); // a coded refusal is not a bug to list
 });
@@ -1162,4 +1259,187 @@ test('on a production org a PASS saves no route unless sf_start asks with saveRo
   assert.equal((await run(other.call, 'Stub off', 'PASS', [open, ['sf_api', check]])).body.route.reason, 'SAVE_ROUTES_OFF');
   // The same org by its alias is a restart on that org: the choice is kept, not the default (on) taken again.
   assert.equal((await other.call('sf_start', { org: 'stub-alias' })).body.saveRoutes, false, 'the org is compared by username');
+});
+
+test('sf_start\'s catalogue is the one every reader and writer uses, instead of SF_TESTER_COMBINATIONS', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false }); // SF_TESTER_COMBINATIONS names env
+  const ticket = path.join(dir, 'ticket', 'routes.json');
+  fs.mkdirSync(path.dirname(ticket));
+  const start = await call('sf_start', { org: 'stub', catalogue: ticket });
+  assert.equal(start.isError, false, JSON.stringify(start.body));
+  assert.equal((await run(call, 'Ticket', 'PASS', [open, ['sf_api', check]])).body.route.file, ticket, 'the scenario end saves there');
+  const out = await call('sf_save_route', { id: 'k@x', component: 'k', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }] });
+  assert.equal(out.body.file, ticket, JSON.stringify(out.body));
+  assert.deepEqual((await call('sf_combinations', { component: 'k@x' })).body.combinations.map((c) => c.id), ['k@x'], 'sf_combinations lists it');
+  assert.equal((await call('sf_promote_route', { id: 'k@x' })).body.file, ticket);
+  assert.equal(fs.existsSync(env), false, 'the SF_TESTER_COMBINATIONS file is not touched');
+  await call('sf_start', { org: 'stub' }); // a start that leaves it out keeps it
+  assert.equal((await run(call, 'Kept', 'PASS', [open, ['sf_api', check]])).body.route.file, ticket);
+});
+
+test('each session keeps its own catalogue, and one that names none never reads another session\'s', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false }); // SF_TESTER_COMBINATIONS names env
+  const [a, b] = ['a.json', 'b.json'].map((n) => path.join(dir, n));
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: a })).body.session;
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: b })).body.session; // the last one set, until now the server's
+  const route = [opened, { tool: 'sf_api', args: check }];
+  const save = (session, id) => call('sf_save_route', { ...(session && { session }), id, component: id, container: 'x', interaction: 'i', task: 't', requirement: 'r', route });
+  const ids = async (session) => (await call('sf_combinations', { ...(session && { session }), container: 'x' })).body.combinations.map((c) => c.id);
+  const ends = async (session, title) => {
+    const at = (args) => ({ ...args, session });
+    await call('sf_scenario', at({ plan: [{ title, kind: 'positive' }] }));
+    await call('sf_scenario', at({ start: title }));
+    await call(open[0], at(open[1]));
+    await call('sf_api', at(check));
+    return (await call('sf_scenario', at({ end: title, result: 'PASS' }))).body.route;
+  };
+  assert.equal((await save(one, 'a@x')).body.file, a, 'sf_save_route');
+  assert.equal((await save(two, 'b@x')).body.file, b);
+  assert.equal((await ends(one, 'Ticket A')).file, a, 'the sf_scenario end save');
+  assert.equal((await ends(two, 'Ticket B')).file, b);
+  assert.deepEqual([await ids(one), await ids(two)], [['a@x'], ['b@x']], 'sf_combinations lists its own session\'s');
+  assert.equal((await call('sf_promote_route', { session: one, id: 'a@x' })).body.file, a, 'sf_promote_route');
+  assert.equal((await call('sf_promote_route', { session: one, id: 'b@x' })).body.code, 'NOT_FOUND', 'never the other session\'s');
+  assert.equal((await call('sf_combinations', { session: 'nope' })).body.code, 'NO_SESSION', 'a session it cannot find reads no catalogue');
+  // A later session that names none, a new id or the default one after sf_end, gets SF_TESTER_COMBINATIONS.
+  const three = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  assert.equal((await save(three, 'c@x')).body.file, env, 'a new session');
+  await call('sf_start', { org: 'stub', catalogue: a });
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' });
+  assert.deepEqual(await ids('default'), ['c@x'], 'the default session after sf_end');
+  assert.equal((await save('default', 'd@x')).body.file, env);
+  // A restart on the same org that leaves it out keeps the session's; another org is a new run with none.
+  await call('sf_start', { org: 'stub', session: one });
+  assert.equal((await save(one, 'e@x')).body.file, a, 'a same-org restart keeps it');
+  await call('sf_start', { org: 'other', session: one });
+  assert.equal((await save(one, 'f@x')).body.file, env, 'another org drops it');
+});
+
+// A call that forgot its session would read SF_TESTER_COMBINATIONS and miss the ticket's routes.
+test('with no session given, sf_combinations and sf_promote_route refuse while a named session keeps its own catalogue', async (t) => {
+  const { call, dir } = await serve(t, { started: false });
+  const ticket = path.join(dir, 'ticket.json');
+  const plain = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'control: a named session with no catalogue of its own is not affected');
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  for (const [name, args] of [['sf_combinations', { container: 'x' }], ['sf_promote_route', { id: 'a@x' }]]) {
+    const r = await call(name, args);
+    assert.deepEqual([r.body.code, r.body.evidence?.open], ['BAD_ARGS', [one]], `${name}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.message, new RegExp(`pass your session \\(open: ${one}\\), or "default" for the default session's`), name);
+  }
+  assert.equal((await call('sf_combinations', { session: 'default', container: 'x' })).isError, false, 'the default session named, it reads its own');
+  assert.equal((await call('sf_combinations', { session: one, container: 'x' })).isError, false, 'its session given, it reads');
+  assert.equal((await call('sf_combinations', { session: plain, container: 'x' })).isError, false, 'another session given, it reads its own');
+  await call('sf_end', { session: one });
+  assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'after its sf_end nothing holds a catalogue');
+});
+
+test('a named session whose browser closed does not refuse a call with no session', async (t) => {
+  const { call, dir } = await serve(t, { started: false, env: { SF_TESTER_IDLE_MS: '1000' } });
+  const [own, ticket] = ['own.json', 'ticket.json'].map((n) => path.join(dir, n));
+  await call('sf_start', { org: 'stub', catalogue: own });
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  assert.equal((await call('sf_combinations', { container: 'x' })).body.code, 'BAD_ARGS', 'control: refused while its browser is open');
+  await call('sf_api', { session: one, path: '/fails' }); // an error keeps its ledger past the idle close
+  await new Promise((r) => setTimeout(r, 1500));
+  await call('sf_start', { org: 'stub' }); // closes the idle session's browser
+  const end = await run(call, 'Opens', 'PASS', [open, ['sf_api', check]]);
+  assert.equal(end.body.route.file, own, JSON.stringify(end.body.route));
+  assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'the default session reads its own');
+  assert.ok((await call('sf_end', { session: one })).body.improvements, 'control: its ledger outlived the browser');
+});
+
+test('a catalogue given to sf_combinations or sf_promote_route is used before the session\'s, so a ticket\'s candidate is promoted after sf_end', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false });
+  const [ticket, other] = ['ticket.json', 'other.json'].map((n) => path.join(dir, n));
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  const saved = await call('sf_save_route', { session: one, id: 'k@x', component: 'k', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }] });
+  assert.equal(saved.body.file, ticket, JSON.stringify(saved.body));
+  await call('sf_end', { session: one });
+  assert.equal((await call('sf_promote_route', { session: one, id: 'k@x' })).body.code, 'NO_SESSION', 'control: its session is gone');
+  assert.equal((await call('sf_combinations', { catalogue: ticket })).body.candidates.length, 1, 'the candidate is listed from the file');
+  const promoted = await call('sf_promote_route', { id: 'k@x', catalogue: ticket });
+  assert.equal(promoted.body.file, ticket, JSON.stringify(promoted.body));
+  assert.deepEqual((await call('sf_combinations', { catalogue: ticket, component: 'k@x' })).body.combinations.map((c) => c.id), ['k@x'], 'now tested');
+  assert.equal(fs.existsSync(env), false, 'the SF_TESTER_COMBINATIONS file is not touched');
+  // Before the session's: a session on another file still reads the one given.
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: other })).body.session;
+  assert.deepEqual((await call('sf_combinations', { session: two, catalogue: ticket, component: 'k@x' })).body.combinations.map((c) => c.id), ['k@x']);
+  assert.deepEqual((await call('sf_combinations', { session: two, component: 'k@x' })).body.combinations, [], 'control: the session\'s own has none');
+  // Checked as sf_start checks it.
+  for (const name of ['sf_combinations', 'sf_promote_route']) {
+    const r = await call(name, { id: 'k@x', catalogue: 'routes.json' });
+    assert.deepEqual([r.body.code, r.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], `${name}: ${JSON.stringify(r.body)}`);
+  }
+  // A route step runs around the guard hook, which judges a call's catalogue only.
+  const step = await call('sf_save_route', { session: two, id: 'c@x', component: 'c', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [{ tool: 'sf_combinations', args: { catalogue: ticket } }, opened, { tool: 'sf_api', args: check }] });
+  assert.deepEqual([step.body.code, step.body.evidence?.step], ['BAD_ARGS', 0], JSON.stringify(step.body));
+});
+
+test('a persona route is saved to the catalogue it is given after sf_end, and refused with no session while a named one keeps a catalogue; a catalogue given comes before a live session\'s', async (t) => {
+  const { call, dir, file: env } = await serve(t, { started: false });
+  const ticket = path.join(dir, 'ticket.json');
+  const entry = { id: 'p@x', component: 'p', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }], validity: { persona: { profile: 'Read Only', permissionSets: [] } } };
+  const one = (await call('sf_start', { org: 'stub', session: 'new', catalogue: ticket })).body.session;
+  const bare = await call('sf_save_route', entry);
+  assert.deepEqual([bare.body.code, bare.body.evidence?.open], ['BAD_ARGS', [one]], `a persona needs no login, but its catalogue still comes from a session: ${JSON.stringify(bare.body)}`);
+  await call('sf_end', { session: one });
+  const saved = await call('sf_save_route', { ...entry, session: one, catalogue: ticket });
+  assert.deepEqual([saved.body.file, saved.body.saved?.id], [ticket, 'p@x~read-only'], JSON.stringify(saved.body));
+  assert.equal(fs.existsSync(env), false, 'the SF_TESTER_COMBINATIONS file is not touched');
+  assert.equal((await call('sf_save_route', { ...entry, id: 'p@y', session: one })).body.code, 'NO_SESSION', 'control: with no catalogue its ended session names none');
+  const bad = await call('sf_save_route', { ...entry, id: 'p@z', catalogue: 'routes.json' });
+  assert.deepEqual([bad.body.code, bad.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], 'checked as sf_start checks it');
+  const { validity, ...plain } = entry; // a route with no persona takes it from its open session, catalogue or not
+  assert.equal((await call('sf_save_route', { ...plain, id: 'q@x', session: one, catalogue: ticket })).body.code, 'NO_SESSION', 'after sf_end only a persona route');
+  // Before the session's: a live session on another file saves to the one given.
+  const other = path.join(dir, 'other.json');
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: other })).body.session;
+  assert.equal((await call('sf_save_route', { ...plain, id: 'q@y', session: two, catalogue: ticket })).body.file, ticket);
+  assert.equal(fs.existsSync(other), false, 'the session\'s own file is not touched');
+  assert.equal((await call('sf_save_route', { ...plain, id: 'q@z', session: two })).body.file, other, 'control: with none given, the session\'s');
+});
+
+test('sf_start refuses a catalogue it cannot own, before the browser opens, and keeps none', async (t) => {
+  const { call, dir } = await serve(t, { catalogue: false, started: false });
+  const { BUNDLED } = require('../src/combinations');
+  fs.writeFileSync(path.join(dir, 'afile'), '');
+  fs.mkdirSync(path.join(dir, 'dir.json')); // a folder with a catalogue's name: every read and save would fail EISDIR
+  const others = { 'package.json': '{"name":"x"}', 'list.json': '[1]', 'bad-list.json': '{"candidates":[],"combinations":5}', 'no-placeholders.json': '{"placeholders":null}' }; // a save would rewrite each
+  fs.writeFileSync(path.join(dir, 'text.json'), 'nope'); // said as bad JSON, with the parser's words
+  fs.writeFileSync(path.join(dir, 'locked.json'), '{}');
+  fs.chmodSync(path.join(dir, 'locked.json'), 0o000); // a read error is said as one, not as a shape (root reads it anyway: not checked there)
+  fs.writeFileSync(path.join(dir, 'empty.json'), '{}'); // a catalogue with no lists yet, as the reader takes it
+  for (const [name, text] of Object.entries(others)) fs.writeFileSync(path.join(dir, name), text);
+  fs.writeFileSync(path.join(dir, 'kept.json'), '{"candidates":[]}'); // a catalogue already there
+  fs.symlinkSync(path.dirname(BUNDLED), path.join(dir, 'src-link'));
+  fs.symlinkSync(BUNDLED, path.join(dir, 'link.json'));
+  const upper = path.join(path.dirname(BUNDLED), 'Combinations.json'); // the bundled file where names ignore case (macOS), else no file
+  for (const [bad, why] of [['routes.json', /absolute/], [path.join(dir, 'routes.txt'), /\.json/], [path.join(dir, 'gone', 'routes.json'), /folder that exists/],
+    [path.join(dir, 'afile', 'routes.json'), /folder that exists/], [path.join(dir, 'dir.json'), /not a file/], [BUNDLED, /bundled/], [path.join(dir, 'src-link', 'combinations.json'), /bundled/],
+    [path.join(dir, 'link.json'), /bundled/], ...(fs.existsSync(upper) ? [[upper, /bundled/]] : []), ...Object.keys(others).map((name) => [path.join(dir, name), /not a route catalogue/]), ...(process.getuid?.() === 0 ? [] : [[path.join(dir, 'locked.json'), /cannot be read/]]), [path.join(dir, 'text.json'), /not valid JSON: /]]) {
+    const r = await call('sf_start', { org: 'launch', catalogue: bad }); // the launch alias throws STUB_LAUNCH once the browser starts
+    assert.deepEqual([r.isError, r.body.code, r.body.evidence?.catalogue], [true, 'BAD_ARGS', bad], `${bad}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.message, why, bad);
+  }
+  assert.equal((await call('sf_start', { org: 'launch', catalogue: path.join(dir, 'routes.json') })).body.code, 'STUB_LAUNCH', 'control: a good path reaches the launch');
+  assert.equal((await call('sf_start', { org: 'launch', catalogue: path.join(dir, 'kept.json') })).body.code, 'STUB_LAUNCH', 'control: so does a catalogue that exists');
+  assert.equal((await call('sf_start', { org: 'launch', catalogue: path.join(dir, 'empty.json') })).body.code, 'STUB_LAUNCH', 'and one with no lists yet');
+  await call('sf_start', { org: 'stub' });
+  assert.equal((await run(call, 'Refused', 'PASS', [open, ['sf_api', check]])).body.route.reason, 'NO_CATALOGUE', 'no refused path, nor a failed start, became the catalogue');
+  await call('sf_start', { org: 'stub', catalogue: path.join(dir, 'routes.json') });
+  assert.equal((await run(call, 'Named', 'PASS', [open, ['sf_api', check]])).body.route.file, path.join(dir, 'routes.json'), 'with no SF_TESTER_COMBINATIONS, the sf_start one saves');
+});
+
+test('a save refuses the bundled catalogue by a link to it too, as sf_start does', () => {
+  const { promote, BUNDLED } = require('../src/combinations');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-bundled-'));
+  const link = path.join(dir, 'link.json');
+  fs.symlinkSync(BUNDLED, link); // as SF_TESTER_COMBINATIONS could name it
+  assert.throws(() => promote('x', { file: link }), { code: 'NO_CATALOGUE' });
+  assert.throws(() => promote('x', { file: path.join(dir, 'own.json') }), { code: 'NOT_FOUND' }); // control: a file of its own reaches the lookup
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}'); // as SF_TESTER_COMBINATIONS could name it: never rewritten
+  assert.throws(() => promote('x', { file: path.join(dir, 'package.json') }), { code: 'NO_CATALOGUE', message: /not a route catalogue/ });
+  assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), '{"name":"x"}');
 });

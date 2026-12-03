@@ -43,7 +43,7 @@ mkdir -p ~/.claude/agents && ln -s "$PWD/agents/sf-tester.md" ~/.claude/agents/s
 <summary>No Chrome, saving routes</summary>
 
 - **No Chrome:** set `SF_TESTER_BROWSER=chromium` and run `npx playwright-core install chromium`.
-- **Saving routes:** set `SF_TESTER_COMBINATIONS` to a catalogue file in your project. Replays and CI run only promoted routes. The tester promotes a route it replayed green. A route run as another user stays a draft until you promote it with `sf_promote_route`, and `SF_TESTER_PROMOTE=manual` leaves every route to you.
+- **Saving routes:** give the tester a `Catalogue: <absolute path>` line in its brief, such as a file in the ticket's task folder; it passes the path to `sf_start`. Without one, set `SF_TESTER_COMBINATIONS` to a catalogue file in your project: the brief's file comes first, then that variable. Replays and CI run only promoted routes. The tester promotes a route it replayed green. A route run as another user stays a draft until you promote it with `sf_promote_route`, and `SF_TESTER_PROMOTE=manual` leaves every route to you.
 
 </details>
 

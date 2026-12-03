@@ -137,7 +137,31 @@ test('a tool that takes file paths runs behind the guard', async () => {
   // sf_api's path is an API path, and sf_screenshot writes a file with a checked path.
   const known = ['sf_api', 'sf_screenshot'];
   assert.deepEqual(takesFiles.filter((t) => !known.includes(t) && !matcher.includes(`mcp__sf-tester__${t}`)), []);
-  for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
+  for (const t of ['sf_upload_file', 'sf_run_route', 'sf_save_route', 'sf_start']) assert.ok(matcher.includes(`mcp__sf-tester__${t}`), t);
+});
+
+// A ticket's routes live in its task folder: the caller briefs a Catalogue: line and the tester starts with it.
+test('the agent passes a brief\'s Catalogue line to sf_start', () => {
+  const text = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  assert.match(text.match(/^description:(.*)$/m)[1], /add the line `Catalogue: <absolute path>`.*passes it to `sf_start`/);
+  const agent = text.replace(/\s+/g, ' ');
+  assert.match(agent, /Pass it as `catalogue` on every `sf_start` of the run, a new id included, and make that `sf_start` before `sf_combinations`/);
+  assert.match(agent, /Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`/);
+});
+
+// A PASS with no typed check saves no route (NO_CHECK), so the agent text asks for one and a redo on weak: true.
+test('the agent asks a PASS for one typed check', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`/);
+  assert.match(agent, /`sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check/);
+  assert.match(agent, /On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it/);
+  assert.doesNotMatch(agent, /report that pass as weak/);
+});
+
+// sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
+test('the agent ends a scenario before sf_start or sf_login_as', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
