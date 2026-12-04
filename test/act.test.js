@@ -362,6 +362,14 @@ test('fill on an empty combobox is not SELECTION_HELD for a table\'s bulk button
   assert.equal(await page.getByRole('combobox', { name: 'Status' }).inputValue(), 'Open');
 });
 
+test('fill on a filter combobox showing a value is not SELECTION_HELD for a table\'s bulk button in the same card', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Status" aria-controls="fb" aria-expanded="false" value="All"><input aria-label="Search">
+    <table><tr><td>row</td></tr></table><button>Remove Selected</button></div>
+    <div role="listbox" id="fb" hidden><div role="option">Open</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Status', value: 'Open', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Status' }).inputValue(), 'Open');
+});
+
 test('fill counts a "Remove selected option" button as the clear button', { timeout: 30_000 }, async (t) => {
   const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Account" aria-controls="ab" aria-expanded="false" value="Acme"><button aria-label="Remove selected option">x</button></div>
     <div role="listbox" id="ab" hidden><div role="option">Initech</div></div>`);
