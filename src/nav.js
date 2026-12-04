@@ -118,11 +118,11 @@ async function listInfo(s, objectApiName, listViewApiName) {
 
 // ponytail: a fixed first window before the custom-home read; a signal that a home has finished drawing would replace it.
 const HOME_MS = 5_000; // a list or its error card inside it: today's path, with no read
-// An object home replaced by a custom page (a Tab override that is not default or standard) shows no list. The read is
-// verify's, at call time (verify loads the browser helpers); a failed read is no custom home, never a new failure.
+// A custom home: the describe's desktop Tab override (readMetadata shows a namespaced org's own as Default, PD-2208).
+// The read is verify's, at call time; a failed read is no custom home, never a new failure.
 const customHome = (s, objectApiName) => Object.assign(async (ms) => {
-  const obj = await require('./verify').orgObject([objectApiName], { s, signal: AbortSignal.timeout(Math.max(1, ms)) }).catch(() => undefined);
-  return (obj?.actionOverrides ?? []).some((o) => fold(o.actionName) === 'tab' && !['default', 'standard'].includes(fold(o.type)));
+  const d = await require('./verify').describeOf({ s, api, signal: AbortSignal.timeout(Math.max(1, ms)) }, objectApiName).catch(() => undefined);
+  return (d?.actionOverrides ?? []).some((o) => fold(o.name) === 'tab' && fold(o.formFactor) !== 'small');
 }, { object: objectApiName });
 
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.

@@ -1061,22 +1061,20 @@ test('a Filters panel that never renders on a searched list is NOT_FOUND, not re
   assert.equal(await s.page.evaluate(() => +sessionStorage.loads), 1);
 });
 
-// An object home that a custom page replaces shows main and no list: after a short first window, one readMetadata of the
-// object's overrides tells it from a slow list (soapPost stubbed, no org).
-const ranlog = require('../src/cascade-log');
+// An object home that a custom page replaces shows main and no list: after a short first window, one describe of the
+// object tells it from a slow list (api.call stubbed, no org). The describe lists only overrides that are not the default.
 const CUSTOM = '<div role="main"><h1>Custom Home</h1><button>New Thing</button></div>';
-const overridesXml = (...ov) => `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result><records xsi:type="CustomObject"><fullName>ns__Thing__c</fullName>${ov.map(([name, type]) => `<actionOverrides><actionName>${name}</actionName><content>ns__thingHome</content><formFactor>Large</formFactor><type>${type}</type></actionOverrides>`).join('')}</records></result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
-const REAL_SOAP = ranlog.soapPost;
-const soapStub = (t, answer) => {
+const overrides = (...ov) => ({ name: 'ns__Thing__c', actionOverrides: ov.map(([name, formFactor = 'LARGE']) => ({ name, formFactor, pageId: '0Ab000000000001', url: null })) });
+const describeStub = (t, answer) => {
   const asked = [];
-  ranlog.soapPost = async (s, body) => { asked.push(body); return answer(); };
-  t.after(() => { ranlog.soapPost = REAL_SOAP; });
+  api.call = async (s, path) => { if (!path.endsWith('/describe')) return INFO; asked.push(path); return answer(); };
+  t.after(() => { api.call = REAL; });
   return asked;
 };
 
 test('sf_open_list on a custom object home returns main with a warning soon after a short window, no org', { timeout: 40_000 }, async (t) => {
   stub(t);
-  const asked = soapStub(t, async () => overridesXml(['tab', 'LightningComponent']));
+  const asked = describeStub(t, async () => overrides(['Tab']));
   const s = await page(t, CUSTOM);
   const began = Date.now();
   const main = await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 30_000 });
@@ -1084,18 +1082,18 @@ test('sf_open_list on a custom object home returns main with a warning soon afte
   assert.equal(main.customHome, true);
   assert.match(main.warning, /home of ns__Thing__c is a custom page and not a list.*sf_click and sf_fill/);
   assert.equal(asked.length, 1, 'one read');
-  assert.match(asked[0], /<met:fullNames>ns__Thing__c<\/met:fullNames>/);
+  assert.match(asked[0], /\/sobjects\/ns__Thing__c\/describe$/);
 });
 
 // The fixture's custom home (sfUiInputs) holds a lightning-datatable: a grid with no name, which is not the list.
 test('sf_open_list on a custom home whose page holds an unnamed grid still warns; with no override it opens, no org', { timeout: 40_000 }, async (t) => {
   stub(t);
   const s = await page(t, CUSTOM.replace('</div>', '<table role="grid"><tr><td>x</td></tr></table></div>'));
-  const asked = soapStub(t, async () => overridesXml(['Tab', 'LightningComponent']));
+  const asked = describeStub(t, async () => overrides(['Tab']));
   const main = await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 30_000 });
   assert.equal(main.customHome, true);
   assert.equal(asked.length, 1, 'one read');
-  soapStub(t, async () => overridesXml());
+  describeStub(t, async () => overrides());
   const plain = await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 }); // an unnamed list grid, as on Event
   assert.equal(plain.customHome, undefined);
 });
@@ -1104,20 +1102,19 @@ test('sf_open_list on a home with no list and no custom Tab override ends as bef
   stub(t);
   const s = await page(t, CUSTOM); // openList goes to the home again each time
   for (const [why, answer] of [
-    ['no override', async () => overridesXml()],
-    ['the read throws', async () => { throw new Error('SOAP 500: down'); }],
-    ['a View override only', async () => overridesXml(['View', 'Flexipage'])],
-    ['a standard Tab override', async () => overridesXml(['Tab', 'standard'])],
-    ['a Default Tab override, as the org capitalises it', async () => overridesXml(['Tab', 'Default'])],
+    ['no override', async () => overrides()],
+    ['the read throws', async () => { throw new Error('describe 500: down'); }],
+    ['a View override only', async () => overrides(['View'])],
+    ['a phone-only Tab override', async () => overrides(['Tab', 'SMALL'])],
   ]) {
-    soapStub(t, answer);
+    describeStub(t, answer);
     await assert.rejects(nav.openList(s, 'ns__Thing__c', undefined, { timeout: 7_000 }), (e) => e.name === 'TimeoutError', why);
   }
 });
 
 test('sf_open_list on a home whose list shows at once reads no override, no org', { timeout: 20_000 }, async (t) => {
   stub(t);
-  const asked = soapStub(t, async () => overridesXml(['Tab', 'LightningComponent']));
+  const asked = describeStub(t, async () => overrides(['Tab']));
   const s = await page(t, `<div role="main">${STATUS}<table role="grid" aria-label="Recently Viewed"><tr><td>x</td></tr></table></div>`);
   const main = await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 });
   assert.equal(main.customHome, undefined);
@@ -1126,7 +1123,7 @@ test('sf_open_list on a home whose list shows at once reads no override, no org'
 
 test('sf_open_list with a list view named never reads the overrides, whatever the page shows, no org', { timeout: 20_000 }, async (t) => {
   stub(t);
-  const asked = soapStub(t, async () => overridesXml(['Tab', 'LightningComponent']));
+  const asked = describeStub(t, async () => overrides(['Tab']));
   const s = await page(t, CUSTOM);
   await assert.rejects(nav.openList(s, 'ns__Thing__c', 'All', { timeout: 6_000 }), (e) => e.name === 'TimeoutError');
   assert.equal(asked.length, 0);
