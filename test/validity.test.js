@@ -712,6 +712,7 @@ test('userFor picks the user a route was checked as over an earlier match, and f
   assert.equal(await validity.userFor(query, persona(B), '005A'), B, 'the saved user wins over the alias\'s user');
   assert.equal(await validity.userFor(query, persona('005C'), '005A'), '005A', 'a saved user without the sets falls back to the alias\'s user');
   assert.equal(await validity.userFor(query, persona('005Z')), '005A', 'a saved user of another org falls back to the first match');
+  assert.equal(await validity.userFor(query, { ...persona(), userId: '' }), '005A', 'an empty saved user falls back too');
 });
 
 test('check gives up on an org that does not answer, and looks up no FlexiPage it has no name for', async (t) => {
