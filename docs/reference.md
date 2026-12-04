@@ -268,7 +268,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   deploy. Give the `object`, a `match` of one or more fields and values, and `expect` with one or more of `read`,
   `edit`, `delete`, `transfer` and `share` (`share` is full access). The admin query of `match` must find exactly one
   record, else the check is an ERROR that gives the count. The check reads `UserRecordAccess` for an active user with
-  the persona's profile and exactly its permission sets, as the replay finds a persona's user. When no user matches, the
+  the persona's profile and exactly its permission sets: the user `sf_preflight` names, else the first match by username
+  (a check keeps no saved user, unlike a route). When no user matches, the
   check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
