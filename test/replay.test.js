@@ -1550,6 +1550,18 @@ test('--baseline keeps the saved set hashes when the read could not hash them, a
   fs.rmSync(dir, { recursive: true });
 });
 
+test('--baseline keeps the user a route was saved as, whoever the replay ran as', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
+  const file = path.join(dir, 'c.json');
+  const as = (userId, h) => ({ persona: { ...READER, permissionSetHashes: { Probe_Read: h }, ...(userId && { userId }) } });
+  fs.writeFileSync(file, JSON.stringify({ combinations: [{ id: 'a@x', validity: as('005saved', 'h1') }, { id: 'b@x', validity: as(undefined, 'h1') }] }));
+  combinations.baseline({ 'a@x': as('005fallback', 'h2'), 'b@x': as('005ran', 'h2') }, { file });
+  const [a, b] = JSON.parse(fs.readFileSync(file, 'utf8')).combinations.map((c) => c.validity);
+  assert.deepEqual(a, as('005saved', 'h2'), 'the new hashes, the saved user');
+  assert.deepEqual(b, as('005ran', 'h2'), 'control: a route saved with no user takes the one that ran it');
+  fs.rmSync(dir, { recursive: true });
+});
+
 test('--baseline keeps the saved hash of a set the read left out, and drops a hash of a set the persona no longer holds', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   const file = path.join(dir, 'c.json');
