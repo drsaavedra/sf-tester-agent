@@ -1118,6 +1118,43 @@ test('openList finds a list view by its label or its name without the prefix, no
   assert.equal(calls.length, 1);
 });
 
+// No org: the list view fallback picks as pickTab does (full name any case, then label, then name after ns__), and a
+// miss lists at most the 20 views nearest the typed name, with a count (review checklist#6, #10).
+test('openList picks a list view as pickTab picks a tab, and a miss lists the 20 nearest, no org', { timeout: 60_000 }, async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const page = await localPage(t);
+  const origin = 'https://x.lightning.force.com';
+  let title;
+  await page.route(`${origin}/**`, (r) => r.fulfill({ contentType: 'text/html', body: `<main><h1><span>Things</span> <span>${title}</span></h1><table role="grid"><tr><td>A</td></tr></table></main>` }));
+  let views;
+  t.mock.method(api, 'call', async (s, path) => {
+    if (path.startsWith('/ui-api/list-ui/')) return { lists: views };
+    const v = views.find((x) => x.apiName === decodeURIComponent(path.split('/').pop()));
+    if (!v) throw new SfUiError('API_ERROR', `GET ${path} as user answered 404`, { status: 404 });
+    return { label: v.label, listReference: { listViewApiName: v.apiName } };
+  });
+  const s = { page, origin };
+  const filter = () => new URL(page.url()).searchParams.get('filterName');
+  // The full name in any case wins over another view labelled with those letters, and the warning names that one.
+  views = [{ apiName: 'ns__Open_Things', label: 'Open Things' }, { apiName: 'ns__Other', label: 'ns__open_things' }];
+  title = 'Open Things';
+  const main = await nav.openList(s, 'ns__Thing__c', 'ns__open_things', { timeout: 3_000 });
+  assert.equal(filter(), 'ns__Open_Things');
+  assert.match(main.warning, /opened ns__Open_Things \(Open Things\); .*also the label of list view ns__Other/);
+  // A label wins over a name after a prefix, as in pickTab.
+  views = [{ apiName: 'ns__Open', label: 'Open Things' }, { apiName: 'ns__Shut', label: 'Open' }];
+  title = 'Open';
+  await nav.openList(s, 'ns__Thing__c', 'open', { timeout: 3_000 });
+  assert.equal(filter(), 'ns__Shut');
+  // Two views with one label are no pick.
+  views = [{ apiName: 'ns__A', label: 'Mine' }, { apiName: 'ns__B', label: 'Mine' }];
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Mine', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.matches.join() === 'ns__A,ns__B');
+  // 25 views: the 20 nearest, the near one listed last included, and the count.
+  views = [...Array.from({ length: 24 }, (_, i) => ({ apiName: `Far_View_Number_${i}`, label: `Far view number ${i}` })), { apiName: 'Closd', label: 'Closd' }];
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Closed', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE'
+    && e.evidence.listViews.length === 20 && e.evidence.listViewCount === 25 && e.evidence.listViews.at(-1).apiName === 'Closd' && !e.evidence.matches);
+});
+
 // No org, the delta's row 2: in the SF UI App an empty split list's hidden pane and its "No items to display." sit
 // outside main, which holds only "No record selected", drawn first (measured on sfui-s4-map, SfUiProbe__c Kanban_Probes).
 test('openList takes an empty split list whose pane is outside main as loaded, no org', { timeout: 30_000 }, async (t) => {

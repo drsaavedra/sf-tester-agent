@@ -93,17 +93,6 @@ function wrap(out) {
   if (out === null || typeof out !== 'object' || Array.isArray(out) || 'at' in out || !Reflect.ownKeys(out).length) out = { result: out };
   return Object.keys(out).length ? out : { ok: true, ...out }; // a result of moments only (a click) is ok too
 }
-// Edit distance of two names, case ignored, for the nearest real names to a wrong one.
-function distance(a, b) {
-  [a, b] = [a.toLowerCase(), b.toLowerCase()];
-  let row = [...Array(b.length + 1).keys()];
-  for (let i = 1; i <= a.length; i += 1) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[b.length];
-}
 // An sf_api /query 400 for a wrong name gets the real name in its evidence (by its __<name> ending: an sf_start session
 // has no namespace), or a field's 10 nearest. One describe as admin, the query not resent; a failed describe adds nothing.
 async function nameHint(s, path, e, signal) {
@@ -123,7 +112,7 @@ async function nameHint(s, path, e, signal) {
     }
     const d = await describeOf({ s, api: lib.api, proj: { namespace: s.orgNamespace }, signal }, field[2]);
     const real = d && realOf(d.fields, field[1]);
-    const nearest = d?.fields.map((f) => f.name).sort((a, b) => distance(a, field[1]) - distance(b, field[1])).slice(0, 10);
+    const nearest = d?.fields.map((f) => f.name).sort((a, b) => lib.session.distance(a, field[1]) - lib.session.distance(b, field[1])).slice(0, 10);
     e.evidence = { ...ev, ...(real ? { realName: real } : nearest && { nearest }) };
   } catch { /* the first error stands */ }
 }
@@ -659,7 +648,7 @@ tool('sf_open_tab', 'Open a custom tab by its API name, its label, or its API na
   { tab: z.string().min(1).describe('tab API name (e.g. My_VF_Tab) or label') },
   async ({ tab }) => { const { main, tab: opened } = await lib.nav.openTab(need(), tab); return { tab: opened, url: state.s.page.url(), snapshot: await snapshot(main) }; });
 
-tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out. Returns the main area snapshot (the split pane for a list shown as Split View, with warning when that pane does not render; an empty Split View list hides its pane, so it returns the main area with no warning), with warning naming the list view opened for a label or a name with no prefix. An object home that is a custom page (a Tab override) returns that page with warning: go on with sf_click and sf_fill. Throws LIST_UNAVAILABLE, with listViews (apiName, label) when no one list view or several match the name.',
+tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out. Returns the main area snapshot (the split pane for a list shown as Split View, with warning when that pane does not render; an empty Split View list hides its pane, so it returns the main area with no warning), with warning naming the list view opened for a label or a name with no prefix. An object home that is a custom page (a Tab override) returns that page with warning: go on with sf_click and sf_fill. Throws LIST_UNAVAILABLE when no one list view or several match the name, with listViews (apiName, label; the 20 nearest the name), listViewCount, and matches for several.',
   { objectApiName: z.string(), listView: z.string().optional() },
   async ({ objectApiName, listView }) => { const main = await lib.nav.openList(need(), objectApiName, listView); return { url: state.s.page.url(), ...(main.warning && { warning: main.warning }), snapshot: await snapshot(main) }; });
 

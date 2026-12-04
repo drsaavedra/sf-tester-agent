@@ -2,7 +2,7 @@
 
 // Navigation by URL; each function returns only once the page shows its loaded or its error state.
 const { SfUiError } = require('./errors');
-const { requireEnglish, nameWins, fold, distinct, controlsOf, lastClickOf } = require('./session');
+const { requireEnglish, nameWins, fold, distinct, distance, controlsOf, lastClickOf } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
@@ -132,7 +132,7 @@ function customHome(s, objectApiName, timeout) {
 }
 
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
-// The list view is looked up first, so an unknown name fails at once and the grid must carry its label.
+// A list-info 404 falls back to the one view that pickName finds (name any case, label, name after ns__).
 async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
   segment(objectApiName);
   const typed = listViewApiName;
@@ -145,11 +145,11 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
       // On the 404 only: the one list view whose label, or API name without its ns__ prefix, is the typed name.
       const views = await listViews(s, objectApiName).catch((r) => r);
       if (!Array.isArray(views)) throw unavailable(info.missing, { listViewsUnread: views.message });
-      const hits = views.filter((v) => fold(v.apiName.replace(NS, '')) === fold(typed) || fold(v.label) === fold(typed));
-      if (hits.length !== 1) throw unavailable(info.missing, { listViews: views, ...(hits.length && { matches: hits.map((v) => v.apiName) }) });
-      listViewApiName = hits[0].apiName;
+      const { hit, matches } = pickName(views, typed, 'apiName', 'list view');
+      if (!hit) throw unavailable(info.missing, { listViews: nearest(views, typed), listViewCount: views.length, ...(matches && { matches: matches.map((v) => v.apiName) }) });
+      listViewApiName = hit.apiName;
       info = await listInfo(s, objectApiName, listViewApiName).catch((e) => { throw unavailable(e); });
-      warning = `${typed} is not a list view API name; opened ${listViewApiName} (${hits[0].label})`;
+      warning = `${typed} is not a list view API name; opened ${listViewApiName} (${hit.label})${hit.warning ? `; ${hit.warning}` : ''}`;
     }
   }
   const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
@@ -157,6 +157,12 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
   const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], home);
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
+}
+
+// The 20 list views nearest the typed value by name or label, in the list's own order.
+function nearest(views, typed) {
+  const far = (v) => Math.min(distance(v.apiName, typed), distance(v.label, typed));
+  return views.length <= 20 ? views : views.map((v, i) => [far(v), i]).sort((a, b) => a[0] - b[0]).slice(0, 20).sort((a, b) => a[1] - b[1]).map(([, i]) => views[i]);
 }
 
 // An object's list views this user can see, API name and label, read once on a list-info 404.
@@ -206,28 +212,30 @@ async function navItems(s, { within = 5_000 } = {}) {
   }
 }
 
-// A tab typed as its API name or its label, any case, the name first: two labels are AMBIGUOUS, none is TAB_UNAVAILABLE
-// with the tabs to pick from.
 const API_NAME = /^[A-Za-z][\w-]*$/; // a value that can be a tab's API name, standard-ActionHub included
-const named = (list, tab) => list.find((t) => fold(t.name) === fold(tab));
-const NS = /^[A-Za-z]\w*?__(?=.)/; // a managed package's namespace prefix on a tab name, to its first __ (Apttus_Config2__)
+const NS = /^[A-Za-z]\w*?__(?=.)/; // a managed package's namespace prefix on a name, to its first __ (Apttus_Config2__)
+// One entry of list by a typed value, any case: its full name (key), else its label, else its name after ns__.
+// { hit, by } with nameWins' warning on a name hit, { matches, by } when two tie at the first level that has any, or {}.
+function pickName(list, typed, key, kind) {
+  const byLabel = distinct(list.filter((x) => fold(x.label) === fold(typed)), key);
+  const full = list.find((x) => fold(x[key]) === fold(typed));
+  if (full) return { hit: nameWins(full, byLabel, typed, kind, key), by: 'name' };
+  if (byLabel.length) return byLabel.length > 1 ? { matches: byLabel, by: 'label' } : { hit: byLabel[0], by: 'label' };
+  const bare = distinct(list.filter((x) => NS.test(x[key]) && fold(x[key].replace(NS, '')) === fold(typed)), key);
+  if (!bare.length) return {};
+  return bare.length > 1 ? { matches: bare, by: 'prefix' } : { hit: bare[0], by: 'prefix' };
+}
+// A tab by pickName: two at one level are AMBIGUOUS, none is TAB_UNAVAILABLE with the tabs to pick from.
 function pickTab(items, tab) {
-  const list = tabsOf(items);
-  const pages = pagesOf(items);
-  const byName = named(pages, tab);
-  const byLabel = distinct(pages.filter((t) => fold(t.label) === fold(tab)), 'name');
-  if (byName) return nameWins(byName, byLabel, tab, 'tab', 'name');
-  if (byLabel.length > 1) throw new SfUiError('AMBIGUOUS', `${byLabel.length} tabs are labelled ${tab}: name one by its API name`, { tab, names: byLabel.map((t) => t.name) });
-  if (!byLabel.length) {
-    // A name typed without its namespace prefix: the one tab whose name after <ns>__ it is; two or more is AMBIGUOUS.
-    const bare = distinct(pages.filter((t) => NS.test(t.name) && fold(t.name.replace(NS, '')) === fold(tab)), 'name');
-    if (bare.length > 1) throw new SfUiError('AMBIGUOUS', `${bare.length} tabs are named ${tab} after a namespace prefix: name one with its prefix`, { tab, names: bare.map((t) => t.name) });
-    if (bare.length) return { ...bare[0], warning: `${tab} has no namespace prefix; opened the tab named ${bare[0].name}` };
-    // The label of an sObject tab: not a custom tab, but the object's list opens through sf_open_list.
-    const object = items.find((i) => i.pageReference?.type === 'standard__objectPage' && fold(i.label) === fold(tab))?.pageReference.attributes?.objectApiName;
-    throw new SfUiError('TAB_UNAVAILABLE', `${tab} is not a tab this user can open${object ? `; it is the ${object} object tab: open it with sf_open_list` : ''}`, { tab, tabs: list, ...(object && { objectTab: object }) });
+  const { hit, matches, by } = pickName(pagesOf(items), tab, 'name', 'tab');
+  if (hit) return by === 'prefix' ? { ...hit, warning: `${tab} has no namespace prefix; opened the tab named ${hit.name}` } : hit;
+  if (matches) {
+    const why = by === 'label' ? `labelled ${tab}: name one by its API name` : `named ${tab} after a namespace prefix: name one with its prefix`;
+    throw new SfUiError('AMBIGUOUS', `${matches.length} tabs are ${why}`, { tab, names: matches.map((t) => t.name) });
   }
-  return byLabel[0];
+  // The label of an sObject tab: not a custom tab, but the object's list opens through sf_open_list.
+  const object = items.find((i) => i.pageReference?.type === 'standard__objectPage' && fold(i.label) === fold(tab))?.pageReference.attributes?.objectApiName;
+  throw new SfUiError('TAB_UNAVAILABLE', `${tab} is not a tab this user can open${object ? `; it is the ${object} object tab: open it with sf_open_list` : ''}`, { tab, tabs: tabsOf(items), ...(object && { objectTab: object }) });
 }
 
 // A custom tab by its API name or label, read from the list first: one navigation, or two when the first list read fails.
