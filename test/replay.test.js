@@ -1336,6 +1336,7 @@ test('a persona route runs as the user it was saved as, unless Login As is off a
     const { results } = await r.run();
     assert.deepEqual(results.map((x) => x.status), ['pass', 'pass', 'pass'], `loginAsEnabled ${loginAsEnabled}`);
     assert.deepEqual(r.logins, logins, `loginAsEnabled ${loginAsEnabled}: 005a saved it, 005b is the alias user`);
+    assert.equal(results[1].ranAs, loginAsEnabled ? undefined : '005b, not the saved user 005a (Login As is off)', 'the result says who else ran it');
   }
 });
 
