@@ -99,6 +99,8 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
   }
   await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {
     if (custom instanceof Error && e.name === 'TimeoutError') throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), overridesUnread: custom.message });
+    // A Tab override deployed since the read: drop "not custom" so the next open reads again.
+    if (home && custom === false && e.name === 'TimeoutError') s.customHomes.delete(home.object);
     throw e;
   });
   const shown = await displayOf(s.page, gridName);

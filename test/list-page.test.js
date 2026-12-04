@@ -1147,6 +1147,18 @@ test('sf_open_list reads a list home\'s overrides once for two opens of the obje
   assert.equal(asked.length, 1);
 });
 
+// The main session drives one server between deploys: a Tab override deployed after a "no" must be seen.
+test('sf_open_list reads a home\'s overrides again after a "not custom" answer timed out, no org', { timeout: 20_000 }, async (t) => {
+  stub(t);
+  let answer = overrides();
+  const asked = describeStub(t, async () => answer);
+  const s = await page(t, CUSTOM);
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', undefined, { timeout: 3_000 }), (e) => e.name === 'TimeoutError');
+  answer = overrides(['Tab']);
+  assert.equal((await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 3_000 })).customHome, true);
+  assert.equal(asked.length, 2);
+});
+
 test('sf_open_list on a home with no list and no desktop Tab override ends as before, no org', { timeout: 60_000 }, async (t) => {
   stub(t);
   for (const [why, answer] of [
