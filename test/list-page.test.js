@@ -1087,6 +1087,19 @@ test('sf_open_list on a custom object home returns main with a warning soon afte
   assert.match(asked[0], /<met:fullNames>ns__Thing__c<\/met:fullNames>/);
 });
 
+// The fixture's custom home (sfUiInputs) holds a lightning-datatable: a grid with no name, which is not the list.
+test('sf_open_list on a custom home whose page holds an unnamed grid still warns; with no override it opens, no org', { timeout: 40_000 }, async (t) => {
+  stub(t);
+  const s = await page(t, CUSTOM.replace('</div>', '<table role="grid"><tr><td>x</td></tr></table></div>'));
+  const asked = soapStub(t, async () => overridesXml(['Tab', 'LightningComponent']));
+  const main = await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 30_000 });
+  assert.equal(main.customHome, true);
+  assert.equal(asked.length, 1, 'one read');
+  soapStub(t, async () => overridesXml());
+  const plain = await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 }); // an unnamed list grid, as on Event
+  assert.equal(plain.customHome, undefined);
+});
+
 test('sf_open_list on a home with no list and no custom Tab override ends as before, no org', { timeout: 60_000 }, async (t) => {
   stub(t);
   const s = await page(t, CUSTOM); // openList goes to the home again each time

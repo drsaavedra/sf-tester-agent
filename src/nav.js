@@ -43,7 +43,7 @@ function displays(page, gridName) {
   const main = page.getByRole('main');
   // An Event list's <table> grid has no name (measured on sfui-s4-map): main's title "Events My Upcoming Events" names
   // it, by a part of the title that is the label whole (not "Upcoming Events" inside "My Upcoming Events").
-  const titled = gridName && main.filter({ has: page.getByRole('heading', { level: 1 }).getByText(gridName, { exact: true }) }).locator('table[role=grid]:not([aria-label])');
+  const titled = typeof gridName === 'string' && main.filter({ has: page.getByRole('heading', { level: 1 }).getByText(gridName, { exact: true }) }).locator('table[role=grid]:not([aria-label])');
   const grid = main.getByRole('grid', gridName ? { name: gridName, exact: true } : {});
   return {
     Table: (titled ? grid.or(titled) : grid).filter({ visible: true }).or(main.getByRole('heading', { name: 'Nothing to see here' })).first(),
@@ -76,7 +76,9 @@ async function listShown(s, what, timeout, gridName, home) {
   const failed = inMain.or(s.page.locator('body:not(:has(main, [role=main]))').getByRole('heading', { name: 'Something went wrong' })).first();
   const shown = Object.values(displays(s.page, gridName)).reduce((a, b) => a.or(b)).first();
   if (home) {
-    const quick = await shown.or(failed).first().waitFor({ timeout: Math.min(HOME_MS, timeout) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+    // In the window only a named grid is the list: a custom home's own datatable has none (SfUiHome__c, sfui-pool-2).
+    const listed = Object.values(displays(s.page, /\S/)).reduce((a, b) => a.or(b)).first();
+    const quick = await listed.or(failed).first().waitFor({ timeout: Math.min(HOME_MS, timeout) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
     if (!quick && (await home(end - Date.now()))) return 'customHome'; // main is up: listLoaded waited for it
   }
   await shown.or(failed).first().waitFor({ timeout: home ? Math.max(1, end - Date.now()) : timeout });
