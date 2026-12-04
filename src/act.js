@@ -392,8 +392,10 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
         return /\b(clear|remove)\b.*\bselect(ion|ed)\b/i.test(t) && mine(b) && (!many || (label && t.toLowerCase().includes(label))); });
       if (n.localName?.includes('-') || many) break;
     }
+    // A box with a value holds it; a button combobox holds the text it shows (its value attribute is usually empty).
+    const holds = ['input', 'textarea', 'select'].includes(e.localName) ? e.value : (e.innerText || '').trim();
     return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox',
-      readOnly: e.readOnly === true, holds: e.value, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
+      readOnly: e.readOnly === true, holds, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
   }, typeof name === 'string' ? name : null, { timeout: ms }), box.isDisabled({ timeout: ms })]); return { ...b, off }; };
   let seen = await look();
   const shut = (b) => b.off || (b.readOnly && !b.combo);

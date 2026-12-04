@@ -387,6 +387,19 @@ test('fill counts a "Remove selected option" button as the clear button', { time
     (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Acme' && e.evidence.clear === 'Remove selected option');
 });
 
+test('fill refuses a button combobox that shows a selection beside its clear button', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><button role="combobox" aria-label="Owner">Ann Lee</button><button aria-label="Clear Owner Selection">x</button></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Owner', value: 'Bo Chen', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Ann Lee' && e.evidence.clear === 'Clear Owner Selection');
+});
+
+test('fill on an empty read-only combobox beside a "Clear Selection" button picks the option', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Region" aria-controls="rb" aria-expanded="false" value=""><button aria-label="Clear Selection">x</button></div>
+    <div role="listbox" id="rb" hidden><div role="option">West</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Region', value: 'West', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Region' }).inputValue(), 'West');
+});
+
 test('fill on a combobox that stays disabled is FIELD_NOT_EDITABLE in under 2 s', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   const start = Date.now();
