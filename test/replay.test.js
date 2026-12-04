@@ -1330,6 +1330,15 @@ test('a persona whose user is the alias user runs with no login', async (t) => {
   assert.deepEqual(r.logins, [], '005a holds no perm set and is the alias user here');
 });
 
+test('a persona route runs as the user it was saved as, unless Login As is off and the alias user matches', async (t) => {
+  for (const [loginAsEnabled, logins] of [[true, [{ user: '005a' }, { user: '005a' }]], [false, []]]) {
+    const r = personaRun(t, { sets: [], started: { userId: '005b', loginAsEnabled }, persona: { ...READER, permissionSets: [], userId: '005a' } });
+    const { results } = await r.run();
+    assert.deepEqual(results.map((x) => x.status), ['pass', 'pass', 'pass'], `loginAsEnabled ${loginAsEnabled}`);
+    assert.deepEqual(r.logins, logins, `loginAsEnabled ${loginAsEnabled}: 005a saved it, 005b is the alias user`);
+  }
+});
+
 test('the alias user wins a persona when another user sorts first', async (t) => {
   const r = personaRun(t, { sets: [], started: { userId: '005b' }, persona: { ...READER, permissionSets: [] } });
   await r.run();

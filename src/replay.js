@@ -254,7 +254,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     srv = tools || await server();
     const started = await srv.call('sf_start', { org, budget: 0, ...(app && { app }) });
     if (started.isError) throw new SfUiError('START_FAILED', `sf_start ${org}: ${started.text}`, { org, app });
-    const { production, userId: self } = JSON.parse(started.text);
+    const { production, userId: self, loginAsEnabled } = JSON.parse(started.text);
     if (production) onProduction(org);
     // A production run skips a persona's route, so it makes nothing that only such a route needs.
     const needed = production ? order(placeholders, run.filter((p) => !p.entry.validity?.persona).flatMap((p) => p.names), given) : all;
@@ -265,7 +265,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     const users = new Map();
     const userOf = async (persona) => {
       const key = JSON.stringify(persona);
-      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
+      // With Login As off the saved user cannot be logged in as: the alias's user, when it matches, runs it as before.
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, loginAsEnabled === false ? { ...persona, userId: undefined } : persona, self));
       return users.get(key);
     };
     const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
