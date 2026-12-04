@@ -336,4 +336,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, retryOnce, formNote };
+module.exports = { id15, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, retryOnce, formNote };

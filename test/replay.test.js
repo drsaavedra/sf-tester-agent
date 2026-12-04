@@ -1336,8 +1336,19 @@ test('a persona route runs as the user it was saved as, unless Login As is off a
     const { results } = await r.run();
     assert.deepEqual(results.map((x) => x.status), ['pass', 'pass', 'pass'], `loginAsEnabled ${loginAsEnabled}`);
     assert.deepEqual(r.logins, logins, `loginAsEnabled ${loginAsEnabled}: 005a saved it, 005b is the alias user`);
-    assert.equal(results[1].ranAs, loginAsEnabled ? undefined : '005b, not the saved user 005a (Login As is off)', 'the result says who else ran it');
+    assert.equal(results[1].ranAs, loginAsEnabled ? undefined : '005b, not the saved user 005a (Login As is off, so the saved user was not tried)', 'the result says who else ran it');
   }
+});
+
+test('a persona route whose saved user no longer matches says who ran it, and one with no saved user says nothing', async (t) => {
+  const gone = personaRun(t, { sets: [], started: { userId: '005b', loginAsEnabled: true }, persona: { ...READER, permissionSets: [], userId: '005z' } });
+  const { results } = await gone.run();
+  assert.equal(results[1].ranAs, '005b, not the saved user 005z', 'Login As on: no reason given beyond the fallback');
+  assert.deepEqual(gone.logins, [], 'the alias user ran it');
+  const none = personaRun(t, { sets: [], started: { userId: '005b' }, persona: { ...READER, permissionSets: [] } });
+  const plain = await none.run();
+  assert.deepEqual(plain.results.map((x) => x.ranAs), [undefined, undefined, undefined], 'control: no saved user, no note');
+  assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, ranAs: '005b, not the saved user 005a' }]), /<system-out>ran as 005b, not the saved user 005a<\/system-out>/);
 });
 
 test('the alias user wins a persona when another user sorts first', async (t) => {

@@ -318,13 +318,13 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           }
           if (persona) {
             const user = await userOf(persona);
-            // Saved as another user: the run says so, as two users of one persona can see different records.
-            if (persona.userId && String(user).slice(0, 15) !== String(persona.userId).slice(0, 15)) r.ranAs = `${user}, not the saved user ${persona.userId}${loginAsEnabled === false ? ' (Login As is off)' : ''}`;
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
               const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) });
               if (as.isError) throw new Error(`sf_login_as for ${persona.profile}: ${as.text}`);
             }
+            // Run as another user than the saved one: said, as two users of one persona can see different records.
+            if (persona.userId && validity.id15(user) !== validity.id15(persona.userId)) r.ranAs = `${user}, not the saved user ${persona.userId}${loginAsEnabled === false ? ' (Login As is off, so the saved user was not tried)' : ''}`;
           }
           const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
           ran = true;
