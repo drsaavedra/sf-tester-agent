@@ -84,6 +84,7 @@ async function listShown(s, what, timeout, gridName) {
 // A list page has loaded when it shows the list in any display; Lightning's error card means it never will. Kanban and
 // Split View do not carry the list's label, so for them the URL must name the list (listViews: the names it may take).
 async function listLoaded(s, what, timeout, gridName, listViews, home) {
+  const end = Date.now() + timeout; // one deadline: the custom home read may use most of it
   const main = s.page.getByRole('main');
   const failed = s.page.getByRole('heading', { name: 'Something went wrong' });
   await main.or(failed).first().waitFor({ timeout }); // the error card has no main
@@ -92,11 +93,11 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
   const custom = home && await home.answer;
   if (custom === true) {
     if (!(await main.first().isVisible())) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the error card
-    await main.getByRole('heading').or(main.getByRole('button')).first().waitFor({ timeout: Math.min(CUSTOM_MS, timeout) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    await main.getByRole('heading').or(main.getByRole('button')).first().waitFor({ timeout: Math.max(1, Math.min(CUSTOM_MS, end - Date.now())) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     if (await main.getByRole('heading', { name: 'Something went wrong' }).first().isVisible()) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the card in main
     return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   }
-  await listShown(s, what, timeout, gridName).catch((e) => {
+  await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {
     if (custom instanceof Error && e.name === 'TimeoutError') throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), overridesUnread: custom.message });
     throw e;
   });

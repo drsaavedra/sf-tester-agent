@@ -1171,6 +1171,21 @@ test('sf_open_list on a home with no list whose override read fails is LIST_UNAV
   assert.equal(asked.length, 2, 'a failed read is not kept');
 });
 
+test('sf_open_list on a home whose describe answers late keeps one deadline: no list, and a custom home that shows nothing, no org', { timeout: 30_000 }, async (t) => {
+  stub(t);
+  const late = (answer) => describeStub(t, () => new Promise((r) => setTimeout(() => r(answer), 3_000)));
+  for (const [why, answer, html, ends] of [
+    ['no list', overrides(), CUSTOM, (p) => assert.rejects(p, (e) => e.name === 'TimeoutError')],
+    ['a custom home with no heading or button', overrides(['Tab']), '<div role="main"><p>Loading</p></div>', async (p) => assert.equal((await p).customHome, true)],
+  ]) {
+    late(answer);
+    const s = await page(t, html); // a new session: no answer kept
+    const began = Date.now();
+    await ends(nav.openList(s, 'ns__Thing__c', undefined, { timeout: 4_000 }));
+    assert.ok(Date.now() - began < 5_000, `${why}: ${Date.now() - began} ms`);
+  }
+});
+
 test('sf_open_list with a list view named never reads the overrides, whatever the page shows, no org', { timeout: 20_000 }, async (t) => {
   stub(t);
   const asked = describeStub(t, async () => overrides(['Tab']));
