@@ -408,7 +408,9 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     await box.selectOption({ label: String(value) }, { timeout });
   } else if (dropdown) {
     const page = typeof scope.page === 'function' ? scope.page() : scope;
-    await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) });
+    // setPicklist names the box apiName, as form does; every sf_fill error names it name.
+    await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
+      .catch((e) => { if (e instanceof SfUiError && 'apiName' in e.evidence) { const { apiName, ...rest } = e.evidence; e.evidence = { name: apiName, ...rest }; } throw e; });
     // A custom component may set the shown text a moment after the pick: wait up to 1 s for it before the read-back.
     await box.evaluate((e, want) => new Promise((done) => {
       const end = Date.now() + 1_000;

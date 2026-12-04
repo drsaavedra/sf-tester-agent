@@ -299,6 +299,27 @@ test('fill refuses a read-only combobox that holds a selection, and leaves it as
   assert.equal(await page.getByRole('combobox', { name: 'Owner' }).getAttribute('aria-expanded'), 'false');
 });
 
+// No org: sf_fill's frame scope (the iframe's body, as scopeOf builds it) keeps the popup lookups in that frame.
+const framed = async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<iframe srcdoc="${dropdowns.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe>`);
+  const scope = page.locator('iframe').contentFrame().locator('body');
+  await scope.getByRole('combobox', { name: 'Size' }).waitFor();
+  return scope;
+};
+
+test('fill picks an option on a combobox button inside an iframe', { timeout: 30_000 }, async (t) => {
+  const scope = await framed(t);
+  await act.fill(scope, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await scope.getByRole('combobox', { name: 'Size' }).textContent(), 'Large');
+});
+
+test('fill on a dropdown in an iframe with no such option names the box', { timeout: 30_000 }, async (t) => {
+  const scope = await framed(t);
+  await assert.rejects(act.fill(scope, { role: 'combobox', name: 'Size', value: 'Huge', timeout: 1_000 }),
+    (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.name === 'Size' && !('apiName' in e.evidence) && e.evidence.options.join() === 'Small,Large');
+});
+
 // No org: the "Clear ... Selection" search keeps to the box's own component, so another field's button is never taken.
 const owner = `<div><input readonly role="combobox" aria-label="Owner" aria-controls="ob" aria-expanded="false" value="Ann Lee"><button aria-label="Clear Owner Selection">x</button></div>
   <div role="listbox" id="ob" hidden><div role="option">Bo Chen</div></div>`;
