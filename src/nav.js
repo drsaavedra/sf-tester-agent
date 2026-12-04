@@ -93,6 +93,7 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
   if (custom === true) {
     if (!(await main.first().isVisible())) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the error card
     await main.getByRole('heading').or(main.getByRole('button')).first().waitFor({ timeout: Math.min(CUSTOM_MS, timeout) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    if (await main.getByRole('heading', { name: 'Something went wrong' }).first().isVisible()) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the card in main
     return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   }
   await listShown(s, what, timeout, gridName).catch((e) => {

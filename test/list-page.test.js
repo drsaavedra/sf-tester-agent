@@ -1122,6 +1122,13 @@ test('sf_open_list on a custom home that shows the error card and no main is LIS
   await assert.rejects(nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 }), (e) => e.code === 'LIST_UNAVAILABLE');
 });
 
+test('sf_open_list on a custom home whose main shows the error card is LIST_UNAVAILABLE, no org', { timeout: 20_000 }, async (t) => {
+  stub(t);
+  describeStub(t, async () => overrides(['Tab']));
+  const s = await page(t, '<div role="main"><h3>Something went wrong</h3><p>You don\'t have access to this page.</p></div>');
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 }), (e) => e.code === 'LIST_UNAVAILABLE');
+});
+
 test('sf_open_list on an unnamed list grid with no override opens in under 3 s, no org', { timeout: 20_000 }, async (t) => {
   stub(t);
   describeStub(t, async () => overrides());
