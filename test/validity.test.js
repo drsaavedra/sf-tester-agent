@@ -701,13 +701,15 @@ test('a persona that holds only the set, or only the group, of one name is not s
 });
 
 test('userFor picks the user a route was checked as over an earlier match, and falls back when that user no longer matches', async () => {
-  // Two users, one persona: 005A sorts first, 005B ran the route (it owns the records the route opens).
-  const query = (q) => (q.includes('FROM User ') ? [{ Id: '005A' }, { Id: '005B' }, { Id: '005C' }]
-    : ['005A', '005B'].map((AssigneeId) => ({ AssigneeId, PermissionSet: { Name: 'Probe_Read', NamespacePrefix: null }, PermissionSetGroup: null })));
+  // Two users, one persona: 005A sorts first, B ran the route (it owns the records the route opens).
+  const B = '005B00000000001AAA';
+  const query = (q) => (q.includes('FROM User ') ? [{ Id: '005A' }, { Id: B }, { Id: '005C' }]
+    : ['005A', B].map((AssigneeId) => ({ AssigneeId, PermissionSet: { Name: 'Probe_Read', NamespacePrefix: null }, PermissionSetGroup: null })));
   const persona = (userId) => ({ profile: 'Read Only', permissionSets: ['Probe_Read'], ...(userId && { userId }) });
   assert.equal(await validity.userFor(query, persona()), '005A', 'control: no saved user takes the first match');
-  assert.equal(await validity.userFor(query, persona('005B')), '005B');
-  assert.equal(await validity.userFor(query, persona('005B'), '005A'), '005B', 'the saved user wins over the alias\'s user');
+  assert.equal(await validity.userFor(query, persona(B)), B);
+  assert.equal(await validity.userFor(query, persona(B.slice(0, 15))), B, 'a 15-character saved Id matches its user');
+  assert.equal(await validity.userFor(query, persona(B), '005A'), B, 'the saved user wins over the alias\'s user');
   assert.equal(await validity.userFor(query, persona('005C'), '005A'), '005A', 'a saved user without the sets falls back to the alias\'s user');
   assert.equal(await validity.userFor(query, persona('005Z')), '005A', 'a saved user of another org falls back to the first match');
 });

@@ -181,7 +181,7 @@ async function userFor(query, { profile, permissionSets, userId }, self, same = 
   });
   const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id).map(permName)));
   // The user the route was checked as first: two users with one persona can still see different records.
-  const user = matches.find((u) => u.Id === userId) ?? matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
+  const user = (userId && matches.find((u) => id15(u.Id) === id15(userId))) ?? matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
   if (!user) throw new SfUiError('NO_PERSONA_USER', `no active user with profile ${profile} has exactly these perm sets: ${permissionSets.join(', ') || 'none'}`, { profile, permissionSets });
   return user.Id;
 }
