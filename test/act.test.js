@@ -364,6 +364,21 @@ test('fill finds a clear button in the same wrapper as a sibling combobox', { ti
     (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Cy Dor' && e.evidence.clear === 'Clear Lead Selection');
 });
 
+test('fill on a held box whose name is part of a word in a bulk button is not SELECTION_HELD', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Re" aria-controls="rb" aria-expanded="false" value="Old"><input aria-label="Search">
+    <table><tr><td>row</td></tr></table><button>Remove Selected</button></div>
+    <div role="listbox" id="rb" hidden><div role="option">New</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Re', value: 'New', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Re' }).inputValue(), 'New');
+});
+
+test('fill matches a held box\'s name with regex characters as a whole word in its clear button', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead (Main)" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead (Main) Selection">x</button></div>
+    <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Lead (Main)', value: 'Di Eng', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.clear === 'Clear Lead (Main) Selection');
+});
+
 test('fill on an empty combobox is not SELECTION_HELD for a table\'s bulk button in the same card', { timeout: 30_000 }, async (t) => {
   const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Status" aria-controls="fb" aria-expanded="false" value=""><input aria-label="Search">
     <table><tr><td>row</td></tr></table><button>Remove Selected</button></div>

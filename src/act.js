@@ -384,12 +384,15 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     // A button is this box's when the nearest container that holds it and any control holds the box too.
     const mine = (b) => { let m = b.parentNode; while (m && !m.querySelector(controls)) m = m.parentNode; return m?.contains(e); };
     const label = (named || e.getAttribute('aria-label') || e.labels?.[0]?.textContent || '').trim().toLowerCase();
+    // The name as a whole word, so a box named "Re" does not match "Remove Selected".
+    const esc = label.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+    const word = new RegExp(`(^|\\W)${esc}(\\W|$)`, 'i');
     let clearBy;
     for (let n = e.parentNode; n && !clearBy; n = n.parentNode || n.host) {
       // Beside a second control, a bulk "Remove Selected" may be anyone's: the button must name the box.
       const many = n.querySelectorAll(controls).length > 1;
       clearBy = [...n.querySelectorAll('button')].find((b) => { const t = b.getAttribute('aria-label') || b.title || b.textContent;
-        return /\b(clear|remove)\b.*\bselect(ion|ed)\b/i.test(t) && mine(b) && (!many || (label && t.toLowerCase().includes(label))); });
+        return /\b(clear|remove)\b.*\bselect(ion|ed)\b/i.test(t) && mine(b) && (!many || (label && word.test(t))); });
       if (n.localName?.includes('-') || many) break;
     }
     // A box with a value holds it; a button combobox holds the text it shows (its value attribute is usually empty).
