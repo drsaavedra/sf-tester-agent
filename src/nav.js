@@ -146,7 +146,7 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
     info = await listInfo(s, objectApiName, typed).catch((e) => ({ missing: e }));
     if (info.missing) {
       if (info.missing.evidence?.status !== 404) throw unavailable(info.missing);
-      // On the 404 only: the one list view whose label, or API name without its ns__ prefix, is the typed name.
+      // On the 404 only: the one list view whose full name, else label, else name after ns__ is the typed name.
       const views = await listViews(s, objectApiName).catch((r) => r);
       if (!Array.isArray(views)) throw unavailable(info.missing, { listViewsUnread: views.message });
       const { hit, matches } = pickName(views, typed, 'apiName', 'list view');

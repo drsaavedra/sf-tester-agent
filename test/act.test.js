@@ -419,7 +419,7 @@ test('fill on an aria-disabled combobox button is FIELD_NOT_EDITABLE and never o
   assert.equal(await page.getByRole('combobox', { name: 'Tier' }).textContent(), 'Bronze');
 });
 
-test('fill on a read-only textarea is FIELD_NOT_EDITABLE at once', { timeout: 30_000 }, async (t) => {
+test('fill on a read-only textarea is FIELD_NOT_EDITABLE after 0.5 s', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   await assert.rejects(act.fill(page, { name: 'Requirements', value: 'zzz', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.readOnly === true);
 });

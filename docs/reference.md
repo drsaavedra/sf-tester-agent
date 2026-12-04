@@ -936,7 +936,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
 | `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
-| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName or nearest. |
+| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName (one name ends in `__<name>`), matches (two or more do) or nearest, and hintUnread when the hint cannot be read. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for pixel or layout measurement only, never for navigation. |
