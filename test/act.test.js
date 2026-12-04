@@ -394,6 +394,16 @@ test('fill on a combobox that stays disabled is FIELD_NOT_EDITABLE in under 2 s'
   assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`);
 });
 
+test('fill on a disabled box that a component replaces during the 0.5 s poll is FIELD_NOT_EDITABLE in under 2 s', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<div id="w"><input aria-label="Model" disabled></div>')}`);
+  // The old box goes at 100 ms and its disabled replacement renders only at 3 s: a look must not wait the whole timeout.
+  await page.evaluate(() => { setTimeout(() => { document.getElementById('w').innerHTML = ''; }, 100); setTimeout(() => { document.getElementById('w').innerHTML = '<input aria-label="Model" disabled>'; }, 3_000); });
+  const start = Date.now();
+  await assert.rejects(act.fill(page, { name: 'Model', value: 'x', timeout: 10_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`);
+});
+
 test('fill on a combobox button enabled 200 ms after the call waits for it and picks', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   await page.evaluate(() => setTimeout(() => { document.querySelector('[aria-controls=rb]').disabled = false; }, 200));

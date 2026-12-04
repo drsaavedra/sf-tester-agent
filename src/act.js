@@ -375,7 +375,8 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
-  const look = () => box.evaluate((e, named) => {
+  const page = typeof scope.page === 'function' ? scope.page() : scope;
+  const look = (ms = timeout) => box.evaluate((e, named) => {
     // A record picker holding a choice shows it read-only beside a "Clear/Remove ... Selection/Selected" button. Search
     // up to the box's own component (any custom element host: a tag with a -) or a container with a second control.
     const controls = 'input:not([type=hidden]), textarea, select, [role=combobox]';
@@ -392,11 +393,12 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     }
     return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox', off: e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true',
       readOnly: e.readOnly === true, holds: e.value, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
-  }, typeof name === 'string' ? name : null, { timeout });
+  }, typeof name === 'string' ? name : null, { timeout: ms });
   let seen = await look();
   const shut = (b) => b.off || (b.readOnly && !b.combo);
   // A box that is disabled or read-only now may be enabled a moment later (its controller just set): 0.5 s, then coded.
-  if (shut(seen)) await within(typeof scope.page === 'function' ? scope.page() : scope, 500, async () => !shut(seen = await look()));
+  // A look that fails mid-poll (the box re-rendering) keeps the last read, so the answer stays coded.
+  if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(() => seen)));
   const { kind, tag, combo, off, readOnly, holds, clear } = seen;
   // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
   const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
@@ -412,7 +414,6 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
   } else if (dropdown) {
-    const page = typeof scope.page === 'function' ? scope.page() : scope;
     // setPicklist names the box apiName, as form does; every sf_fill error names it name.
     await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
       .catch((e) => { if (e instanceof SfUiError && 'apiName' in e.evidence) { const { apiName, ...rest } = e.evidence; e.evidence = { name: apiName, ...rest }; } throw e; });
