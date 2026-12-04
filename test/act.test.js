@@ -347,6 +347,16 @@ test('fill on a plain picklist in its own component is not SELECTION_HELD for a 
   assert.equal(await page.getByRole('combobox', { name: 'Tier' }).textContent(), 'Gold');
 });
 
+// A namespaced package's host (any tag with a -) bounds the walk as a lightning- or c- host does.
+test('fill on a held box in a namespaced or lightning- host is not SELECTION_HELD for a lookup\'s clear button outside it', { timeout: 30_000 }, async (t) => {
+  for (const host of ['stackng-pick', 'lightning-pick']) {
+    const page = await heldPage(t, `<${host}><input readonly role="combobox" aria-label="Tier" aria-controls="tb" aria-expanded="false" value="Bronze">
+      <div role="listbox" id="tb" hidden><div role="option">Gold</div></div></${host}><y-lookup></y-lookup><button aria-label="Clear Owner Selection">x</button>`);
+    await act.fill(page, { role: 'combobox', name: 'Tier', value: 'Gold', timeout: 2_000 });
+    assert.equal(await page.getByRole('combobox', { name: 'Tier' }).inputValue(), 'Gold', host);
+  }
+});
+
 test('fill finds a clear button in the same wrapper as a sibling combobox', { timeout: 30_000 }, async (t) => {
   const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead Selection">x</button></div>
     <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
