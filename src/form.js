@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot, within } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -63,7 +63,9 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   if (types.length > 1 && recordType == null) throw new SfUiError('RECORD_TYPE_REQUIRED', `${objectApiName} asks for a record type first; pass recordType`, { objectApiName, recordTypes: names });
   // New is pressed on the object home as a user does: a button named New or New <object label>, or that item in the
   // home's overflow menu (the Task split view). A home with none is the answer, never a reason to open the form by URL.
-  await nav.openList(s, objectApiName, undefined, { timeout });
+  const home = await nav.openList(s, objectApiName, undefined, { timeout });
+  // A custom page in place of the home has its own New, whose dialog is no standard form: never pressed.
+  if (home?.customHome) throw new SfUiError('CUSTOM_HOME', `the ${objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill`, { objectApiName, url: s.page.url(), snapshot: await snapshot(home) });
   const label = esc(String(info.label || '').trim());
   const main = s.page.getByRole('main');
   // New or New <label>, as a button or a menu item; both showing, the exact New, so neither clashes; two of the one
@@ -100,10 +102,12 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   }
   if (recordType != null) {
     const picker = s.page.getByRole('dialog').filter({ has: s.page.getByRole('button', { name: 'Next', exact: true }) });
-    // The radio is a hidden Aura input; its label text takes the click, as a user's would.
-    const radio = picker.getByRole('radio', { name: recordType, exact: true });
-    await picker.getByText(recordType, { exact: true }).click({ timeout });
-    if (!(await radio.isChecked())) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
+    // The radio is a hidden Aura input; its label text takes the click, as a user's would. The radio read is that
+    // label's own, never one found by name, since a type's description joins its name; gone or unchecked, in time.
+    const text = picker.getByText(recordType, { exact: true });
+    await text.click({ timeout });
+    const checked = await text.evaluate((el) => el.closest('label')?.control?.checked === true, null, { timeout: Math.min(timeout, 1_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+    if (!checked) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
     await picker.getByRole('button', { name: 'Next', exact: true }).click({ timeout });
   }
   await s.page.getByRole('dialog').first().waitFor({ timeout });
@@ -413,7 +417,7 @@ async function pick(f, field, input, value, v, read, timeout, object) {
 async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   // A disabled box (a dependent picklist with its controller empty) takes no value: coded within 0.5 s, not a 30 s raw
   // wait. The 0.5 s is for a controller set just before in this call, whose dependent enables a moment later.
-  const enables = async () => { for (const end = Date.now() + 500; ; await f.s.page.waitForTimeout(50)) { if (!(await input.isDisabled({ timeout: Math.max(100, Math.min(timeout, end - Date.now())) }))) return true; if (Date.now() >= end) return false; } };
+  const enables = () => within(f.s.page, 500, async (left) => !(await input.isDisabled({ timeout: Math.max(100, Math.min(timeout, left)) })));
   if ((await input.isDisabled({ timeout })) && !(await enables())) throw new SfUiError('FIELD_NOT_EDITABLE', `${field.apiName} is disabled on the form${field.controllerName ? `: set its controller ${field.controllerName} first` : ''}`, { apiName: field.apiName, value, disabled: true, ...(field.controllerName && { controllerName: field.controllerName }) });
   await input.click({ timeout }).catch((e) => { // coded as the reopen click's is, not a raw LOCATOR_TIMEOUT
     throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `the ${field.label} box took no click within ${timeout} ms: something over it, or still drawing`, { apiName: field.apiName, value }) : e;
@@ -421,9 +425,10 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   // An Aura picklist's listbox has no name or id and sits outside the form, in the popup its combobox controls,
   // or is itself the element the combobox controls.
   const controls = await input.getAttribute('aria-controls');
-  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox'))
+  const includeHidden = Boolean(f.scope.hiddenBy); // a dialog an Aura template page hides from assistive tech (modal.find)
+  const listbox = f.scope.getByRole('listbox', { name: field.label, exact: true, includeHidden }).or(f.s.page.locator(`[id="${controls}"]`).getByRole('listbox', { includeHidden }))
     .or(f.s.page.locator(`[id="${controls}"][role=listbox]`));
-  const option = listbox.getByRole('option', { name: String(value), exact: true });
+  const option = listbox.getByRole('option', { name: String(value), exact: true, includeHidden });
   const stuck = (why, visible) => new SfUiError('TIMEOUT', `the ${field.label} option "${value}" took no click: ${why}`, { apiName: field.apiName, value, visible });
   let seen = false; // shown once: a later list without it is no proof that the value is missing
   // A shown listbox with no option (a dependent picklist its controller empties) has no size, so isVisible is false.
@@ -447,7 +452,7 @@ async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
       if (failed.name !== 'TimeoutError') throw failed;
       shown = await option.isVisible();
     } else if (!seen && ((await listbox.first().isVisible()) || (await empty())) && !(busy = await loading())) { // only an open list proves that the value is missing
-      const options = (await listbox.getByRole('option').allInnerTexts()).map((t) => t.trim());
+      const options = (await listbox.getByRole('option', { includeHidden }).allInnerTexts()).map((t) => t.trim());
       seen = drawn = options.includes(String(value));
       if (!drawn) {
         // Closed by Escape before the throw, so the next set does not wait on it (on sfui-pool-1 Escape closed only the list,
@@ -966,4 +971,4 @@ async function cancel(f) {
   await f.scope.waitFor({ state: 'hidden' });
 }
 
-module.exports = { editRecord, editInline, createRecord, setFields, filled, save, cancel, stored, valueCheck, wallTime, isoDate };
+module.exports = { editRecord, editInline, createRecord, setFields, filled, save, cancel, stored, valueCheck, wallTime, isoDate, setPicklist };

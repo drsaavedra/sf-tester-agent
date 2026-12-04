@@ -49,6 +49,7 @@
     <navType>Standard</navType>
     <tabs>standard-home</tabs>
     <tabs>SfUiProbe__c</tabs>
+    <tabs>SfUiHome__c</tabs>
     <tabs>SfUi_Inputs_App</tabs>
     <tabs>SfUi_Clip_App</tabs>
     <uiType>Lightning</uiType>

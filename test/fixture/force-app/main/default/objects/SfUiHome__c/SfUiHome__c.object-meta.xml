@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <actionOverrides>
+        <actionName>Tab</actionName>
+        <content>sfUiHomeTab</content>
+        <formFactor>Large</formFactor>
+        <skipRecordTypeSelect>false</skipRecordTypeSelect>
+        <type>LightningComponent</type>
+    </actionOverrides>
+    <deploymentStatus>Deployed</deploymentStatus>
+    <enableReports>false</enableReports>
+    <enableSearch>true</enableSearch>
+    <label>SF UI Home</label>
+    <nameField>
+        <label>Home Name</label>
+        <type>Text</type>
+    </nameField>
+    <pluralLabel>SF UI Homes</pluralLabel>
+    <sharingModel>ReadWrite</sharingModel>
+</CustomObject>

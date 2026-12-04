@@ -59,6 +59,14 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
     assert.equal(await main.getByRole('grid', { name: 'Recently Viewed', exact: true }).count(), 1);
   });
 
+  // SfUiHome__c's Tab override (test/fixture, Aura sfUiHomeTab) draws a custom page with no list.
+  await t.test('openList without a list view on a custom home returns the page with a warning', async (st) => {
+    if (await api.call(s, '/sobjects/SfUiHome__c/describe', { as: 'admin' }).then(() => false, () => true)) return st.skip('the org has no test/fixture object SfUiHome__c');
+    const main = await nav.openList(s, 'SfUiHome__c', undefined, { timeout: 30_000 });
+    assert.match(main.warning || '', /custom page/);
+    assert.equal(await main.getByRole('button', { name: 'New SF UI Home', exact: true }).count(), 1);
+  });
+
   // An empty list shows "Nothing to see here" and no grid; SF UI Typed has no record that is not deleted.
   await t.test('openList opens a list with no rows instead of waiting for a grid', async () => {
     const started = Date.now();
@@ -777,6 +785,29 @@ const stub = (refused = [], also = []) => {
   return { s: { origin: '', page }, opened };
 };
 
+// A managed package's tab, typed by its API name with no namespace prefix: the one tab after <ns>__, never a guess.
+const nsTab = (name, label) => ({ ...items[1], developerName: name, label, pageReference: { ...items[1].pageReference, attributes: { apiName: name } } });
+test('pickTab finds a namespaced tab by its name without the prefix, and two namespaces are AMBIGUOUS', async (t) => {
+  const acme = nsTab('acme__Hand_Book', 'Handbook');
+  assert.deepEqual(nav.pickTab([...items, acme], 'hand_book'), { name: 'acme__Hand_Book', label: 'Handbook', warning: 'hand_book has no namespace prefix; opened the tab named acme__Hand_Book' });
+  assert.deepEqual(nav.pickTab([...items, acme, acme], 'Hand_Book').name, 'acme__Hand_Book', 'a tab listed twice is one tab');
+  assert.throws(() => nav.pickTab([...items, acme, nsTab('beta__Hand_Book', 'Book')], 'Hand_Book'),
+    (e) => e.code === 'AMBIGUOUS' && JSON.stringify(e.evidence.names) === '["acme__Hand_Book","beta__Hand_Book"]');
+  // The full name and the label keep their order: each wins over a tab that has the typed value after a prefix.
+  assert.deepEqual(nav.pickTab([...items, acme, nsTab('Hand_Book', 'Local')], 'hand_book'), { name: 'Hand_Book', label: 'Local' });
+  assert.deepEqual(nav.pickTab([...items, acme], 'acme__hand_book'), { name: 'acme__Hand_Book', label: 'Handbook' });
+  assert.deepEqual(nav.pickTab([...items, acme, nsTab('Other_Tab', 'Hand_Book')], 'Hand_Book'), { name: 'Other_Tab', label: 'Hand_Book' });
+  assert.equal(nav.pickTab([...items, nsTab('Acme_Pkg__Hand_Book', 'x')], 'Hand_Book').name, 'Acme_Pkg__Hand_Book', 'a namespace may hold one underscore');
+  assert.throws(() => nav.pickTab([...items, nsTab('acme_Hand_Book', 'x')], 'Hand_Book'), (e) => e.code === 'TAB_UNAVAILABLE', 'one underscore is no prefix');
+  // openTab sends the browser to the full name, and says why it differs from the typed one.
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  api.call = async () => ({ navItems: [...items, acme], nextPageUrl: null });
+  const { s, opened } = stub([], ['acme__Hand_Book']);
+  assert.deepEqual((await nav.openTab(s, 'Hand_Book')).tab, { name: 'acme__Hand_Book', label: 'Handbook', warning: 'Hand_Book has no namespace prefix; opened the tab named acme__Hand_Book' });
+  assert.deepEqual(opened, ['acme__Hand_Book']);
+});
+
 // An item with no apiName is no tab, and a null label is an empty one: neither throws on the open or in the pick.
 test('a nav item with no apiName or no label does not break openTab or pickTab, no org', async (t) => {
   const real = api.call;
@@ -1038,6 +1069,90 @@ test('listInfo gives column labels as the page shows them, no org', async (t) =>
   t.mock.method(api, 'call', async () => ({ label: 'Today&#39;s Agenda', displayColumns: [{ fieldApiName: 'StartDateTime', label: 'Start Date &amp; Time' }, { fieldApiName: 'Subject', label: 'Subject' }] }));
   const info = await nav.listInfo({}, 'Event', 'TodaysAgenda');
   assert.deepEqual([info.label, info.displayColumns.map((c) => c.label), info.displayColumns[0].fieldApiName], ["Today's Agenda", ['Start Date & Time', 'Subject'], 'StartDateTime']);
+});
+
+// No org: a list view typed by its label or by its DeveloperName without ns__ (client runs, finding 7.3) 404s in
+// list-info; the object's list views are read once and the one match opens. A name that resolves makes no extra call.
+test('openList finds a list view by its label or its name without the prefix, no org', { timeout: 60_000 }, async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const page = await localPage(t);
+  const origin = 'https://x.lightning.force.com';
+  let title = 'Open Things';
+  await page.route(`${origin}/**`, (r) => r.fulfill({ contentType: 'text/html', body: `<main><h1><span>Things</span> <span>${title}</span></h1><table role="grid"><tr><td>A</td></tr></table></main>` }));
+  let views = [{ apiName: 'ns__Open_Things', label: 'Open Things' }, { apiName: 'ns__All', label: 'All' }];
+  const calls = [];
+  t.mock.method(api, 'call', async (s, path) => {
+    calls.push(path);
+    if (path.startsWith('/ui-api/list-ui/')) return { lists: views };
+    const name = decodeURIComponent(path.split('/').pop());
+    const v = views.find((x) => x.apiName === name);
+    if (!v) throw new SfUiError('API_ERROR', `GET ${path} as user answered 404`, { status: 404 });
+    return { label: v.label, listReference: { listViewApiName: v.apiName } };
+  });
+  const s = { page, origin };
+  for (const typed of ['Open Things', 'Open_Things']) {
+    calls.length = 0;
+    const main = await nav.openList(s, 'ns__Thing__c', typed, { timeout: 3_000 });
+    assert.equal(await main.count(), 1);
+    assert.match(main.warning, /opened ns__Open_Things \(Open Things\)/, typed);
+    assert.equal(new URL(page.url()).searchParams.get('filterName'), 'ns__Open_Things', typed);
+    assert.equal(calls.filter((p) => p.startsWith('/ui-api/list-ui/')).length, 1, typed);
+  }
+  calls.length = 0; // control: the API name opens at once, with no list view read and no warning
+  const direct = await nav.openList(s, 'ns__Thing__c', 'ns__Open_Things', { timeout: 3_000 });
+  assert.deepEqual([calls.length, direct.warning], [1, undefined]);
+  title = 'All'; // a view whose label is its own name
+  assert.match((await nav.openList(s, 'ns__Thing__c', 'All', { timeout: 3_000 })).warning, /opened ns__All \(All\)/);
+  title = 'Open Things';
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Closed', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE'
+    && e.evidence.status === 404 && e.evidence.listViews.length === 2 && e.evidence.listViews[1].label === 'All' && !e.evidence.matches);
+  views = [...views, { apiName: 'other__Open_Things', label: 'Open' }];
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Open_Things', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE'
+    && e.evidence.listViews.length === 3 && e.evidence.matches.join() === 'ns__Open_Things,other__Open_Things');
+  const answer = api.call; // a list view read that fails keeps LIST_UNAVAILABLE, saying why
+  t.mock.method(api, 'call', async (s2, path) => { if (path.startsWith('/ui-api/list-ui/')) throw new SfUiError('API_ERROR', 'GET list-ui as user answered 500', { status: 500 }); return answer(s2, path); });
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Open Things', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.status === 404 && /500/.test(e.evidence.listViewsUnread));
+  calls.length = 0; // another failure than a 404 reads no list views
+  t.mock.method(api, 'call', async (_, path) => { calls.push(path); throw new SfUiError('API_ERROR', 'GET as user answered 403', { status: 403 }); });
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Open Things', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.status === 403);
+  assert.equal(calls.length, 1);
+});
+
+// No org: the list view fallback picks as pickTab does (full name any case, then label, then name after ns__), and a
+// miss lists at most the 20 views nearest the typed name, with a count (review checklist#6, #10).
+test('openList picks a list view as pickTab picks a tab, and a miss lists the 20 nearest, no org', { timeout: 60_000 }, async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const page = await localPage(t);
+  const origin = 'https://x.lightning.force.com';
+  let title;
+  await page.route(`${origin}/**`, (r) => r.fulfill({ contentType: 'text/html', body: `<main><h1><span>Things</span> <span>${title}</span></h1><table role="grid"><tr><td>A</td></tr></table></main>` }));
+  let views;
+  t.mock.method(api, 'call', async (s, path) => {
+    if (path.startsWith('/ui-api/list-ui/')) return { lists: views };
+    const v = views.find((x) => x.apiName === decodeURIComponent(path.split('/').pop()));
+    if (!v) throw new SfUiError('API_ERROR', `GET ${path} as user answered 404`, { status: 404 });
+    return { label: v.label, listReference: { listViewApiName: v.apiName } };
+  });
+  const s = { page, origin };
+  const filter = () => new URL(page.url()).searchParams.get('filterName');
+  // The full name in any case wins over another view labelled with those letters, and the warning names that one.
+  views = [{ apiName: 'ns__Open_Things', label: 'Open Things' }, { apiName: 'ns__Other', label: 'ns__open_things' }];
+  title = 'Open Things';
+  const main = await nav.openList(s, 'ns__Thing__c', 'ns__open_things', { timeout: 3_000 });
+  assert.equal(filter(), 'ns__Open_Things');
+  assert.match(main.warning, /opened ns__Open_Things \(Open Things\); .*also the label of list view ns__Other/);
+  // A label wins over a name after a prefix, as in pickTab.
+  views = [{ apiName: 'ns__Open', label: 'Open Things' }, { apiName: 'ns__Shut', label: 'Open' }];
+  title = 'Open';
+  await nav.openList(s, 'ns__Thing__c', 'open', { timeout: 3_000 });
+  assert.equal(filter(), 'ns__Shut');
+  // Two views with one label are no pick.
+  views = [{ apiName: 'ns__A', label: 'Mine' }, { apiName: 'ns__B', label: 'Mine' }];
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Mine', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.matches.join() === 'ns__A,ns__B');
+  // 25 views: the 20 nearest, the near one listed last included, and the count.
+  views = [...Array.from({ length: 24 }, (_, i) => ({ apiName: `Far_View_Number_${i}`, label: `Far view number ${i}` })), { apiName: 'Closd', label: 'Closd' }];
+  await assert.rejects(nav.openList(s, 'ns__Thing__c', 'Closed', { timeout: 3_000 }), (e) => e.code === 'LIST_UNAVAILABLE'
+    && e.evidence.listViews.length === 20 && e.evidence.listViewCount === 25 && e.evidence.listViews.at(-1).apiName === 'Closd' && !e.evidence.matches);
 });
 
 // No org, the delta's row 2: in the SF UI App an empty split list's hidden pane and its "No items to display." sit
