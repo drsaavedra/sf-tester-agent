@@ -376,12 +376,15 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
   const look = () => box.evaluate((e) => {
-    // A record picker holding a choice shows it read-only beside a "Clear ... Selection" button, in a container that
-    // holds no other control.
+    // A record picker holding a choice shows it read-only beside a "Clear/Remove ... Selection/Selected" button. Search
+    // up to the box's own component (a lightning- or c- host) or a container with a second control, whichever is first.
+    const controls = 'input:not([type=hidden]), textarea, select, [role=combobox]';
+    // A button is this box's when the nearest container that holds it and any control holds the box too.
+    const mine = (b) => { let m = b.parentNode; while (m && !m.querySelector(controls)) m = m.parentNode; return m?.contains(e); };
     let clearBy;
     for (let n = e.parentNode; n && !clearBy; n = n.parentNode || n.host) {
-      if (n.querySelectorAll('input:not([type=hidden]), textarea, select, [role=combobox]').length > 1) break;
-      clearBy = [...n.querySelectorAll('button')].find((b) => /\bclear\b.*\bselection\b/i.test(b.getAttribute('aria-label') || b.title || b.textContent));
+      clearBy = [...n.querySelectorAll('button')].find((b) => /\b(clear|remove)\b.*\bselect(ion|ed)\b/i.test(b.getAttribute('aria-label') || b.title || b.textContent) && mine(b));
+      if (/^(lightning|c)-/.test(n.localName) || n.querySelectorAll(controls).length > 1) break;
     }
     return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox', off: e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true',
       readOnly: e.readOnly === true, holds: e.value, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };

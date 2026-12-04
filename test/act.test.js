@@ -299,6 +299,47 @@ test('fill refuses a read-only combobox that holds a selection, and leaves it as
   assert.equal(await page.getByRole('combobox', { name: 'Owner' }).getAttribute('aria-expanded'), 'false');
 });
 
+// No org: the "Clear ... Selection" search keeps to the box's own component, so another field's button is never taken.
+const owner = `<div><input readonly role="combobox" aria-label="Owner" aria-controls="ob" aria-expanded="false" value="Ann Lee"><button aria-label="Clear Owner Selection">x</button></div>
+  <div role="listbox" id="ob" hidden><div role="option">Bo Chen</div></div>`;
+const held = (body) => `<main>${body}</main><script>
+  const x = document.querySelector('x-pick');
+  if (x) x.attachShadow({ mode: 'open' }).innerHTML = '<button role="combobox" aria-label="Size" aria-controls="sb" aria-expanded="false">Small</button><div role="listbox" id="sb" hidden><div role="option">Large</div></div>';
+  const y = document.querySelector('y-lookup');
+  if (y) y.attachShadow({ mode: 'open' }).innerHTML = '<input readonly role="combobox" aria-label="Owner" value="Ann Lee">';
+  for (const box of [...document.querySelectorAll('[aria-controls]'), ...(x ? x.shadowRoot.querySelectorAll('[aria-controls]') : [])]) {
+    const list = box.getRootNode().getElementById(box.getAttribute('aria-controls'));
+    box.addEventListener('click', () => { list.hidden = false; box.setAttribute('aria-expanded', 'true'); });
+    for (const o of list.children) o.addEventListener('click', () => { if (box.localName === 'button') box.textContent = o.textContent; else box.value = o.textContent; list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+  }
+</script>`;
+const heldPage = async (t, body) => { const page = await localPage(t); await page.goto(`data:text/html,${encodeURIComponent(held(body))}`); return page; };
+
+test('fill on a plain picklist in its own component is not SELECTION_HELD for a held lookup elsewhere on the page', { timeout: 30_000 }, async (t) => {
+  let page = await heldPage(t, `<x-pick></x-pick>${owner}`); // the picklist in a shadow root
+  await act.fill(page, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Size' }).textContent(), 'Large');
+  page = await heldPage(t, `<c-pick><button role="combobox" aria-label="Tier" aria-controls="tb" aria-expanded="false">Bronze</button>
+    <div role="listbox" id="tb" hidden><div role="option">Gold</div></div></c-pick><y-lookup></y-lookup><button aria-label="Clear Owner Selection">x</button>`);
+  // ^ in a light-DOM c- host, beside a lookup whose box is in its shadow root and whose clear button is not
+  await act.fill(page, { role: 'combobox', name: 'Tier', value: 'Gold', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Tier' }).textContent(), 'Gold');
+});
+
+test('fill finds a clear button in the same wrapper as a sibling combobox', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead Selection">x</button></div>
+    <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Lead', value: 'Di Eng', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Cy Dor' && e.evidence.clear === 'Clear Lead Selection');
+});
+
+test('fill counts a "Remove selected option" button as the clear button', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Account" aria-controls="ab" aria-expanded="false" value="Acme"><button aria-label="Remove selected option">x</button></div>
+    <div role="listbox" id="ab" hidden><div role="option">Initech</div></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Account', value: 'Initech', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Acme' && e.evidence.clear === 'Remove selected option');
+});
+
 test('fill on a combobox that stays disabled is FIELD_NOT_EDITABLE in under 2 s', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   const start = Date.now();
