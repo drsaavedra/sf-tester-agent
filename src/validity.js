@@ -159,7 +159,8 @@ async function personaOf(s, alias = false, hashMs = HASH_MS) {
   // A set hash the org cannot give in time leaves the persona without hashes, never without the persona.
   const permissionSetHashes = await within(hashes(Date.now() + hashMs), hashMs)
     .catch((e) => { if (!(e instanceof SfUiError)) throw e; });
-  const key = { profile: user.Profile.Name, permissionSets: sets.map(permName).sort(), ...(permissionSetHashes && { permissionSetHashes }) };
+  // userId: who ran it, so a replay logs in as that user while it still holds the persona (another org falls back).
+  const key = { profile: user.Profile.Name, permissionSets: sets.map(permName).sort(), ...(permissionSetHashes && { permissionSetHashes }), userId: id };
   // A failed name lookup was retried in pageOf, so a gap is kept; a timeout leaves no hashes and is read again.
   if (permissionSetHashes) s.persona = { id, key };
   return key;
@@ -168,7 +169,7 @@ async function personaOf(s, alias = false, hashMs = HASH_MS) {
 // The user a replay runs a persona's route as: active, this profile, exactly these perm sets, as a superset is another view.
 // query reads every page; the assignments are asked by profile, not by a list of ids that grows with the users.
 // same pairs a persona's set name with an assignment's, one to one; exact unless a caller passes another.
-async function userFor(query, { profile, permissionSets }, self, same = (a, b) => a === b) {
+async function userFor(query, { profile, permissionSets, userId }, self, same = (a, b) => a === b) {
   const name = profile.replace(/[\\']/g, '\\$&');
   const users = await query(`SELECT Id FROM User WHERE IsActive = true AND Profile.Name = '${name}' ORDER BY Username`);
   const sets = users.length ? await query(`SELECT AssigneeId, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND ${PERM_SETS}`) : [];
@@ -179,7 +180,8 @@ async function userFor(query, { profile, permissionSets }, self, same = (a, b) =
     return true;
   });
   const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id).map(permName)));
-  const user = matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
+  // The user the route was checked as first: two users with one persona can still see different records.
+  const user = matches.find((u) => u.Id === userId) ?? matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
   if (!user) throw new SfUiError('NO_PERSONA_USER', `no active user with profile ${profile} has exactly these perm sets: ${permissionSets.join(', ') || 'none'}`, { profile, permissionSets });
   return user.Id;
 }
@@ -284,7 +286,7 @@ async function check(s, saved, limit = LIMIT_MS) {
 const shape = z.object({
   app: z.object({ name: z.string(), hash: z.string() }).strict().optional(),
   page: z.object({ object: z.string(), flexiPage: z.string().optional(), flexiPageHash: z.string().optional(), formHash: z.string() }).strict().optional(),
-  persona: z.object({ profile: z.string(), permissionSets: z.array(z.string()), permissionSetHashes: z.record(z.string(), z.string()).optional() }).strict().optional(),
+  persona: z.object({ profile: z.string(), permissionSets: z.array(z.string()), permissionSetHashes: z.record(z.string(), z.string()).optional(), userId: z.string().optional() }).strict().optional(),
 }).strict();
 
 // check as the server and the CLI replay both take it: a validity this version cannot read, or an org error, leaves the
