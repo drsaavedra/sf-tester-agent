@@ -357,6 +357,15 @@ async function openRich(scope, name, { timeout } = {}) {
   return true;
 }
 
+// True once `check(msLeft)` holds, asked every 50 ms for up to `ms`: a box a component enables a moment late, as a
+// dependent picklist does after its controller is set (form's setPicklist and fill both wait 0.5 s on it).
+async function within(page, ms, check) {
+  for (const end = Date.now() + ms; ; await page.waitForTimeout(50)) {
+    if (await check(end - Date.now())) return true;
+    if (Date.now() >= end) return false;
+  }
+}
+
 // Replaces the box's text the way typing would, firing the input and change events components listen to.
 async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
   const box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
@@ -366,7 +375,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
-  const { kind, tag, combo, off, readOnly, holds, clear } = await box.evaluate((e) => {
+  const look = () => box.evaluate((e) => {
     // A record picker holding a choice shows it read-only beside a "Clear ... Selection" button, in a container that
     // holds no other control.
     let clearBy;
@@ -374,12 +383,17 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
       if (n.querySelectorAll('input:not([type=hidden]), textarea, select, [role=combobox]').length > 1) break;
       clearBy = [...n.querySelectorAll('button')].find((b) => /\bclear\b.*\bselection\b/i.test(b.getAttribute('aria-label') || b.title || b.textContent));
     }
-    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox', off: e.matches(':disabled'),
+    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox', off: e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true',
       readOnly: e.readOnly === true, holds: e.value, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
   }, null, { timeout });
+  let seen = await look();
+  const shut = (b) => b.off || (b.readOnly && !b.combo);
+  // A box that is disabled or read-only now may be enabled a moment later (its controller just set): 0.5 s, then coded.
+  if (shut(seen)) await within(typeof scope.page === 'function' ? scope.page() : scope, 500, async () => !shut(seen = await look()));
+  const { kind, tag, combo, off, readOnly, holds, clear } = seen;
   // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
   const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
-  if (off || (readOnly && !combo)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
+  if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
   if (dropdown && clear) {
     throw new SfUiError('SELECTION_HELD', `${name ?? role} holds "${holds}"; clear it first with its "${clear}" button, then fill`, { name: asText, value, holds, clear });
   }
@@ -563,4 +577,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

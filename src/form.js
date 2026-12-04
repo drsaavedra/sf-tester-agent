@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot, within } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -417,7 +417,7 @@ async function pick(f, field, input, value, v, read, timeout, object) {
 async function setPicklist(f, field, input, value, { timeout = 5_000 } = {}) {
   // A disabled box (a dependent picklist with its controller empty) takes no value: coded within 0.5 s, not a 30 s raw
   // wait. The 0.5 s is for a controller set just before in this call, whose dependent enables a moment later.
-  const enables = async () => { for (const end = Date.now() + 500; ; await f.s.page.waitForTimeout(50)) { if (!(await input.isDisabled({ timeout: Math.max(100, Math.min(timeout, end - Date.now())) }))) return true; if (Date.now() >= end) return false; } };
+  const enables = () => within(f.s.page, 500, async (left) => !(await input.isDisabled({ timeout: Math.max(100, Math.min(timeout, left)) })));
   if ((await input.isDisabled({ timeout })) && !(await enables())) throw new SfUiError('FIELD_NOT_EDITABLE', `${field.apiName} is disabled on the form${field.controllerName ? `: set its controller ${field.controllerName} first` : ''}`, { apiName: field.apiName, value, disabled: true, ...(field.controllerName && { controllerName: field.controllerName }) });
   await input.click({ timeout }).catch((e) => { // coded as the reopen click's is, not a raw LOCATOR_TIMEOUT
     throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `the ${field.label} box took no click within ${timeout} ms: something over it, or still drawing`, { apiName: field.apiName, value }) : e;

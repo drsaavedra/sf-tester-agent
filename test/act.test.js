@@ -259,6 +259,10 @@ const dropdowns = `<main>
   <input role="combobox" aria-label="Company" onclick="window.pressed = true">
   <label id="dl">Delay</label><button role="combobox" aria-labelledby="dl" aria-controls="db" aria-expanded="false" data-late="200">Early</button>
   <div role="listbox" id="db" hidden><div role="option">Late</div></div>
+  <label id="rl">Region</label><button disabled role="combobox" aria-labelledby="rl" aria-controls="rb" aria-expanded="false">North</button>
+  <div role="listbox" id="rb" hidden><div role="option">South</div></div>
+  <label id="ql">Tier</label><button aria-disabled="true" role="combobox" aria-labelledby="ql" aria-controls="qb" aria-expanded="false">Bronze</button>
+  <div role="listbox" id="qb" hidden><div role="option">Gold</div></div>
 </main><script>
   for (const box of document.querySelectorAll('[aria-controls]')) {
     const list = document.getElementById(box.getAttribute('aria-controls'));
@@ -295,9 +299,26 @@ test('fill refuses a read-only combobox that holds a selection, and leaves it as
   assert.equal(await page.getByRole('combobox', { name: 'Owner' }).getAttribute('aria-expanded'), 'false');
 });
 
-test('fill on a disabled combobox is FIELD_NOT_EDITABLE at once', { timeout: 30_000 }, async (t) => {
+test('fill on a combobox that stays disabled is FIELD_NOT_EDITABLE in under 2 s', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
+  const start = Date.now();
   await assert.rejects(act.fill(page, { role: 'combobox', name: 'Model', value: 'x', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`);
+});
+
+test('fill on a combobox button enabled 200 ms after the call waits for it and picks', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await page.evaluate(() => setTimeout(() => { document.querySelector('[aria-controls=rb]').disabled = false; }, 200));
+  await act.fill(page, { role: 'combobox', name: 'Region', value: 'South', timeout: 5_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Region' }).textContent(), 'South');
+});
+
+test('fill on an aria-disabled combobox button is FIELD_NOT_EDITABLE and never opens it', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Tier', value: 'Gold', timeout: 5_000 }),
+    (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true && e.evidence.name === 'Tier');
+  assert.equal(await page.getByRole('combobox', { name: 'Tier' }).getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByRole('combobox', { name: 'Tier' }).textContent(), 'Bronze');
 });
 
 test('fill on a read-only textarea is FIELD_NOT_EDITABLE at once', { timeout: 30_000 }, async (t) => {
