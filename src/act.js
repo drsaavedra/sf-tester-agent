@@ -376,7 +376,8 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
   const page = typeof scope.page === 'function' ? scope.page() : scope;
-  const look = (ms = timeout) => box.evaluate((e, named) => {
+  // Disabled as setPicklist reads it: Playwright's isDisabled, so a fieldset or aria-disabled ancestor counts too.
+  const look = async (ms = timeout) => { const [b, off] = await Promise.all([box.evaluate((e, named) => {
     // A record picker holding a choice shows it read-only beside a "Clear/Remove ... Selection/Selected" button. Search
     // up to the box's own component (any custom element host: a tag with a -) or a container with a second control.
     const controls = 'input:not([type=hidden]), textarea, select, [role=combobox]';
@@ -391,9 +392,9 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
         return /\b(clear|remove)\b.*\bselect(ion|ed)\b/i.test(t) && mine(b) && (!many || (label && t.toLowerCase().includes(label))); });
       if (n.localName?.includes('-') || many) break;
     }
-    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox', off: e.matches(':disabled') || e.getAttribute('aria-disabled') === 'true',
+    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox',
       readOnly: e.readOnly === true, holds: e.value, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
-  }, typeof name === 'string' ? name : null, { timeout: ms });
+  }, typeof name === 'string' ? name : null, { timeout: ms }), box.isDisabled({ timeout: ms })]); return { ...b, off }; };
   let seen = await look();
   const shut = (b) => b.off || (b.readOnly && !b.combo);
   // A box that is disabled or read-only now may be enabled a moment later (its controller just set): 0.5 s, then coded.

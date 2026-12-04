@@ -424,6 +424,20 @@ test('fill on a read-only textarea is FIELD_NOT_EDITABLE at once', { timeout: 30
   await assert.rejects(act.fill(page, { name: 'Requirements', value: 'zzz', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.readOnly === true);
 });
 
+test('fill on an aria-disabled text input is FIELD_NOT_EDITABLE and leaves it as it was', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<input aria-label="Notes" aria-disabled="true" value="old">')}`);
+  await assert.rejects(act.fill(page, { name: 'Notes', value: 'new', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.equal(await page.getByRole('textbox', { name: 'Notes' }).inputValue(), 'old');
+});
+
+test('fill on a text input inside an aria-disabled group is FIELD_NOT_EDITABLE, as setPicklist reads it', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<div role="group" aria-disabled="true"><input aria-label="Notes" value="old"></div>')}`);
+  await assert.rejects(act.fill(page, { name: 'Notes', value: 'new', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.equal(await page.getByRole('textbox', { name: 'Notes' }).inputValue(), 'old');
+});
+
 test('fill on a dropdown waits for text a component shows a moment after the pick', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   await act.fill(page, { role: 'combobox', name: 'Delay', value: 'Late', timeout: 2_000 });
