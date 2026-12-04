@@ -839,6 +839,7 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
   assert.equal(pass({ step: 1 }), 'PASS a@x 1ms (passed on rerun; first try: step 1)');
   assert.equal(pass({ error: 'NOT_FOUND: x\nlog' }), 'PASS a@x 1ms (passed on rerun; first try: NOT_FOUND: x)');
   assert.equal(pass({}), 'PASS a@x 1ms (passed on rerun)');
+  assert.equal(cli.line({ id: 'a@x', status: 'fail', ms: 1, ranAs: '005b, not the saved user 005a' }), 'FAIL a@x 1ms (ran as 005b, not the saved user 005a)', 'a route run as another user says so on the console too');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, note: 'unknown: no validity saved' }]), /"><system-out>validity unknown: no validity saved<\/system-out><\/testcase>/, 'a pass that checked nothing says so');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, retried: { step: 1 } }]), /"><flakyFailure message="step 1" type="rerun"\/><system-out>rerun after a red: step 1<\/system-out><\/testcase>/);
   assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 2, error: 'x', retried: { step: 1, error: 'y' } }]), /"><failure message="step 2 x"\/><system-out>rerun after a red: step 1 y<\/system-out><\/testcase>/, 'a red twice keeps its first red in system-out');
