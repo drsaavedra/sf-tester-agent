@@ -985,7 +985,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 7 | `action.js`, `form.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 15 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 14 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
@@ -1012,7 +1012,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
 | `LIST_MISMATCH` | 1 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server) |
-| `LIST_UNAVAILABLE` | 4 | `nav.js` | {what} did not load |
+| `LIST_UNAVAILABLE` | 7 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
 | `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
