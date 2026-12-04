@@ -397,7 +397,8 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
   const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
   if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
-  if (dropdown && clear) {
+  // An empty box holds nothing to clear, so a neighbour's "Remove Selected" bulk button is not its clear button.
+  if (dropdown && clear && holds) {
     throw new SfUiError('SELECTION_HELD', `${name ?? role} holds "${holds}"; clear it first with its "${clear}" button, then fill`, { name: asText, value, holds, clear });
   }
   // A native select (an Aura dialog, a Visualforce page) takes an option by its label, not typing.
