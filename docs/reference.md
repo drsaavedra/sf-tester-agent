@@ -768,10 +768,13 @@ route with no `validity` gives a plain `FAIL`. So does a red on another page, un
 the view of the session's user, and a route compares only the page that it ended on.
 
 A route saved after `sf_login_as` also keeps its persona: the profile and the permission sets of that user, with a hash of
-what each set grants, in
+what each set grants, and the user's Id, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
-permission sets, so Login As must be on, unless the alias's user matches. If no user matches, the route fails with
+permission sets: the saved user while that user still matches, as two users of one persona can see different records,
+else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
+is the one picked; with Login As off, the replay skips the saved user. `replay --baseline` keeps the saved user. If no
+user matches, the route fails with
 `NO_PERSONA_USER`. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
 with no app and opens the app in `sf_login_as`, as the tester does; a route with no persona, or a persona that the
 alias's user holds, fails on that app. An `--app` that the alias's user cannot open stops the whole replay. On a production org, the replay skips the route and logs in as no one. A page is compared only between

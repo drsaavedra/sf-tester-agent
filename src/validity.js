@@ -140,7 +140,8 @@ const setChanges = (persona, now = {}) => [...persona.permissionSets, PROFILE].f
 // Sorted here too: a hand-edited catalogue need not keep the order.
 const personaKey = (p) => p && JSON.stringify([p.profile, [...p.permissionSets].sort()]);
 
-// Who a route was checked as: profile and perm sets, which match across orgs where a username does not.
+// Who a route was checked as: profile and perm sets, which match across orgs where a username does not, and the
+// user's Id, which only its own org knows (userFor falls back when it does not match).
 async function personaOf(s, alias = false, hashMs = HASH_MS) {
   const id = s?.loggedInAs ?? (alias ? s?.tokenUserId : undefined);
   if (!id) return undefined;
