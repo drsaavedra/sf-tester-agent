@@ -503,17 +503,18 @@ test('an sf_api query 400 for a wrong name answers with the real names', { timeo
   fs.writeFileSync(pre, `const lib = require(${JSON.stringify(path.join(__dirname, '..'))});
 let describes = 0;
 const fail = (status, errorCode, message) => { throw new lib.SfUiError('API_ERROR', 'stub ' + errorCode, { status, errorCode, body: [{ errorCode, message }] }); };
-const fields = ['Id', 'Name', 'OwnerId', 'CreatedDate', 'LastModifiedDate', 'SystemModstamp', 'IsDeleted', 'CreatedById', 'LastModifiedById', 'ns__Description__c', 'ns__Account__c', 'ns__Amount__c'].map((name) => ({ name }));
+const fields = ['Id', 'Name', 'OwnerId', 'CreatedDate', 'LastModifiedDate', 'SystemModstamp', 'IsDeleted', 'CreatedById', 'LastModifiedById', 'ns__Description__c', 'ns__Account__c', 'ns__Amount__c', 'ns__Note__c', 'xy__Note__c'].map((name) => ({ name }));
 const stub = lib.api.call;
 lib.api.call = async (s, p, opts) => {
   if (p === '/describes') return { describes };
   if (p.startsWith('/sobjects')) { describes += 1; if (opts?.as !== 'admin') throw new Error('describe not as admin'); }
   if (p === '/sobjects/ns__Obj__c/describe') return { name: 'ns__Obj__c', fields };
   if (p === '/sobjects/ns__Broken__c/describe') fail(500, 'UNKNOWN_EXCEPTION', 'stub');
-  if (p === '/sobjects') return { sobjects: [{ name: 'Account' }, { name: 'ns__Obj__c' }] };
+  if (p === '/sobjects') return { sobjects: [{ name: 'Account' }, { name: 'ns__Obj__c' }, { name: 'ns__Dup__c' }, { name: 'xy__Dup__c' }] };
   const q = decodeURIComponent(p.split('?q=')[1] ?? '');
   const col = / (\\w+) FROM (\\w+)$/.exec(q);
   if (/ FROM Account$/.test(q)) fail(400, 'INVALID_TYPE', "sObject type 'Account' is not supported.");
+  if (/ FROM Dup__c$/.test(q)) fail(400, 'INVALID_TYPE', "sObject type 'Dup__c' is not supported.");
   if (/ FROM Obj__c$/.test(q)) fail(400, 'INVALID_TYPE', "\\nSELECT Id FROM Obj__c\\n^\\nERROR at Row:1:Column:16\\nsObject type 'Obj__c' is not supported. If you are attempting to use a custom object, be sure to append the '__c' after the entity name.");
   if (/ALL ROWS/.test(q)) fail(400, 'MALFORMED_QUERY', "No such column 'Description__c' on entity 'ns__Obj__c'. sObject type 'Obj__c' is not supported."); // both name texts, so only the code keeps it out
   if (col) fail(400, 'INVALID_FIELD', "\\nSELECT Id, " + col[1] + " FROM " + col[2] + "\\n^\\nERROR at Row:1:Column:12\\nNo such column '" + col[1] + "' on entity '" + col[2] + "'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name.");
@@ -546,5 +547,12 @@ lib.api.call = async (s, p, opts) => {
   const tooling = await query('/tooling/query?q=SELECT Id, Description__c FROM ns__Obj__c');
   assert.deepEqual([tooling.evidence.realName, tooling.made], [undefined, 0], 'a tooling query is not a data object: no describe');
   const broken = await query('/query?q=SELECT Id, Description__c FROM ns__Broken__c');
-  assert.deepEqual([broken.code, broken.message, broken.evidence, broken.made], ['API_ERROR', 'API_ERROR: stub INVALID_FIELD', { status: 400, errorCode: 'INVALID_FIELD', body: [{ errorCode: 'INVALID_FIELD', message: broken.evidence.body[0].message }] }, 1], JSON.stringify(broken));
+  assert.deepEqual([broken.code, broken.message, broken.evidence, broken.made], ['API_ERROR', 'API_ERROR: stub INVALID_FIELD', { status: 400, errorCode: 'INVALID_FIELD', body: [{ errorCode: 'INVALID_FIELD', message: broken.evidence.body[0].message }], hintUnread: 'API_ERROR: stub UNKNOWN_EXCEPTION' }, 1], 'a describe that throws keeps the first error and says why there is no hint: ' + JSON.stringify(broken));
+  // Two names ending in __<typed> are a guess: both come back as matches, neither as realName.
+  const twoFields = await query('/query?q=SELECT Id, Note__c FROM ns__Obj__c');
+  assert.deepEqual([twoFields.evidence.realName, twoFields.evidence.matches, twoFields.evidence.nearest, twoFields.made], [undefined, ['ns__Note__c', 'xy__Note__c'], undefined, 1], JSON.stringify(twoFields));
+  const twoObjects = await query('/query?q=SELECT Id FROM Dup__c');
+  assert.deepEqual([twoObjects.evidence.realName, twoObjects.evidence.matches, twoObjects.made], [undefined, ['ns__Dup__c', 'xy__Dup__c'], 1], JSON.stringify(twoObjects));
+  const slash = await query('/query/?q=SELECT Id, Description__c FROM ns__Obj__c');
+  assert.deepEqual([slash.evidence.realName, slash.made], ['ns__Description__c', 1], 'a route written with a trailing slash gets the hint: ' + JSON.stringify(slash));
 });

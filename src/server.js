@@ -93,28 +93,30 @@ function wrap(out) {
   if (out === null || typeof out !== 'object' || Array.isArray(out) || 'at' in out || !Reflect.ownKeys(out).length) out = { result: out };
   return Object.keys(out).length ? out : { ok: true, ...out }; // a result of moments only (a click) is ok too
 }
-// An sf_api /query 400 for a wrong name gets the real name in its evidence (by its __<name> ending: an sf_start session
-// has no namespace), or a field's 10 nearest. One describe as admin, the query not resent; a failed describe adds nothing.
+// An sf_api /query 400 for a wrong name gets the one name ending in __<name> as realName (an sf_start session has no
+// namespace), two or more as matches, else a field's 10 nearest. One describe as admin, the query not resent.
 async function nameHint(s, path, e, signal) {
   const ev = e.evidence;
-  const msg = /^query(All)?$/.test(lib.api.routeOf(path)) ? String(ev?.body?.[0]?.message ?? '') : '';
+  const msg = /^query(All)?\/?$/.test(lib.api.routeOf(path)) ? String(ev?.body?.[0]?.message ?? '') : '';
   const field = ev?.errorCode === 'INVALID_FIELD' && /No such column '([^']+)' on entity '([^']+)'/.exec(msg);
   const object = ev?.errorCode === 'INVALID_TYPE' && /sObject type '([^']+)' is not supported/.exec(msg);
   if (!field && !object) return;
-  const { describeOf, describeField } = require('./verify');
-  // Never the wrong name echoed back: an object can be listed and still not open to a query.
-  const realOf = (fields, name) => describeField({ fields: fields.filter((x) => x.name.toLowerCase() !== name.toLowerCase()) }, name)?.name;
+  // Never the wrong name echoed back (an object can be listed and still not open to a query), and never a guess of one.
+  const hintOf = (names, typed) => {
+    const t = typed.toLowerCase();
+    const m = names.filter((n) => n.toLowerCase() !== t && n.toLowerCase().endsWith(`__${t}`));
+    return m.length === 1 ? { realName: m[0] } : m.length > 1 && { matches: m };
+  };
   try {
     if (object) {
-      const real = realOf((await lib.api.call(s, '/sobjects', { as: 'admin', signal }))?.sobjects ?? [], object[1]);
-      if (real) e.evidence = { ...ev, realName: real };
+      const hint = hintOf(((await lib.api.call(s, '/sobjects', { as: 'admin', signal }))?.sobjects ?? []).map((x) => x.name), object[1]);
+      if (hint) e.evidence = { ...ev, ...hint };
       return;
     }
-    const d = await describeOf({ s, api: lib.api, proj: { namespace: s.orgNamespace }, signal }, field[2]);
-    const real = d && realOf(d.fields, field[1]);
-    const nearest = d?.fields.map((f) => f.name).sort((a, b) => lib.session.distance(a, field[1]) - lib.session.distance(b, field[1])).slice(0, 10);
-    e.evidence = { ...ev, ...(real ? { realName: real } : nearest && { nearest }) };
-  } catch { /* the first error stands */ }
+    const names = (await require('./verify').describeOf({ s, api: lib.api, signal }, field[2]))?.fields.map((f) => f.name);
+    const nearest = names && [...names].sort((a, b) => lib.session.distance(a, field[1]) - lib.session.distance(b, field[1])).slice(0, 10);
+    e.evidence = { ...ev, ...(names && (hintOf(names, field[1]) || { nearest })) };
+  } catch (x) { e.evidence = { ...ev, hintUnread: x.message }; } // the first error stands, and says why it has no hint
 }
 // sf_start's catalogue: an absolute .json path in a folder that exists, never the bundled fixture file. The file is made at the first save.
 function assertCatalogue(file) {
@@ -908,7 +910,7 @@ tool('sf_verify_live', 'Prove a component runs the deployed build by finding tex
   { recordId: z.string(), lwcApiName: z.string(), marker: z.string().regex(/\S/, 'needs a non-space character') },
   async ({ recordId, lwcApiName, marker }) => ({ live: await lib.deploy.verifyLive(need(), recordId, lwcApiName, marker) }));
 
-tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only (PATH_REFUSED for any other). as=user runs in the page as the current user (UI API only); as=admin uses the token (queries, tooling). The q of /query, /queryAll, /tooling/query, /tooling/queryAll and /search is everything after ?q=, written raw or encoded: it is sent encoded, so % + & # in a literal stay as written (a + is a plus, not a space), while a raw literal that is also an escape (LIKE 'A%20B') decodes; a q with a lone surrogate is INVALID_VALUE. A record read of /ui-api/records or /ui-api/list-records answers text as stored: UI API's entity escapes (R&amp;D) are undone. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }. With expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that result, { result } included, as in {{stepN.path}}) equals expect.equals (polled up to expect.timeoutMs), so a route can fail on what only an API shows. A /query or /queryAll API_ERROR for a wrong name (INVALID_FIELD, INVALID_TYPE) carries in evidence realName, the name with its namespace prefix, or for a field nearest, up to 10 of its object's field names; the query is not sent again.`,
+tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only (PATH_REFUSED for any other). as=user runs in the page as the current user (UI API only); as=admin uses the token (queries, tooling). The q of /query, /queryAll, /tooling/query, /tooling/queryAll and /search is everything after ?q=, written raw or encoded: it is sent encoded, so % + & # in a literal stay as written (a + is a plus, not a space), while a raw literal that is also an escape (LIKE 'A%20B') decodes; a q with a lone surrogate is INVALID_VALUE. A record read of /ui-api/records or /ui-api/list-records answers text as stored: UI API's entity escapes (R&amp;D) are undone. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }. With expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that result, { result } included, as in {{stepN.path}}) equals expect.equals (polled up to expect.timeoutMs), so a route can fail on what only an API shows. A /query or /queryAll API_ERROR for a wrong name (INVALID_FIELD, INVALID_TYPE) carries in evidence realName when exactly one name ends in __<the name> (the name with its namespace prefix), matches when two or more do, or for a field nearest, up to 10 of its object's field names; a hint that cannot be read adds hintUnread with its message; the query is not sent again.`,
   {
     path: z.string().describe('path after /services/data/vXX.X, e.g. /ui-api/object-info/Account'),
     as: z.enum(['user', 'admin']).optional(),
