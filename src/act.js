@@ -398,8 +398,10 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   let seen = await look();
   const shut = (b) => b.off || (b.readOnly && !b.combo);
   // A box that is disabled or read-only now may be enabled a moment later (its controller just set): 0.5 s, then coded.
-  // A look that fails mid-poll (the box re-rendering) keeps the last read, so the answer stays coded.
-  if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(() => seen)));
+  // A look that times out mid-poll (the box re-rendering) keeps the last read; any other error (a closed modal, a
+  // navigation, two boxes) is the answer, not a false FIELD_NOT_EDITABLE.
+  const kept = (e) => { if (e.name !== 'TimeoutError') throw e; return seen; };
+  if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(kept)));
   const { kind, tag, combo, off, readOnly, holds, clear } = seen;
   // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
   const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));

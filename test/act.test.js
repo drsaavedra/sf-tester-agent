@@ -404,6 +404,14 @@ test('fill on a disabled box that a component replaces during the 0.5 s poll is 
   assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`);
 });
 
+test('fill on a disabled box doubled during the 0.5 s poll throws the strict-mode error, not FIELD_NOT_EDITABLE', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<div id="w"><input aria-label="Model" disabled></div>')}`);
+  // A re-render leaves two matching boxes mid-poll: only a timed-out look keeps the last read.
+  await page.evaluate(() => setTimeout(() => { document.getElementById('w').insertAdjacentHTML('beforeend', '<input aria-label="Model" disabled>'); }, 300));
+  await assert.rejects(act.fill(page, { name: 'Model', value: 'x', timeout: 10_000 }), (e) => e.code !== 'FIELD_NOT_EDITABLE' && /strict mode violation/.test(e.message));
+});
+
 test('fill on a combobox button enabled 200 ms after the call waits for it and picks', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   await page.evaluate(() => setTimeout(() => { document.querySelector('[aria-controls=rb]').disabled = false; }, 200));
