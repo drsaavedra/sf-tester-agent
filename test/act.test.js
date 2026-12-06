@@ -246,6 +246,260 @@ test('fill chooses a native select option by its label, and names the options on
   await assert.rejects(act.fill(page, { role: 'combobox', name: 'Group By', value: 'Owner' }), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Detail,Kind');
 });
 
+// No org: a combobox that takes no text (a lightning-combobox button, a read-only input) opens its listbox and picks
+// the option; Playwright refused fill on the button and waited 10 s on the read-only input.
+const dropdowns = `<main>
+  <label id="sl">Size</label><button role="combobox" aria-labelledby="sl" aria-controls="sb" aria-expanded="false">Small</button>
+  <div role="listbox" id="sb" hidden><div role="option">Small</div><div role="option">Large</div></div>
+  <input readonly role="combobox" aria-label="Stage" aria-controls="tb" aria-expanded="false" value="">
+  <div role="listbox" id="tb" hidden><div role="option">Open</div><div role="option">Won</div></div>
+  <div><input readonly role="combobox" aria-label="Owner" aria-controls="ob" aria-expanded="false" value="Ann Lee"><button aria-label="Clear Owner Selection">x</button></div>
+  <div role="listbox" id="ob" hidden><div role="option">Bo Chen</div></div>
+  <input disabled role="combobox" aria-label="Model"><textarea readonly aria-label="Requirements"></textarea>
+  <input role="combobox" aria-label="Company" onclick="window.pressed = true">
+  <label id="dl">Delay</label><button role="combobox" aria-labelledby="dl" aria-controls="db" aria-expanded="false" data-late="200">Early</button>
+  <div role="listbox" id="db" hidden><div role="option">Late</div></div>
+  <label id="rl">Region</label><button disabled role="combobox" aria-labelledby="rl" aria-controls="rb" aria-expanded="false">North</button>
+  <div role="listbox" id="rb" hidden><div role="option">South</div></div>
+  <label id="ql">Tier</label><button aria-disabled="true" role="combobox" aria-labelledby="ql" aria-controls="qb" aria-expanded="false">Bronze</button>
+  <div role="listbox" id="qb" hidden><div role="option">Gold</div></div>
+</main><script>
+  for (const box of document.querySelectorAll('[aria-controls]')) {
+    const list = document.getElementById(box.getAttribute('aria-controls'));
+    box.addEventListener('click', () => { list.hidden = false; box.setAttribute('aria-expanded', 'true'); });
+    const show = (o) => { if (box.localName === 'button') box.textContent = o.textContent; else box.value = o.textContent; };
+    for (const o of list.children) o.addEventListener('click', () => { setTimeout(() => show(o), Number(box.dataset.late ?? 0)); list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+  }
+</script>`;
+const dropdownPage = async (t) => { const page = await localPage(t); await page.goto(`data:text/html,${encodeURIComponent(dropdowns)}`); return page; };
+
+test('fill picks an option on a combobox button', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Size' }).textContent(), 'Large');
+});
+
+test('fill picks an option on a read-only input combobox', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Stage', value: 'Won', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Stage' }).inputValue(), 'Won');
+});
+
+test('fill on a dropdown with no such option lists the options', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Size', value: 'Huge', timeout: 1_000 }),
+    (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Small,Large');
+});
+
+test('fill refuses a read-only combobox that holds a selection, and leaves it as it was', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Owner', value: 'Bo Chen', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Ann Lee' && e.evidence.clear === 'Clear Owner Selection');
+  assert.equal(await page.getByRole('combobox', { name: 'Owner' }).inputValue(), 'Ann Lee');
+  assert.equal(await page.getByRole('combobox', { name: 'Owner' }).getAttribute('aria-expanded'), 'false');
+});
+
+// No org: sf_fill's frame scope (the iframe's body, as scopeOf builds it) keeps the popup lookups in that frame.
+const framed = async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<iframe srcdoc="${dropdowns.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe>`);
+  const scope = page.locator('iframe').contentFrame().locator('body');
+  await scope.getByRole('combobox', { name: 'Size' }).waitFor();
+  return scope;
+};
+
+test('fill picks an option on a combobox button inside an iframe', { timeout: 30_000 }, async (t) => {
+  const scope = await framed(t);
+  await act.fill(scope, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await scope.getByRole('combobox', { name: 'Size' }).textContent(), 'Large');
+});
+
+test('fill on a dropdown in an iframe with no such option names the box', { timeout: 30_000 }, async (t) => {
+  const scope = await framed(t);
+  await assert.rejects(act.fill(scope, { role: 'combobox', name: 'Size', value: 'Huge', timeout: 1_000 }),
+    (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.name === 'Size' && !('apiName' in e.evidence) && e.evidence.options.join() === 'Small,Large');
+});
+
+// No org: the "Clear ... Selection" search keeps to the box's own component, so another field's button is never taken.
+const owner = `<div><input readonly role="combobox" aria-label="Owner" aria-controls="ob" aria-expanded="false" value="Ann Lee"><button aria-label="Clear Owner Selection">x</button></div>
+  <div role="listbox" id="ob" hidden><div role="option">Bo Chen</div></div>`;
+const held = (body) => `<main>${body}</main><script>
+  const x = document.querySelector('x-pick');
+  if (x) x.attachShadow({ mode: 'open' }).innerHTML = '<button role="combobox" aria-label="Size" aria-controls="sb" aria-expanded="false">Small</button><div role="listbox" id="sb" hidden><div role="option">Large</div></div>';
+  const y = document.querySelector('y-lookup');
+  if (y) y.attachShadow({ mode: 'open' }).innerHTML = '<input readonly role="combobox" aria-label="Owner" value="Ann Lee">';
+  for (const box of [...document.querySelectorAll('[aria-controls]'), ...(x ? x.shadowRoot.querySelectorAll('[aria-controls]') : [])]) {
+    const list = box.getRootNode().getElementById(box.getAttribute('aria-controls'));
+    box.addEventListener('click', () => { list.hidden = false; box.setAttribute('aria-expanded', 'true'); });
+    for (const o of list.children) o.addEventListener('click', () => { if (box.localName === 'button') box.textContent = o.textContent; else box.value = o.textContent; list.hidden = true; box.setAttribute('aria-expanded', 'false'); });
+  }
+</script>`;
+const heldPage = async (t, body) => { const page = await localPage(t); await page.goto(`data:text/html,${encodeURIComponent(held(body))}`); return page; };
+
+test('fill on a plain picklist in its own component is not SELECTION_HELD for a held lookup elsewhere on the page', { timeout: 30_000 }, async (t) => {
+  let page = await heldPage(t, `<x-pick></x-pick>${owner}`); // the picklist in a shadow root
+  await act.fill(page, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Size' }).textContent(), 'Large');
+  page = await heldPage(t, `<c-pick><button role="combobox" aria-label="Tier" aria-controls="tb" aria-expanded="false">Bronze</button>
+    <div role="listbox" id="tb" hidden><div role="option">Gold</div></div></c-pick><y-lookup></y-lookup><button aria-label="Clear Owner Selection">x</button>`);
+  // ^ in a light-DOM c- host, beside a lookup whose box is in its shadow root and whose clear button is not
+  await act.fill(page, { role: 'combobox', name: 'Tier', value: 'Gold', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Tier' }).textContent(), 'Gold');
+});
+
+// A namespaced package's host (any tag with a -) bounds the walk as a lightning- or c- host does.
+test('fill on a held box in a namespaced or lightning- host is not SELECTION_HELD for a lookup\'s clear button outside it', { timeout: 30_000 }, async (t) => {
+  for (const host of ['acme-pick', 'lightning-pick']) {
+    const page = await heldPage(t, `<${host}><input readonly role="combobox" aria-label="Tier" aria-controls="tb" aria-expanded="false" value="Bronze">
+      <div role="listbox" id="tb" hidden><div role="option">Gold</div></div></${host}><y-lookup></y-lookup><button aria-label="Clear Owner Selection">x</button>`);
+    await act.fill(page, { role: 'combobox', name: 'Tier', value: 'Gold', timeout: 2_000 });
+    assert.equal(await page.getByRole('combobox', { name: 'Tier' }).inputValue(), 'Gold', host);
+  }
+});
+
+test('fill finds a clear button in the same wrapper as a sibling combobox', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead Selection">x</button></div>
+    <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Lead', value: 'Di Eng', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Cy Dor' && e.evidence.clear === 'Clear Lead Selection');
+});
+
+test('fill on a held box whose name is part of a word in a bulk button is not SELECTION_HELD', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Re" aria-controls="rb" aria-expanded="false" value="Old"><input aria-label="Search">
+    <table><tr><td>row</td></tr></table><button>Remove Selected</button></div>
+    <div role="listbox" id="rb" hidden><div role="option">New</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Re', value: 'New', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Re' }).inputValue(), 'New');
+});
+
+test('fill matches a held box\'s name with regex characters as a whole word in its clear button', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead (Main)" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead (Main) Selection">x</button></div>
+    <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Lead (Main)', value: 'Di Eng', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.clear === 'Clear Lead (Main) Selection');
+});
+
+test('fill on an empty combobox is not SELECTION_HELD for a table\'s bulk button in the same card', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Status" aria-controls="fb" aria-expanded="false" value=""><input aria-label="Search">
+    <table><tr><td>row</td></tr></table><button>Remove Selected</button></div>
+    <div role="listbox" id="fb" hidden><div role="option">Open</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Status', value: 'Open', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Status' }).inputValue(), 'Open');
+});
+
+test('fill on a filter combobox showing a value is not SELECTION_HELD for a table\'s bulk button in the same card', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Status" aria-controls="fb" aria-expanded="false" value="All"><input aria-label="Search">
+    <table><tr><td>row</td></tr></table><button>Remove Selected</button></div>
+    <div role="listbox" id="fb" hidden><div role="option">Open</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Status', value: 'Open', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Status' }).inputValue(), 'Open');
+});
+
+test('fill counts a "Remove selected option" button as the clear button', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Account" aria-controls="ab" aria-expanded="false" value="Acme"><button aria-label="Remove selected option">x</button></div>
+    <div role="listbox" id="ab" hidden><div role="option">Initech</div></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Account', value: 'Initech', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Acme' && e.evidence.clear === 'Remove selected option');
+});
+
+test('fill refuses a button combobox that shows a selection beside its clear button', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><button role="combobox" aria-label="Owner">Ann Lee</button><button aria-label="Clear Owner Selection">x</button></div>`);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Owner', value: 'Bo Chen', timeout: 2_000 }),
+    (e) => e.code === 'SELECTION_HELD' && e.evidence.holds === 'Ann Lee' && e.evidence.clear === 'Clear Owner Selection');
+});
+
+test('fill on an empty read-only combobox beside a "Clear Selection" button picks the option', { timeout: 30_000 }, async (t) => {
+  const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Region" aria-controls="rb" aria-expanded="false" value=""><button aria-label="Clear Selection">x</button></div>
+    <div role="listbox" id="rb" hidden><div role="option">West</div></div>`);
+  await act.fill(page, { role: 'combobox', name: 'Region', value: 'West', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Region' }).inputValue(), 'West');
+});
+
+test('fill on a combobox that stays disabled is FIELD_NOT_EDITABLE in under 2 s', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  const start = Date.now();
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Model', value: 'x', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`);
+});
+
+test('fill on a disabled box that a component replaces during the 0.5 s poll is FIELD_NOT_EDITABLE in under 2 s', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<div id="w"><input aria-label="Model" disabled></div>')}`);
+  // The old box goes at 100 ms and its disabled replacement renders only at 3 s: a look must not wait the whole timeout.
+  await page.evaluate(() => { setTimeout(() => { document.getElementById('w').innerHTML = ''; }, 100); setTimeout(() => { document.getElementById('w').innerHTML = '<input aria-label="Model" disabled>'; }, 3_000); });
+  const start = Date.now();
+  await assert.rejects(act.fill(page, { name: 'Model', value: 'x', timeout: 10_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`);
+});
+
+test('fill on a disabled box doubled during the 0.5 s poll throws the strict-mode error, not FIELD_NOT_EDITABLE', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<div id="w"><input aria-label="Model" disabled></div>')}`);
+  // A re-render leaves two matching boxes mid-poll: only a timed-out look keeps the last read.
+  await page.evaluate(() => setTimeout(() => { document.getElementById('w').insertAdjacentHTML('beforeend', '<input aria-label="Model" disabled>'); }, 300));
+  await assert.rejects(act.fill(page, { name: 'Model', value: 'x', timeout: 10_000 }), (e) => e.code !== 'FIELD_NOT_EDITABLE' && /strict mode violation/.test(e.message));
+});
+
+test('fill on a combobox button enabled 200 ms after the call waits for it and picks', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await page.evaluate(() => setTimeout(() => { document.querySelector('[aria-controls=rb]').disabled = false; }, 200));
+  await act.fill(page, { role: 'combobox', name: 'Region', value: 'South', timeout: 5_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Region' }).textContent(), 'South');
+});
+
+test('fill on an aria-disabled combobox button is FIELD_NOT_EDITABLE and never opens it', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Tier', value: 'Gold', timeout: 5_000 }),
+    (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true && e.evidence.name === 'Tier');
+  assert.equal(await page.getByRole('combobox', { name: 'Tier' }).getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByRole('combobox', { name: 'Tier' }).textContent(), 'Bronze');
+});
+
+test('fill on a read-only textarea is FIELD_NOT_EDITABLE after 0.5 s', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await assert.rejects(act.fill(page, { name: 'Requirements', value: 'zzz', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.readOnly === true);
+});
+
+test('fill on an aria-disabled text input is FIELD_NOT_EDITABLE and leaves it as it was', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<input aria-label="Notes" aria-disabled="true" value="old">')}`);
+  await assert.rejects(act.fill(page, { name: 'Notes', value: 'new', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.equal(await page.getByRole('textbox', { name: 'Notes' }).inputValue(), 'old');
+});
+
+test('fill on a text input inside an aria-disabled group is FIELD_NOT_EDITABLE, as setPicklist reads it', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent('<div role="group" aria-disabled="true"><input aria-label="Notes" value="old"></div>')}`);
+  await assert.rejects(act.fill(page, { name: 'Notes', value: 'new', timeout: 5_000 }), (e) => e.code === 'FIELD_NOT_EDITABLE' && e.evidence.disabled === true);
+  assert.equal(await page.getByRole('textbox', { name: 'Notes' }).inputValue(), 'old');
+});
+
+test('fill on a dropdown waits for text a component shows a moment after the pick', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Delay', value: 'Late', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Delay' }).textContent(), 'Late');
+});
+
+test('fill picks a dropdown option in a dialog under aria-hidden', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div aria-hidden="true"><div role="dialog" aria-modal="true" aria-label="Drawn"><div class="slds-modal__content">
+    <label id="sl">Size</label><button role="combobox" aria-labelledby="sl" aria-controls="sb" aria-expanded="false"
+      onclick="document.getElementById('sb').hidden = false; this.setAttribute('aria-expanded', 'true')">Small</button>
+    <div role="listbox" id="sb" hidden><div role="option" onclick="this.closest('.slds-modal__content').querySelector('button').textContent = 'Large'">Large</div></div>
+  </div></div></div>`);
+  const m = await modal.find({ page }, { timeout: 2_000, body: true });
+  assert.ok(m.hiddenBy);
+  await act.fill(m, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
+  assert.equal(await page.locator('button').textContent(), 'Large');
+});
+
+test('fill on an editable combobox presses it and types, as before', { timeout: 30_000 }, async (t) => {
+  const page = await dropdownPage(t);
+  await act.fill(page, { role: 'combobox', name: 'Company', value: 'Acme', timeout: 2_000 });
+  assert.equal(await page.getByRole('combobox', { name: 'Company' }).inputValue(), 'Acme');
+  assert.equal(await page.evaluate(() => window.pressed), true);
+});
+
 // No org: an open utility panel or docked composer is a dialog too, and sits after the App Launcher's modal in the
 // page, so "the last dialog" picked the panel; a true modal (aria-modal) is the newest one while it shows.
 test('modal.find takes an open aria-modal dialog over a later non-modal one, and a non-modal one alone', { timeout: 30_000 }, async (t) => {

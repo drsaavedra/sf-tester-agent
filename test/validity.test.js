@@ -662,7 +662,9 @@ test('a persona short of one set hash is kept with the gap, a whole one is kept 
   slow(t);
   const calls = () => api.call.mock.callCount();
   const s = { loggedInAs: '005a' };
-  assert.deepEqual(Object.keys((await ticking(t, validity.personaOf(s, false))).permissionSetHashes), ['SfUi_Probe_Read'], 'the set that grants a flow is left out');
+  const first = await ticking(t, validity.personaOf(s, false));
+  assert.equal(first.userId, '005a', 'the persona names the user it was read from');
+  assert.deepEqual(Object.keys(first.permissionSetHashes), ['SfUi_Probe_Read'], 'the set that grants a flow is left out');
   const kept = calls();
   flows = true;
   assert.deepEqual(Object.keys((await validity.personaOf(s, false)).permissionSetHashes), ['SfUi_Probe_Read'], 'the gap is kept, though the org would now answer whole');
@@ -696,6 +698,21 @@ test('a persona that holds only the set, or only the group, of one name is not s
   assert.deepEqual((await validity.check({}, persona('0000000000000'))).stale, ['persona permission set SfUi_Probe_Read'], 'control: a hash none of them gives is stale');
   liveOrg(t, { sets, edit: true });
   assert.deepEqual((await validity.check({}, persona(set))).stale, ['persona permission set SfUi_Probe_Read'], 'control: a changed set is still stale');
+});
+
+test('userFor picks the user a route was checked as over an earlier match, and falls back when that user no longer matches', async () => {
+  // Two users, one persona: 005A sorts first, B ran the route (it owns the records the route opens).
+  const B = '005B00000000001AAA';
+  const query = (q) => (q.includes('FROM User ') ? [{ Id: '005A' }, { Id: B }, { Id: '005C' }]
+    : ['005A', B].map((AssigneeId) => ({ AssigneeId, PermissionSet: { Name: 'Probe_Read', NamespacePrefix: null }, PermissionSetGroup: null })));
+  const persona = (userId) => ({ profile: 'Read Only', permissionSets: ['Probe_Read'], ...(userId && { userId }) });
+  assert.equal(await validity.userFor(query, persona()), '005A', 'control: no saved user takes the first match');
+  assert.equal(await validity.userFor(query, persona(B)), B);
+  assert.equal(await validity.userFor(query, persona(B.slice(0, 15))), B, 'a 15-character saved Id matches its user');
+  assert.equal(await validity.userFor(query, persona(B), '005A'), B, 'the saved user wins over the alias\'s user');
+  assert.equal(await validity.userFor(query, persona('005C'), '005A'), '005A', 'a saved user without the sets falls back to the alias\'s user');
+  assert.equal(await validity.userFor(query, persona('005Z')), '005A', 'a saved user of another org falls back to the first match');
+  assert.equal(await validity.userFor(query, { ...persona(), userId: '' }), '005A', 'an empty saved user falls back too');
 });
 
 test('check gives up on an org that does not answer, and looks up no FlexiPage it has no name for', async (t) => {

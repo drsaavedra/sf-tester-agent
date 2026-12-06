@@ -156,6 +156,8 @@ function baseline(reads, { file }) {
     const merged = kept.length > 0;
     if (merged) carried.push(e.id);
     e.validity = { ...(app && { app }), ...(page && { page }), ...(persona && { persona }), ...(merged ? { ...read, persona: { ...read.persona, permissionSetHashes: hashes } } : read) };
+    // Who the route was saved as stays: the read is of whoever the replay ran as, a fallback user included.
+    if (persona?.userId && e.validity.persona) e.validity.persona = { ...e.validity.persona, userId: persona.userId };
   }
   write(file, all);
   return carried;

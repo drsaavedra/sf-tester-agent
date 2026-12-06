@@ -17,6 +17,7 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut at 
 const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
 // The page-side reader, loaded on first use. ponytail: lazy, layer.js requires this file.
 const layerRead = () => require('./layer').read;
+const setPicklist = (...a) => require('./form').setPicklist(...a); // form requires act, so loaded on first use
 // Text the aria snapshot lists that another layer paints over, one line each, after the cut. A failure or a pass past
 // 2 s adds a line saying the check did not run, so no covered line never reads as nothing covered.
 async function marked(loc, text) {
@@ -356,6 +357,15 @@ async function openRich(scope, name, { timeout } = {}) {
   return true;
 }
 
+// True once `check(msLeft)` holds, asked every 50 ms for up to `ms`: a box a component enables a moment late, as a
+// dependent picklist does after its controller is set (form's setPicklist and fill both wait 0.5 s on it).
+async function within(page, ms, check) {
+  for (const end = Date.now() + ms; ; await page.waitForTimeout(50)) {
+    if (await check(end - Date.now())) return true;
+    if (Date.now() >= end) return false;
+  }
+}
+
 // Replaces the box's text the way typing would, firing the input and change events components listen to.
 async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
   const box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
@@ -365,13 +375,61 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
+  const page = typeof scope.page === 'function' ? scope.page() : scope;
+  // Disabled as setPicklist reads it: Playwright's isDisabled, so a fieldset or aria-disabled ancestor counts too.
+  const look = async (ms = timeout) => { const [b, off] = await Promise.all([box.evaluate((e, named) => {
+    // A record picker holding a choice shows it read-only beside a "Clear/Remove ... Selection/Selected" button. Search
+    // up to the box's own component (any custom element host: a tag with a -) or a container with a second control.
+    const controls = 'input:not([type=hidden]), textarea, select, [role=combobox]';
+    // A button is this box's when the nearest container that holds it and any control holds the box too.
+    const mine = (b) => { let m = b.parentNode; while (m && !m.querySelector(controls)) m = m.parentNode; return m?.contains(e); };
+    const label = (named || e.getAttribute('aria-label') || e.labels?.[0]?.textContent || '').trim().toLowerCase();
+    // The name as a whole word, so a box named "Re" does not match "Remove Selected".
+    const esc = label.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
+    const word = new RegExp(`(^|\\W)${esc}(\\W|$)`, 'i');
+    let clearBy;
+    for (let n = e.parentNode; n && !clearBy; n = n.parentNode || n.host) {
+      // Beside a second control, a bulk "Remove Selected" may be anyone's: the button must name the box.
+      const many = n.querySelectorAll(controls).length > 1;
+      clearBy = [...n.querySelectorAll('button')].find((b) => { const t = b.getAttribute('aria-label') || b.title || b.textContent;
+        return /\b(clear|remove)\b.*\bselect(ion|ed)\b/i.test(t) && mine(b) && (!many || (label && word.test(t))); });
+      if (n.localName?.includes('-') || many) break;
+    }
+    // A box with a value holds it; a button combobox holds the text it shows (its value attribute is usually empty).
+    const holds = ['input', 'textarea', 'select'].includes(e.localName) ? e.value : (e.innerText || '').trim();
+    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox',
+      readOnly: e.readOnly === true, holds, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
+  }, typeof name === 'string' ? name : null, { timeout: ms }), box.isDisabled({ timeout: ms })]); return { ...b, off }; };
+  let seen = await look();
+  const shut = (b) => b.off || (b.readOnly && !b.combo);
+  // A box that is disabled or read-only now may be enabled a moment later (its controller just set): 0.5 s, then coded.
+  // A look that times out mid-poll (the box re-rendering) keeps the last read; any other error (a closed modal, a
+  // navigation, two boxes) is the answer, not a false FIELD_NOT_EDITABLE.
+  const kept = (e) => { if (e.name !== 'TimeoutError') throw e; return seen; };
+  if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(kept)));
+  const { kind, tag, combo, off, readOnly, holds, clear } = seen;
+  // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
+  const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
+  if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
+  // An empty box holds nothing to clear, so a neighbour's "Remove Selected" bulk button is not its clear button.
+  if (dropdown && clear && holds) {
+    throw new SfUiError('SELECTION_HELD', `${name ?? role} holds "${holds}"; clear it first with its "${clear}" button, then fill`, { name: asText, value, holds, clear });
+  }
   // A native select (an Aura dialog, a Visualforce page) takes an option by its label, not typing.
-  const kind = await box.evaluate((e) => (e.localName === 'select' ? 'select' : e.type), null, { timeout });
   if (kind === 'select') {
     // Read off the element: a locator query finds no option in a select a Lightning component renders (F-flow-3).
     const options = await box.evaluate((e) => [...e.options].map((o) => o.label), null, { timeout });
     if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
+  } else if (dropdown) {
+    // setPicklist names the box apiName, as form does; every sf_fill error names it name.
+    await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
+      .catch((e) => { if (e instanceof SfUiError && 'apiName' in e.evidence) { const { apiName, ...rest } = e.evidence; e.evidence = { name: apiName, ...rest }; } throw e; });
+    // A custom component may set the shown text a moment after the pick: wait up to 1 s for it before the read-back.
+    await box.evaluate((e, want) => new Promise((done) => {
+      const end = Date.now() + 1_000;
+      (function look() { if ((['input', 'textarea'].includes(e.localName) ? e.value : e.innerText).trim() === want || Date.now() > end) done(); else setTimeout(look, 50); }());
+    }), String(value).trim(), { timeout });
   } else {
     // A searchable combobox (record picker, lookup) lists its matches only once pressed, as a user does before typing.
     if (role === 'combobox') await box.click({ timeout });
@@ -538,4 +596,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

@@ -2,6 +2,7 @@
 <RecordType xmlns="http://soap.sforce.com/2006/04/metadata">
     <fullName>Alpha_Type</fullName>
     <active>true</active>
+    <description>The first typed record type, with a description so the picker shows one.</description>
     <label>Alpha Type</label>
     <picklistValues>
         <picklist>Grade__c</picklist>

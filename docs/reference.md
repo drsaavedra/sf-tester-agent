@@ -268,7 +268,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   deploy. Give the `object`, a `match` of one or more fields and values, and `expect` with one or more of `read`,
   `edit`, `delete`, `transfer` and `share` (`share` is full access). The admin query of `match` must find exactly one
   record, else the check is an ERROR that gives the count. The check reads `UserRecordAccess` for an active user with
-  the persona's profile and exactly its permission sets, as the replay finds a persona's user. When no user matches, the
+  the persona's profile and exactly its permission sets: the user `sf_preflight` names, an ERROR when that user does not
+  match, or with no named user the persona's `userId` if the check gives one and it matches, else the first match by
+  username. When no user matches, the
   check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
@@ -775,11 +777,15 @@ route with no `validity` gives a plain `FAIL`. So does a red on another page, un
 the view of the session's user, and a route compares only the page that it ended on.
 
 A route saved after `sf_login_as` also keeps its persona: the profile and the permission sets of that user, with a hash of
-what each set grants, in
+what each set grants, and the user's Id, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
-permission sets, so Login As must be on, unless the alias's user matches. If no user matches, the route is an `ERROR`
-with `NO_PERSONA_USER`: the org has no test user for it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
+permission sets: the saved user while that user still matches, as two users of one persona can see different records,
+else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
+is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
+keeps the saved user. If no user matches, the route is an `ERROR` with `NO_PERSONA_USER`: the org has no test user for
+it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
 with no app and opens the app in `sf_login_as`, as the tester does; a route with no persona, or a persona that the
 alias's user holds, fails on that app. An `--app` that the alias's user cannot open stops the whole replay. On a production org, the replay skips the route and logs in as no one. A page is compared only between
 reads of the same persona. A persona's route that runs as another persona gives `persona: saved as ...` in `stale`.
@@ -912,8 +918,8 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_login_as` | `login` | Become another user for this whole session (needs Login As enabled). |
 | `sf_whoami` | `read` | The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read ... |
 | `sf_open_record` | `readSideEffect` | Open a record page and wait until it has loaded. |
-| `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name or its label (a Visualforce, Lightning component or web tab), as the App Launcher would. |
-| `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), or the object home when listView is left out. |
+| `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name, its label, or its API name without a managed package's ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. |
+| `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out ... |
 | `sf_open_related_list` | `readSideEffect` | Open a record's related list by relationship name (Contacts, Things__r). |
 | `sf_list` | `uiWrite` | Act on the list view sf_open_list opened, as a user does; each action is confirmed apart from its click, from the server where it can. |
 | `sf_search` | `readSideEffect` | Global search from the header box, as a user types it. |
@@ -922,7 +928,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_form_model` | `readSideEffect` | The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. |
 | `sf_object_context` | `read` | The Salesforce facts a tester cannot see on the page, for one object ... |
 | `sf_edit_record` | `readSideEffect` | Open the standard Edit dialog for a record as this user. |
-| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user ... |
+| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user (CUSTOM_HOME when the object home is a custom page) ... |
 | `sf_edit_inline` | `readSideEffect` | Open inline edit from the pencil on one view field of a record page (the detail panel becomes a form with a footer Save). |
 | `sf_set_fields` | `read` | Set fields on the open edit form by API name. |
 | `sf_save` | `uiWrite` | Save the open form. |
@@ -930,7 +936,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_lwc_read` | `readSideEffect` | Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. |
 | `sf_upload_file` | `uiWrite` | Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would ... |
 | `sf_click` | `uiWrite` | Click by role and accessible name (name "" for an unnamed icon button), or by exact text for an element with no role, in a component (recordId + lwcApiName, opens the record), the newest modal (inModal), or the current page ... |
-| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select takes value as an option label; VALUE_NOT_FOUND lists the options) ... |
+| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select, or a combobox that takes no text such as a button or a read-only box, takes value as an option label and picks it; VALUE_NOT_FOUND lists the options) ... |
 | `sf_press` | `uiWrite` | Press a key on whatever has focus ... |
 | `sf_on_top` | `readSideEffect` | Stacking and clipping check on a target ... |
 | `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page), so a tooltip opens or a hover style applies ... |
@@ -943,7 +949,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
 | `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
-| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other). |
+| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName (one name ends in `__<name>`), matches (two or more do) or nearest, and hintUnread when the hint cannot be read. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for pixel or layout measurement only, never for navigation. |
@@ -1004,10 +1010,11 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
+| `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
-| `FIELD_NOT_EDITABLE` | 2 | `form.js` | {apiName} is read-only for this user |
+| `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
 | `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
@@ -1018,7 +1025,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
 | `LIST_MISMATCH` | 1 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server) |
-| `LIST_UNAVAILABLE` | 4 | `nav.js` | {what} did not load |
+| `LIST_UNAVAILABLE` | 7 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
 | `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
@@ -1059,6 +1066,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
 | `SEARCH_FAILED` | 5 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
+| `SELECTION_HELD` | 1 | `act.js` | {name} holds "{holds}"; clear it first with its "{clear}" button, then fill |
 | `SELECTION_MISMATCH` | 2 | `list.js` | the status line counts {x.selected} selected, not {n} |
 | `SESSION_REPLACED` | 1 | `server.js` | another sf_start or sf_end on {id} ran while this one started, so this browser was closed |
 | `SF_CORE_LOAD_FAILED` | 1 | `session.js` | the sf CLI's @salesforce/core did not load on Node v{node}: {e.message}. {next} |

@@ -283,10 +283,12 @@ and goes in the report the same way, not under what to fix.
    Changing a value is the test when the requirement is about that value. Changing a value, a setting or the user so
    that something hidden appears is not: a component, tab or action hidden by a rule on the brief's record is a FAIL
    naming the rule, unless the requirement or the brief states that precondition. Data the brief asks you to create
-   is not this, and nor is a record in the condition a requirement states word for word ("a Closed Won opportunity shows
-   the banner") when the brief names none: make it yourself in the UI, as a persona the brief names who can (or the
-   alias owner), with its first text starting with the prefix (`SMOKE TEST` unless the brief gives one), and list it as
-   made by the run. Make no record in a condition the requirement does not state. A label the requirement quotes (a tab, app, button or field name) that shows only under another name
+   is not this, and nor, on an org where `sf_start` did not return `production: true`, is a record a scenario of the
+   brief needs (a Closed Won opportunity for "a Closed Won opportunity shows the banner", a record to open for a record
+   page) when the brief names none and the org holds none in the state the scenario needs: make it yourself in the UI,
+   as a persona the brief names who can (or the alias owner), with its first text starting with the prefix (`SMOKE
+   TEST` unless the brief gives one), and list it as made by the run. Make no record that no scenario of the brief
+   needs, and none when the brief says not to create records: that sentence wins. A label the requirement quotes (a tab, app, button or field name) that shows only under another name
    is not judged yet: look up the label the source sets yourself, with Grep and Glob over the project step 0 picks by its order,
    from a repo path in the brief or in the answer to its BLOCKED, else from the folder you were started in, and no other folder (tab `tabs/<Api>.tab-meta.xml`, app `applications/<Api>.app-meta.xml`,
    field `objects/<Obj>/fields/<F>.field-meta.xml`, quick action `quickActions/<Obj>.<Name>.quickAction-meta.xml`, an LWC
@@ -383,7 +385,8 @@ refused, from what you saw.
 The reader is the developer who made the change. On a production org, the first line is `Production org: <alias>`. Then, what to fix: each FAIL's cause in one line (a missing
 permission, a callout's auth error, a component not on the page, a wrong result), the first one to fix at the top.
 Then the app tested in, as `sf_start` returned it, the project the access check ran in (the `project` or `checksFile`
-path you passed), and the records the run needed and made, from the read in step 8. Report
+path you passed), and the records the run needed and made, from the read in step 8, with the line `Records made:`
+always there, as `Records made: none` when the run made none. Report
 a row with `IsDeleted` true as deleted, also a record a modal already deleted.
 
 Then, grouped under each requirement: one row per scenario run (positive or negative, source, persona, result (the

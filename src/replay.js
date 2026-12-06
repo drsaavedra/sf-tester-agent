@@ -254,7 +254,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     srv = tools || await server();
     const started = await srv.call('sf_start', { org, budget: 0, ...(app && { app }) });
     if (started.isError) throw new SfUiError('START_FAILED', `sf_start ${org}: ${started.text}`, { org, app });
-    const { production, userId: self } = JSON.parse(started.text);
+    const { production, userId: self, loginAsEnabled } = JSON.parse(started.text);
     if (production) onProduction(org);
     // A production run skips a persona's route, so it makes nothing that only such a route needs.
     const needed = production ? order(placeholders, run.filter((p) => !p.entry.validity?.persona).flatMap((p) => p.names), given) : all;
@@ -270,8 +270,9 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     const users = new Map();
     const userOf = async (persona) => {
       const key = JSON.stringify(persona);
+      // With Login As off the saved user cannot be logged in as: the alias's user, when it matches, runs it as before.
       // A failed user query is the test setup's fault, as no user is (NO_PERSONA_USER): both end ERROR.
-      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self).catch(asSetup(`persona user query for ${persona.profile}`)));
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, loginAsEnabled === false ? { ...persona, userId: undefined } : persona, self).catch(asSetup(`persona user query for ${persona.profile}`)));
       return users.get(key);
     };
     const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
@@ -329,6 +330,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
               const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) }).catch(asSetup(`sf_login_as for ${persona.profile}`));
               if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: setupRefusal(as.text) });
             }
+            // Run as another user than the saved one: said, as two users of one persona can see different records.
+            if (persona.userId && validity.id15(user) !== validity.id15(persona.userId)) r.ranAs = `${user}, not the saved user ${persona.userId}${loginAsEnabled === false ? ' (Login As is off, so the saved user was not tried)' : ''}`;
           }
           const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
           ran = true;
@@ -408,7 +411,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.ranAs && `ran as ${r.ranAs}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];
