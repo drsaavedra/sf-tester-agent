@@ -1510,6 +1510,12 @@ test('a name field that is a picklist, such as a Task\'s Subject, names nothing:
   assert.deepEqual(out.body.evidence?.literals.map((h) => h.kind), ['id'], JSON.stringify(out.body));
 });
 
+test('the Name check reads every object under one deadline, so a hung org holds a save once, not once per id', async (t) => {
+  const { call } = await serve(t, { env: made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]) });
+  await call('sf_save_route', entryOf('two@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/a0X5g000009OlDeEAF` } }, { tool: 'sf_api', args: check }]));
+  assert.equal((await call('sf_api', { path: '/signals' })).body.distinct, 1);
+});
+
 test('a code bug in the Name check stops the save rather than passing the route with its Names unchecked', async (t) => {
   const { call, saved } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_OBJECT: 'bug' } });
   const out = await call('sf_save_route', entryOf('bug@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/SQ00000001` } }, { tool: 'sf_api', args: check }]));

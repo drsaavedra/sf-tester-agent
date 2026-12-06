@@ -365,26 +365,27 @@ const { NON_ID_CODE, ID_CODE } = lib.nav; // an id is on its own when no id char
 const idPattern = (id) => new RegExp(`(?:(?<![A-Za-z0-9])|(?<=${NON_ID_CODE}))${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9]|${ID_CODE})`, 'g');
 // Every string value in a step's args, where an id is looked for.
 const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (typeof v === 'string' && out.push(v), v)); return out; };
-// The Names of the records with these ids that were created since the session started, read as admin, one query per object.
-// A read that fails or runs past 10 s names nothing: the literal Id refusal stands without it. A bug here still throws.
+// The Names of the records with these ids that were created since the session started, read as admin: one name-field read
+// and one query per object. A read that fails, or all of them past one 10 s deadline, names nothing: the Id refusal stands. A bug still throws.
 const quiet = (e) => { if (!(e instanceof lib.SfUiError) && !['TimeoutError', 'AbortError'].includes(e?.name)) throw e; };
 async function madeNames(led, ids) {
   if (!state.s || !led?.started || !ids.length) return [];
   const since = Math.floor(led.started / 1000) * 1000; // CreatedDate has whole seconds
+  const signal = AbortSignal.timeout(10_000); // one for every read, so a hung org holds a save 10 s, not 10 s per id
   const byObject = new Map();
   for (const id of new Set(ids.filter(lib.nav.isId))) { // id-shaped only: it goes into SOQL
-    const o = await lib.discover.objectOf(state.s, id, { as: 'admin', signal: AbortSignal.timeout(10_000) }).catch(quiet);
+    const o = await lib.discover.objectOf(state.s, id, { as: 'admin', signal }).catch(quiet);
     if (o) byObject.set(o, [...(byObject.get(o) || []), id]);
   }
   const out = [];
   for (const [o, list] of byObject) {
     // A Case's name is CaseNumber: the field object-info marks nameField (a Contact lists FirstName first), Name when it cannot be read.
-    const info = await lib.api.call(state.s, `/ui-api/object-info/${o}`, { as: 'admin', signal: AbortSignal.timeout(10_000) }).catch(quiet);
+    const info = await lib.api.call(state.s, `/ui-api/object-info/${o}`, { as: 'admin', signal }).catch(quiet);
     const field = Object.entries(info?.fields ?? {}).find(([, f]) => f?.nameField)?.[0] ?? info?.nameFields?.[0] ?? 'Name';
     // A Task's Subject is a picklist word such as Call, which a button label holds too: the org's value, not this record's.
     if (['Picklist', 'ComboBox'].includes(info?.fields?.[field]?.dataType)) continue;
     const q = `SELECT Id, ${field}, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
-    const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal: AbortSignal.timeout(10_000) }).then((r) => r?.records, quiet)) ?? [];
+    const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal }).then((r) => r?.records, quiet)) ?? [];
     for (const r of rows) if (r[field] && Date.parse(r.CreatedDate) >= since) out.push({ id: r.Id, name: String(r[field]) });
   }
   return out;

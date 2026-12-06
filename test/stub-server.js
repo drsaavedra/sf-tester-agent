@@ -96,7 +96,8 @@ let moves = 0;
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
 // A Name read's object, with no describe: found only when read as admin under a deadline; STUB_OBJECT=bug is a code bug.
-lib.discover.objectOf = async (s, id, opts) => { if (process.env.STUB_OBJECT === 'bug') throw new TypeError('stub bug'); return process.env.STUB_RECORDS && opts?.as === 'admin' && opts.signal ? 'Stub__c' : undefined; };
+const signals = new Set(); // the deadlines the Name check's object reads were given, read back at /signals
+lib.discover.objectOf = async (s, id, opts) => { if (process.env.STUB_OBJECT === 'bug') throw new TypeError('stub bug'); if (opts?.signal) signals.add(opts.signal); return process.env.STUB_RECORDS && opts?.as === 'admin' && opts.signal ? 'Stub__c' : undefined; };
 
 // sf_api answers that would collide with the wrapper's at (one with its own at, ones that are not objects),
 // and a failure that carries the moments a tool reached before it threw.
@@ -104,6 +105,7 @@ const answers = { '/created': { recordId: '001STUB' }, '/created-at': { at: 'x',
 lib.api.assertRead = () => {}; // the paths below are fake answers, not org paths
 lib.api.call = async (s, path) => {
   if (path === '/reads') return { reads };
+  if (path === '/signals') return { distinct: signals.size };
   if (path === '/polls') return { polls: (polls += 1) }; // counts each poll
   if (path === '/polled') return { polls };
   if (path.startsWith('/echo/')) return { echo: path }; // a path that carries a record id, to assert on
