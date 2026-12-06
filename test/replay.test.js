@@ -1331,10 +1331,10 @@ test('a persona with no matching user is a test setup error that names it, and t
 });
 
 test('the CLI prints a test setup error as ERROR, counts it apart from a failure, and exits 1', async (t) => {
-  const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] }, routes: ['b@x'] });
+  const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] }, routes: ['c@x'] });
   const out = [];
-  const code = await cli.main(['replay', '--org', 'x', '--catalogue', r.file, '--only', '^[ab]@'], { log: (l) => out.push(l), warn: (l) => out.push(l), ...r.env });
-  assert.match(out.find((l) => l.startsWith('ERROR b@x')) ?? '', /NO_PERSONA_USER/);
+  const code = await cli.main(['replay', '--org', 'x', '--catalogue', r.file, '--only', '^[ac]@'], { log: (l) => out.push(l), warn: (l) => out.push(l), ...r.env });
+  assert.match(out.find((l) => l.startsWith('ERROR c@x')) ?? '', /NO_PERSONA_USER.*\(requirement: The child shows red\)$/, 'a red that did not run still says what it proves');
   assert.deepEqual([code, out.at(-1)], [1, 'checked 2, passed 1, failed 0, skipped 0, errored 1']);
 });
 
