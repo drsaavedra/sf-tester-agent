@@ -43,20 +43,25 @@ Use these terms in code comments, issues and pull requests. One term has one mea
 
 ## Verdicts
 
-CTAL-TAE 6.1.1 gives three statuses for a test that ran: passed, failed and TAS failure. A TAS failure is a failure
-where the defect is not in the SUT. sf-tester adds two results for a test that did not start.
+CTAL-TAE 6.1.1 gives three statuses for a test: passed, failed and TAS failure. A TAS failure is a failure where the
+defect is not in the SUT. sf-tester adds `BLOCKED` and `SKIP` for a test that does not start.
 
 | Result | When | ISTQB status | Red |
 |---|---|---|---|
 | `PASS` | The requirement holds as the user. | Passed | No |
 | `FAIL` | The requirement does not hold. A missing permission, field or component placement is a FAIL, because the repo must ship it. | Failed | Yes |
-| `STALE` | A saved route is red on a page that changed since it was saved. A route that the check before the run finds stale does not run, and is red too. | Failed | Yes |
-| `ERROR` | In `replay`, no user on the org has the persona of the route (`NO_PERSONA_USER`). The product did not run. | TAS failure | Yes |
+| `STALE` | A saved route is red on a page that changed since it was saved. | Failed | Yes |
+| `ERROR` | No user on the org has the persona of the route (`NO_PERSONA_USER`). The product did not run. | TAS failure | Yes |
 | `BLOCKED` | The tester cannot start because the brief does not give an entry criterion, for example the app or the users. | Entry criteria not met (CTFL 5.1.3) | Not a run |
 | `SKIP` | The route is not for this org, for example a persona route on production. | Not run | No |
+| `SKIP` with `stale (...): remap it with the tester` | The check before the run finds the page changed, so the route does not run. JUnit writes it as a failure. | Failed | Yes |
 
 A `STALE` red stays a failure, not a TAS failure. A changed page can also be a real defect, for example a field that a
-change removed from a layout. Only a TAS failure that is certainly outside the product is an `ERROR`.
+change removed from a layout. Today `NO_PERSONA_USER` is the only `ERROR` in `replay`. Other failures before a route
+runs, for example an API error or Login As turned off, are still `FAIL`.
+
+This table gives the results of `replay` and of the tester agent. `verify` has its own results, for example `ERROR`
+and `NEEDS BROWSER`. Read them in `docs/reference.md`, "Verify a metadata change with no browser".
 
 ## Rules
 
