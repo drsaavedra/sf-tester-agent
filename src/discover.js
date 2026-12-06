@@ -16,12 +16,14 @@ async function metadataOf(s, type, name, more = '', deadline) {
   return (await (deadline == null ? read() : require('./validity').retryOnce(read, deadline))).records[0]?.Metadata;
 }
 
-async function objectOf(s, recordId) {
-  if (!s.keyPrefixes) {
-    const { objects } = await api.call(s, '/ui-api/object-info');
-    s.keyPrefixes = Object.fromEntries(Object.values(objects).filter((o) => o.keyPrefix).map((o) => [o.keyPrefix, o.apiName]));
+// as admin, every object; as the user, the ones the user sees. Each is read once per session. signal: admin only.
+async function objectOf(s, recordId, { as = 'user', signal } = {}) {
+  const key = as === 'admin' ? 'adminKeyPrefixes' : 'keyPrefixes';
+  if (!s[key]) {
+    const { objects } = await api.call(s, '/ui-api/object-info', { as, signal });
+    s[key] = Object.fromEntries(Object.values(objects).filter((o) => o.keyPrefix).map((o) => [o.keyPrefix, o.apiName]));
   }
-  return s.keyPrefixes[recordId.slice(0, 3)];
+  return s[key][recordId.slice(0, 3)];
 }
 
 // The record types a user can pick on New: available to them, the master excluded. One alone is taken with no picker.

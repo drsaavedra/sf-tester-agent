@@ -1498,6 +1498,12 @@ test('sf_save_route finds a created record\'s Name a step holds URL-encoded, quo
   assert.deepEqual(out.body.evidence?.literals.filter((h) => h.kind === 'name').map((h) => [h.step, h.value]), [[2, 'SMOKE TEST 42'], [3, 'SQ00000007']], JSON.stringify(out.body));
 });
 
+test('a code bug in the Name check stops the save rather than passing the route with its Names unchecked', async (t) => {
+  const { call, saved } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_OBJECT: 'bug' } });
+  const out = await call('sf_save_route', entryOf('bug@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/SQ00000001` } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual([out.body.code, saved().length], ['UNEXPECTED', 0], JSON.stringify(out.body));
+});
+
 test('the end save keeps a route with a literal Id or a created record\'s Name a candidate, and sf_promote_route refuses it', async (t) => {
   const { call, saved } = await serve(t, { env: made([{ Id: 'a0X5g000002MaDeEAF', Name: 'SQ00000002', made: 'after' }, { Id: 'a0X5g000003TyPeEAF', Name: 'TYPED00001', made: 'after' }]) });
   const id = (await run(call, 'Literal', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;

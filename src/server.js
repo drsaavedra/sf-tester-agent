@@ -366,19 +366,20 @@ const idPattern = (id) => new RegExp(`(?:(?<![A-Za-z0-9])|(?<=${NON_ID_CODE}))${
 // Every string value in a step's args, where an id is looked for.
 const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (typeof v === 'string' && out.push(v), v)); return out; };
 // The Names of the records with these ids that were created since the session started, read as admin, one query per object.
-// A read that fails names nothing: the literal Id refusal stands without it.
+// A read that fails or runs past 10 s names nothing: the literal Id refusal stands without it. A bug here still throws.
+const quiet = (e) => { if (!(e instanceof lib.SfUiError) && !['TimeoutError', 'AbortError'].includes(e?.name)) throw e; };
 async function madeNames(led, ids) {
   if (!state.s || !led?.started || !ids.length) return [];
   const since = Math.floor(led.started / 1000) * 1000; // CreatedDate has whole seconds
   const byObject = new Map();
   for (const id of new Set(ids.filter(lib.nav.isId))) { // id-shaped only: it goes into SOQL
-    const o = await lib.discover.objectOf(state.s, id).catch(() => undefined);
+    const o = await lib.discover.objectOf(state.s, id, { as: 'admin', signal: AbortSignal.timeout(10_000) }).catch(quiet);
     if (o) byObject.set(o, [...(byObject.get(o) || []), id]);
   }
   const out = [];
   for (const [o, list] of byObject) {
     const q = `SELECT Id, Name, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
-    const rows = await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal: AbortSignal.timeout(10_000) }).then((r) => r?.records ?? [], () => []);
+    const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal: AbortSignal.timeout(10_000) }).then((r) => r?.records, quiet)) ?? [];
     for (const r of rows) if (r.Name && Date.parse(r.CreatedDate) >= since) out.push({ id: r.Id, name: String(r.Name) });
   }
   return out;
