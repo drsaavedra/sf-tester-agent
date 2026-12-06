@@ -1721,6 +1721,32 @@ test('route first: a {{placeholder}} inside a string takes a non-empty value, an
   assert.equal((await call(...open)).isError, false, 'the filled placeholder and the same reference lift it');
 });
 
+test('route first: a {{name}} sent unfilled is BAD_ARGS and lifts nothing; a {{stepN.path}} sent as saved still lifts', async (t) => {
+  const { call, file } = await serve(t);
+  const made = { tool: 'sf_api', args: { path: '/created' } };
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }, { id: 'r2@x', requirement: 'Open a Case', route: [made, opened, { tool: 'sf_api', args: { ...check, path: '/x/{{step0.recordId}}' } }] }]);
+  const start = await firstOf(call, 'Unfilled', 'Close a Case');
+  const sent = start.body.routeFirst[0].call;
+  const raw = await call(sent.tool, sent.args);
+  assert.deepEqual([raw.body.code, raw.body.evidence?.step, raw.body.evidence?.arg, raw.body.evidence?.placeholder], ['BAD_ARGS', 1, 'expect.equals', '{{count}}'], JSON.stringify(raw.body));
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'route first stays due');
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: replayed })).isError, false);
+  assert.equal((await call(...open)).isError, false, 'the same replay filled lifts it');
+  await call('sf_scenario', { end: 'Unfilled', result: 'FAIL', reason: 'x' });
+  const ref = await firstOf(call, 'Ref', 'Open a Case');
+  const lifted = await call('sf_run_route', ref.body.routeFirst[0].call.args);
+  assert.notEqual(lifted.body.code, 'BAD_ARGS', JSON.stringify(lifted.body));
+  assert.equal((await call(...open)).isError, false, 'a {{step0.recordId}} sent as saved is no placeholder to fill');
+});
+
+test('an unfilled {{name}} in a replay with no route first due runs as before', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  const steps = JSON.parse(fs.readFileSync(file, 'utf8')).combinations[0].route;
+  const r = await call('sf_run_route', { id: 'r1@x', steps });
+  assert.notEqual(r.body.code, 'BAD_ARGS', JSON.stringify(r.body));
+});
+
 test('route first: a refusal is the server holding the tester, not a tool error sf_end asks it to account for', async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);

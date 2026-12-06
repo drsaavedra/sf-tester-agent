@@ -66,7 +66,8 @@ After promotion, a rerun is one `sf_run_route` call with the record ids filled i
 the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
 scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildcard and a `{{stepN.path}}`
-reference must be sent as saved. The same id with other steps is another route, as is an `sf_run_route` with another id
+reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS` before any step runs, naming its step,
+its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
 message names the first step that differs. A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the
 end of the scenario or a start on another org. A replay lifts its requirement for the rest of the run: a later scenario
