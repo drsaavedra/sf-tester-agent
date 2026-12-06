@@ -55,8 +55,9 @@ value reads as `manual`, and the result carries a warning. A persona route and a
 person. Part of promotion by code is built: a route that holds a record Id, or the Name of a record the run created, is
 never promoted. `sf_save_route` and `sf_promote_route` refuse it with `BAD_ARGS`, which names each literal with its step, its
 argument and the `{{name}}` placeholder or `{{stepN.<path>}}` to use, and `sf_scenario` `end` saves it as a candidate that
-lists its `literals`. A Name is the object's name field (a Case's CaseNumber), found plain or URL-encoded in a step's
-arguments. A Name is caught only when a step of the route holds the Id of that record: a record the run created
+lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
+or URL-encoded in a step's arguments. A name field that is a picklist, such as a Task's Subject, names nothing, so a
+free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
 whose Id no step held is not caught by its Name. Cutting dead ends, writing the placeholders and one green replay with no
 model are not built yet.
 
@@ -65,8 +66,8 @@ After promotion, a rerun is one `sf_run_route` call with the record ids filled i
 catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` runs one of those ids in the scenario.
 An `sf_run_route` with another id, or none, is refused too, before any of its steps runs, when one of its steps is such a tool. A green, a red or a `STALE_ROUTE`
-replay lifts the refusal, and so does the end of the scenario or a start on another org. A retried `start` keeps it as
-it stands. Looks, logins and the
+replay lifts the refusal, and so does the end of the scenario or a start on another org. A retried `start` keeps a
+refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the requirement. Looks, logins and the
 records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
 
