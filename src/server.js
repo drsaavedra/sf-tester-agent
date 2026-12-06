@@ -216,14 +216,43 @@ function routesFor(led, title) {
     .map(({ id, route, validity }) => ({ id, placeholders: [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))], call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } }));
   return routes.length ? { scenario: title, routes } : undefined;
 }
+// A sent value matches a saved one when deep-equal, a {{name}} in a saved string read as a non-empty wildcard
+// (a saved string that is only {{name}} takes any scalar); {{stepN.path}} is literal.
+const PLACEHOLDER = /\{\{\w+\}\}/g;
+function sameArg(saved, sent) {
+  if (typeof saved === 'string' && saved.match(PLACEHOLDER)) {
+    if (/^\{\{\w+\}\}$/.test(saved)) return sent !== null && typeof sent !== 'object';
+    const literal = saved.split(PLACEHOLDER).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return typeof sent === 'string' && new RegExp(`^${literal.join('.+')}$`, 's').test(sent);
+  }
+  if (Array.isArray(saved)) return Array.isArray(sent) && saved.length === sent.length && saved.every((v, i) => sameArg(v, sent[i]));
+  if (saved && typeof saved === 'object') {
+    if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return false;
+    const keys = Object.keys(saved);
+    return keys.length === Object.keys(sent).length && keys.every((k) => Object.hasOwn(sent, k) && sameArg(saved[k], sent[k]));
+  }
+  return saved === sent;
+}
+// The first sent step that differs from the saved route's, named, or undefined when they all match.
+function stepDiff(saved = [], sent = []) {
+  for (let i = 0; i < Math.max(saved.length, sent.length); i += 1) {
+    const [a, b] = [saved[i], sent[i]];
+    if (!a || !b || a.tool !== b.tool || !sameArg(a.args ?? {}, b.args ?? {})) return `step ${i} (${b?.tool ?? 'none sent'}, saved ${a?.tool ?? 'none'})`;
+  }
+  return undefined;
+}
+// The waited-on route a replay runs: its id and its saved steps, placeholders filled.
+const waitedOn = (due, args) => due.routes.find((r) => r.id === args.id && !stepDiff(r.call.args.steps, args.steps));
 function routeFirst(led, name, args) {
   const due = led?.routeFirst;
   if (!due || due.scenario !== led.open) return; // a start on another org, or sf_end, closes the scenario with no end
-  // A route of other steps is the same acts, run one call around this check: only the waited-on id passes.
-  const acts = name === 'sf_run_route' ? !due.routes.some((r) => r.id === args.id) && args.steps?.find((x) => ACTS.includes(x.tool))?.tool : ACTS.includes(name) && name;
+  // A route of other steps is the same acts, run one call around this check: only the waited-on route passes.
+  const acts = name === 'sf_run_route' ? !waitedOn(due, args) && args.steps?.find((x) => ACTS.includes(x.tool))?.tool : ACTS.includes(name) && name;
   if (!acts) return;
   const ids = due.routes.map((r) => r.id).join(', ');
-  throw new lib.SfUiError('ROUTE_FIRST', `scenario "${due.scenario}" matches the tested route ${ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before ${acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org`, { routes: due.routes });
+  const same = name === 'sf_run_route' && due.routes.find((r) => r.id === args.id);
+  const differs = same ? `; ${same.id} was sent with steps other than its saved ones, from ${stepDiff(same.call.args.steps, args.steps)}` : '';
+  throw new lib.SfUiError('ROUTE_FIRST', `scenario "${due.scenario}" matches the tested route ${ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before ${acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org${differs}`, { routes: due.routes });
 }
 function readsRecords(name, args) {
   if (name !== 'sf_api' || args.as !== 'admin') return false;
@@ -1086,7 +1115,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
     const plan = planRoute(steps);
     // Running the route a scenario waits on lifts its refusal, whatever the replay's colour, stale included.
-    if (id && led?.routeFirst?.routes.some((r) => r.id === id)) { led.lifted = led.routeFirst.scenario; delete led.routeFirst; }
+    if (id && led?.routeFirst && waitedOn(led.routeFirst, { id, steps })) { led.lifted = led.routeFirst.scenario; delete led.routeFirst; }
     // A baseline only reports, so one a hand edit broke counts as none rather than refusing the route.
     const saved = validityShape.safeParse(validity).data;
     const sw = stopwatch();
