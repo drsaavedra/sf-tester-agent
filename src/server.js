@@ -481,6 +481,13 @@ function swapLiterals(route, hits, taken, hash) {
   const swapped = hits.filter((h) => !left.includes(h) && held.includes(`{{${named.get(h.value)}}}`)).map(({ step, arg, value }) => ({ step, arg, value, placeholder: `{{${named.get(value)}}}` }));
   return { route: out, entries: Object.fromEntries(Object.entries(entries).filter(([k]) => swapped.some((s) => s.placeholder === `{{${k}}}`))), swapped, left, needs: [...new Set(swapped.map((s) => s.placeholder.slice(2, -2)))] };
 }
+// auto, the default, lets the tester promote what it judges sound; manual leaves every route to a person. An unknown value
+// reads as manual, so a typo meant to keep a person in the loop never promotes; the route is still kept, with a warning.
+function promoteMode() {
+  const raw = String(process.env.SF_TESTER_PROMOTE || '').trim().toLowerCase();
+  const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
+  return { mode, ...(!['', 'auto', 'manual'].includes(raw) && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
+}
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
   // replay runs only tested routes, so a candidate is promoted first.
@@ -572,11 +579,14 @@ async function saveRun(led, title, steps, weak, from) {
     const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
     const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
     const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
+    // A route with no literal left is promoted as sf_save_route promotes; a persona route or a remap waits for a person.
+    const { mode, warning } = promoteMode();
+    const promoted = mode === 'auto' && !literals.length && !validity?.persona && !replaces;
     const { saved, file } = lib.combinations.save({
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
-    }, { file: into, promoted: false, placeholders: entries });
-    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }) };
+    }, { file: into, promoted, placeholders: entries });
+    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
     // Only a bug in saving is not an SfUiError: sf_end lists it with the run's tool errors.
@@ -1298,16 +1308,11 @@ tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason say
     }
     // A persona's route is run as another user by a replay: a person judges that, never the tester, so promote saves a candidate.
     const held = !!promote && !!entry.validity?.persona;
-    // auto, the default, lets the tester promote what it judges sound; manual leaves every route to a person.
-    // An unknown value reads as manual: a typo meant to keep a person in the loop never promotes, and the route the run
-    // checked is still kept, with a warning naming the setting.
-    const raw = String(process.env.SF_TESTER_PROMOTE || '').trim().toLowerCase();
-    const known = ['', 'auto', 'manual'].includes(raw);
-    const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
+    const { mode, warning } = promoteMode();
     const promoted = mode === 'auto' && !!promote && !held && !entry.replaces; // a remap waits for a person, who retires the stale route
     const note = [held && 'a persona route is not promoted by the tester: saved as a candidate, which a person promotes with sf_promote_route',
       entry.validity?.persona && !entry.validity.page && 'a persona route is saved with no baseline: replay --baseline reads one once it is tested and green'].filter(Boolean).join('; ');
-    return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(!known && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
+    return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(warning && { warning }) };
   });
 
 tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tested, so replays and CI run it: a person\'s call; a remap (a candidate with replaces) also retires the stale route it names (retired), kept under replaced in the file, the way routes are promoted when SF_TESTER_PROMOTE is manual. Refuses NO_CATALOGUE when neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, NO_SESSION for a session it cannot find when no catalogue is passed, NOT_FOUND, listing the candidates, for an id that is not one, DUPLICATE_ID for an id that appears more than once in the file, and ALREADY_REPLACED for a remap whose stale route another remap already retired (run the remap again against that route). BAD_ARGS for a route that holds a record Id, or the Name of a created record that sf_scenario end found (its literals), naming each with the {{name}} placeholder or {{stepN.<path>}} to use (a record the run made whose Id no step held is not caught by its Name), or for a catalogue sf_start would refuse, or for no session and no catalogue given while an open named session keeps its own catalogue. Pass the session whose sf_start named the catalogue, or, after its sf_end, the catalogue itself; needs no open browser.',

@@ -17,7 +17,8 @@ const { slug } = require('../src/combinations');
 async function serve(t, { catalogue = true, broken = false, env: more, prefix = 'sf-route-', app, started = true, org = 'stub' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const file = path.join(dir, 'catalogue.json');
-  const env = { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'imp.jsonl'), ...more };
+  // manual keeps an end save a candidate, which saved() reads; a test of the default passes SF_TESTER_PROMOTE: ''.
+  const env = { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'imp.jsonl'), SF_TESTER_PROMOTE: 'manual', ...more };
   delete env.SF_TESTER_COMBINATIONS;
   if (catalogue) env.SF_TESTER_COMBINATIONS = file;
   if (broken) fs.mkdirSync(file); // a catalogue that cannot be read: EISDIR, no SfUiError
@@ -55,7 +56,7 @@ test('a PASS saves the navigation and the check, not the failed call, with the p
   await call(...open); // before start: the scenario's own
   const end = await run(call, 'Case A saves', 'PASS', [['sf_api', { path: '/fails' }], ['sf_api', { ...check, session: 'default' }]]); // run's own re-plan leaves requirement out
   const id = idOf('Case A saves');
-  assert.deepEqual(end.body.route, { saved: true, id, file, replay: replayOf(file, id) }, JSON.stringify(end.body));
+  assert.deepEqual(end.body.route, { saved: true, id, file, replay: replayOf(file, id), promoted: false }, JSON.stringify(end.body));
   const [entry, ...rest] = saved();
   assert.equal(rest.length, 0);
   assert.deepEqual(entry.route, [opened, { tool: 'sf_api', args: check }]);
@@ -1868,4 +1869,50 @@ test('route first: a login whose app failed matches on the requirement alone; an
   const start = await firstOf(broken.call, 'Broken', 'Close a Case');
   assert.equal(start.isError, false, JSON.stringify(start.body));
   assert.equal((await broken.call(...open)).isError, false);
+});
+
+// The end save promotes as sf_save_route does: under SF_TESTER_PROMOTE auto, the default, a route with no literal left is tested.
+const lists = (file) => { const doc = JSON.parse(fs.readFileSync(file, 'utf8')); return [doc.combinations ?? [], doc.candidates ?? []].map((l) => l.map((c) => [c.id, c.status])); };
+
+test('end save: under auto, the default, a route with no literal left is saved tested and says promoted; manual or a typo keeps a candidate', async (t) => {
+  const a = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), SF_TESTER_PROMOTE: '' } });
+  const out = (await run(a.call, 'Auto', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual([out.saved, out.promoted, out.placeholders?.map((h) => h.placeholder), out.warning], [true, true, ['{{stubId}}'], undefined], JSON.stringify(out));
+  assert.deepEqual(lists(a.file), [[[idOf('Auto'), 'tested']], []]);
+  for (const [mode, warned] of [['manual', false], ['off', true]]) {
+    const m = await serve(t, { env: { SF_TESTER_PROMOTE: mode } });
+    const kept = (await run(m.call, 'Kept', 'PASS', [open, ['sf_api', check]])).body.route;
+    assert.deepEqual([kept.saved, kept.promoted, /SF_TESTER_PROMOTE is "off"/.test(kept.warning ?? '')], [true, false, warned], JSON.stringify(kept));
+    assert.deepEqual(lists(m.file), [[], [[idOf('Kept'), 'candidate']]], mode);
+  }
+});
+
+test('end save: under auto, a literal left, a persona route or a remap stays a candidate', async (t) => {
+  const { call, file } = await serve(t, { env: { ...made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }]), SF_TESTER_PROMOTE: 'auto' } });
+  // A Name held only URL-encoded stays a literal (see the placeholder tests), so the route is no one's to promote.
+  const literal = (await run(call, 'Encoded', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000009SmOkEAF/q=SMOKE+TEST+9' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([literal.saved, literal.promoted, literal.literals?.length], [true, false, 1], JSON.stringify(literal));
+  const first = (await run(call, 'Find it', 'PASS', [open, ['sf_api', check]])).body.route;
+  assert.equal(first.promoted, true, 'control: a plain route is promoted');
+  await call('sf_scenario', { plan: [{ title: 'Find it', kind: 'positive', replaces: first.id }] });
+  const remap = (await run(call, 'Find it', 'PASS', [open, ['sf_api', check]], false)).body.route;
+  assert.deepEqual([remap.saved, remap.promoted], [true, false], JSON.stringify(remap));
+  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
+  const persona = (await run(call, 'As another user', 'PASS', [open, ['sf_api', check]])).body.route;
+  assert.deepEqual([persona.saved, persona.promoted], [true, false], JSON.stringify(persona));
+  assert.deepEqual(lists(file), [[[idOf('Find it'), 'tested']], [[idOf('Encoded'), 'candidate'], [remap.id, 'candidate'], [persona.id, 'candidate']]]);
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(doc.candidates.at(-1).validity?.persona, 'the last candidate is the persona route');
+});
+
+test('end save: a route promoted under auto meets the next run\'s scenario of the same requirement with routeFirst; under manual none', async (t) => {
+  for (const [mode, due] of [['', [idOf('Saves')]], ['manual', undefined]]) {
+    const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: mode } });
+    await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }] });
+    assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', check]], false)).body.route.saved, true, mode);
+    await call('sf_end', {});
+    await call('sf_start', { org: 'stub' }); // a new run
+    const start = await firstOf(call, 'Again', 'Close a Case');
+    assert.deepEqual(start.body.routeFirst?.map((r) => r.id), due, `${mode || 'auto'}: ${JSON.stringify(start.body)}`);
+  }
 });
