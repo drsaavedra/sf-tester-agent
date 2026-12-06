@@ -83,7 +83,7 @@ const rerun = ({ status, step, error, retried: t }) => {
 // A red names the requirement its route proves, so the reader sees what broke, not only which step.
 // A red on a changed page is still a red: STALE leads the line so the reader looks at the page first.
 const word = (r) => (r.stale && r.status === 'fail' ? 'STALE' : r.status.toUpperCase());
-const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), ['fail', 'error'].includes(r.status) && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
+const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), (['fail', 'error'].includes(r.status) || r.remap) && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
 
 async function main(argv, { log = console.log, warn = console.error, git = gitRun, ...inject } = {}) {
   let opts;

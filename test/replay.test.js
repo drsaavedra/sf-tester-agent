@@ -599,11 +599,12 @@ test('the CLI exits 1 when one route is stale to remap and another passes, so CI
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations = all.combinations.filter((e) => /^[ab]@/.test(e.id));
   all.combinations[0].validity = { page: { formHash: 'old' } }; // only a has a saved validity, so only a is checked
+  all.combinations[0].requirement = 'A shows';
   fs.writeFileSync(file, JSON.stringify(all));
   const out = [];
   const stale = { ...rest, check: async () => ({ state: 'stale', stale: ['FlexiPage P'] }) };
   const code = await cli.main(['replay', '--org', 'x', '--catalogue', file], { log: (l) => out.push(l), warn: (l) => out.push(l), rest: stale, tools });
-  assert.match(out.join('\n'), /SKIP a@x .*stale/);
+  assert.match(out.find((l) => l.startsWith('SKIP a@x')) ?? '', /stale.*\(requirement: A shows\)$/, 'a red that did not run says what it proves');
   assert.equal(out.at(-1), 'checked 2, passed 1, failed 0, skipped 1, 1 stale to remap');
   assert.equal(code, 1);
 });
