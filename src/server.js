@@ -419,10 +419,14 @@ async function madeNames(led, ids) {
     const info = await lib.api.call(state.s, `/ui-api/object-info/${o}`, { as: 'admin', signal }).catch(quiet);
     const field = Object.entries(info?.fields ?? {}).find(([, f]) => f?.nameField)?.[0] ?? info?.nameFields?.[0] ?? 'Name';
     // A Task's Subject is a picklist word such as Call, which a button label holds too: the org's value, not this record's.
-    if (['Picklist', 'ComboBox'].includes(info?.fields?.[field]?.dataType)) continue;
-    const q = `SELECT Id, ${field}, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
+    const named = ['Picklist', 'ComboBox'].includes(info?.fields?.[field]?.dataType) ? [] : [field];
+    // An autonumber (a squawk's SQ26115715 inside a longer Name): UI API has no flag, so a read-only String that is no formula.
+    const autos = Object.entries(info?.fields ?? {}).filter(([k, f]) => k !== 'Id' && f?.dataType === 'String' && f.createable === false && f.updateable === false && f.calculated === false).map(([k]) => k);
+    const fields = [...new Set([...named, ...autos])];
+    if (!fields.length) continue;
+    const q = `SELECT Id, ${fields.join(', ')}, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
     const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal }).then((r) => r?.records, quiet)) ?? [];
-    for (const r of rows) if (r[field] && Date.parse(r.CreatedDate) >= since) out.push({ id: r.Id, name: String(r[field]) });
+    for (const r of rows) if (Date.parse(r.CreatedDate) >= since) for (const f of fields) if (r[f]) out.push({ id: r.Id, name: String(r[f]) });
   }
   return out;
 }

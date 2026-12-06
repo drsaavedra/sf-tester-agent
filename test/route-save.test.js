@@ -1504,6 +1504,12 @@ test('the Name check reads the field object-info marks as the name, such as a Ca
   assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, '00001026', 'name']], JSON.stringify(out.body));
 });
 
+test('the Name check also reads an autonumber a step holds, such as a squawk number inside a longer Name, and not a formula', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001 | Trip: None', SquawkID__c: 'SQ00000001', Formula__c: 'Client 1', made: 'after' }]), STUB_AUTO_FIELD: 'SquawkID__c' } });
+  const out = await call('sf_save_route', entryOf('auto@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_fill', args: { name: 'Search', value: 'SQ00000001' } }, { tool: 'sf_click', args: { text: 'Client 1' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, 'SQ00000001', 'name']], JSON.stringify(out.body));
+});
+
 test('a name field that is a picklist, such as a Task\'s Subject, names nothing: a button label holds the same word', async (t) => {
   const { call } = await serve(t, { env: { ...made([{ Id: LIT, Subject: 'Call', made: 'after' }]), STUB_NAME_FIELD: 'Subject', STUB_NAME_TYPE: 'ComboBox' } });
   const out = await call('sf_save_route', entryOf('task@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_click', args: { text: 'Call' } }, { tool: 'sf_api', args: check }]));

@@ -127,6 +127,8 @@ lib.api.call = async (s, path, opts) => {
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
   // STUB_NAME_FIELD: the name field, listed after FirstName as a Contact lists its own; STUB_NAME_TYPE its dataType.
   if (path === '/ui-api/object-info/Stub__c' && process.env.STUB_NAME_FIELD) { const f = process.env.STUB_NAME_FIELD; return { nameFields: ['FirstName', f], fields: { FirstName: { dataType: 'String', nameField: false }, [f]: { dataType: process.env.STUB_NAME_TYPE || 'String', nameField: true } } }; }
+  // STUB_AUTO_FIELD: an autonumber beside Name and a formula, as a squawk's SquawkID__c is; UI API flags neither as such.
+  if (path === '/ui-api/object-info/Stub__c' && process.env.STUB_AUTO_FIELD) { const ro = { dataType: 'String', createable: false, updateable: false, calculated: false }; return { nameFields: ['Name'], fields: { Id: ro, Name: { dataType: 'String', nameField: true, createable: true, updateable: true, calculated: false }, [process.env.STUB_AUTO_FIELD]: ro, Formula__c: { ...ro, calculated: true } } }; }
   // STUB_RECORDS: the records a Name read finds, made before the session started or after it (now).
   if (path.startsWith('/query?q=') && process.env.STUB_RECORDS) {
     const asked = decodeURIComponent(path).match(/'[A-Za-z0-9]+'/g)?.map((x) => x.slice(1, 16)) ?? [];
