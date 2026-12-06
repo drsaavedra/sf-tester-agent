@@ -44,14 +44,15 @@ Use these terms in code comments, issues and pull requests. One term has one mea
 ## Verdicts
 
 CTAL-TAE 6.1.1 gives three statuses for a test: passed, failed and TAS failure. A TAS failure is a failure where the
-defect is not in the SUT. The tester agent gives `PASS`, `FAIL` and `BLOCKED`. `replay` gives the other results.
+defect is not in the SUT. The table gives the results of the tester agent and of `replay`.
 
 | Result | Given by | When | ISTQB status | Red |
 |---|---|---|---|---|
 | `PASS` | Both | The requirement holds as the user. | Passed | No |
 | `FAIL` | Both | The requirement does not hold. A missing permission, field or component placement is a FAIL, because the repo must ship it. | Failed | Yes |
-| `BLOCKED` | Tester agent | The brief does not give an entry criterion, for example the app or the users. The tester does not start. | Entry criteria not met (CTFL 5.1.3) | Not a run |
-| `STALE` | `replay` | A saved route is red on a page that changed since it was saved. | Failed | Yes |
+| `BLOCKED` | Tester agent | The brief does not give an entry criterion, for example the app or the users. The tester asks a question and does not start. | Entry criteria not met (CTFL 5.1.3) | Not a run |
+| `SETUP NEEDED` | Tester agent | `sf_preflight` finds a user who is not ready, for example a missing permission. There is no question: the developer does the setup and runs the tester again. | Entry criteria not met (CTFL 5.1.3) | Not a run |
+| `STALE` | Both | A saved route is red on a page that changed since it was saved. | Failed | Yes |
 | `ERROR` | `replay` | No user on the org has the persona of the route (`NO_PERSONA_USER`). The route does not start. | TAS failure | Yes |
 | `SKIP` | `replay` | The route is not for this org, for example a persona route on production. | Not run | No |
 | `SKIP` with `stale (...): remap it with the tester` | `replay` | The check before the run finds the page changed, so the route does not start. | Failed | Yes |
@@ -61,7 +62,8 @@ change removed from a layout.
 
 `NO_PERSONA_USER` is the only route result that is `ERROR` today. Other failures before a route starts, for example
 an API error or Login As turned off, are still `FAIL`. `replay` also prints `ERROR` for a fault of the run, for
-example a server that does not stop or a record that cleanup cannot delete. JUnit writes both kinds as `<error>`.
+example a server that does not stop. It prints `CLEANUP FAIL` for a record that cleanup cannot delete. JUnit writes
+all three as `<error>`.
 
 A stale route that does not start has three counts by design. The console counts it as skipped and as stale to remap.
 JUnit counts it as a failure. The exit code is 1.
