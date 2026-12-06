@@ -65,7 +65,7 @@ fails, or the validity check throws. Three failures before a route starts stay `
 can cause them: a placeholder record that the org refuses, a restart that cannot open the app of the route
 (`APP_UNAVAILABLE`), and a red route whose rerun cannot start. `replay` also prints `ERROR` for a fault of the run, for
 example a server that does not stop. It prints `CLEANUP FAIL` for a record that cleanup cannot delete. JUnit writes
-all three as `<error>`.
+an `ERROR` route, a fault of the run and a `CLEANUP FAIL` as `<error>`.
 
 A stale route that does not start has three counts by design. The console counts it as skipped and as stale to remap.
 JUnit counts it as a failure. The exit code is 1.
