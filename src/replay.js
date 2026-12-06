@@ -262,11 +262,13 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let inApp = app;
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
+    // Marks a rejection as the test setup's fault, so the route ends ERROR; a non-Error rejection is wrapped first.
+    const asSetup = (e) => { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { setup: true }); };
     const users = new Map();
     const userOf = async (persona) => {
       const key = JSON.stringify(persona);
       // A failed user query is the test setup's fault, as no user is (NO_PERSONA_USER): both end ERROR.
-      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self).catch((e) => { throw Object.assign(e, { setup: true }); }));
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self).catch(asSetup));
       return users.get(key);
     };
     const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
@@ -277,7 +279,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
       // The tester keeps to the accounts a brief names, so a replay never picks a real user by itself.
       let skip = p.skip || (persona && production && 'persona: a replay on a production org logs in as no one');
       // Checked before any login or per-route record: a stale route costs neither. --baseline reads it anew, so it is not checked.
-      // A bug in the check fails this route alone, never the replay.
+      // A bug in the check is a setup error for this route alone, never for the replay.
       let check;
       let broke;
       const checkedAt = Date.now(); // a route the check stops reports the check's time
@@ -305,14 +307,15 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
             // An app the alias's user lacked earlier is not tried again for a persona route.
             const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase());
-            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
+            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) }).catch(asSetup);
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
             if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               lacks.set(want.toLowerCase(), unavailable);
-              restarted = await srv.call('sf_start', { org, budget: 0 });
+              restarted = await srv.call('sf_start', { org, budget: 0 }).catch(asSetup);
             }
-            // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other start is setup.
+            // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other start
+            // failure is setup. sf_login_as below follows the same rule.
             if (restarted.isError) throw Object.assign(new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: toolCode(restarted.text) !== 'APP_UNAVAILABLE' });
             if (!unavailable) inApp = want;
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
@@ -321,8 +324,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             const user = await userOf(persona);
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
-              const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) });
-              if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: true });
+              const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) }).catch(asSetup);
+              if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: toolCode(as.text) !== 'APP_UNAVAILABLE' });
             }
           }
           const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
