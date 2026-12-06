@@ -2,7 +2,7 @@
 
 // Navigation by URL; each function returns only once the page shows its loaded or its error state.
 const { SfUiError } = require('./errors');
-const { requireEnglish, nameWins, fold, distinct, controlsOf, lastClickOf } = require('./session');
+const { requireEnglish, nameWins, fold, distinct, distance, controlsOf, lastClickOf } = require('./session');
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
@@ -43,7 +43,7 @@ function displays(page, gridName) {
   const main = page.getByRole('main');
   // An Event list's <table> grid has no name (measured on sfui-s4-map): main's title "Events My Upcoming Events" names
   // it, by a part of the title that is the label whole (not "Upcoming Events" inside "My Upcoming Events").
-  const titled = gridName && main.filter({ has: page.getByRole('heading', { level: 1 }).getByText(gridName, { exact: true }) }).locator('table[role=grid]:not([aria-label])');
+  const titled = typeof gridName === 'string' && main.filter({ has: page.getByRole('heading', { level: 1 }).getByText(gridName, { exact: true }) }).locator('table[role=grid]:not([aria-label])');
   const grid = main.getByRole('grid', gridName ? { name: gridName, exact: true } : {});
   return {
     Table: (titled ? grid.or(titled) : grid).filter({ visible: true }).or(main.getByRole('heading', { name: 'Nothing to see here' })).first(),
@@ -83,12 +83,26 @@ async function listShown(s, what, timeout, gridName) {
 
 // A list page has loaded when it shows the list in any display; Lightning's error card means it never will. Kanban and
 // Split View do not carry the list's label, so for them the URL must name the list (listViews: the names it may take).
-async function listLoaded(s, what, timeout, gridName, listViews) {
+async function listLoaded(s, what, timeout, gridName, listViews, home) {
+  const end = Date.now() + timeout; // one deadline: the custom home read may use most of it
   const main = s.page.getByRole('main');
   const failed = s.page.getByRole('heading', { name: 'Something went wrong' });
   await main.or(failed).first().waitFor({ timeout }); // the error card has no main
   await requireEnglish(s); // Aura is up once either renders
-  await listShown(s, what, timeout, gridName);
+  // home: the custom home read of an object home. Custom: the page as it is, whatever it shows (a card "Items (3)").
+  const custom = home && await home.answer;
+  if (custom === true) {
+    if (!(await main.first().isVisible())) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the error card
+    await main.getByRole('heading').or(main.getByRole('button')).first().waitFor({ timeout: Math.max(1, Math.min(CUSTOM_MS, end - Date.now())) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    if (await main.getByRole('heading', { name: 'Something went wrong' }).first().isVisible()) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the card in main
+    return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
+  }
+  await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {
+    if (custom instanceof Error && e.name === 'TimeoutError') throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), overridesUnread: custom.message });
+    // A Tab override deployed since the read: drop "not custom" so the next open reads again.
+    if (home && custom === false && e.name === 'TimeoutError') s.customHomes.delete(home.object);
+    throw e;
+  });
   const shown = await displayOf(s.page, gridName);
   if (shown === 'Table' || !listViews) return main;
   const at = new URL(s.page.url()).searchParams.get('filterName');
@@ -108,15 +122,57 @@ async function listInfo(s, objectApiName, listViewApiName) {
   return { ...info, label: info.label && unxml(info.label), ...(info.displayColumns && { displayColumns: info.displayColumns.map((c) => ({ ...c, label: c.label && unxml(c.label) })) }) };
 }
 
+const CUSTOM_MS = 5_000; // a custom home's first heading or button in main
+// A custom home: the describe's desktop Tab override (readMetadata shows a namespaced org's own as Default, PD-2208).
+// Read once per session and object as true or false; a failed read answers its Error and is not kept.
+function customHome(s, objectApiName, timeout) {
+  const m = (s.customHomes ??= new Map());
+  if (!m.has(objectApiName)) {
+    m.set(objectApiName, require('./verify').describeOf({ s, api, signal: AbortSignal.timeout(Math.max(1, timeout)) }, objectApiName)
+      .then((d) => (d?.actionOverrides ?? []).some((o) => fold(o.name) === 'tab' && fold(o.formFactor) === 'large'))
+      .catch((e) => { m.delete(objectApiName); return e; }));
+  }
+  return { object: objectApiName, answer: m.get(objectApiName) };
+}
+
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
-// The list view is looked up first, so an unknown name fails at once and the grid must carry its label.
+// A list-info 404 falls back to the one view that pickName finds (name any case, label, name after ns__).
 async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
   segment(objectApiName);
-  const info = listViewApiName && await listInfo(s, objectApiName, listViewApiName).catch((e) => {
-    throw new SfUiError('LIST_UNAVAILABLE', `${objectApiName} has no list view ${listViewApiName} for this user`, { objectApiName, listViewApiName, status: e.evidence && e.evidence.status });
-  });
+  const typed = listViewApiName;
+  let info, warning;
+  if (typed) {
+    const unavailable = (e, more) => new SfUiError('LIST_UNAVAILABLE', `${objectApiName} has no list view ${typed} for this user`, { objectApiName, listViewApiName: typed, status: e.evidence && e.evidence.status, ...more });
+    info = await listInfo(s, objectApiName, typed).catch((e) => ({ missing: e }));
+    if (info.missing) {
+      if (info.missing.evidence?.status !== 404) throw unavailable(info.missing);
+      // On the 404 only: the one list view whose full name, else label, else name after ns__ is the typed name.
+      const views = await listViews(s, objectApiName).catch((r) => r);
+      if (!Array.isArray(views)) throw unavailable(info.missing, { listViewsUnread: views.message });
+      const { hit, matches } = pickName(views, typed, 'apiName', 'list view');
+      if (!hit) throw unavailable(info.missing, { listViews: nearest(views, typed), listViewCount: views.length, ...(matches && { matches: matches.map((v) => v.apiName) }) });
+      listViewApiName = hit.apiName;
+      info = await listInfo(s, objectApiName, listViewApiName).catch((e) => { throw unavailable(e); });
+      warning = `${typed} is not a list view API name; opened ${listViewApiName} (${hit.label})${hit.warning ? `; ${hit.warning}` : ''}`;
+    }
+  }
+  const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
-  return listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id]);
+  const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], home);
+  if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
+  return main;
+}
+
+// The 20 list views nearest the typed value by name or label, in the list's own order.
+function nearest(views, typed) {
+  const far = (v) => Math.min(distance(v.apiName, typed), distance(v.label, typed));
+  return views.length <= 20 ? views : views.map((v, i) => [far(v), i]).sort((a, b) => a[0] - b[0]).slice(0, 20).sort((a, b) => a[1] - b[1]).map(([, i]) => views[i]);
+}
+
+// An object's list views this user can see, API name and label, read once on a list-info 404.
+async function listViews(s, objectApiName) {
+  const { lists = [] } = await api.call(s, `/ui-api/list-ui/${objectApiName}?pageSize=2000`);
+  return lists.map((l) => ({ apiName: l.apiName, label: l.label && unxml(l.label) }));
 }
 
 // A record's related list by relationship name (Contacts, Opportunities, Things__r); the record page names the object.
@@ -160,23 +216,30 @@ async function navItems(s, { within = 5_000 } = {}) {
   }
 }
 
-// A tab typed as its API name or its label, any case, the name first: two labels are AMBIGUOUS, none is TAB_UNAVAILABLE
-// with the tabs to pick from.
 const API_NAME = /^[A-Za-z][\w-]*$/; // a value that can be a tab's API name, standard-ActionHub included
-const named = (list, tab) => list.find((t) => fold(t.name) === fold(tab));
+const NS = /^[A-Za-z]\w*?__(?=.)/; // a managed package's namespace prefix on a name, to its first __ (Apttus_Config2__)
+// One entry of list by a typed value, any case: its full name (key), else its label, else its name after ns__.
+// { hit, by } with nameWins' warning on a name hit, { matches, by } when two tie at the first level that has any, or {}.
+function pickName(list, typed, key, kind) {
+  const byLabel = distinct(list.filter((x) => fold(x.label) === fold(typed)), key);
+  const full = list.find((x) => fold(x[key]) === fold(typed));
+  if (full) return { hit: nameWins(full, byLabel, typed, kind, key), by: 'name' };
+  if (byLabel.length) return byLabel.length > 1 ? { matches: byLabel, by: 'label' } : { hit: byLabel[0], by: 'label' };
+  const bare = distinct(list.filter((x) => NS.test(x[key]) && fold(x[key].replace(NS, '')) === fold(typed)), key);
+  if (!bare.length) return {};
+  return bare.length > 1 ? { matches: bare, by: 'prefix' } : { hit: bare[0], by: 'prefix' };
+}
+// A tab by pickName: two at one level are AMBIGUOUS, none is TAB_UNAVAILABLE with the tabs to pick from.
 function pickTab(items, tab) {
-  const list = tabsOf(items);
-  const pages = pagesOf(items);
-  const byName = named(pages, tab);
-  const byLabel = distinct(pages.filter((t) => fold(t.label) === fold(tab)), 'name');
-  if (byName) return nameWins(byName, byLabel, tab, 'tab', 'name');
-  if (byLabel.length > 1) throw new SfUiError('AMBIGUOUS', `${byLabel.length} tabs are labelled ${tab}: name one by its API name`, { tab, names: byLabel.map((t) => t.name) });
-  if (!byLabel.length) {
-    // The label of an sObject tab: not a custom tab, but the object's list opens through sf_open_list.
-    const object = items.find((i) => i.pageReference?.type === 'standard__objectPage' && fold(i.label) === fold(tab))?.pageReference.attributes?.objectApiName;
-    throw new SfUiError('TAB_UNAVAILABLE', `${tab} is not a tab this user can open${object ? `; it is the ${object} object tab: open it with sf_open_list` : ''}`, { tab, tabs: list, ...(object && { objectTab: object }) });
+  const { hit, matches, by } = pickName(pagesOf(items), tab, 'name', 'tab');
+  if (hit) return by === 'prefix' ? { ...hit, warning: `${tab} has no namespace prefix; opened the tab named ${hit.name}` } : hit;
+  if (matches) {
+    const why = by === 'label' ? `labelled ${tab}: name one by its API name` : `named ${tab} after a namespace prefix: name one with its prefix`;
+    throw new SfUiError('AMBIGUOUS', `${matches.length} tabs are ${why}`, { tab, names: matches.map((t) => t.name) });
   }
-  return byLabel[0];
+  // The label of an sObject tab: not a custom tab, but the object's list opens through sf_open_list.
+  const object = items.find((i) => i.pageReference?.type === 'standard__objectPage' && fold(i.label) === fold(tab))?.pageReference.attributes?.objectApiName;
+  throw new SfUiError('TAB_UNAVAILABLE', `${tab} is not a tab this user can open${object ? `; it is the ${object} object tab: open it with sf_open_list` : ''}`, { tab, tabs: tabsOf(items), ...(object && { objectTab: object }) });
 }
 
 // A custom tab by its API name or label, read from the list first: one navigation, or two when the first list read fails.

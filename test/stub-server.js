@@ -154,6 +154,11 @@ lib.nav.openTab = (s, tab, opts) => {
   };
   return realOpenTab({ ...s, origin: '', page }, tab, opts);
 };
+// An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
+const realOpenList = lib.nav.openList;
+lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'CustomHome__c'
+  ? { customHome: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
+  : realOpenList(s, objectApiName, ...rest));
 lib.form.createRecord = async () => ({ missing: [], model: { fields: [] } }); // the New dialog opens
 lib.session.pageErrors = async () => ({ errors: [] }); // sf_page_errors finds none
 const realVerifyLive = lib.deploy.verifyLive; // sf_verify_live finds the marker live, any other is STALE_BUILD as before
