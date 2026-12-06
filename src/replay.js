@@ -262,13 +262,15 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let inApp = app;
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
-    // Marks a rejection as the test setup's fault, so the route ends ERROR; a non-Error rejection is wrapped first.
-    const asSetup = (e) => { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { setup: true }); };
+    // Marks a rejected call as the test setup's fault, so the route ends ERROR, and names the call in the message.
+    const asSetup = (what) => (e) => { throw Object.assign(new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`), { setup: true }); };
+    // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other refusal is setup.
+    const setupRefusal = (text) => toolCode(text) !== 'APP_UNAVAILABLE';
     const users = new Map();
     const userOf = async (persona) => {
       const key = JSON.stringify(persona);
       // A failed user query is the test setup's fault, as no user is (NO_PERSONA_USER): both end ERROR.
-      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self).catch(asSetup));
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self).catch(asSetup(`persona user query for ${persona.profile}`)));
       return users.get(key);
     };
     const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
@@ -307,16 +309,14 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
             // An app the alias's user lacked earlier is not tried again for a persona route.
             const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase());
-            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) }).catch(asSetup);
+            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) }).catch(asSetup(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}`));
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
             if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               lacks.set(want.toLowerCase(), unavailable);
-              restarted = await srv.call('sf_start', { org, budget: 0 }).catch(asSetup);
+              restarted = await srv.call('sf_start', { org, budget: 0 }).catch(asSetup(`sf_start in app ${want}: ${restarted.text}; with no app`));
             }
-            // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other start
-            // failure is setup. sf_login_as below follows the same rule.
-            if (restarted.isError) throw Object.assign(new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: toolCode(restarted.text) !== 'APP_UNAVAILABLE' });
+            if (restarted.isError) throw Object.assign(new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: setupRefusal(restarted.text) });
             if (!unavailable) inApp = want;
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
           }
@@ -324,8 +324,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             const user = await userOf(persona);
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
-              const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) }).catch(asSetup);
-              if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: toolCode(as.text) !== 'APP_UNAVAILABLE' });
+              const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) }).catch(asSetup(`sf_login_as for ${persona.profile}`));
+              if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: setupRefusal(as.text) });
             }
           }
           const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
@@ -335,7 +335,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
-          // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record stays FAIL.
+          // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record or an
+          // APP_UNAVAILABLE stays FAIL.
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         got.ms = Date.now() - t0;
@@ -359,7 +360,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // search index still lists never shares a name with the rerun's, nor with another route's rerun.
           const again = await attempt(`r${p.routeIndex}`);
           // A rerun that could not start leaves the first red standing, its step and error; the refusal rides along.
-          got = again.status === 'error' ? { ...first, ms: Date.now() - t0, rerunRefused: again.error }
+          got = !reached ? { ...first, ms: Date.now() - t0, rerunRefused: again.error }
             : Object.assign(again, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
         }
         Object.assign(r, got);

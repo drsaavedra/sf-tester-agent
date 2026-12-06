@@ -1421,16 +1421,17 @@ test('a login call that rejects (a timeout, not a refusal) is a setup error too'
   const r = personaRun(t);
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   fs.copyFileSync(r.file, file);
-  const reject = async (name, args) => { if (name === 'sf_login_as') throw new Error('RequestTimeout'); return { ...(await tools.call(name, args)), ...(name === 'sf_start' && { text: '{"userId":"005self"}' }) }; };
+  const reject = async (name, args) => { if (name === 'sf_login_as') throw 'RequestTimeout'; /* a non-Error rejection */ return { ...(await tools.call(name, args)), ...(name === 'sf_start' && { text: '{"userId":"005self"}' }) }; };
   const query = async (q) => (q.includes('FROM User') ? [{ Id: '005b' }] : [{ AssigneeId: '005b', PermissionSet: { Name: 'Probe_Read' } }]);
   const { results } = await replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call: reject }, only: /^[abc]@/ });
   assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
+  assert.equal(results[1].error, 'sf_login_as for Read Only: RequestTimeout', 'a non-Error rejection keeps its text and names the call');
 });
 
 // The alias owner lacks the app "Ops" a persona holds: a persona route starts with no app and opens it in sf_login_as.
 // bare: every app-less start after the first fails; redOnce: the first route that runs is red once; mixed: c@x is an
 // Admin persona that only the alias's user holds.
-function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false, mixed = false, loginLacksApp = false, startRejects = false } = {}) {
+function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false, mixed = false, loginLacksApp = false, startRejects = false, rerunLoginLacksApp = false, fallbackRejects = false } = {}) {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[0].app = 'Ops'; // a@x: no persona
@@ -1444,6 +1445,8 @@ function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redO
     if (/^sf_(start|login_as)$/.test(name)) calls.push([name, args.app ?? null, ...(args.user ? [args.user] : [])]);
     if (startRejects && name === 'sf_start' && args.app === 'Ops') throw new Error('RequestTimeout');
     if (name === 'sf_start' && args.app === 'Ops') return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops is not a Lightning app this user can open' }) };
+    if (fallbackRejects && name === 'sf_start' && !args.app && calls.length > 1) throw new Error('RequestTimeout');
+    if (rerunLoginLacksApp && name === 'sf_login_as' && calls.filter((c) => c[0] === 'sf_login_as').length > 1) return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops' }) };
     if (loginLacksApp && name === 'sf_login_as') return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops is not a Lightning app this user can open' }) };
     if (bare && name === 'sf_start' && !args.app && calls.length > 1) return { isError: true, text: JSON.stringify({ code: 'START_TIMEOUT', message: 'START_TIMEOUT: the login ran out' }) };
     if (redOnce && name === 'sf_run_route' && !(redOnce = false)) return { isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'step 0 failed', evidence: { step: 0 } }) };
@@ -1481,7 +1484,20 @@ test('a failed app-less start reports the app it fell back from', async (t) => {
 test('a session restart whose call rejects (a timeout, not a refusal) is a setup error', async (t) => {
   const { results } = await opsRun(t, { startRejects: true }).run();
   assert.equal(results[0].status, 'error');
-  assert.match(results[0].error, /RequestTimeout/);
+  assert.match(results[0].error, /^sf_start in app Ops: RequestTimeout$/, 'it names the call that rejected');
+});
+
+test('an app-less fallback start that rejects is a setup error', async (t) => {
+  const { results } = await opsRun(t, { fallbackRejects: true }).run();
+  assert.equal(results[1].status, 'error');
+  assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE.*; with no app: RequestTimeout$/);
+});
+
+test('a rerun refused before its route for a FAIL reason still keeps the first red', async (t) => {
+  const { results } = await opsRun(t, { redOnce: true, rerunLoginLacksApp: true }).run();
+  assert.deepEqual([results[1].status, results[1].retried], ['fail', undefined]);
+  assert.match(results[1].rerunRefused, /^sf_login_as for Read Only: .*APP_UNAVAILABLE/);
+  assert.doesNotMatch(results[1].error, /sf_login_as/, 'the error is the first red, not the refusal');
 });
 
 test('a persona user who cannot open the app in sf_login_as is a FAIL, as the change can hide the app', async (t) => {
