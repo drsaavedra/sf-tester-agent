@@ -360,6 +360,12 @@ test('junit gives one testcase per route, the failing step and error as the fail
   assert.equal((xml.match(/<testcase /g) || []).length, 3);
 });
 
+test('junit writes a test setup error as an error, not a failure', () => {
+  const xml = replay.junit([{ id: 'p@x', status: 'error', ms: 5, error: 'NO_PERSONA_USER: no active user' }], ['sf_end: gone']);
+  assert.match(xml, /tests="2" failures="0" errors="2" skipped="0"/);
+  assert.match(xml, /name="p@x" time="0.005"><error message="NO_PERSONA_USER: no active user"\/><\/testcase>/);
+});
+
 // A route stale to remap did not run, but the CLI exits 1 for it, so the report counts it a failure, not a skip.
 test('junit writes a route stale to remap as a failure; a sideEffects skip stays skipped', () => {
   const xml = replay.junit([
@@ -1279,7 +1285,8 @@ function personaRun(t, { persona = READER, started = {}, routes = ['b@x', 'c@x']
   };
   const query = async (q) => { queries.push(q); return q.includes('FROM User') ? [{ Id: '005a' }, { Id: '005b' }] : sets; };
   let asked = query;
-  return { run: () => replay.replay({ org: 'x', file, rest: { ...rest, query: (q) => asked(q) }, tools: { ...tools, call }, only: /^[abc]@/ }), setQuery: (q) => { asked = q; }, query, log, logins, sent, queries, file };
+  const env = { rest: { ...rest, query: (q) => asked(q) }, tools: { ...tools, call } };
+  return { run: () => replay.replay({ org: 'x', file, ...env, only: /^[abc]@/ }), env, setQuery: (q) => { asked = q; }, query, log, logins, sent, queries, file };
 }
 const steps = (log) => log.filter((l) => /^call sf_(start|login_as|run_route)/.test(l)).map((l) => l.slice(5).split(' ').slice(0, 1)[0]);
 
@@ -1315,12 +1322,20 @@ test('an API error in the user lookup fails one route, and the next asks again',
   assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'pass']);
 });
 
-test('a persona with no matching user is a red that names it, and the run goes on', async (t) => {
+test('a persona with no matching user is a test setup error that names it, and the run goes on', async (t) => {
   const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] } });
   const { results } = await r.run();
-  assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'fail']);
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
   assert.match(results[1].error, /NO_PERSONA_USER: no active user with profile Read Only has exactly these perm sets: Nobody/);
   assert.deepEqual(r.logins, []);
+});
+
+test('the CLI prints a test setup error as ERROR, counts it apart from a failure, and exits 1', async (t) => {
+  const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] }, routes: ['b@x'] });
+  const out = [];
+  const code = await cli.main(['replay', '--org', 'x', '--catalogue', r.file, '--only', '^[ab]@'], { log: (l) => out.push(l), warn: (l) => out.push(l), ...r.env });
+  assert.match(out.find((l) => l.startsWith('ERROR b@x')) ?? '', /NO_PERSONA_USER/);
+  assert.deepEqual([code, out.at(-1)], [1, 'checked 2, passed 1, failed 0, skipped 0, errored 1']);
 });
 
 test('a persona whose user is the alias user runs with no login', async (t) => {
@@ -1569,7 +1584,7 @@ test('a route the check finds stale costs no login and no record: it is checked 
   assert.deepEqual(results.map((r) => [r.status, r.reason]), [['skip', 'stale (persona permission set Probe_Read is gone): remap it with the tester']]);
   assert.deepEqual(log.filter((l) => l.includes('sf_login_as') || l.includes('SfUiDyn__c')), [], 'no login, no per-route record');
   const valid = { ...rest, check: async () => ({ state: 'valid' }), query: async () => [] };
-  assert.equal((await replay.replay({ org: 'x', file, rest: valid, tools })).results[0].status, 'fail', 'control: a valid route goes on to find its persona user (none here)');
+  assert.equal((await replay.replay({ org: 'x', file, rest: valid, tools })).results[0].status, 'error', 'control: a valid route goes on to find its persona user (none here)');
 });
 
 // replay loads cascade-log, which once loaded replay back and read unxml and esc off its unfinished exports.

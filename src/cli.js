@@ -185,7 +185,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   const moved = results.filter((r) => r.stale).length;
   const remap = results.filter((r) => r.remap).length;
   const flaky = results.filter((r) => r.retried && r.status === 'pass').length;
-  log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${cleanup.length ? `, left ${cleanup.length} records` : ''}${errors.length ? `, ${errors.length} errors` : ''}`);
+  log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${count('error') ? `, errored ${count('error')}` : ''}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${cleanup.length ? `, left ${cleanup.length} records` : ''}${errors.length ? `, ${errors.length} errors` : ''}`);
   // A record left is red in the exit code, so it is an error case in the report too.
   if (opts.junit) fs.writeFileSync(opts.junit, junit(results, [...errors, ...cleanup.map((c) => ({ name: `cleanup ${c.sobject} ${c.id}`, message: c.error }))]));
   // A catalogue that cannot fill a route, an --org with no auth here, or one that cannot be read at connect (as verify)
@@ -201,7 +201,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     return 2;
   }
   // A stale route is skipped in the summary and a failure in JUnit: a page change must not merge green, so exit 1.
-  return count('fail') || cleanup.length || remap ? 1 : 0;
+  return count('fail') || count('error') || cleanup.length || remap ? 1 : 0;
 }
 
 // A cancelled CI job (SIGTERM) or Ctrl-C stops after the route in hand, so cleanup still deletes the run's records.

@@ -330,7 +330,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
-          got = { status: 'fail', error: String(e.message || e) };
+          // No user on the org holds the persona: the test setup failed, not the product (a TAS failure). Still red.
+          got = { status: e.code === 'NO_PERSONA_USER' ? 'error' : 'fail', error: String(e.message || e) };
         }
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
@@ -387,7 +388,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route stale to remap is red, as the CLI exits 1 for it, though it did not run.
   const kind = (r) => (r.remap ? 'fail' : r.status);
   const count = (status) => results.filter((r) => kind(r) === status).length;
-  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>` };
+  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => `<error message="${esc(r.error || '')}"/>` };
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
@@ -396,7 +397,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000"><error message="${esc(e.message ?? e)}"/></testcase>`)];
   const secs = (results.reduce((n, r) => n + r.ms, 0) / 1000).toFixed(3);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${suite}" tests="${cases.length}" failures="${count('fail')}" errors="${errors.length}" skipped="${count('skip')}" time="${secs}">\n${cases.join('\n')}\n</testsuite>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${suite}" tests="${cases.length}" failures="${count('fail')}" errors="${errors.length + count('error')}" skipped="${count('skip')}" time="${secs}">\n${cases.join('\n')}\n</testsuite>\n`;
 }
 
 module.exports = { unxml, esc, order, perRoute, make, server, admin, failure, replay, junit, refs, tried, ledger, routeCeiling };
