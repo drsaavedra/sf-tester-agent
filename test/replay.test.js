@@ -1042,6 +1042,10 @@ test('a red route restarts the session before the next route, in that route\'s a
   starts.length = 0;
   const { results: twice } = await replay.replay({ org: 'x', app: 'SF UI App', file, rest, tools: spy, only: /^[ab]@/ });
   assert.deepEqual(twice.map((x) => [x.id, x.status]), [['a@x', 'fail'], ['b@x', 'error']], 'a red whose rerun cannot start stays a red');
+  assert.deepEqual([twice[0].error, twice[0].retried], ['NOT_FOUND: x', undefined], 'it keeps the first red, not the refusal');
+  assert.match(twice[0].rerunRefused, /LOGIN_FAILED/);
+  assert.match(replay.junit(twice), /<system-out>[^<]*rerun could not start: [^<]*LOGIN_FAILED/);
+  assert.match(cli.line(twice[0]), /^FAIL a@x \d+ms NOT_FOUND: x .*\(rerun could not start: .*LOGIN_FAILED/);
   assert.match(twice[1].error, /\(restart after a red\): LOGIN_FAILED/, 'a refused rerun keeps the hint for the next route');
 });
 

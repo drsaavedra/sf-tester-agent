@@ -357,9 +357,10 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const first = got;
           // Its own index, r and the route's: a record the first try left (a failed delete, a save in the UI) or the
           // search index still lists never shares a name with the rerun's, nor with another route's rerun.
-          got = await attempt(`r${p.routeIndex}`);
-          Object.assign(got, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
-          if (got.status === 'error') got.status = 'fail'; // a rerun that could not start leaves the first red standing
+          const again = await attempt(`r${p.routeIndex}`);
+          // A rerun that could not start leaves the first red standing, its step and error; the refusal rides along.
+          got = again.status === 'error' ? { ...first, ms: Date.now() - t0, rerunRefused: again.error }
+            : Object.assign(again, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
         }
         Object.assign(r, got);
       }
@@ -404,7 +405,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];
