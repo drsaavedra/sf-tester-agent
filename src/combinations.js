@@ -108,6 +108,8 @@ const personaId = (id, { profile, permissionSets }) => {
 const argStrings = (v, at = []) => (typeof v === 'string' ? [[at.join('.'), v]] : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => argStrings(x, [...at, k])) : []);
 // The record ids a route's steps hold as literals: a replay on another org, or after the record goes, cannot open them.
 const literalIds = (route) => route.flatMap(({ tool, args }, step) => argStrings(args).flatMap(([arg, text]) => [...new Set(idsIn(text))].map((value) => ({ step, tool, arg, value, kind: 'id' }))));
+// Whether a text holds a record's Name as a word of its own, so SQ1 is not found inside SQ10; save and promote both ask it.
+const holdsName = (text, name) => new RegExp(`(?<![A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`).test(text);
 const USE = {
   id: 'use a {{name}} placeholder listed in needs, or {{stepN.recordId}} when a step of the route returns it',
   name: 'the Name of a record this run created: use {{stepN.<path>}} to a step that returns it, such as an sf_api read\'s {{stepN.records.0.Name}}',
@@ -139,7 +141,7 @@ function promote(id, { file = ownFile() } = {}) {
   if (copies(all, id) > 1) throw new SfUiError('DUPLICATE_ID', `${id} appears more than once in ${file}`, { id, file });
   // A literal Id, or the created record's Name the end save found (literals), would replay against a record no other run has.
   const entryOf = all.candidates[at];
-  const held = (h) => argStrings((entryOf.route || []).map((x) => x.args)).some(([, v]) => v.includes(h.value)); // a Name edited out is not refused
+  const held = (h) => argStrings((entryOf.route || []).map((x) => x.args)).some(([, v]) => holdsName(v, h.value)); // a Name edited out is not refused
   refuseLiterals([...literalIds(entryOf.route || []), ...(entryOf.literals || []).filter((h) => h.kind === 'name' && held(h))], id);
   // Two remaps can name one stale route: the first to be promoted retires it, and the other is found against a route that is gone.
   // An id retired before and saved again is live, so a remap of it retires it again.
@@ -180,4 +182,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, literalIds, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };

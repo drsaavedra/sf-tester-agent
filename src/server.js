@@ -389,14 +389,11 @@ async function literalsOf(led, route, from = new Map()) {
   const ids = lib.combinations.literalIds(route);
   const made = await madeNames(led, [...ids.map((h) => h.value), ...from.keys()]);
   const names = made.flatMap(({ id, name }) => {
-    const re = new RegExp(`(?<![A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`);
-    const at = route.flatMap(({ tool, args }, step) => (strings(args).some((v) => re.test(v)) ? [{ step, tool, arg: argOf(args, re), value: name, kind: 'name' }] : []));
+    const at = route.flatMap(({ tool, args }, step) => { const hit = lib.combinations.argStrings(args).find(([, v]) => lib.combinations.holdsName(v, name)); return hit ? [{ step, tool, arg: hit[0], value: name, kind: 'name' }] : []; });
     return at[0]?.step <= (from.get(id.slice(0, 15)) ?? -1) ? [] : at;
   });
   return [...ids, ...names];
 }
-// The dotted path of the first string arg that matches re.
-const argOf = (args, re) => { const walk = (v, at) => (typeof v === 'string' ? (re.test(v) ? at.join('.') : undefined) : v && typeof v === 'object' ? Object.entries(v).reduce((hit, [k, x]) => hit ?? walk(x, [...at, k]), undefined) : undefined); return walk(args, []); };
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
   // replay runs only tested routes, so a candidate is promoted first.

@@ -215,11 +215,13 @@ test('promote refuses a literal record Id (plain or %27-encoded) and a created r
     { id: 'id@s', route: [open, { tool: 'sf_api', args: { path: '/query?q=WHERE+Id%3D%27a0X5g000001AbCdEAF%27' } }] },
     { id: 'name@s', route: [open, { tool: 'sf_api', args: { path: '/x/SQ00000001' } }], literals: [name] },
     { id: 'ok@s', route: [open, { tool: 'sf_api', args: { path: '/x/{{squawkId}}/ConvertedAccountId' } }] },
-    { id: 'edited@s', route: [open, { tool: 'sf_api', args: { path: '/x/{{step0.records.0.Name}}' } }], literals: [name] }] }));
+    { id: 'edited@s', route: [open, { tool: 'sf_api', args: { path: '/x/{{step0.records.0.Name}}' } }], literals: [name] },
+    { id: 'longer@s', route: [open, { tool: 'sf_api', args: { path: '/x/SQ000000012' } }], literals: [name] }] }));
   assert.throws(() => combinations.promote('id@s', { file }), (e) => e.code === 'BAD_ARGS' && e.evidence.literals[0].value === 'a0X5g000001AbCdEAF' && /step 1 sf_api path/.test(e.message));
   assert.throws(() => combinations.promote('name@s', { file }), (e) => e.code === 'BAD_ARGS' && /SQ00000001, the Name of a record this run created/.test(e.message));
   assert.equal(combinations.promote('ok@s', { file }).promoted.status, 'tested', 'control: no literal promotes');
   assert.equal(combinations.promote('edited@s', { file }).promoted.status, 'tested', 'a Name a person edited out of the route is no longer refused');
+  assert.equal(combinations.promote('longer@s', { file }).promoted.status, 'tested', 'a longer word that starts with the Name is not it, as the end save reads it');
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).candidates.map((c) => c.id), ['id@s', 'name@s'], 'a refused candidate stays');
 });
 
