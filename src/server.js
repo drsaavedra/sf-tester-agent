@@ -573,8 +573,8 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       const retried = led.open === mark.start;
       checks.begin(led, mark.start);
       if (!retried) delete led.lifted;
-      // A retried start keeps a replay that lifted the refusal; one that brings the plan the first start lacked works it out.
-      if (led.lifted !== mark.start) led.routeFirst = routesFor(led, mark.start);
+      // A retried start keeps a replay that lifted the refusal and a refusal still due; one that brings the plan the first lacked sets it.
+      if (led.lifted !== mark.start) led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
     return out;

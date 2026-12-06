@@ -1632,6 +1632,14 @@ test('route first: a retried start that brings the plan the first start lacked s
   assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
 });
 
+test('route first: a retry that rewords the requirement keeps a refusal still due', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Kept', 'Close a Case');
+  await call('sf_scenario', { plan: [{ title: 'Kept', kind: 'positive', requirement: 'Close a Case (edited)' }], start: 'Kept' });
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
 test('route first: a start on another org closes the scenario, and its refusal with it', async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
