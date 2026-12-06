@@ -1490,6 +1490,14 @@ test('sf_save_route refuses a literal record Id, plain or %27-encoded, and the N
   assert.deepEqual(saved().map((c) => c.id), ['ph@x']);
 });
 
+test('sf_save_route finds a created record\'s Name a step holds URL-encoded, quoted or with its spaces as +', async (t) => {
+  const { call } = await serve(t, { env: made([{ Id: 'a0X5g000005SmOkEAF', Name: 'SMOKE TEST 42', made: 'after' }, { Id: 'a0X5g000007QuOtEAF', Name: 'SQ00000007', made: 'after' }]) });
+  const route = [opened, { tool: 'sf_api', args: { path: '/echo/a0X5g000005SmOkEAF/a0X5g000007QuOtEAF' } },
+    { tool: 'sf_api', args: { path: '/echo/q=Name%3D%27SMOKE+TEST+42%27' } }, { tool: 'sf_api', args: { path: '/echo/q=Name%3D%27SQ00000007%27' } }, { tool: 'sf_api', args: check }];
+  const out = await call('sf_save_route', entryOf('enc@x', route));
+  assert.deepEqual(out.body.evidence?.literals.filter((h) => h.kind === 'name').map((h) => [h.step, h.value]), [[2, 'SMOKE TEST 42'], [3, 'SQ00000007']], JSON.stringify(out.body));
+});
+
 test('the end save keeps a route with a literal Id or a created record\'s Name a candidate, and sf_promote_route refuses it', async (t) => {
   const { call, saved } = await serve(t, { env: made([{ Id: 'a0X5g000002MaDeEAF', Name: 'SQ00000002', made: 'after' }, { Id: 'a0X5g000003TyPeEAF', Name: 'TYPED00001', made: 'after' }]) });
   const id = (await run(call, 'Literal', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;
