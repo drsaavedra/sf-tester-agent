@@ -839,6 +839,7 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
   assert.equal(pass({ step: 1 }), 'PASS a@x 1ms (passed on rerun; first try: step 1)');
   assert.equal(pass({ error: 'NOT_FOUND: x\nlog' }), 'PASS a@x 1ms (passed on rerun; first try: NOT_FOUND: x)');
   assert.equal(pass({}), 'PASS a@x 1ms (passed on rerun)');
+  assert.equal(cli.line({ id: 'a@x', status: 'fail', ms: 1, ranAs: '005b, not the saved user 005a' }), 'FAIL a@x 1ms (ran as 005b, not the saved user 005a)', 'a route run as another user says so on the console too');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, note: 'unknown: no validity saved' }]), /"><system-out>validity unknown: no validity saved<\/system-out><\/testcase>/, 'a pass that checked nothing says so');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, retried: { step: 1 } }]), /"><flakyFailure message="step 1" type="rerun"\/><system-out>rerun after a red: step 1<\/system-out><\/testcase>/);
   assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 2, error: 'x', retried: { step: 1, error: 'y' } }]), /"><failure message="step 2 x"\/><system-out>rerun after a red: step 1 y<\/system-out><\/testcase>/, 'a red twice keeps its first red in system-out');
@@ -1330,6 +1331,27 @@ test('a persona whose user is the alias user runs with no login', async (t) => {
   assert.deepEqual(r.logins, [], '005a holds no perm set and is the alias user here');
 });
 
+test('a persona route runs as the user it was saved as, unless Login As is off and the alias user matches', async (t) => {
+  for (const [loginAsEnabled, logins] of [[true, [{ user: '005a' }, { user: '005a' }]], [false, []]]) {
+    const r = personaRun(t, { sets: [], started: { userId: '005b', loginAsEnabled }, persona: { ...READER, permissionSets: [], userId: '005a' } });
+    const { results } = await r.run();
+    assert.deepEqual(results.map((x) => x.status), ['pass', 'pass', 'pass'], `loginAsEnabled ${loginAsEnabled}`);
+    assert.deepEqual(r.logins, logins, `loginAsEnabled ${loginAsEnabled}: 005a saved it, 005b is the alias user`);
+    assert.equal(results[1].ranAs, loginAsEnabled ? undefined : '005b, not the saved user 005a (Login As is off, so the saved user was not tried)', 'the result says who else ran it');
+  }
+});
+
+test('a persona route whose saved user no longer matches says who ran it, and one with no saved user says nothing', async (t) => {
+  const gone = personaRun(t, { sets: [], started: { userId: '005b', loginAsEnabled: true }, persona: { ...READER, permissionSets: [], userId: '005z' } });
+  const { results } = await gone.run();
+  assert.equal(results[1].ranAs, '005b, not the saved user 005z', 'Login As on: no reason given beyond the fallback');
+  assert.deepEqual(gone.logins, [], 'the alias user ran it');
+  const none = personaRun(t, { sets: [], started: { userId: '005b' }, persona: { ...READER, permissionSets: [] } });
+  const plain = await none.run();
+  assert.deepEqual(plain.results.map((x) => x.ranAs), [undefined, undefined, undefined], 'control: no saved user, no note');
+  assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, ranAs: '005b, not the saved user 005a' }]), /<system-out>ran as 005b, not the saved user 005a<\/system-out>/);
+});
+
 test('the alias user wins a persona when another user sorts first', async (t) => {
   const r = personaRun(t, { sets: [], started: { userId: '005b' }, persona: { ...READER, permissionSets: [] } });
   await r.run();
@@ -1538,6 +1560,18 @@ test('--baseline keeps the saved set hashes when the read could not hash them, a
   assert.deepEqual(saved(), hashed('h1'), 'a read whose hashes timed out leaves the saved ones');
   combinations.baseline({ 'a@x': hashed('h2') }, { file });
   assert.deepEqual(saved(), hashed('h2'), 'control: a read that has hashes replaces them');
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('--baseline keeps the user a route was saved as, whoever the replay ran as', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
+  const file = path.join(dir, 'c.json');
+  const as = (userId, h) => ({ persona: { ...READER, permissionSetHashes: { Probe_Read: h }, ...(userId && { userId }) } });
+  fs.writeFileSync(file, JSON.stringify({ combinations: [{ id: 'a@x', validity: as('005saved', 'h1') }, { id: 'b@x', validity: as(undefined, 'h1') }] }));
+  combinations.baseline({ 'a@x': as('005fallback', 'h2'), 'b@x': as('005ran', 'h2') }, { file });
+  const [a, b] = JSON.parse(fs.readFileSync(file, 'utf8')).combinations.map((c) => c.validity);
+  assert.deepEqual(a, as('005saved', 'h2'), 'the new hashes, the saved user');
+  assert.deepEqual(b, as('005ran', 'h2'), 'control: a route saved with no user takes the one that ran it');
   fs.rmSync(dir, { recursive: true });
 });
 

@@ -268,7 +268,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   deploy. Give the `object`, a `match` of one or more fields and values, and `expect` with one or more of `read`,
   `edit`, `delete`, `transfer` and `share` (`share` is full access). The admin query of `match` must find exactly one
   record, else the check is an ERROR that gives the count. The check reads `UserRecordAccess` for an active user with
-  the persona's profile and exactly its permission sets, as the replay finds a persona's user. When no user matches, the
+  the persona's profile and exactly its permission sets: the user `sf_preflight` names, an ERROR when that user does not
+  match, or with no named user the persona's `userId` if the check gives one and it matches, else the first match by
+  username. When no user matches, the
   check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
@@ -768,10 +770,15 @@ route with no `validity` gives a plain `FAIL`. So does a red on another page, un
 the view of the session's user, and a route compares only the page that it ended on.
 
 A route saved after `sf_login_as` also keeps its persona: the profile and the permission sets of that user, with a hash of
-what each set grants, in
+what each set grants, and the user's Id, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
-permission sets, so Login As must be on, unless the alias's user matches. If no user matches, the route fails with
+permission sets: the saved user while that user still matches, as two users of one persona can see different records,
+else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
+is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
+keeps the saved user. If no
+user matches, the route fails with
 `NO_PERSONA_USER`. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
 with no app and opens the app in `sf_login_as`, as the tester does; a route with no persona, or a persona that the
 alias's user holds, fails on that app. An `--app` that the alias's user cannot open stops the whole replay. On a production org, the replay skips the route and logs in as no one. A page is compared only between
