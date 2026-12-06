@@ -258,4 +258,4 @@ async function objectContext(s, objectApiName, { users = [], fields } = {}) {
   };
 }
 
-module.exports = { userId, metadataOf, recordTypesOf, formModel, objectContext, renderedPage, placements, lwcOnPage, actions, kebab, escRe };
+module.exports = { userId, objectOf, metadataOf, recordTypesOf, formModel, objectContext, renderedPage, placements, lwcOnPage, actions, kebab, escRe };
