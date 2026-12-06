@@ -566,8 +566,9 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
     }
     if (led?.routeFirst?.scenario === mark.end) delete led.routeFirst;
     if (mark.start && mark.start !== mark.end) {
+      const retried = led.open === mark.start; // a retried start keeps a replay that already lifted the refusal
       checks.begin(led, mark.start);
-      led.routeFirst = routesFor(led, mark.start);
+      if (!retried) led.routeFirst = routesFor(led, mark.start);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
     return out;

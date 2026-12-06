@@ -1601,6 +1601,18 @@ test('route first: a start on another org closes the scenario, and its refusal w
   assert.equal(after.isError, false, JSON.stringify(after.body));
 });
 
+test('route first: a retried start keeps a replay that lifted it, and repeats a refusal still due', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Again', 'Close a Case');
+  const due = await call('sf_scenario', { start: 'Again' });
+  assert.deepEqual(due.body.routeFirst?.map((r) => r.id), ['r1@x'], 'a retry before the replay still names the route');
+  await call('sf_run_route', { id: 'r1@x', steps: [opened] });
+  await call('sf_scenario', { start: 'Again' });
+  const after = await call(...open);
+  assert.equal(after.isError, false, JSON.stringify(after.body));
+});
+
 test('route first: no requirement, another requirement, a candidate or another app leaves the session unchanged', async (t) => {
   const { call, file } = await serve(t, { app: 'SfUi_App' });
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }, { id: 'r2@x', requirement: 'Open a Case', app: 'SfUi_App' }, { id: 'r3@x' }, { id: 'r4@x', requirement: 'Any app' }]); // r3: no requirement; r4: no app
