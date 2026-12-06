@@ -218,10 +218,10 @@ function routesFor(led, title) {
 }
 function routeFirst(led, name, args) {
   const due = led?.routeFirst;
-  if (!due) return;
+  if (!due || due.scenario !== led.open) return; // a start on another org, or sf_end, closes the scenario with no end
   // A route of other steps is the same acts, run one call around this check: only the waited-on id passes.
   const acts = name === 'sf_run_route' ? !due.routes.some((r) => r.id === args.id) && args.steps?.find((x) => ACTS.includes(x.tool))?.tool : ACTS.includes(name) && name;
-  if (!acts) return; // only an end moves led.open (begin refuses while one is open), and an end clears it
+  if (!acts) return;
   const ids = due.routes.map((r) => r.id).join(', ');
   throw new lib.SfUiError('ROUTE_FIRST', `scenario "${due.scenario}" matches the tested route ${ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before ${acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario`, { routes: due.routes });
 }

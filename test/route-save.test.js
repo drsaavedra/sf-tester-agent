@@ -1591,6 +1591,16 @@ test('route first: a red or STALE_ROUTE replay lifts it, and so does ending the 
   assert.equal((await call(...open)).isError, false, 'the end lifts it, before any next start');
 });
 
+test('route first: a start on another org closes the scenario, and its refusal with it', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Moved', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: refused before the move');
+  await call('sf_start', { org: 'other' });
+  const after = await call(...open);
+  assert.equal(after.isError, false, JSON.stringify(after.body));
+});
+
 test('route first: no requirement, another requirement, a candidate or another app leaves the session unchanged', async (t) => {
   const { call, file } = await serve(t, { app: 'SfUi_App' });
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }, { id: 'r2@x', requirement: 'Open a Case', app: 'SfUi_App' }, { id: 'r3@x' }, { id: 'r4@x', requirement: 'Any app' }]); // r3: no requirement; r4: no app
