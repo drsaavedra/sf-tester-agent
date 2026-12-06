@@ -1504,6 +1504,12 @@ test('the Name check reads the field object-info marks as the name, such as a Ca
   assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, '00001026', 'name']], JSON.stringify(out.body));
 });
 
+test('a name field that is a picklist, such as a Task\'s Subject, names nothing: a button label holds the same word', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, Subject: 'Call', made: 'after' }]), STUB_NAME_FIELD: 'Subject', STUB_NAME_TYPE: 'ComboBox' } });
+  const out = await call('sf_save_route', entryOf('task@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_click', args: { text: 'Call' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(out.body.evidence?.literals.map((h) => h.kind), ['id'], JSON.stringify(out.body));
+});
+
 test('a code bug in the Name check stops the save rather than passing the route with its Names unchecked', async (t) => {
   const { call, saved } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_OBJECT: 'bug' } });
   const out = await call('sf_save_route', entryOf('bug@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/SQ00000001` } }, { tool: 'sf_api', args: check }]));

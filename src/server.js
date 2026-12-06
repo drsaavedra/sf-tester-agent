@@ -381,6 +381,8 @@ async function madeNames(led, ids) {
     // A Case's name is CaseNumber: the field object-info marks nameField (a Contact lists FirstName first), Name when it cannot be read.
     const info = await lib.api.call(state.s, `/ui-api/object-info/${o}`, { as: 'admin', signal: AbortSignal.timeout(10_000) }).catch(quiet);
     const field = Object.entries(info?.fields ?? {}).find(([, f]) => f?.nameField)?.[0] ?? info?.nameFields?.[0] ?? 'Name';
+    // A Task's Subject is a picklist word such as Call, which a button label holds too: the org's value, not this record's.
+    if (['Picklist', 'ComboBox'].includes(info?.fields?.[field]?.dataType)) continue;
     const q = `SELECT Id, ${field}, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
     const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal: AbortSignal.timeout(10_000) }).then((r) => r?.records, quiet)) ?? [];
     for (const r of rows) if (r[field] && Date.parse(r.CreatedDate) >= since) out.push({ id: r.Id, name: String(r[field]) });
