@@ -364,6 +364,7 @@ test('junit writes a test setup error as an error, not a failure', () => {
   const xml = replay.junit([{ id: 'p@x', status: 'error', ms: 5, error: 'NO_PERSONA_USER: no active user' }], ['sf_end: gone']);
   assert.match(xml, /tests="2" failures="0" errors="2" skipped="0"/);
   assert.match(xml, /name="p@x" time="0.005"><error message="NO_PERSONA_USER: no active user"\/><\/testcase>/);
+  assert.match(replay.junit([{ id: 'z@x', status: 'error', ms: 0, error: 0 }]), /<error message="0"\/>/, 'a falsy message is kept');
 });
 
 // A route stale to remap did not run, but the CLI exits 1 for it, so the report counts it a failure, not a skip.
