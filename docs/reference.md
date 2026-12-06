@@ -43,23 +43,31 @@ Each check is recorded with the oracle that proved it, and `sf_scenario` `end` r
 ![First run: read, map, find the way, run, save the route. Every push after: find the route, fill in record ids, one sf_run_route call, pass or the step that broke](runs.excalidraw.svg)
 
 The first run on a feature is the expensive one. A scenario that passes saves its route to your catalogue, with the
-persona it ran as, when the run sent its plan and the scenario opened its own page and checked something on it. A
-saved route is a draft, a `candidate` in the catalogue: it keeps the run as it happened, dead ends and literal values included, so replays and CI
-skip it until it is promoted to `tested`. The route starts with the last green `sf_verify_checks` call of the session that has no
+persona it ran as, when the run sent its plan and the scenario opened its own page and checked something on it. The
+saved route keeps the run as it happened, dead ends included. Each record literal in it becomes a `{{name}}` placeholder:
+every record Id, and the Name or an autonumber of a record the run created. The name is the object's API name in lower
+camel case without its namespace or `__c`, then `Id`, `Name` or the field (`squawkId`, `squawkName`, `squawkSquawkID`). A
+second record of the same object gets `2` (`squawk2Id`), an Id whose object cannot be read gets `record1Id`, and a name
+that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
+`needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
+replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
+`--values`, or change its entry to one that makes a record. The route starts with the last green `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call.
 
-`SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`, which lets the tester promote a route it judges sound when it saves
-the route with `sf_save_route` and `promote`. `manual` leaves every route to a person, who promotes it with `sf_promote_route`. An unknown
-value reads as `manual`, and the result carries a warning. A persona route and a remap are always held as a candidate for a
-person. Part of promotion by code is built: a route that holds a record Id, or the Name of a record the run created, is
-never promoted. `sf_save_route` and `sf_promote_route` refuse it with `BAD_ARGS`, which names each literal with its step, its
-argument and the `{{name}}` placeholder or `{{stepN.<path>}}` to use, and `sf_scenario` `end` saves it as a candidate that
-lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
+`SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left as
+`tested`, and the tester promotes a route it judges sound when it saves the route with `sf_save_route` and `promote`.
+`end`'s result says `promoted`. `manual` leaves every route to a person: it is saved as a `candidate`, which replays and
+CI skip until the person promotes it with `sf_promote_route`. An unknown value reads as `manual`, and the result carries a
+warning. A persona route and a remap are always held as a candidate for a person. A route that holds a record Id, or the
+Name of a record the run created, is never promoted. `sf_save_route` and `sf_promote_route` do not swap literals: they
+refuse such a route with `BAD_ARGS`, which names each literal with its step, its argument and the `{{name}}` placeholder
+or `{{stepN.<path>}}` to use. A literal that `end` cannot swap, a Name held only URL-encoded (`SMOKE+TEST+42`), stays in
+the route: `end` saves it as a candidate that lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
 or URL-encoded in a step's arguments. A name field that is a picklist, such as a Task's Subject, names nothing, so a
 free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
-whose Id no step held is not caught by its Name. Cutting dead ends, writing the placeholders and one green replay with no
-model are not built yet.
+whose Id no step held is not caught by its Name. Cutting dead ends and one green replay with no model are not built
+yet.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
@@ -1160,7 +1168,7 @@ These are the `SF_TESTER_*` variables that the code under `src/` reads.
 | `SF_TESTER_IDLE_MS` | 30 minutes | When an idle session closes, in milliseconds |
 | `SF_TESTER_CAP_IDLE_MS` | 2 minutes | At the session cap, the session idle longest past this time (a tester that ended without `sf_end`) gives way to the new one. In milliseconds. |
 | `SF_TESTER_COMBINATIONS` | the bundled `combinations.json`, for reading | Your own combinations catalogue, used when the session's `sf_start` was given no `catalogue`: the order is that `catalogue`, then this variable, then the bundled file for reading. Routes are saved to the first of the two that is set; with neither, a save is refused with `NO_CATALOGUE`, and `replay` needs `--catalogue`. |
-| `SF_TESTER_PROMOTE` | `auto` | Who promotes a saved route. `auto` lets the tester promote a route when it saves with `promote`. `manual` leaves every route to a person. An unknown value reads as `manual`, with a warning. |
+| `SF_TESTER_PROMOTE` | `auto` | Who promotes a saved route. `auto` lets `sf_scenario` `end` save a route with no literal left as tested, and the tester promote a route when it saves with `promote`. `manual` leaves every route to a person. An unknown value reads as `manual`, with a warning. |
 | `SF_TESTER_IMPROVEMENTS` | `~/.sf-tester/improvements.jsonl` | Where testers record the gaps they hit |
 | `SF_TESTER_CHECKS` | none | The check file for `verify` when `--checks` is not given. With neither, `verify` stops as bad usage. |
 | `SF_TESTER_REPLAY_SIDE_EFFECTS` | unset | `1` makes `replay` run the routes marked `sideEffects`, as `--side-effects` does. |

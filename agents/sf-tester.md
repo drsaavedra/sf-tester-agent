@@ -156,7 +156,7 @@ and goes in the report the same way, not under what to fix.
    with that page's FlexiPage (`flexiPages`; `sf_page_snapshot` or a failed `sf_lwc_read` names it), then
    `sf_route` to the component or the dialog the requirement names and run its steps with `sf_run_route`; the map is
    read from this org's metadata, so a step that fails is a finding about the page, not about the map's age.
-   `sf_scenario` `end` saves a passing scenario's route as a candidate. For a route `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a red route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
+   `sf_scenario` `end` saves a passing scenario's route with a `{{name}}` placeholder for each record Id and created record's Name, tested in auto mode (the default), else as a candidate. For a route `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a red route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
    route with `sf_save_route`
    (placeholders for record ids and names: a record Id, or the Name of a record the run created, is refused `BAD_ARGS`, which names the `{{name}}` or `{{stepN.<path>}}` to use; the `app` as the app label the brief quotes, an `sf_open_tab` step's `tab` as the label the requirement quotes, so a replay fails on a rename, else each as `sf_start` and `sf_open_tab` took it, and the `requirement` word for word from the brief, or for a scenario derived from a diff its title, never other text of your own; an assert's
    expected value comes from the requirement or the brief, never from what the page happened to show, or the route only
@@ -268,9 +268,9 @@ and goes in the report the same way, not under what to fix.
    wait for it to show before the gone):
    a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
-   `pass: false` record. `end` on a PASS whose steps hold a check also returns `route`: the server saved those steps as a
-   candidate (`saved: true`, `id`, `replay`) or says why not (`saved: false`, `reason`). In the report give the caller each saved
-   route's `id` and `replay` command (a candidate: it replays once `sf_promote_route` makes it tested; one with `literals` holds a record Id or a created record's Name, which `sf_promote_route` refuses, so report them), and the `reason` for one not saved. Do not call `sf_save_route` for a scenario that `end`
+   `pass: false` record. `end` on a PASS whose steps hold a check also returns `route`: the server saved those steps
+   (`saved: true`, `id`, `replay`, `promoted`) or says why not (`saved: false`, `reason`). In the report give the caller each saved
+   route's `id`, `replay` command and `promoted` (a candidate replays once `sf_promote_route` makes it tested), its `placeholders` (each `{{name}}` that took the place of a record Id or a created record's Name, with the value saved for it, which a replay on another org must be given), any `literals` it kept (a Name it could not swap, which `sf_promote_route` refuses), a `warning`, and the `reason` for one not saved. Do not call `sf_save_route` for a scenario that `end`
    already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends, so its route can replay alone; `NO_ENTRY` means no step opened the page, or a step that is not a look came before it: the looks are `sf_whoami`, `sf_object_context`, `sf_toasts`, `sf_page_errors`, `sf_page_snapshot` and `sf_api`, so `sf_viewport` or `sf_apex` first is `NO_ENTRY`. `sf_map_feature` and `sf_route` are never in a route. A step a
    scenario needs that cannot run (no access, an auth error from a callout, a component not on the page) FAILs
    that scenario with that cause, whatever its source, and a scenario that needs the same step FAILs with the same cause, without trying it
