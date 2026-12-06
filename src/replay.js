@@ -384,18 +384,19 @@ const tried = ({ step, error }) => [step != null && `step ${step}`, error].filte
 
 // JUnit XML for a CI's test report: one testcase per route, the failing step and error as the failure message;
 // an error is a testcase of its own: a string, or { name, message }. A suite name other than replay's is for verify.
+const errorTag = (message) => `<error message="${esc(message || '')}"/>`;
 function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route stale to remap is red, as the CLI exits 1 for it, though it did not run.
   const kind = (r) => (r.remap ? 'fail' : r.status);
   const count = (status) => results.filter((r) => kind(r) === status).length;
-  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => `<error message="${esc(r.error || '')}"/>` };
+  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => errorTag(r.error) };
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
   const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
-    ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000"><error message="${esc(e.message ?? e)}"/></testcase>`)];
+    ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];
   const secs = (results.reduce((n, r) => n + r.ms, 0) / 1000).toFixed(3);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${suite}" tests="${cases.length}" failures="${count('fail')}" errors="${errors.length + count('error')}" skipped="${count('skip')}" time="${secs}">\n${cases.join('\n')}\n</testsuite>\n`;
 }
