@@ -225,6 +225,11 @@ test('promote refuses a literal record Id (plain or %27-encoded) and a created r
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).candidates.map((c) => c.id), ['id@s', 'name@s'], 'a refused candidate stays');
 });
 
+test('holdsName reads a Name URL-encoded, past a stray %, and with a multi-byte character', () => {
+  const cases = [['q=Name%3D%27SQ1%27+AND+Pct__c=50%', 'SQ1', true], ['Name%3D%27Caf%C3%A9+42%27', 'Café 42', true], ['/x/SQ10', 'SQ1', false], ['/x/SQ1', 'SQ1', true]];
+  assert.deepEqual(cases.map(([text, name]) => combinations.holdsName(text, name)), cases.map((c) => c[2]), `checked ${cases.length}`);
+});
+
 test('no bundled route holds a record literal; the ids of a run\'s route are each found', () => {
   const all = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'combinations.json'), 'utf8'));
   const routes = [...all.combinations, ...all.candidates];

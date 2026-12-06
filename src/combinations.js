@@ -110,7 +110,8 @@ const argStrings = (v, at = []) => (typeof v === 'string' ? [[at.join('.'), v]] 
 const literalIds = (route) => route.flatMap(({ tool, args }, step) => argStrings(args).flatMap(([arg, text]) => [...new Set(idsIn(text))].map((value) => ({ step, tool, arg, value, kind: 'id' }))));
 // Whether a text holds a record's Name as a word of its own, so SQ1 is not found inside SQ10; save and promote both ask it.
 // An sf_api path holds it URL-encoded (%27SQ1%27, SMOKE+TEST+1), so the decoded text is read too.
-const decoded = (text) => { try { return decodeURIComponent(text.replace(/\+/g, ' ')); } catch { return text; } };
+// Each run of %XX escapes is decoded alone (a run holds a whole é), so a stray % elsewhere leaves the rest read.
+const decoded = (text) => text.replace(/\+/g, ' ').replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
 const holdsName = (text, name) => { const re = new RegExp(`(?<![A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`); return re.test(text) || re.test(decoded(text)); };
 const USE = {
   id: 'use a {{name}} placeholder listed in needs, or {{stepN.recordId}} when a step of the route returns it',
