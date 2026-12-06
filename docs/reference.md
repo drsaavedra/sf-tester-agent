@@ -52,9 +52,19 @@ unless the route already runs the same call.
 `SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`, which lets the tester promote a route it judges sound when it saves
 the route with `sf_save_route` and `promote`. `manual` leaves every route to a person, who promotes it with `sf_promote_route`. An unknown
 value reads as `manual`, and the result carries a warning. A persona route and a remap are always held as a candidate for a
-person. Promotion by code (dead ends cut, literals as placeholders, one green replay with no model) is not built yet.
+person. Part of promotion by code is built: a route that holds a record Id, or the Name of a record the run created, is
+never promoted. `sf_save_route` and `sf_promote_route` refuse it with `BAD_ARGS`, which names each literal with its step, its
+argument and the `{{name}}` placeholder or `{{stepN.<path>}}` to use, and `sf_scenario` `end` saves it as a candidate that
+lists its `literals`. A Name is caught only when a step of the route holds the Id of that record: a record the run created
+whose Id no step held is not caught by its Name. Cutting dead ends, writing the placeholders and one green replay with no
+model are not built yet.
 
-After promotion, a rerun is one `sf_run_route` call with the record ids filled in. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
+After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
+`sf_scenario` `start` names a planned scenario whose requirement, trimmed, is the requirement of a tested route in the
+catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
+reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` runs one of those ids in the scenario.
+A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the end of the scenario. Looks, logins and the
+records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
 
 Before a saved route runs, `sf_run_route` checks it against the org with no browser: the hash of its app, of the
@@ -998,7 +1008,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 46 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 55 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1055,6 +1065,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
+| `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {name}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario |
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
 | `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
