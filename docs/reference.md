@@ -64,7 +64,7 @@ After promotion, a rerun is one `sf_run_route` call with the record ids filled i
 `sf_scenario` `start` names a planned scenario whose requirement, trimmed, is the requirement of a tested route in the
 catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` runs one of those ids in the scenario.
-An `sf_run_route` with another id, or none, is refused too at its first such step. A green, a red or a `STALE_ROUTE`
+An `sf_run_route` with another id, or none, is refused too, before any of its steps runs, when one of its steps is such a tool. A green, a red or a `STALE_ROUTE`
 replay lifts the refusal, and so does the end of the scenario or a start on another org. A retried `start` keeps it as
 it stands. Looks, logins and the
 records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
@@ -1067,7 +1067,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `RECORD_NOT_SHOWN` | 1 | `list.js` | {recordId} is not open beside the split view list |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
-| `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario |
+| `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
