@@ -1562,8 +1562,11 @@ test('a scenario whose requirement matches a tested route refuses the tools that
   const refused = await call(...open);
   assert.deepEqual([refused.isError, refused.body.code, refused.body.evidence.routes[0].id], [true, 'ROUTE_FIRST', 'r1@x'], JSON.stringify(refused.body));
   assert.equal((await call('sf_api', check)).isError, false, 'a look is allowed');
-  assert.equal((await call('sf_run_route', { id: 'other@x', steps: [opened] })).isError, false, 'another route runs but lifts nothing');
-  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  const other = await call('sf_run_route', { id: 'other@x', steps: [opened] });
+  assert.deepEqual([other.body.code, /before sf_open_tab;/.test(other.body.message)], ['ROUTE_FIRST', true], 'another route that acts is refused, its acting step named');
+  assert.equal((await call('sf_run_route', { steps: [opened] })).body.code, 'ROUTE_FIRST', 'and so is a route with no id');
+  assert.equal((await call('sf_run_route', { steps: [{ tool: 'sf_api', args: check }] })).isError, false, 'a route of looks only runs');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'none of them lifted it');
   const replay = await call('sf_run_route', { id: 'r1@x', steps: [opened, { tool: 'sf_api', args: check }] });
   assert.equal(replay.isError, false, JSON.stringify(replay.body));
   assert.equal((await call(...open)).isError, false, 'a green replay lifts it');

@@ -216,11 +216,14 @@ function routesFor(led, title) {
     .map(({ id, route, validity }) => ({ id, placeholders: [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))], call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } }));
   return routes.length ? { scenario: title, routes } : undefined;
 }
-function routeFirst(led, name) {
+function routeFirst(led, name, args) {
   const due = led?.routeFirst;
-  if (!due || !ACTS.includes(name)) return; // only an end moves led.open (begin refuses while one is open), and an end clears it
+  if (!due) return;
+  // A route of other steps is the same acts, run one call around this check: only the waited-on id passes.
+  const acts = name === 'sf_run_route' ? !due.routes.some((r) => r.id === args.id) && args.steps?.find((x) => ACTS.includes(x.tool))?.tool : ACTS.includes(name) && name;
+  if (!acts) return; // only an end moves led.open (begin refuses while one is open), and an end clears it
   const ids = due.routes.map((r) => r.id).join(', ');
-  throw new lib.SfUiError('ROUTE_FIRST', `scenario "${due.scenario}" matches the tested route ${ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before ${name}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario`, { routes: due.routes });
+  throw new lib.SfUiError('ROUTE_FIRST', `scenario "${due.scenario}" matches the tested route ${ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before ${acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario`, { routes: due.routes });
 }
 function readsRecords(name, args) {
   if (name !== 'sf_api' || args.as !== 'admin') return false;
@@ -247,7 +250,7 @@ function tool(name, description, shape, handler) {
     const led = ledgers.get(entry.id); // the one the call started on: a call that outlives sf_end must not reach the next run's
     return current.run({ entry, foundBy: null, scoped: !!args.session }, async () => {
       try {
-        routeFirst(led, name);
+        routeFirst(led, name, args);
         charge(led, name, args);
         const out = wrap(await recording(args, extra));
         // A tool that reached a component says how: from the FlexiPage, or inside another component.
