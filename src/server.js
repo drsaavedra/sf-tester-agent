@@ -208,13 +208,14 @@ function charge(led, name, args) {
 const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
 function routesFor(led, title) {
   const want = led.plan?.[title]?.requirement?.trim();
-  if (!want) return undefined;
+  // Positive scenarios only (an unplanned one is judged positive), and a requirement once a run: a replay lifts it for every later scenario.
+  if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(want)) return undefined;
   let entries;
   try { entries = lib.combinations.list({ file: catalogueOf() }); } catch { return undefined; } // no readable catalogue: nothing to replay
   const apps = [led.app, state.s?.app?.developerName];
   const routes = entries.filter((c) => c.status !== 'candidate' && c.requirement?.trim() === want && (!c.app || led.noApp || apps.includes(c.app)))
     .map(({ id, route, validity }) => ({ id, placeholders: [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))], call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } }));
-  return routes.length ? { scenario: title, routes } : undefined;
+  return routes.length ? { scenario: title, requirement: want, routes } : undefined;
 }
 // A sent value matches a saved one when deep-equal, a {{name}} in a saved string read as a non-empty wildcard
 // (a saved string that is only {{name}} takes any scalar); {{stepN.path}} is literal.
@@ -601,9 +602,8 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
     if (mark.start && mark.start !== mark.end) {
       const retried = led.open === mark.start;
       checks.begin(led, mark.start);
-      if (!retried) delete led.lifted;
-      // A retried start keeps a replay that lifted the refusal and a refusal still due; one that brings the plan the first lacked sets it.
-      if (led.lifted !== mark.start) led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
+      // A retried start keeps a refusal still due; one that brings the plan the first lacked sets it.
+      led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
     return out;
@@ -677,7 +677,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
       // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
-      if (!sameUser) Object.assign(led, { verify: undefined, open: null, gen: led.gen + 1 });
+      if (!sameUser) Object.assign(led, { verify: undefined, open: null, lifted: undefined, gen: led.gen + 1 });
       else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
       // Only a start that succeeded sets it; one that leaves it out keeps the session's on the same org, and another org is a new run.
       const ownCatalogue = catalogue ?? (sameUser ? led.catalogue : undefined);
@@ -1115,7 +1115,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
     const plan = planRoute(steps);
     // Running the route a scenario waits on lifts its refusal, whatever the replay's colour, stale included.
-    if (id && led?.routeFirst && waitedOn(led.routeFirst, { id, steps })) { led.lifted = led.routeFirst.scenario; delete led.routeFirst; }
+    if (id && led?.routeFirst && waitedOn(led.routeFirst, { id, steps })) { (led.lifted ??= new Set()).add(led.routeFirst.requirement); delete led.routeFirst; }
     // A baseline only reports, so one a hand edit broke counts as none rather than refusing the route.
     const saved = validityShape.safeParse(validity).data;
     const sw = stopwatch();

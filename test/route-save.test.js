@@ -1607,18 +1607,18 @@ test('a scenario whose requirement matches a tested route refuses the tools that
 
 test('route first: a red or STALE_ROUTE replay lifts it, and so does ending the scenario', async (t) => {
   const { call, file } = await serve(t);
-  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }, { id: 'r2@x', requirement: 'Close a Case' }]);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }, { id: 'r2@x', requirement: 'Close a Case' }, { id: 'r3@x', requirement: 'Reopen a Case' }, { id: 'r4@x', requirement: 'Merge a Case' }]);
   const start = await firstOf(call, 'Red', 'Close a Case');
   assert.deepEqual(start.body.routeFirst.map((r) => r.id), ['r1@x', 'r2@x'], 'two matches list both');
   assert.equal((await call('sf_run_route', { id: 'r2@x', steps: [opened, { tool: 'sf_api', args: { ...check, expect: { path: 'result', equals: 1 } } }] })).body.code, 'ROUTE_STEP_FAILED');
   assert.equal((await call(...open)).isError, false, 'a red replay lifts it');
   await call('sf_scenario', { end: 'Red', result: 'FAIL', reason: 'probe' });
-  await firstOf(call, 'Stale', 'Close a Case');
-  const stale = await call('sf_run_route', { id: 'r1@x', steps: replayed, validity: { page: { object: 'Stub__c', flexiPage: 'Stale_Page', flexiPageHash: 'h', formHash: 'f' } } });
+  await firstOf(call, 'Stale', 'Reopen a Case'); // a lifted requirement waits no more, so each scenario has its own
+  const stale = await call('sf_run_route', { id: 'r3@x', steps: replayed, validity: { page: { object: 'Stub__c', flexiPage: 'Stale_Page', flexiPageHash: 'h', formHash: 'f' } } });
   assert.equal(stale.body.code, 'STALE_ROUTE');
   assert.equal((await call(...open)).isError, false, 'a stale replay lifts it');
   await call('sf_scenario', { end: 'Stale', result: 'FAIL', reason: 'probe' });
-  await firstOf(call, 'Ended', 'Close a Case');
+  await firstOf(call, 'Ended', 'Merge a Case');
   assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
   await call('sf_scenario', { end: 'Ended', result: 'FAIL', reason: 'probe' });
   assert.equal((await call(...open)).isError, false, 'the end lifts it, before any next start');
@@ -1641,15 +1641,33 @@ test('route first: a retry that rewords the requirement keeps a refusal still du
   assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
 });
 
-test('route first: a scenario ended after a replay and started again waits for a new replay', async (t) => {
+test('route first: a negative scenario gets none; a positive one of the same requirement does', async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
-  await firstOf(call, 'Twice', 'Close a Case');
+  await call('sf_scenario', { plan: [{ title: 'Neg', kind: 'negative', requirement: 'Close a Case' }, { title: 'Pos', kind: 'positive', requirement: 'Close a Case' }] });
+  const neg = await call('sf_scenario', { start: 'Neg' });
+  assert.equal(neg.body.routeFirst, undefined, JSON.stringify(neg.body));
+  assert.equal((await call(...open)).isError, false, 'a negative scenario acts without a replay');
+  await call('sf_scenario', { end: 'Neg', result: 'PASS' });
+  const pos = await call('sf_scenario', { start: 'Pos' });
+  assert.deepEqual(pos.body.routeFirst?.map((r) => r.id), ['r1@x'], 'control: the positive one waits');
+});
+
+test('route first: after one replay of a requirement, later scenarios of it, the same title too, go free until a start on another org', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive', requirement: 'Close a Case' }, { title: 'B', kind: 'positive', requirement: ' Close a Case' }] });
+  await call('sf_scenario', { start: 'A' });
   await call('sf_run_route', { id: 'r1@x', steps: replayed });
-  assert.equal((await call(...open)).isError, false, 'control: the replay lifted it');
-  await call('sf_scenario', { end: 'Twice', result: 'FAIL', reason: 'probe' });
-  await call('sf_scenario', { start: 'Twice' });
-  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  await call('sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe' });
+  const b = await call('sf_scenario', { start: 'B' });
+  assert.equal(b.body.routeFirst, undefined, JSON.stringify(b.body));
+  assert.equal((await call(...open)).isError, false, 'B acts without a replay');
+  await call('sf_scenario', { end: 'B', result: 'FAIL', reason: 'probe' });
+  assert.equal((await call('sf_scenario', { start: 'A' })).body.routeFirst, undefined, 'A started again is free too');
+  await call('sf_start', { org: 'other' });
+  const moved = await call('sf_scenario', { start: 'B' });
+  assert.deepEqual(moved.body.routeFirst?.map((r) => r.id), ['r1@x'], 'another org is a new run');
 });
 
 test('route first: a start on another org closes the scenario, and its refusal with it', async (t) => {
