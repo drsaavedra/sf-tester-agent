@@ -103,7 +103,8 @@ lib.discover.objectOf = async (s, id, opts) => { if (process.env.STUB_OBJECT ===
 // and a failure that carries the moments a tool reached before it threw.
 const answers = { '/created': { recordId: '001STUB' }, '/created-at': { at: 'x', recordId: '001ATBOX' }, '/created-mixed': { recordId: 5, result: { recordId: '001MIX' } }, '/own-at': { at: 'x', n: 1 }, '/string': 'abc', '/number': 0, '/list': [1, 2], '/null': null, '/empty': {}, '/slow': { n: 1 }, '/made': { recordId: 'a0X5g000002MaDeEAF' }, '/made-typed': { recordId: 'a0X5g000003TyPeEAF' } };
 lib.api.assertRead = () => {}; // the paths below are fake answers, not org paths
-lib.api.call = async (s, path) => {
+lib.api.call = async (s, path, opts) => {
+  if (opts?.signal && /^\/(ui-api\/object-info\/|query\?q=)/.test(path)) signals.add(opts.signal); // the Name check's other reads
   if (path === '/reads') return { reads };
   if (path === '/signals') return { distinct: signals.size };
   if (path === '/polls') return { polls: (polls += 1) }; // counts each poll
