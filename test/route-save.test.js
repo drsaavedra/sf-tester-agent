@@ -1498,8 +1498,8 @@ test('sf_save_route finds a created record\'s Name a step holds URL-encoded, quo
   assert.deepEqual(out.body.evidence?.literals.filter((h) => h.kind === 'name').map((h) => [h.step, h.value]), [[2, 'SMOKE TEST 42'], [3, 'SQ00000007']], JSON.stringify(out.body));
 });
 
-test('the Name check reads the object\'s own name field, such as a Case\'s CaseNumber', async (t) => {
-  const { call } = await serve(t, { env: { ...made([{ Id: LIT, CaseNumber: '00001026', made: 'after' }]), STUB_NAME_FIELD: 'CaseNumber' } });
+test('the Name check reads the field object-info marks as the name, such as a Case\'s CaseNumber, not the first one listed', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, FirstName: 'Jane', CaseNumber: '00001026', made: 'after' }]), STUB_NAME_FIELD: 'CaseNumber' } });
   const out = await call('sf_save_route', entryOf('case@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_api', args: { path: '/echo/00001026' } }, { tool: 'sf_api', args: check }]));
   assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, '00001026', 'name']], JSON.stringify(out.body));
 });
