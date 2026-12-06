@@ -226,7 +226,7 @@ test('promote refuses a literal record Id (plain or %27-encoded) and a created r
 });
 
 test('holdsName reads a Name URL-encoded, past a stray %, and with a multi-byte character', () => {
-  const cases = [['q=Name%3D%27SQ1%27+AND+Pct__c=50%', 'SQ1', true], ['Name%3D%27Caf%C3%A9+42%27', 'Café 42', true], ['/x/SQ10', 'SQ1', false], ['/x/SQ1', 'SQ1', true]];
+  const cases = [['q=Name%3D%27SQ1%27+AND+Pct__c=50%', 'SQ1', true], ['Name%3D%27Caf%C3%A9+42%27', 'Café 42', true], ['Name%3D%27Caf%C3%A9%27%FF', 'Café', true], ['%E2%82%AC5+off', '€5 off', true], ['/x/SQ10', 'SQ1', false], ['/x/SQ1', 'SQ1', true]];
   assert.deepEqual(cases.map(([text, name]) => combinations.holdsName(text, name)), cases.map((c) => c[2]), `checked ${cases.length}`);
 });
 

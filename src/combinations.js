@@ -110,8 +110,9 @@ const argStrings = (v, at = []) => (typeof v === 'string' ? [[at.join('.'), v]] 
 const literalIds = (route) => route.flatMap(({ tool, args }, step) => argStrings(args).flatMap(([arg, text]) => [...new Set(idsIn(text))].map((value) => ({ step, tool, arg, value, kind: 'id' }))));
 // Whether a text holds a record's Name as a word of its own, so SQ1 is not found inside SQ10; save and promote both ask it.
 // An sf_api path holds it URL-encoded (%27SQ1%27, SMOKE+TEST+1), so the decoded text is read too.
-// Each run of %XX escapes is decoded alone (a run holds a whole é), so a stray % elsewhere leaves the rest read.
-const decoded = (text) => text.replace(/\+/g, ' ').replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+// Each escaped character is decoded alone (é is %C3%A9, one UTF-8 sequence), so a stray % or bad byte leaves the rest read.
+const CHAR_ESCAPE = /%[0-7][0-9A-F]|%[C-D][0-9A-F]%[89AB][0-9A-F]|%E[0-9A-F](?:%[89AB][0-9A-F]){2}|%F[0-7](?:%[89AB][0-9A-F]){3}/gi;
+const decoded = (text) => text.replace(/\+/g, ' ').replace(CHAR_ESCAPE, (c) => { try { return decodeURIComponent(c); } catch { return c; } });
 const holdsName = (text, name) => { const re = new RegExp(`(?<![A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`); return re.test(text) || re.test(decoded(text)); };
 const USE = {
   id: 'use a {{name}} placeholder listed in needs, or {{stepN.recordId}} when a step of the route returns it',
