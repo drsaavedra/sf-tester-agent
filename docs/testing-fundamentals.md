@@ -60,10 +60,10 @@ defect is not in the SUT. The table gives the results of the tester agent and of
 A `STALE` red stays a failure, not a TAS failure. A changed page can also be a real defect, for example a field that a
 change removed from a layout.
 
-A route is `ERROR` when no user has the persona, the user query fails, `sf_login_as` is refused, a session restart
-fails, or the validity check throws. Three failures before a route starts stay `FAIL`, because the change under test
-can cause them: a placeholder record that the org refuses, a restart that cannot open the app of the route
-(`APP_UNAVAILABLE`), and a red route whose rerun cannot start. `replay` also prints `ERROR` for a fault of the run, for
+A route is `ERROR` when no user has the persona, the user query fails, `sf_login_as` or a session restart fails, or
+the validity check throws. Two failures before a route starts stay `FAIL`, because the change under test can cause
+them: a placeholder record that the org refuses, and a restart or `sf_login_as` that cannot open the app of the route
+(`APP_UNAVAILABLE`). A red route whose rerun stops before the route keeps its first red. `replay` also prints `ERROR` for a fault of the run, for
 example a server that does not stop. It prints `CLEANUP FAIL` for a record that cleanup cannot delete. JUnit writes
 an `ERROR` route, a fault of the run and a `CLEANUP FAIL` as `<error>`.
 

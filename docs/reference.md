@@ -668,10 +668,11 @@ checked 2, passed 1, failed 1, skipped 0
 ```
 
 A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
-the persona (`NO_PERSONA_USER`) or a failed user query, a refused `sf_login_as`, a session restart that fails, or a
+the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a
 validity check that threw. `--junit` writes it as an `<error>`, not a `<failure>`, because the defect is not in the
-product. It is still red. Three stay `FAIL`, because the change under test can cause them: a placeholder record the
-org refuses, a restart that cannot open the route's app (`APP_UNAVAILABLE`), and a red whose rerun cannot start.
+product. It is still red. These stay `FAIL`, because the change under test can cause them: a placeholder record the
+org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A red route whose
+rerun stops before the route keeps its first red, and its line says `rerun could not start`.
 
 It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
 record could not be deleted or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
