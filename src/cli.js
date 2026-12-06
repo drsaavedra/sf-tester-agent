@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
-const { replay, junit, unxml, tried } = require('./replay');
+const { replay, junit, isRed, unxml, tried } = require('./replay');
 const combinations = require('./combinations');
 const { select, rootOf } = require('./select');
 const verify = require('./verify');
@@ -83,7 +83,7 @@ const rerun = ({ status, step, error, retried: t }) => {
 // A red names the requirement its route proves, so the reader sees what broke, not only which step.
 // A red on a changed page is still a red: STALE leads the line so the reader looks at the page first.
 const word = (r) => (r.stale && r.status === 'fail' ? 'STALE' : r.status.toUpperCase());
-const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), (['fail', 'error'].includes(r.status) || r.remap) && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
+const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), isRed(r) && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
 
 async function main(argv, { log = console.log, warn = console.error, git = gitRun, ...inject } = {}) {
   let opts;
@@ -201,7 +201,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     return 2;
   }
   // A stale route is skipped in the summary and a failure in JUnit: a page change must not merge green, so exit 1.
-  return count('fail') || count('error') || cleanup.length || remap ? 1 : 0;
+  return results.some(isRed) || cleanup.length ? 1 : 0;
 }
 
 // A cancelled CI job (SIGTERM) or Ctrl-C stops after the route in hand, so cleanup still deletes the run's records.
