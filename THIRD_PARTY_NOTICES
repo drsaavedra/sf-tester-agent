@@ -18,6 +18,9 @@ Files in this repository that hold third-party material
 
 Credits (references only, no code copied)
 
+- ISTQB syllabi (CTFL 4.0.1, CTAL-TAE 2.0, CTAL-TTA 4.0) and the ISTQB Glossary, by the International Software
+  Testing Qualifications Board. docs/testing-fundamentals.md gives their ideas in new words and copies no text.
+  https://www.istqb.org
 - UTAM, by Salesforce. The comments in src/anchors.js name the UTAM page objects that show which Lightning elements
   make a record page. https://developer.salesforce.com/docs/platform/utam/overview
 - sfdx-browserforce-plugin. MIT. Copyright (c) 2018 Matthias Rolke. sf-tester does not automate Setup pages; the

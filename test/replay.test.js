@@ -360,6 +360,13 @@ test('junit gives one testcase per route, the failing step and error as the fail
   assert.equal((xml.match(/<testcase /g) || []).length, 3);
 });
 
+test('junit writes a test setup error as an error, not a failure', () => {
+  const xml = replay.junit([{ id: 'p@x', status: 'error', ms: 5, error: 'NO_PERSONA_USER: no active user' }], ['sf_end: gone']);
+  assert.match(xml, /tests="2" failures="0" errors="2" skipped="0"/);
+  assert.match(xml, /name="p@x" time="0.005"><error message="NO_PERSONA_USER: no active user"\/><\/testcase>/);
+  assert.match(replay.junit([{ id: 'z@x', status: 'error', ms: 0, error: 0 }]), /<error message="0"\/>/, 'a falsy message is kept');
+});
+
 // A route stale to remap did not run, but the CLI exits 1 for it, so the report counts it a failure, not a skip.
 test('junit writes a route stale to remap as a failure; a sideEffects skip stays skipped', () => {
   const xml = replay.junit([
@@ -593,11 +600,12 @@ test('the CLI exits 1 when one route is stale to remap and another passes, so CI
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations = all.combinations.filter((e) => /^[ab]@/.test(e.id));
   all.combinations[0].validity = { page: { formHash: 'old' } }; // only a has a saved validity, so only a is checked
+  all.combinations[0].requirement = 'A shows';
   fs.writeFileSync(file, JSON.stringify(all));
   const out = [];
   const stale = { ...rest, check: async () => ({ state: 'stale', stale: ['FlexiPage P'] }) };
   const code = await cli.main(['replay', '--org', 'x', '--catalogue', file], { log: (l) => out.push(l), warn: (l) => out.push(l), rest: stale, tools });
-  assert.match(out.join('\n'), /SKIP a@x .*stale/);
+  assert.match(out.find((l) => l.startsWith('SKIP a@x')) ?? '', /stale.*\(requirement: A shows\)$/, 'a red that did not run says what it proves');
   assert.equal(out.at(-1), 'checked 2, passed 1, failed 0, skipped 1, 1 stale to remap');
   assert.equal(code, 1);
 });
@@ -644,12 +652,12 @@ test('two routes of a persona with no sets and nothing else to compare are both 
   for (const id of ['a@x', 'b@x']) assert.match(out.find((l) => l.includes(id)), new RegExp(`^PASS ${id} \\d+ms \\(unknown: nothing saved has a hash to compare\\)$`));
 });
 
-test('a bug in the check fails that route alone, and the rest of the replay runs', async (t) => {
+test('a bug in the check is a setup error for that route alone, and the rest of the replay runs', async (t) => {
   const { out, run } = twoChecked(t, async () => { if (!out.some((l) => l.includes('a@x'))) throw new TypeError('boom'); return { state: 'valid' }; });
   assert.equal(await run(), 1);
-  assert.match(out.find((l) => l.includes('a@x')), /^FAIL a@x \d+ms the check threw: boom$/);
+  assert.match(out.find((l) => l.includes('a@x')), /^ERROR a@x \d+ms the check threw: boom$/);
   assert.match(out.find((l) => l.includes('b@x')), /^PASS b@x /, 'the next route ran');
-  assert.equal(out.at(-1), 'checked 2, passed 1, failed 1, skipped 0');
+  assert.equal(out.at(-1), 'checked 2, passed 1, failed 0, skipped 0, errored 1');
 });
 
 test('a route the check stops reports how long the check took, on its line and in JUnit', async (t) => {
@@ -1029,12 +1037,16 @@ test('a red route restarts the session before the next route, in that route\'s a
   red = 'restart';
   starts.length = 0;
   const { results: r } = await replay.replay({ org: 'x', app: 'SF UI App', file, rest, tools: spy, only: /^[ab]@/ });
-  assert.deepEqual(r.map((x) => [x.id, x.status, x.retried]), [['a@x', 'fail', { step: undefined, error: 'NOT_FOUND: x' }], ['b@x', 'fail', undefined]], 'a failed restart is a refusal before the route: no rerun');
+  assert.deepEqual(r.map((x) => [x.id, x.status, x.retried]), [['a@x', 'fail', { step: undefined, error: 'NOT_FOUND: x' }], ['b@x', 'error', undefined]], 'a failed restart is a refusal before the route: no rerun, and a setup error');
   assert.match(r[1].error, /^sf_start in app SF UI App \(restart after a red\): LOGIN_FAILED/, 'the next route names why it failed');
   red = 'rerun'; // a@x's rerun cannot restart either, so b@x's restart follows a refusal, not a red route
   starts.length = 0;
   const { results: twice } = await replay.replay({ org: 'x', app: 'SF UI App', file, rest, tools: spy, only: /^[ab]@/ });
-  assert.deepEqual(twice.map((x) => [x.id, x.status]), [['a@x', 'fail'], ['b@x', 'fail']]);
+  assert.deepEqual(twice.map((x) => [x.id, x.status]), [['a@x', 'fail'], ['b@x', 'error']], 'a red whose rerun cannot start stays a red');
+  assert.deepEqual([twice[0].error, twice[0].retried], ['NOT_FOUND: x', undefined], 'it keeps the first red, not the refusal');
+  assert.match(twice[0].rerunRefused, /LOGIN_FAILED/);
+  assert.match(replay.junit(twice), /<system-out>[^<]*rerun could not start: [^<]*LOGIN_FAILED/);
+  assert.match(cli.line(twice[0]), /^FAIL a@x \d+ms NOT_FOUND: x .*\(rerun could not start: .*LOGIN_FAILED/);
   assert.match(twice[1].error, /\(restart after a red\): LOGIN_FAILED/, 'a refused rerun keeps the hint for the next route');
 });
 
@@ -1280,7 +1292,8 @@ function personaRun(t, { persona = READER, started = {}, routes = ['b@x', 'c@x']
   };
   const query = async (q) => { queries.push(q); return q.includes('FROM User') ? [{ Id: '005a' }, { Id: '005b' }] : sets; };
   let asked = query;
-  return { run: () => replay.replay({ org: 'x', file, rest: { ...rest, query: (q) => asked(q) }, tools: { ...tools, call }, only: /^[abc]@/ }), setQuery: (q) => { asked = q; }, query, log, logins, sent, queries, file };
+  const env = { rest: { ...rest, query: (q) => asked(q) }, tools: { ...tools, call } };
+  return { run: () => replay.replay({ org: 'x', file, ...env, only: /^[abc]@/ }), env, setQuery: (q) => { asked = q; }, query, log, logins, sent, queries, file };
 }
 const steps = (log) => log.filter((l) => /^call sf_(start|login_as|run_route)/.test(l)).map((l) => l.slice(5).split(' ').slice(0, 1)[0]);
 
@@ -1307,21 +1320,29 @@ test('perm sets match in any order, in the catalogue or from the org', async (t)
   }
 });
 
-test('an API error in the user lookup fails one route, and the next asks again', async (t) => {
+test('an API error in the user lookup is a setup error for one route, and the next asks again', async (t) => {
   const r = personaRun(t);
   const { run, query } = r;
   let calls = 0;
   r.setQuery(async (q) => { calls += 1; if (calls === 1) throw new Error('API_ERROR: 503'); return query(q); });
   const { results } = await run();
-  assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'pass']);
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'pass']);
 });
 
-test('a persona with no matching user is a red that names it, and the run goes on', async (t) => {
+test('a persona with no matching user is a test setup error that names it, and the run goes on', async (t) => {
   const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] } });
   const { results } = await r.run();
-  assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'fail']);
-  assert.match(results[1].error, /NO_PERSONA_USER: no active user with profile Read Only has exactly these perm sets: Nobody/);
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
+  assert.match(results[1].error, /^NO_PERSONA_USER: no active user with profile Read Only has exactly these perm sets: Nobody/, 'the code leads, not a query label');
   assert.deepEqual(r.logins, []);
+});
+
+test('the CLI prints a test setup error as ERROR, counts it apart from a failure, and exits 1', async (t) => {
+  const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] }, routes: ['c@x'] });
+  const out = [];
+  const code = await cli.main(['replay', '--org', 'x', '--catalogue', r.file, '--only', '^[ac]@'], { log: (l) => out.push(l), warn: (l) => out.push(l), ...r.env });
+  assert.match(out.find((l) => l.startsWith('ERROR c@x')) ?? '', /NO_PERSONA_USER.*\(requirement: The child shows red\)$/, 'a red that did not run still says what it proves');
+  assert.deepEqual([code, out.at(-1)], [1, 'checked 2, passed 1, failed 0, skipped 0, errored 1']);
 });
 
 test('a persona whose user is the alias user runs with no login', async (t) => {
@@ -1402,26 +1423,37 @@ test('a failed restart after a refused login does not blame an older red route',
     return tools.call(name, args);
   };
   const { results } = await replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call }, only: /^[abc]@/ });
-  assert.deepEqual(results.map((r) => [r.id, r.status]), [['c@x', 'fail'], ['b@x', 'fail'], ['a@x', 'fail']]);
+  assert.deepEqual(results.map((r) => [r.id, r.status]), [['c@x', 'fail'], ['b@x', 'error'], ['a@x', 'error']]);
   assert.equal(results[2].error, 'sf_start in app undefined: LOGIN_FAILED', 'b@x restarted after c@x\'s red, so a@x\'s restart follows b@x\'s login');
 });
 
-test('a login that fails is a red for that route, and the next route still runs', async (t) => {
+test('a login that fails is a setup error for that route, and the next route still runs', async (t) => {
   const r = personaRun(t);
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   fs.copyFileSync(r.file, file);
   const refuse = async (name, args) => (name === 'sf_login_as' ? { isError: true, text: 'LOGIN_AS_DISABLED' } : { ...(await tools.call(name, args)), ...(name === 'sf_start' && { text: '{"userId":"005self"}' }) });
   const query = async (q) => (q.includes('FROM User') ? [{ Id: '005b' }] : [{ AssigneeId: '005b', PermissionSet: { Name: 'Probe_Read' } }]);
   const { results } = await replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call: refuse }, only: /^[abc]@/ });
-  assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'fail']);
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
   assert.match(results[1].error, /sf_login_as for Read Only: LOGIN_AS_DISABLED/);
   assert.equal(log.filter((l) => l === 'call sf_start').length, 2, 'a failed login still restarts the next route, and a refusal before the route gets no rerun');
+});
+
+test('a login call that rejects (a timeout, not a refusal) is a setup error too', async (t) => {
+  const r = personaRun(t);
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  fs.copyFileSync(r.file, file);
+  const reject = async (name, args) => { if (name === 'sf_login_as') throw 'RequestTimeout'; /* a non-Error rejection */ return { ...(await tools.call(name, args)), ...(name === 'sf_start' && { text: '{"userId":"005self"}' }) }; };
+  const query = async (q) => (q.includes('FROM User') ? [{ Id: '005b' }] : [{ AssigneeId: '005b', PermissionSet: { Name: 'Probe_Read' } }]);
+  const { results } = await replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call: reject }, only: /^[abc]@/ });
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
+  assert.equal(results[1].error, 'sf_login_as for Read Only: RequestTimeout', 'a non-Error rejection keeps its text and names the call');
 });
 
 // The alias owner lacks the app "Ops" a persona holds: a persona route starts with no app and opens it in sf_login_as.
 // bare: every app-less start after the first fails; redOnce: the first route that runs is red once; mixed: c@x is an
 // Admin persona that only the alias's user holds.
-function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false, mixed = false } = {}) {
+function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redOnce = false, mixed = false, loginLacksApp = false, startRejects = false, rerunLoginLacksApp = false, fallbackRejects = false } = {}) {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[0].app = 'Ops'; // a@x: no persona
@@ -1433,7 +1465,11 @@ function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redO
   const calls = [];
   const call = async (name, args) => {
     if (/^sf_(start|login_as)$/.test(name)) calls.push([name, args.app ?? null, ...(args.user ? [args.user] : [])]);
+    if (startRejects && name === 'sf_start' && args.app === 'Ops') throw new Error('RequestTimeout');
     if (name === 'sf_start' && args.app === 'Ops') return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops is not a Lightning app this user can open' }) };
+    if (fallbackRejects && name === 'sf_start' && !args.app && calls.length > 1) throw new Error('RequestTimeout');
+    if (rerunLoginLacksApp && name === 'sf_login_as' && calls.filter((c) => c[0] === 'sf_login_as').length > 1) return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops' }) };
+    if (loginLacksApp && name === 'sf_login_as') return { isError: true, text: JSON.stringify({ code: 'APP_UNAVAILABLE', message: 'APP_UNAVAILABLE: Ops is not a Lightning app this user can open' }) };
     if (bare && name === 'sf_start' && !args.app && calls.length > 1) return { isError: true, text: JSON.stringify({ code: 'START_TIMEOUT', message: 'START_TIMEOUT: the login ran out' }) };
     if (redOnce && name === 'sf_run_route' && !(redOnce = false)) return { isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'step 0 failed', evidence: { step: 0 } }) };
     const out = await tools.call(name, args);
@@ -1464,6 +1500,32 @@ test('an app the alias owner lacked is not started again for a later persona rou
 test('a failed app-less start reports the app it fell back from', async (t) => {
   const { results } = await opsRun(t, { bare: true }).run();
   assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE.*; with no app: .*START_TIMEOUT/);
+  assert.equal(results[1].status, 'error', 'the app-less start that failed is setup, whatever app it fell back from');
+});
+
+test('a session restart whose call rejects (a timeout, not a refusal) is a setup error', async (t) => {
+  const { results } = await opsRun(t, { startRejects: true }).run();
+  assert.equal(results[0].status, 'error');
+  assert.match(results[0].error, /^sf_start in app Ops: RequestTimeout$/, 'it names the call that rejected');
+});
+
+test('an app-less fallback start that rejects is a setup error', async (t) => {
+  const { results } = await opsRun(t, { fallbackRejects: true }).run();
+  assert.equal(results[1].status, 'error');
+  assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE.*; with no app: RequestTimeout$/);
+});
+
+test('a rerun refused before its route for a FAIL reason still keeps the first red', async (t) => {
+  const { results } = await opsRun(t, { redOnce: true, rerunLoginLacksApp: true }).run();
+  assert.deepEqual([results[1].status, results[1].retried], ['fail', undefined]);
+  assert.match(results[1].rerunRefused, /^sf_login_as for Read Only: .*APP_UNAVAILABLE/);
+  assert.doesNotMatch(results[1].error, /sf_login_as/, 'the error is the first red, not the refusal');
+});
+
+test('a persona user who cannot open the app in sf_login_as is a FAIL, as the change can hide the app', async (t) => {
+  const { results } = await opsRun(t, { loginLacksApp: true }).run();
+  assert.equal(results[1].status, 'fail');
+  assert.match(results[1].error, /^sf_login_as for Read Only: .*APP_UNAVAILABLE/);
 });
 
 test('a persona route red in its route reruns through the app-less start and sf_login_as', async (t) => {
@@ -1603,7 +1665,7 @@ test('a route the check finds stale costs no login and no record: it is checked 
   assert.deepEqual(results.map((r) => [r.status, r.reason]), [['skip', 'stale (persona permission set Probe_Read is gone): remap it with the tester']]);
   assert.deepEqual(log.filter((l) => l.includes('sf_login_as') || l.includes('SfUiDyn__c')), [], 'no login, no per-route record');
   const valid = { ...rest, check: async () => ({ state: 'valid' }), query: async () => [] };
-  assert.equal((await replay.replay({ org: 'x', file, rest: valid, tools })).results[0].status, 'fail', 'control: a valid route goes on to find its persona user (none here)');
+  assert.equal((await replay.replay({ org: 'x', file, rest: valid, tools })).results[0].status, 'error', 'control: a valid route goes on to find its persona user (none here)');
 });
 
 // replay loads cascade-log, which once loaded replay back and read unxml and esc off its unfinished exports.

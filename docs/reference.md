@@ -669,7 +669,14 @@ FAIL record-picker@sidebar 13459ms step 2 sf_click: NOT_FOUND: 0 options named "
 checked 2, passed 1, failed 1, skipped 0
 ```
 
-It exits 0 when every route passes, and 1 when a route fails, any route is stale to remap (also when every route is), a
+A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
+the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a
+validity check that threw. `--junit` writes it as an `<error>`, not a `<failure>`, because the defect is not in the
+product. It is still red. These stay `FAIL`, because the change under test can cause them: a placeholder record the
+org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A red route whose
+rerun stops before the route keeps its first red, and its line says `rerun could not start`.
+
+It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
 record could not be deleted or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
 reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
@@ -777,9 +784,8 @@ permission sets: the saved user while that user still matches, as two users of o
 else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
 is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
 says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
-keeps the saved user. If no
-user matches, the route fails with
-`NO_PERSONA_USER`. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
+keeps the saved user. If no user matches, the route is an `ERROR` with `NO_PERSONA_USER`: the org has no test user for
+it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
 with no app and opens the app in `sf_login_as`, as the tester does; a route with no persona, or a persona that the
 alias's user holds, fails on that app. An `--app` that the alias's user cannot open stops the whole replay. On a production org, the replay skips the route and logs in as no one. A page is compared only between
 reads of the same persona. A persona's route that runs as another persona gives `persona: saved as ...` in `stale`.

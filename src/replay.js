@@ -262,11 +262,17 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let inApp = app;
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
+    // Marks a rejected call as the test setup's fault, so the route ends ERROR, and names the call in the message.
+    // An SfUiError (NO_PERSONA_USER) already names its cause, so it keeps its code and message.
+    const asSetup = (what) => (e) => { throw Object.assign(e instanceof SfUiError ? e : new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e }), { setup: true }); };
+    // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other refusal is setup.
+    const setupRefusal = (text) => toolCode(text) !== 'APP_UNAVAILABLE';
     const users = new Map();
     const userOf = async (persona) => {
       const key = JSON.stringify(persona);
       // With Login As off the saved user cannot be logged in as: the alias's user, when it matches, runs it as before.
-      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, loginAsEnabled === false ? { ...persona, userId: undefined } : persona, self));
+      // A failed user query is the test setup's fault, as no user is (NO_PERSONA_USER): both end ERROR.
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, loginAsEnabled === false ? { ...persona, userId: undefined } : persona, self).catch(asSetup(`persona user query for ${persona.profile}`)));
       return users.get(key);
     };
     const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
@@ -277,7 +283,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
       // The tester keeps to the accounts a brief names, so a replay never picks a real user by itself.
       let skip = p.skip || (persona && production && 'persona: a replay on a production org logs in as no one');
       // Checked before any login or per-route record: a stale route costs neither. --baseline reads it anew, so it is not checked.
-      // A bug in the check fails this route alone, never the replay.
+      // A bug in the check is a setup error for this route alone, never for the replay.
       let check;
       let broke;
       const checkedAt = Date.now(); // a route the check stops reports the check's time
@@ -290,7 +296,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
       const why = (check?.unchecked || []).filter((u) => u !== validity.formNote(p.entry.validity?.page?.object));
       const note = skip || broke || baseline ? undefined : !p.entry.validity ? 'unknown: no validity saved'
         : check?.state === 'unknown' ? ['unknown', why.join('; ')].filter(Boolean).join(': ') : why.length ? `unchecked: ${why.join('; ')}` : undefined;
-      const r = { id: p.entry.id, status: broke ? 'fail' : 'skip', ms: check || broke ? Date.now() - checkedAt : 0, ...(broke ? { error: broke } : { reason: skip }), ...(check?.state === 'stale' && { remap: true }), ...(note && { note }), ...(p.entry.requirement && { requirement: p.entry.requirement }) };
+      const r = { id: p.entry.id, status: broke ? 'error' : 'skip', ms: check || broke ? Date.now() - checkedAt : 0, ...(broke ? { error: broke } : { reason: skip }), ...(check?.state === 'stale' && { remap: true }), ...(note && { note }), ...(p.entry.requirement && { requirement: p.entry.requirement }) };
       const mine = [];
       const attempt = async (routeIndex) => {
         const t0 = Date.now();
@@ -305,14 +311,15 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
             // An app the alias's user lacked earlier is not tried again for a persona route.
             const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase());
-            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) });
+            const head = `sf_start in app ${want}${red ? ' (restart after a red)' : ''}`;
+            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) }).catch(asSetup(head));
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
             if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               lacks.set(want.toLowerCase(), unavailable);
-              restarted = await srv.call('sf_start', { org, budget: 0 });
+              restarted = await srv.call('sf_start', { org, budget: 0 }).catch(asSetup(`${head}: ${restarted.text}; with no app`));
             }
-            if (restarted.isError) throw new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`);
+            if (restarted.isError) throw Object.assign(new Error(`${head}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: setupRefusal(restarted.text) });
             if (!unavailable) inApp = want;
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
           }
@@ -320,8 +327,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             const user = await userOf(persona);
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
-              const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) });
-              if (as.isError) throw new Error(`sf_login_as for ${persona.profile}: ${as.text}`);
+              const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) }).catch(asSetup(`sf_login_as for ${persona.profile}`));
+              if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: setupRefusal(as.text) });
             }
             // Run as another user than the saved one: said, as two users of one persona can see different records.
             if (persona.userId && validity.id15(user) !== validity.id15(persona.userId)) r.ranAs = `${user}, not the saved user ${persona.userId}${loginAsEnabled === false ? ' (Login As is off, so the saved user was not tried)' : ''}`;
@@ -333,7 +340,9 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
-          got = { status: 'fail', error: String(e.message || e) };
+          // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record or an
+          // APP_UNAVAILABLE stays FAIL.
+          got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
@@ -354,8 +363,10 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const first = got;
           // Its own index, r and the route's: a record the first try left (a failed delete, a save in the UI) or the
           // search index still lists never shares a name with the rerun's, nor with another route's rerun.
-          got = await attempt(`r${p.routeIndex}`);
-          Object.assign(got, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
+          const again = await attempt(`r${p.routeIndex}`);
+          // A rerun that could not start leaves the first red standing, its step and error; the refusal rides along.
+          got = !reached ? { ...first, ms: Date.now() - t0, rerunRefused: again.error }
+            : Object.assign(again, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
         }
         Object.assign(r, got);
       }
@@ -384,22 +395,28 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
 // A failed try as one text, "step N error", for the CLI line and the JUnit report alike; either part can be missing.
 const tried = ({ step, error }) => [step != null && `step ${step}`, error].filter(Boolean).join(' ');
 
+// A route that turns CI red: it failed, it errored, or it is stale to remap and did not run.
+const isRed = (r) => ['fail', 'error'].includes(r.status) || Boolean(r.remap);
+
+// A JUnit <error> element: a route that ended ERROR, or a run-level error.
+const errorTag = (message) => `<error message="${esc(message ?? '')}"/>`;
+
 // JUnit XML for a CI's test report: one testcase per route, the failing step and error as the failure message;
 // an error is a testcase of its own: a string, or { name, message }. A suite name other than replay's is for verify.
 function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route stale to remap is red, as the CLI exits 1 for it, though it did not run.
   const kind = (r) => (r.remap ? 'fail' : r.status);
   const count = (status) => results.filter((r) => kind(r) === status).length;
-  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>` };
+  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => errorTag(r.error) };
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.ranAs && `ran as ${r.ranAs}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.ranAs && `ran as ${r.ranAs}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
-    ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000"><error message="${esc(e.message ?? e)}"/></testcase>`)];
+    ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];
   const secs = (results.reduce((n, r) => n + r.ms, 0) / 1000).toFixed(3);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${suite}" tests="${cases.length}" failures="${count('fail')}" errors="${errors.length}" skipped="${count('skip')}" time="${secs}">\n${cases.join('\n')}\n</testsuite>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${suite}" tests="${cases.length}" failures="${count('fail')}" errors="${errors.length + count('error')}" skipped="${count('skip')}" time="${secs}">\n${cases.join('\n')}\n</testsuite>\n`;
 }
 
-module.exports = { unxml, esc, order, perRoute, make, server, admin, failure, replay, junit, refs, tried, ledger, routeCeiling };
+module.exports = { unxml, esc, order, perRoute, make, server, admin, failure, replay, junit, isRed, refs, tried, ledger, routeCeiling };
