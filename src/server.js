@@ -404,14 +404,17 @@ const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (type
 // The Names of the records with these ids that were created since the session started, read as admin: one name-field read
 // and one query per object. A read that fails, or runs past the one 10 s deadline, names nothing for its object: the Id refusal stands. A bug still throws.
 const quiet = (e) => { if (!(e instanceof lib.SfUiError) && !['TimeoutError', 'AbortError'].includes(e?.name)) throw e; };
+// Also gives each id's object and each record's name (made or not), keyed by its 15-character id, for the end save's placeholders.
 async function madeNames(led, ids) {
-  if (!state.s || !led?.started || !ids.length) return [];
+  const objects = new Map();
+  const labels = new Map();
+  if (!state.s || !led?.started || !ids.length) return { made: [], objects, labels };
   const since = Math.floor(led.started / 1000) * 1000; // CreatedDate has whole seconds
   const signal = AbortSignal.timeout(10_000); // one for every read, so a hung org holds a save 10 s, not 10 s per id
   const byObject = new Map();
   for (const id of new Set(ids.filter(lib.nav.isId))) { // id-shaped only: it goes into SOQL
     const o = await lib.discover.objectOf(state.s, id, { as: 'admin', signal }).catch(quiet);
-    if (o) byObject.set(o, [...(byObject.get(o) || []), id]);
+    if (o) { byObject.set(o, [...(byObject.get(o) || []), id]); objects.set(id.slice(0, 15), o); }
   }
   const out = [];
   for (const [o, list] of byObject) {
@@ -426,20 +429,57 @@ async function madeNames(led, ids) {
     if (!fields.length) continue;
     const q = `SELECT Id, ${fields.join(', ')}, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
     const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal }).then((r) => r?.records, quiet)) ?? [];
-    for (const r of rows) if (Date.parse(r.CreatedDate) >= since) for (const f of fields) if (r[f]) out.push({ id: r.Id, name: String(r[f]) });
+    for (const r of rows) {
+      if (r[fields[0]]) labels.set(r.Id.slice(0, 15), String(r[fields[0]]));
+      if (Date.parse(r.CreatedDate) >= since) for (const f of fields) if (r[f]) out.push({ id: r.Id, name: String(r[f]), field: f, nameField: named.includes(f) });
+    }
   }
-  return out;
+  return { made: out, objects, labels };
 }
 // The literals a route holds: every record Id, and the Name of a record this run created in every step that holds it, unless
 // a step up to the one that returned its id (from) holds it: the route typed that Name, so a replay makes it again.
 async function literalsOf(led, route, from = new Map()) {
   const ids = lib.combinations.literalIds(route);
-  const made = await madeNames(led, [...ids.map((h) => h.value), ...from.keys()]);
-  const names = made.flatMap(({ id, name }) => {
-    const at = route.flatMap(({ tool, args }, step) => { const hit = lib.combinations.argStrings(args).find(([, v]) => lib.combinations.holdsName(v, name)); return hit ? [{ step, tool, arg: hit[0], value: name, kind: 'name' }] : []; });
+  const { made, objects, labels } = await madeNames(led, [...ids.map((h) => h.value), ...from.keys()]);
+  const names = made.flatMap(({ id, name, field, nameField }) => {
+    const record = { record: id.slice(0, 15), object: objects.get(id.slice(0, 15)), field, nameField };
+    const at = route.flatMap(({ tool, args }, step) => { const hit = lib.combinations.argStrings(args).find(([, v]) => lib.combinations.holdsName(v, name)); return hit ? [{ step, tool, arg: hit[0], value: name, kind: 'name', ...record }] : []; });
     return at[0]?.step <= (from.get(id.slice(0, 15)) ?? -1) ? [] : at;
   });
-  return [...ids, ...names];
+  const of = (h) => { const record = h.value.slice(0, 15); return { record, object: objects.get(record), label: labels.get(record) }; };
+  return [...ids.map((h) => ({ ...h, ...of(h) })), ...names];
+}
+// The end save's swap (Dave, 2026-12-06): each literal becomes a {{name}} whose catalogue value is the saved one, so a same-org replay
+// runs. taken is the catalogue's placeholders; a name there with another value gets _<hash>. Gives the route, new entries, swaps and leftovers.
+const bare = (api) => api.replace(/__c$/, '').replace(/^[A-Za-z0-9]+?__/, ''); // stackng__SquawkID__c -> SquawkID
+function swapLiterals(route, hits, taken, hash) {
+  const index = new Map(); // a record's number among its object's records
+  const count = {};
+  const entries = {};
+  const named = new Map(); // value -> placeholder
+  for (const h of hits) {
+    if (named.has(h.value)) continue;
+    const obj = h.object ? bare(h.object).replace(/^./, (c) => c.toLowerCase()) : 'record';
+    if (!index.has(`${obj}:${h.record}`)) index.set(`${obj}:${h.record}`, (count[obj] = (count[obj] || 0) + 1));
+    const n = index.get(`${obj}:${h.record}`);
+    const base = `${obj === 'record' || n > 1 ? `${obj}${n}` : obj}${h.kind === 'id' ? 'Id' : h.nameField ? 'Name' : bare(h.field)}`;
+    // Free when unused, or holding this value (an Id's 15- or 18-character form); an entry with no value (create, text) is not.
+    const had = entries[base] ?? (base in taken ? taken[base] ?? {} : undefined);
+    const free = had === undefined || (h.kind === 'id' ? String(had.value).slice(0, 15) === h.record : had.value === h.value);
+    const name = free ? base : `${base}_${hash}`;
+    const where = h.object ? `a ${h.object} record` : 'a record whose object could not be read';
+    if (!entries[name] && !(name in taken)) entries[name] = { about: `${h.kind === 'id' ? `${where} Id` : `the ${h.field} of ${where}`}, saved from ${h.label ?? h.value}`, value: h.value };
+    named.set(h.value, name);
+  }
+  const swap = (v) => [...named].reduce((text, [lit, name]) => text.replace(idPattern(lit), `{{${name}}}`), v);
+  const out = route.map((x) => ({ ...x, args: JSON.parse(JSON.stringify(x.args), (_, v) => (typeof v === 'string' ? swap(v) : v)) }));
+  // ponytail: a Name held only URL-encoded (SMOKE+TEST+42) is not swapped; it stays a literal the promote refuses.
+  const all = lib.combinations.argStrings(out.map((x) => x.args)).map(([, v]) => v);
+  const left = hits.filter((h) => all.some((v) => (h.kind === 'id' ? new RegExp(idPattern(h.value).source).test(v) : lib.combinations.holdsName(v, h.value))));
+  // A literal inside another one swapped first (an autonumber inside its Name) is gone with it: no placeholder of its own.
+  const held = JSON.stringify(out);
+  const swapped = hits.filter((h) => !left.includes(h) && held.includes(`{{${named.get(h.value)}}}`)).map(({ step, arg, value }) => ({ step, arg, value, placeholder: `{{${named.get(value)}}}` }));
+  return { route: out, entries: Object.fromEntries(Object.entries(entries).filter(([k]) => swapped.some((s) => s.placeholder === `{{${k}}}`))), swapped, left, needs: [...new Set(swapped.map((s) => s.placeholder.slice(2, -2)))] };
 }
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
@@ -516,12 +556,12 @@ async function saveRun(led, title, steps, weak, from) {
     });
     try { planRoute(route); } catch (e) { return no('BAD_ARGS', { message: e.message }); }
     const into = catalogueOf(); // the session's own catalogue
-    lib.combinations.own(into); // NO_CATALOGUE before any org read
-    // A route with a record literal is kept as a candidate that sf_promote_route refuses, with the literals it names.
+    const { placeholders: taken } = lib.combinations.own(into); // NO_CATALOGUE before any org read
+    // Each record literal becomes a {{name}} placeholder; one that cannot be swapped keeps the route a candidate sf_promote_route refuses.
     // A step whose own args held the id (an open) only echoed it: it made nothing, so a Name before it is no typed one.
     const echoed = (x) => strings(x.args).some((v) => new RegExp(idPattern(x.recordId).source).test(v));
     const returned = new Map(steps.flatMap((x, j) => (x.recordId && !echoed(x) ? [[x.recordId.slice(0, 15), j]] : [])));
-    const literals = await literalsOf(led, route, returned);
+    const hits = await literalsOf(led, route, returned);
     const own = (await lib.validity.read(state.s)) || {};
     const persona = own.persona ?? await lib.validity.personaOf(state.s); // the read already names a logged-in user
     // Every id carries a short hash of the title: two titles that slug alike, or not at all, keep ids of their own. A remap
@@ -529,12 +569,14 @@ async function saveRun(led, title, steps, weak, from) {
     // its Draft never takes the stale route's id, a different remap waits beside it, the same remap twice is DUPLICATE_ID.
     const replaces = led.plan?.[title]?.replaces;
     const validity = persona ? { ...own, persona } : Object.keys(own).length ? own : undefined;
-    const slug = `${lib.combinations.slug(title) || 'scenario'}-${createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6)}`;
+    const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
+    const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
+    const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
     const { saved, file } = lib.combinations.save({
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
-      requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route, validity, literals,
-    }, { file: into, promoted: false });
-    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }) };
+      requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
+    }, { file: into, promoted: false, placeholders: entries });
+    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
     // Only a bug in saving is not an SfUiError: sf_end lists it with the run's tool errors.

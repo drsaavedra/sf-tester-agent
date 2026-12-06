@@ -116,7 +116,7 @@ test('a scenario that starts on the page the last one left saves a route that op
   await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]); // a FAIL leaves its page open too
   const end = await run(call, 'Clicks', 'PASS', [click, ['sf_api', check]]);
   assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
-  assert.deepEqual(saved()[0].route, [record, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }]);
+  assert.deepEqual(saved()[0].route, [{ ...record, args: { recordId: '{{record1Id}}' } }, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }]); // the end save's placeholder
   // The page it started on, not one it opened later; and that entry's check is not this scenario's.
   await run(call, 'Asserts', 'PASS', [['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }]]);
   assert.deepEqual((await run(call, 'Check before', 'PASS', [['sf_api', check], click])).body.route, { saved: false, reason: 'NO_CHECK' }); // the kept page's check does not count
@@ -135,7 +135,7 @@ test('a check on the kept record keeps the carry; one on another record is NO_EN
   await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]);
   const same = await run(call, 'Approves', 'PASS', [click, assertOn('001STUB0000000A')]);
   assert.equal(same.body.route.saved, true, JSON.stringify(same.body));
-  assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '001STUB0000000A'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
+  assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '{{record1Id}}'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
   await run(call, 'Opens again', 'FAIL', [[record.tool, record.args]]);
   assert.deepEqual((await run(call, 'Elsewhere', 'PASS', [click, assertOn('001STUB0000000B')])).body.route, { saved: false, reason: 'NO_ENTRY' });
   await run(call, 'Opens once more', 'FAIL', [[record.tool, record.args]]);
@@ -181,7 +181,7 @@ test('a scenario that clicks from record X to record Y keeps no X entry; a tab o
   assert.deepEqual((await run(call, 'After the move', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'not X');
   await run(call, 'Opens X, stays', 'PASS', [x, click, ['sf_api', check]]); // control: a click that moves nothing
   assert.equal((await run(call, 'After staying', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
-  assert.deepEqual(saved().at(-1).route[0], { tool: x[0], args: x[1] });
+  assert.deepEqual(saved().at(-1).route[0], { tool: x[0], args: { recordId: '{{record1Id}}' } });
   await run(call, 'Opens a tab', 'PASS', [open, ['sf_click', { text: 'navigate' }], ['sf_api', check]]); // a tab entry is not checked against the URL
   assert.equal((await run(call, 'After the tab', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
 });
@@ -1528,31 +1528,99 @@ test('a code bug in the Name check stops the save rather than passing the route 
   assert.deepEqual([out.body.code, saved().length], ['UNEXPECTED', 0], JSON.stringify(out.body));
 });
 
-test('the end save keeps a route with a literal Id or a created record\'s Name a candidate, and sf_promote_route refuses it', async (t) => {
-  const { call, saved } = await serve(t, { env: made([{ Id: 'a0X5g000002MaDeEAF', Name: 'SQ00000002', made: 'after' }, { Id: 'a0X5g000003TyPeEAF', Name: 'TYPED00001', made: 'after' }]) });
+test('the end save swaps a literal Id or a created record\'s Name for a placeholder that defaults to it, and sf_promote_route takes it', async (t) => {
+  const { call, saved, file } = await serve(t, { env: made([{ Id: 'a0X5g000002MaDeEAF', Name: 'SQ00000002', made: 'after' }, { Id: 'a0X5g000003TyPeEAF', Name: 'TYPED00001', made: 'after' }]) });
   const id = (await run(call, 'Literal', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;
-  assert.equal(id.saved, true, JSON.stringify(id));
-  assert.deepEqual(id.literals.map((h) => [h.value, h.kind]), [[LIT, 'id']]);
-  assert.match(id.note, /sf_promote_route refuses/);
-  // The run's create returned the id, so the route reads it as {{step1.recordId}}; its Name is still a literal.
+  assert.deepEqual([id.saved, id.literals, id.note, id.placeholders], [true, undefined, undefined, [{ step: 1, arg: 'path', value: LIT, placeholder: '{{stubId}}' }]], JSON.stringify(id));
+  // The run's create returned the id, so the route reads it as {{step1.recordId}}; its Name becomes a placeholder.
   const name = (await run(call, 'Made', 'PASS', [open, ['sf_api', { path: '/made' }], ['sf_api', { path: '/echo/SQ00000002' }], ['sf_api', check]])).body.route;
-  assert.deepEqual(name.literals.map((h) => [h.step, h.value, h.kind]), [[2, 'SQ00000002', 'name']]);
+  assert.deepEqual(name.placeholders, [{ step: 2, arg: 'path', value: 'SQ00000002', placeholder: '{{stubName}}' }], JSON.stringify(name));
   // A Name a step up to the create holds is typed by the route, which makes it again on a replay.
   const typed = (await run(call, 'Typed', 'PASS', [open, ['sf_api', { path: '/echo/TYPED00001' }], ['sf_api', { path: '/made-typed' }], ['sf_api', { path: '/echo/TYPED00001' }], ['sf_api', check]])).body.route;
-  assert.equal(typed.saved, true, JSON.stringify(typed));
-  assert.equal(typed.literals, undefined, JSON.stringify(typed.literals));
-  assert.deepEqual(saved().map((c) => [c.id, c.status, (c.literals || []).length]), [[idOf('Literal'), 'candidate', 1], [idOf('Made'), 'candidate', 1], [idOf('Typed'), 'candidate', 0]]);
-  for (const t2 of ['Literal', 'Made']) {
-    const out = await call('sf_promote_route', { id: idOf(t2) });
-    assert.equal(out.body.code, 'BAD_ARGS', `${t2}: ${JSON.stringify(out.body)}`);
-  }
-  assert.equal((await call('sf_promote_route', { id: idOf('Typed') })).isError, false, 'control: a route with no literal promotes');
+  assert.deepEqual([typed.saved, typed.placeholders, typed.literals], [true, undefined, undefined], JSON.stringify(typed));
+  assert.deepEqual(saved().map((c) => [c.id, c.status, c.needs, c.literals, c.route[1].args.path]), [[idOf('Literal'), 'candidate', ['stubId'], undefined, '/echo/{{stubId}}'], [idOf('Made'), 'candidate', ['stubName'], undefined, '/made'], [idOf('Typed'), 'candidate', [], undefined, '/echo/TYPED00001']]);
+  assert.equal(saved()[1].route[2].args.path, '/echo/{{stubName}}');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).placeholders, { stubId: { about: `a Stub__c record Id, saved from ${LIT}`, value: LIT }, stubName: { about: 'the Name of a Stub__c record, saved from SQ00000002', value: 'SQ00000002' } });
+  for (const t2 of ['Literal', 'Made', 'Typed']) assert.equal((await call('sf_promote_route', { id: idOf(t2) })).isError, false, t2);
 });
 
-test('a Name seen before a step that only opened its record by Id is not typed by the route: both are literals', async (t) => {
+test('a Name seen before a step that only opened its record by Id is not typed by the route: both become placeholders', async (t) => {
   const { call } = await serve(t, { env: made([{ Id: 'a0X5g000004OpEnEAF', Name: 'SQ00000004', made: 'after' }]) });
   const out = (await run(call, 'Seen', 'PASS', [open, ['sf_api', { path: '/echo/SQ00000004' }], ['sf_open_record', { recordId: 'a0X5g000004OpEnEAF' }], ['sf_api', check]])).body.route;
-  assert.deepEqual(out.literals.map((h) => [h.step, h.kind]), [[2, 'id'], [1, 'name']], JSON.stringify(out));
+  assert.deepEqual(out.placeholders?.map((h) => [h.step, h.placeholder]), [[2, '{{stubId}}'], [1, '{{stubName}}']], JSON.stringify(out));
+});
+
+test('the end save of a run\'s shape (an opened record, its autonumber, two user Ids in a query) leaves no literal in any step', async (t) => {
+  const users = ['0058s00000NRUxdAAH', '0058s00000MmNhVAAV'];
+  const rows = [{ Id: LIT, Name: 'SQ00000001 | Trip: None', ns__SquawkID__c: 'SQ00000001', made: 'after' }, { Id: users[0], Name: 'Ann Probe', made: 'before' }, { Id: users[1], Name: 'Bo Probe', made: 'before' }];
+  const { call, saved, file } = await serve(t, { env: { ...made(rows), STUB_NS: '1', STUB_AUTO_FIELD: 'ns__SquawkID__c' } });
+  const query = `/echo/q=SELECT+Id+FROM+X+WHERE+CreatedById+IN+(%27${users[0]}%27,%27${users[1]}%27)`;
+  const out = (await run(call, 'Rated', 'PASS', [open, ['sf_open_record', { recordId: LIT }], ['sf_fill', { name: 'Search', value: 'SQ00000001' }], ['sf_api', { path: query }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.placeholders?.map((h) => [h.step, h.arg, h.placeholder]), [[1, 'recordId', '{{stubId}}'], [3, 'path', '{{userId}}'], [3, 'path', '{{user2Id}}'], [2, 'value', '{{stubSquawkID}}']], JSON.stringify(out));
+  assert.equal(out.literals, undefined);
+  const [entry] = saved();
+  const { literalIds, holdsName, fill } = require('../src/combinations');
+  assert.deepEqual(literalIds(entry.route), []);
+  assert.ok(!JSON.stringify(entry.route).includes('SQ00000001'), JSON.stringify(entry.route));
+  assert.deepEqual(entry.needs, ['stubId', 'userId', 'user2Id', 'stubSquawkID']);
+  const { placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(placeholders, {
+    stubId: { about: 'a ns__Stub__c record Id, saved from SQ00000001 | Trip: None', value: LIT },
+    userId: { about: 'a User record Id, saved from Ann Probe', value: users[0] },
+    user2Id: { about: 'a User record Id, saved from Bo Probe', value: users[1] },
+    stubSquawkID: { about: 'the ns__SquawkID__c of a ns__Stub__c record, saved from SQ00000001', value: 'SQ00000001' },
+  });
+  assert.ok(!holdsName(JSON.stringify(entry.route), 'SQ00000001'));
+  // The placeholder route replays, filled with the saved values.
+  const values = Object.fromEntries(Object.entries(placeholders).map(([k, v]) => [k, v.value]));
+  assert.deepEqual(fill(entry.route, values), [opened, { tool: 'sf_open_record', args: { recordId: LIT } }, { tool: 'sf_fill', args: { name: 'Search', value: 'SQ00000001' } }, { tool: 'sf_api', args: { path: query } }, { tool: 'sf_api', args: check }], 'filled, the route is the run');
+  const replayed = await call('sf_run_route', { steps: fill(entry.route, values) });
+  assert.equal(replayed.isError, false, JSON.stringify(replayed.body));
+});
+
+test('an end-save placeholder whose name the catalogue holds with another value gets the route id\'s hash; the same value reuses it', async (t) => {
+  const other = 'a0X5g000008OtHeEAF';
+  const { call, saved, file } = await serve(t, { env: made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }, { Id: 'a0X5g000007QuOtEAF', Name: 'SQ00000007', made: 'after' }]) });
+  await run(call, 'First', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]]);
+  const clash = (await run(call, 'Second', 'PASS', [open, ['sf_api', { path: `/echo/${other}` }], ['sf_api', check]])).body.route;
+  const hash = idOf('Second').split('@')[0].slice(-6);
+  assert.deepEqual(clash.placeholders?.map((h) => h.placeholder), [`{{stubId_${hash}}}`], JSON.stringify(clash));
+  const same = (await run(call, 'Third', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}/${LIT.slice(0, 15)}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(same.placeholders?.map((h) => h.placeholder), ['{{stubId}}', '{{stubId}}'], 'the same value, and its 15-character form, reuse the name');
+  const short = (await run(call, 'Short', 'PASS', [open, ['sf_api', { path: `/echo/${LIT.slice(0, 15)}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(short.placeholders?.map((h) => h.placeholder), ['{{stubId}}'], 'the 15-character form alone too');
+  const { placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.entries(placeholders).map(([k, v]) => [k, v.value]), [['stubId', LIT], [`stubId_${hash}`, other]], 'the first value is kept');
+  // A Name held only URL-encoded is not swapped: it stays a literal the promote refuses; the Id beside it is swapped.
+  const encoded = (await run(call, 'Encoded', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000009SmOkEAF/q=SMOKE+TEST+9' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([encoded.placeholders?.map((h) => h.placeholder), encoded.literals?.map((h) => h.value)], [['{{stubId_' + idOf('Encoded').split('@')[0].slice(-6) + '}}'], ['SMOKE TEST 9']], JSON.stringify(encoded));
+  assert.match(encoded.note, /sf_promote_route refuses/);
+  assert.ok(!Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).placeholders).some((v) => v.value === 'SMOKE TEST 9'), 'no entry for a literal left in the route');
+  assert.equal(saved().at(-1).literals.length, 1);
+  // A Name quoted as %27...%27 is swapped; a longer word that holds it (SQ000000071) is not.
+  const quoted = (await run(call, 'Quoted', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000007QuOtEAF/q=Name%3D%27SQ00000007%27/SQ000000071' }], ['sf_api', check]])).body.route;
+  const qh = idOf('Quoted').split('@')[0].slice(-6);
+  assert.deepEqual([quoted.placeholders?.map((h) => h.placeholder), quoted.literals], [[`{{stubId_${qh}}}`, '{{stubName}}'], undefined], JSON.stringify(quoted));
+  assert.equal(saved().at(-1).route[1].args.path, `/echo/{{stubId_${qh}}}/q=Name%3D%27{{stubName}}%27/SQ000000071`);
+});
+
+test('an end-save placeholder name the catalogue holds with no value (a create, a text) gets the hash too', async (t) => {
+  const { call, file } = await serve(t, { env: { ...made([{ Id: 'a0X5g000003NaMeEAF', Name: 'SQ00000003 | Trip: None', SquawkID__c: 'SQ00000003', made: 'after' }]), STUB_AUTO_FIELD: 'SquawkID__c' } });
+  fs.writeFileSync(file, JSON.stringify({ placeholders: { stubId: { about: 'made', create: { sobject: 'Stub__c', fields: {} } }, stubName: 'a text' } }));
+  const out = (await run(call, 'Held', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000003NaMeEAF' }], ['sf_click', { text: 'SQ00000003 | Trip: None' }], ['sf_api', check]])).body.route;
+  const h = idOf('Held').split('@')[0].slice(-6);
+  // The autonumber is only inside the Name, which is swapped whole: it gets no placeholder of its own.
+  assert.deepEqual(out.placeholders?.map((x) => x.placeholder), [`{{stubId_${h}}}`, `{{stubName_${h}}}`], JSON.stringify(out));
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.keys(doc.placeholders), ['stubId', 'stubName', `stubId_${h}`, `stubName_${h}`]);
+  assert.deepEqual(doc.candidates[0].needs, [`stubId_${h}`, `stubName_${h}`]);
+});
+
+test('an end-save Id whose object cannot be read becomes record<N>Id', async (t) => {
+  const { call, saved } = await serve(t);
+  const out = (await run(call, 'Unread', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}/a0X5g000008OtHeEAF` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.placeholders?.map((h) => h.placeholder), ['{{record1Id}}', '{{record2Id}}'], JSON.stringify(out));
+  assert.equal(saved()[0].route[1].args.path, '/echo/{{record1Id}}/{{record2Id}}');
 });
 
 test('the Name check reads CreatedDate in org time, from the second the run first started', async (t) => {

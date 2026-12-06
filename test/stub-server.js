@@ -95,9 +95,11 @@ let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
+// STUB_NS: the object has a namespace, as stackng__Squawk__c has; a 005 id is a User.
+const STUB_OBJECT = process.env.STUB_NS ? 'ns__Stub__c' : 'Stub__c';
 // A Name read's object, with no describe: found only when read as admin under a deadline; STUB_OBJECT=bug is a code bug.
 const signals = new Set(); // the deadlines the Name check's object reads were given, read back at /signals
-lib.discover.objectOf = async (s, id, opts) => { if (process.env.STUB_OBJECT === 'bug') throw new TypeError('stub bug'); if (opts?.signal) signals.add(opts.signal); return process.env.STUB_RECORDS && opts?.as === 'admin' && opts.signal ? 'Stub__c' : undefined; };
+lib.discover.objectOf = async (s, id, opts) => { if (process.env.STUB_OBJECT === 'bug') throw new TypeError('stub bug'); if (opts?.signal) signals.add(opts.signal); return process.env.STUB_RECORDS && opts?.as === 'admin' && opts.signal ? (id.startsWith('005') ? 'User' : STUB_OBJECT) : undefined; };
 
 // sf_api answers that would collide with the wrapper's at (one with its own at, ones that are not objects),
 // and a failure that carries the moments a tool reached before it threw.
@@ -126,9 +128,9 @@ lib.api.call = async (s, path, opts) => {
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
   // STUB_NAME_FIELD: the name field, listed after FirstName as a Contact lists its own; STUB_NAME_TYPE its dataType.
-  if (path === '/ui-api/object-info/Stub__c' && process.env.STUB_NAME_FIELD) { const f = process.env.STUB_NAME_FIELD; return { nameFields: ['FirstName', f], fields: { FirstName: { dataType: 'String', nameField: false }, [f]: { dataType: process.env.STUB_NAME_TYPE || 'String', nameField: true } } }; }
+  if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_NAME_FIELD) { const f = process.env.STUB_NAME_FIELD; return { nameFields: ['FirstName', f], fields: { FirstName: { dataType: 'String', nameField: false }, [f]: { dataType: process.env.STUB_NAME_TYPE || 'String', nameField: true } } }; }
   // STUB_AUTO_FIELD: an autonumber beside Name and a formula, as a squawk's SquawkID__c is; UI API flags neither as such.
-  if (path === '/ui-api/object-info/Stub__c' && process.env.STUB_AUTO_FIELD) { const ro = { dataType: 'String', createable: false, updateable: false, calculated: false }; return { nameFields: ['Name'], fields: { Id: ro, Name: { dataType: 'String', nameField: true, createable: true, updateable: true, calculated: false }, [process.env.STUB_AUTO_FIELD]: ro, Formula__c: { ...ro, calculated: true } } }; }
+  if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_AUTO_FIELD) { const ro = { dataType: 'String', createable: false, updateable: false, calculated: false }; return { nameFields: ['Name'], fields: { Id: ro, Name: { dataType: 'String', nameField: true, createable: true, updateable: true, calculated: false }, [process.env.STUB_AUTO_FIELD]: ro, Formula__c: { ...ro, calculated: true } } }; }
   // STUB_RECORDS: the records a Name read finds, made before the session started or after it (now).
   if (path.startsWith('/query?q=') && process.env.STUB_RECORDS) {
     const asked = decodeURIComponent(path).match(/'[A-Za-z0-9]+'/g)?.map((x) => x.slice(1, 16)) ?? [];

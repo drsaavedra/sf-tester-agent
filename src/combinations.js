@@ -124,8 +124,10 @@ const refuseLiterals = (hits, id) => { if (hits.length) throw new SfUiError('BAD
 
 // Appends a route a tester just checked: a candidate, listed at once and replayed only once a person promotes it; or,
 // promoted (auto mode), straight into the tested routes that replays and CI run.
-function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity, literals }, { file = ownFile(), promoted = false } = {}) {
+// placeholders: new top-level entries the route's needs name (the end save's, never one the catalogue holds).
+function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity, literals }, { file = ownFile(), promoted = false, placeholders = {} } = {}) {
   const all = own(file);
+  all.placeholders = { ...all.placeholders, ...placeholders };
   route = checkPaths(route, file, true); // portable with the catalogue
   if (validity?.persona) id = personaId(id, validity.persona);
   if (copies(all, id)) throw new SfUiError('DUPLICATE_ID', `${id} is already in ${file}`, { id, file });
