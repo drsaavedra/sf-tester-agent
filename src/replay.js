@@ -382,9 +382,11 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
 // A failed try as one text, "step N error", for the CLI line and the JUnit report alike; either part can be missing.
 const tried = ({ step, error }) => [step != null && `step ${step}`, error].filter(Boolean).join(' ');
 
+// A JUnit <error> element: a route that ended ERROR, or a run-level error.
+const errorTag = (message) => `<error message="${esc(message ?? '')}"/>`;
+
 // JUnit XML for a CI's test report: one testcase per route, the failing step and error as the failure message;
 // an error is a testcase of its own: a string, or { name, message }. A suite name other than replay's is for verify.
-const errorTag = (message) => `<error message="${esc(message || '')}"/>`;
 function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route stale to remap is red, as the CLI exits 1 for it, though it did not run.
   const kind = (r) => (r.remap ? 'fail' : r.status);
