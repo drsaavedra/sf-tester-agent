@@ -570,9 +570,11 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
     }
     if (led?.routeFirst?.scenario === mark.end) delete led.routeFirst;
     if (mark.start && mark.start !== mark.end) {
-      const retried = led.open === mark.start; // a retried start keeps a replay that already lifted the refusal
+      const retried = led.open === mark.start;
       checks.begin(led, mark.start);
-      if (!retried) led.routeFirst = routesFor(led, mark.start);
+      if (!retried) delete led.lifted;
+      // A retried start keeps a replay that lifted the refusal; one that brings the plan the first start lacked works it out.
+      if (led.lifted !== mark.start) led.routeFirst = routesFor(led, mark.start);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
     return out;
@@ -1084,7 +1086,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
     const plan = planRoute(steps);
     // Running the route a scenario waits on lifts its refusal, whatever the replay's colour, stale included.
-    if (id && led?.routeFirst?.routes.some((r) => r.id === id)) delete led.routeFirst;
+    if (id && led?.routeFirst?.routes.some((r) => r.id === id)) { led.lifted = led.routeFirst.scenario; delete led.routeFirst; }
     // A baseline only reports, so one a hand edit broke counts as none rather than refusing the route.
     const saved = validityShape.safeParse(validity).data;
     const sw = stopwatch();

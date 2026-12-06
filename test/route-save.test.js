@@ -1623,6 +1623,15 @@ test('route first: a red or STALE_ROUTE replay lifts it, and so does ending the 
   assert.equal((await call(...open)).isError, false, 'the end lifts it, before any next start');
 });
 
+test('route first: a retried start that brings the plan the first start lacked sets it', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  assert.equal((await call('sf_scenario', { start: 'Late' })).body.routeFirst, undefined, 'control: no plan, no route');
+  const again = await call('sf_scenario', { plan: [{ title: 'Late', kind: 'positive', requirement: 'Close a Case' }], start: 'Late' });
+  assert.deepEqual(again.body.routeFirst?.map((r) => r.id), ['r1@x'], JSON.stringify(again.body));
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
 test('route first: a start on another org closes the scenario, and its refusal with it', async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
