@@ -32,7 +32,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
-  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
+  return { alias, ...(alias === 'skewed' && { serverSkewMs: -3_600_000 }), noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
 let reads = 0;
@@ -95,10 +95,11 @@ let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
+lib.discover.objectOf = async (s, id) => (process.env.STUB_RECORDS ? 'Stub__c' : undefined); // a Name read's object, with no describe
 
 // sf_api answers that would collide with the wrapper's at (one with its own at, ones that are not objects),
 // and a failure that carries the moments a tool reached before it threw.
-const answers = { '/created': { recordId: '001STUB' }, '/created-at': { at: 'x', recordId: '001ATBOX' }, '/created-mixed': { recordId: 5, result: { recordId: '001MIX' } }, '/own-at': { at: 'x', n: 1 }, '/string': 'abc', '/number': 0, '/list': [1, 2], '/null': null, '/empty': {}, '/slow': { n: 1 } };
+const answers = { '/created': { recordId: '001STUB' }, '/created-at': { at: 'x', recordId: '001ATBOX' }, '/created-mixed': { recordId: 5, result: { recordId: '001MIX' } }, '/own-at': { at: 'x', n: 1 }, '/string': 'abc', '/number': 0, '/list': [1, 2], '/null': null, '/empty': {}, '/slow': { n: 1 }, '/made': { recordId: 'a0X5g000002MaDeEAF' }, '/made-typed': { recordId: 'a0X5g000003TyPeEAF' } };
 lib.api.assertRead = () => {}; // the paths below are fake answers, not org paths
 lib.api.call = async (s, path) => {
   if (path === '/reads') return { reads };
@@ -120,6 +121,14 @@ lib.api.call = async (s, path) => {
   if (path === '/leak-bearer') throw new lib.SfUiError('API_ERROR', 'stub', { cause: `Bearer ${TOKEN}` });
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
+  // STUB_RECORDS: the records a Name read finds, made before the session started or after it (now).
+  if (path.startsWith('/query?q=') && process.env.STUB_RECORDS) {
+    const asked = decodeURIComponent(path).match(/'[A-Za-z0-9]+'/g)?.map((x) => x.slice(1, 16)) ?? [];
+    // A path is a file read at each query, so a test can give a CreatedDate it learns after the start; org time is skewed as s is.
+    const list = JSON.parse(process.env.STUB_RECORDS.startsWith('/') ? require('node:fs').readFileSync(process.env.STUB_RECORDS, 'utf8') : process.env.STUB_RECORDS);
+    const at = (made) => (made === 'before' ? '2000-01-01T00:00:00.000+0000' : made === 'after' ? new Date(Date.now() + (s.serverSkewMs ?? 0)).toISOString() : made);
+    return { records: list.filter((r) => asked.includes(r.Id.slice(0, 15))).map(({ made, ...r }) => ({ ...r, CreatedDate: at(made) })) };
+  }
   return answers[path];
 };
 

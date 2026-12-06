@@ -1467,3 +1467,82 @@ test('a save refuses the bundled catalogue by a link to it too, as sf_start does
   assert.throws(() => promote('x', { file: path.join(dir, 'package.json') }), { code: 'NO_CATALOGUE', message: /not a route catalogue/ });
   assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), '{"name":"x"}');
 });
+
+// A record literal ties a route to one record of one org (synthetic ids and Names in the shape of a real run's).
+const LIT = 'a0X5g000001AbCdEAF';
+const made = (list) => ({ STUB_RECORDS: JSON.stringify(list) });
+const entryOf = (id, route) => ({ id, component: id, container: 'x', interaction: 'i', task: 't', requirement: 'r', route });
+
+test('sf_save_route refuses a literal record Id, plain or %27-encoded, and the Name of a record the run created', async (t) => {
+  const { call, saved } = await serve(t, { env: made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }, { Id: 'a0X5g000009OlDeEAF', Name: 'SQ00000009', made: 'before' }]) });
+  const route = [opened, { tool: 'sf_api', args: { path: `/echo/q%27${LIT}%27` } }, { tool: 'sf_api', args: { path: '/echo/SQ00000001' } }, { tool: 'sf_api', args: check }];
+  const out = await call('sf_save_route', entryOf('lit@x', route));
+  assert.equal(out.body.code, 'BAD_ARGS', JSON.stringify(out.body));
+  assert.deepEqual(out.body.evidence.literals.map((h) => [h.step, h.arg, h.value, h.kind]), [[1, 'path', LIT, 'id'], [2, 'path', 'SQ00000001', 'name']]);
+  assert.match(out.body.message, /\{\{name\}\} placeholder/);
+  assert.match(out.body.message, /\{\{stepN\.records\.0\.Name\}\}/);
+  assert.match(out.body.message, /whose Id no step held is not caught/, 'the known limit');
+  // A record made before the session is not this run's: its Name stays, its Id is still refused.
+  const old = await call('sf_save_route', entryOf('old@x', [opened, { tool: 'sf_api', args: { path: '/echo/a0X5g000009OlDeEAF/SQ00000009' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(old.body.evidence.literals.map((h) => h.kind), ['id']);
+  // Controls: a placeholder route, and a field name of an id's length (ConvertedAccountId), save.
+  assert.equal((await call('sf_save_route', entryOf('ph@x', [opened, { tool: 'sf_api', args: { path: '/echo/{{squawkId}}/ConvertedAccountId' } }, { tool: 'sf_api', args: check }]))).isError, false);
+  assert.deepEqual(saved().map((c) => c.id), ['ph@x']);
+});
+
+test('the end save keeps a route with a literal Id or a created record\'s Name a candidate, and sf_promote_route refuses it', async (t) => {
+  const { call, saved } = await serve(t, { env: made([{ Id: 'a0X5g000002MaDeEAF', Name: 'SQ00000002', made: 'after' }, { Id: 'a0X5g000003TyPeEAF', Name: 'TYPED00001', made: 'after' }]) });
+  const id = (await run(call, 'Literal', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;
+  assert.equal(id.saved, true, JSON.stringify(id));
+  assert.deepEqual(id.literals.map((h) => [h.value, h.kind]), [[LIT, 'id']]);
+  assert.match(id.note, /sf_promote_route refuses/);
+  // The run's create returned the id, so the route reads it as {{step1.recordId}}; its Name is still a literal.
+  const name = (await run(call, 'Made', 'PASS', [open, ['sf_api', { path: '/made' }], ['sf_api', { path: '/echo/SQ00000002' }], ['sf_api', check]])).body.route;
+  assert.deepEqual(name.literals.map((h) => [h.step, h.value, h.kind]), [[2, 'SQ00000002', 'name']]);
+  // A Name a step up to the create holds is typed by the route, which makes it again on a replay.
+  const typed = (await run(call, 'Typed', 'PASS', [open, ['sf_api', { path: '/echo/TYPED00001' }], ['sf_api', { path: '/made-typed' }], ['sf_api', { path: '/echo/TYPED00001' }], ['sf_api', check]])).body.route;
+  assert.equal(typed.saved, true, JSON.stringify(typed));
+  assert.equal(typed.literals, undefined, JSON.stringify(typed.literals));
+  assert.deepEqual(saved().map((c) => [c.id, c.status, (c.literals || []).length]), [[idOf('Literal'), 'candidate', 1], [idOf('Made'), 'candidate', 1], [idOf('Typed'), 'candidate', 0]]);
+  for (const t2 of ['Literal', 'Made']) {
+    const out = await call('sf_promote_route', { id: idOf(t2) });
+    assert.equal(out.body.code, 'BAD_ARGS', `${t2}: ${JSON.stringify(out.body)}`);
+  }
+  assert.equal((await call('sf_promote_route', { id: idOf('Typed') })).isError, false, 'control: a route with no literal promotes');
+});
+
+test('a Name seen before a step that only opened its record by Id is not typed by the route: both are literals', async (t) => {
+  const { call } = await serve(t, { env: made([{ Id: 'a0X5g000004OpEnEAF', Name: 'SQ00000004', made: 'after' }]) });
+  const out = (await run(call, 'Seen', 'PASS', [open, ['sf_api', { path: '/echo/SQ00000004' }], ['sf_open_record', { recordId: 'a0X5g000004OpEnEAF' }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.literals.map((h) => [h.step, h.kind]), [[2, 'id'], [1, 'name']], JSON.stringify(out));
+});
+
+test('the Name check reads CreatedDate in org time, from the second the run first started', async (t) => {
+  const route = (id, name) => [opened, { tool: 'sf_api', args: { path: `/echo/${id}/${name}` } }, { tool: 'sf_api', args: check }];
+  const kinds = (out) => out.body.evidence?.literals?.map((h) => h.kind);
+  // The org clock an hour behind: a record made now is stamped an hour ago, after the run's start in org time.
+  const skewed = await serve(t, { org: 'skewed', env: made([{ Id: 'a0X5g000005SkEwEAF', Name: 'SQ00000005', made: 'after' }]) });
+  assert.deepEqual(kinds(await skewed.call('sf_save_route', entryOf('skew@x', route('a0X5g000005SkEwEAF', 'SQ00000005')))), ['id', 'name']);
+  // A file read at each query, so a CreatedDate can be set once the start's time is known.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-made-'));
+  const rows = path.join(dir, 'records.json');
+  const stamp = (ms) => fs.writeFileSync(rows, JSON.stringify([{ Id: 'a0X5g000006StAmEAF', Name: 'SQ00000006', made: new Date(ms).toISOString() }]));
+  stamp(0);
+  const { call } = await serve(t, { started: false, env: { STUB_RECORDS: rows } });
+  // CreatedDate has whole seconds: a record made in the second the session started is stamped before its first millisecond.
+  let session;
+  for (let i = 0; i < 5 && !session; i += 1) {
+    const before = Date.now();
+    const id = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+    if (Math.floor(Date.now() / 1000) === Math.floor(before / 1000)) { session = id; stamp(Math.floor(before / 1000) * 1000); }
+  }
+  assert.ok(session, 'a start inside one second');
+  assert.deepEqual(kinds(await call('sf_save_route', { ...entryOf('floor@x', route('a0X5g000006StAmEAF', 'SQ00000006')), session })), ['id', 'name']);
+  // A restart on the same org is the same run: a record made between the two starts is still this run's.
+  await call('sf_start', { org: 'stub' });
+  const between = Date.now();
+  await new Promise((ok) => { setTimeout(ok, 1100); });
+  await call('sf_start', { org: 'stub' });
+  stamp(between + 50);
+  assert.deepEqual(kinds(await call('sf_save_route', { ...entryOf('restart@x', route('a0X5g000006StAmEAF', 'SQ00000006')), session: 'default' })), ['id', 'name']);
+});

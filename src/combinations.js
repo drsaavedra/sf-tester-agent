@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { SfUiError } = require('./errors');
 const validity = require('./validity');
+const { idsIn } = require('./nav');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
 // A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
@@ -103,14 +104,26 @@ const personaId = (id, { profile, permissionSets }) => {
   return id.endsWith(suffix) ? id : `${id}${suffix}`;
 };
 
+// Each string in a step's args with its dotted path (fields.Name, expect.equals), where a record literal is looked for.
+const argStrings = (v, at = []) => (typeof v === 'string' ? [[at.join('.'), v]] : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => argStrings(x, [...at, k])) : []);
+// The record ids a route's steps hold as literals: a replay on another org, or after the record goes, cannot open them.
+const literalIds = (route) => route.flatMap(({ tool, args }, step) => argStrings(args).flatMap(([arg, text]) => [...new Set(idsIn(text))].map((value) => ({ step, tool, arg, value, kind: 'id' }))));
+const USE = {
+  id: 'use a {{name}} placeholder listed in needs, or {{stepN.recordId}} when a step of the route returns it',
+  name: 'the Name of a record this run created: use {{stepN.<path>}} to a step that returns it, such as an sf_api read\'s {{stepN.records.0.Name}}',
+};
+// One refusal names every literal, so fixing one leaves none unnamed. A record the run made whose id no step held is not caught by name.
+const literalMessage = (hits) => `the route holds record literals a replay cannot reach: ${hits.map((h) => `step ${h.step} ${h.tool} ${h.arg} holds ${h.value}, ${h.kind === 'id' ? `a record Id: ${USE.id}` : USE.name}`).join('; ')} (a record the run made whose Id no step held is not caught by its Name)`;
+const refuseLiterals = (hits, id) => { if (hits.length) throw new SfUiError('BAD_ARGS', literalMessage(hits), { id, literals: hits }); };
+
 // Appends a route a tester just checked: a candidate, listed at once and replayed only once a person promotes it; or,
 // promoted (auto mode), straight into the tested routes that replays and CI run.
-function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity }, { file = ownFile(), promoted = false } = {}) {
+function save({ id, component, container, interaction, task, requirement, replaces, needs = [], app, route, validity, literals }, { file = ownFile(), promoted = false } = {}) {
   const all = own(file);
   route = checkPaths(route, file, true); // portable with the catalogue
   if (validity?.persona) id = personaId(id, validity.persona);
   if (copies(all, id)) throw new SfUiError('DUPLICATE_ID', `${id} is already in ${file}`, { id, file });
-  const entry = { id, component, container, interaction, task, ...(requirement && { requirement }), ...(replaces && { replaces }), needs, ...(app && { app }), route, ...(validity && { validity }),
+  const entry = { id, component, container, interaction, task, ...(requirement && { requirement }), ...(replaces && { replaces }), needs, ...(app && { app }), route, ...(validity && { validity }), ...(literals?.length && { literals }),
     status: promoted ? 'tested' : 'candidate', verified: { on: new Date().toISOString().slice(0, 10), by: promoted ? 'sf-tester run, promoted by the tester' : 'sf-tester run' } };
   (promoted ? all.combinations : all.candidates).push(entry);
   write(file, all);
@@ -124,6 +137,10 @@ function promote(id, { file = ownFile() } = {}) {
   if (at < 0) throw new SfUiError('NOT_FOUND', `no candidate ${id} in ${file}`, { id, file, candidates: all.candidates.map((c) => c.id) });
   // A hand-edited file can hold the id twice, in both lists or among the candidates; promoting would keep a duplicate.
   if (copies(all, id) > 1) throw new SfUiError('DUPLICATE_ID', `${id} appears more than once in ${file}`, { id, file });
+  // A literal Id, or the created record's Name the end save found (literals), would replay against a record no other run has.
+  const entryOf = all.candidates[at];
+  const held = (h) => argStrings((entryOf.route || []).map((x) => x.args)).some(([, v]) => v.includes(h.value)); // a Name edited out is not refused
+  refuseLiterals([...literalIds(entryOf.route || []), ...(entryOf.literals || []).filter((h) => h.kind === 'name' && held(h))], id);
   // Two remaps can name one stale route: the first to be promoted retires it, and the other is found against a route that is gone.
   // An id retired before and saved again is live, so a remap of it retires it again.
   const { replaces } = all.candidates[at];
@@ -163,4 +180,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };
+module.exports = { list, index, fill, describe, save, promote, literalIds, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };

@@ -207,6 +207,31 @@ test('promoting a remap retires the stale route it names, and keeps it under rep
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).combinations.length, 3);
 });
 
+test('promote refuses a literal record Id (plain or %27-encoded) and a created record\'s Name the end save found', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-literal-')), 'c.json');
+  const open = { tool: 'sf_open_tab', args: { tab: 'X' } };
+  const name = { step: 1, tool: 'sf_api', arg: 'path', value: 'SQ00000001', kind: 'name' };
+  fs.writeFileSync(file, JSON.stringify({ placeholders: {}, combinations: [], candidates: [
+    { id: 'id@s', route: [open, { tool: 'sf_api', args: { path: '/query?q=WHERE+Id%3D%27a0X5g000001AbCdEAF%27' } }] },
+    { id: 'name@s', route: [open, { tool: 'sf_api', args: { path: '/x/SQ00000001' } }], literals: [name] },
+    { id: 'ok@s', route: [open, { tool: 'sf_api', args: { path: '/x/{{squawkId}}/ConvertedAccountId' } }] },
+    { id: 'edited@s', route: [open, { tool: 'sf_api', args: { path: '/x/{{step0.records.0.Name}}' } }], literals: [name] }] }));
+  assert.throws(() => combinations.promote('id@s', { file }), (e) => e.code === 'BAD_ARGS' && e.evidence.literals[0].value === 'a0X5g000001AbCdEAF' && /step 1 sf_api path/.test(e.message));
+  assert.throws(() => combinations.promote('name@s', { file }), (e) => e.code === 'BAD_ARGS' && /SQ00000001, the Name of a record this run created/.test(e.message));
+  assert.equal(combinations.promote('ok@s', { file }).promoted.status, 'tested', 'control: no literal promotes');
+  assert.equal(combinations.promote('edited@s', { file }).promoted.status, 'tested', 'a Name a person edited out of the route is no longer refused');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).candidates.map((c) => c.id), ['id@s', 'name@s'], 'a refused candidate stays');
+});
+
+test('no bundled route holds a record literal; the ids of a run\'s route are each found', () => {
+  const all = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'combinations.json'), 'utf8'));
+  const routes = [...all.combinations, ...all.candidates];
+  assert.ok(routes.length > 300, `checked ${routes.length}`);
+  assert.deepEqual(routes.flatMap((c) => combinations.literalIds(c.route || [])), []);
+  const run = [{ tool: 'sf_api', args: { path: "/query?q=SELECT+Id+FROM+X__c+WHERE+Id%3D%27a0X5g000001AbCdEAF%27" } }, { tool: 'sf_api', args: { path: '/x', expect: { path: 'records.0.Id', equals: 'a0Y5g00000t0a2DEAQ' } } }, { tool: 'sf_open_record', args: { recordId: '0015g00000AbCdE' } }];
+  assert.deepEqual(combinations.literalIds(run).map((h) => [h.step, h.arg, h.value]), [[0, 'path', 'a0X5g000001AbCdEAF'], [1, 'expect.equals', 'a0Y5g00000t0a2DEAQ'], [2, 'recordId', '0015g00000AbCdE']]);
+});
+
 test('a second remap of one stale route cannot be promoted once the first retired it', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-remap-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
