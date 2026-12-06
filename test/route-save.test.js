@@ -1613,6 +1613,16 @@ test('route first: a retried start keeps a replay that lifted it, and repeats a 
   assert.equal(after.isError, false, JSON.stringify(after.body));
 });
 
+test('route first: a refusal is the server holding the tester, not a tool error sf_end asks it to account for', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Held', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  assert.equal((await call('sf_api', { path: '/fails' })).isError, true, 'control: a real tool error');
+  const end = await call('sf_end', {});
+  assert.deepEqual(end.body.improvements?.errors.map((e) => e.tool), ['sf_api'], JSON.stringify(end.body));
+});
+
 test('route first: no requirement, another requirement, a candidate or another app leaves the session unchanged', async (t) => {
   const { call, file } = await serve(t, { app: 'SfUi_App' });
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }, { id: 'r2@x', requirement: 'Open a Case', app: 'SfUi_App' }, { id: 'r3@x' }, { id: 'r4@x', requirement: 'Any app' }]); // r3: no requirement; r4: no app
