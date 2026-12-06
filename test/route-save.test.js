@@ -1546,3 +1546,83 @@ test('the Name check reads CreatedDate in org time, from the second the run firs
   stamp(between + 50);
   assert.deepEqual(kinds(await call('sf_save_route', { ...entryOf('restart@x', route('a0X5g000006StAmEAF', 'SQ00000006')), session: 'default' })), ['id', 'name']);
 });
+
+// Route first: a tested route whose requirement the started scenario shares, written straight into the catalogue.
+const tested = (file, entries) => fs.writeFileSync(file, JSON.stringify({ combinations: entries.map((e) => ({ component: 'k', container: 'x', interaction: 'i', task: 't', status: 'tested', route: [opened, { tool: 'sf_api', args: { path: '/number', expect: { path: 'result', equals: '{{count}}' } } }], ...e })) }));
+const firstOf = async (call, title, requirement) => {
+  await call('sf_scenario', { plan: [{ title, kind: 'positive', requirement }] });
+  return call('sf_scenario', { start: title });
+};
+
+test('a scenario whose requirement matches a tested route refuses the tools that act until sf_run_route ran it; looks stay allowed', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case\n' }]); // both sides trimmed
+  const start = await firstOf(call, 'Closes', '  Close a Case ');
+  assert.deepEqual(start.body.routeFirst.map((r) => [r.id, r.placeholders, r.call.tool, r.call.args.id]), [['r1@x', ['count'], 'sf_run_route', 'r1@x']], JSON.stringify(start.body));
+  const refused = await call(...open);
+  assert.deepEqual([refused.isError, refused.body.code, refused.body.evidence.routes[0].id], [true, 'ROUTE_FIRST', 'r1@x'], JSON.stringify(refused.body));
+  assert.equal((await call('sf_api', check)).isError, false, 'a look is allowed');
+  assert.equal((await call('sf_run_route', { id: 'other@x', steps: [opened] })).isError, false, 'another route runs but lifts nothing');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  const replay = await call('sf_run_route', { id: 'r1@x', steps: [opened, { tool: 'sf_api', args: check }] });
+  assert.equal(replay.isError, false, JSON.stringify(replay.body));
+  assert.equal((await call(...open)).isError, false, 'a green replay lifts it');
+});
+
+test('route first: a red or STALE_ROUTE replay lifts it, and so does ending the scenario', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }, { id: 'r2@x', requirement: 'Close a Case' }]);
+  const start = await firstOf(call, 'Red', 'Close a Case');
+  assert.deepEqual(start.body.routeFirst.map((r) => r.id), ['r1@x', 'r2@x'], 'two matches list both');
+  assert.equal((await call('sf_run_route', { id: 'r2@x', steps: [{ tool: 'sf_api', args: { path: '/fails' } }] })).body.code, 'ROUTE_STEP_FAILED');
+  assert.equal((await call(...open)).isError, false, 'a red replay lifts it');
+  await call('sf_scenario', { end: 'Red', result: 'FAIL', reason: 'probe' });
+  await firstOf(call, 'Stale', 'Close a Case');
+  const stale = await call('sf_run_route', { id: 'r1@x', steps: [opened], validity: { page: { object: 'Stub__c', flexiPage: 'Stale_Page', flexiPageHash: 'h', formHash: 'f' } } });
+  assert.equal(stale.body.code, 'STALE_ROUTE');
+  assert.equal((await call(...open)).isError, false, 'a stale replay lifts it');
+  await call('sf_scenario', { end: 'Stale', result: 'FAIL', reason: 'probe' });
+  await firstOf(call, 'Ended', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  await call('sf_scenario', { end: 'Ended', result: 'FAIL', reason: 'probe' });
+  assert.equal((await call(...open)).isError, false, 'the end lifts it, before any next start');
+});
+
+test('route first: no requirement, another requirement, a candidate or another app leaves the session unchanged', async (t) => {
+  const { call, file } = await serve(t, { app: 'SfUi_App' });
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }, { id: 'r2@x', requirement: 'Open a Case', app: 'SfUi_App' }, { id: 'r3@x' }, { id: 'r4@x', requirement: 'Any app' }]); // r3: no requirement; r4: no app
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...doc, candidates: [{ ...doc.combinations[1], id: 'c1@x', requirement: 'Draft a Case' }] }));
+  for (const [title, requirement] of [['None', undefined], ['Other req', 'Delete a Case'], ['Other app', 'Close a Case'], ['Candidate', 'Draft a Case']]) {
+    await call('sf_scenario', { plan: [{ title, kind: 'positive', ...(requirement && { requirement }) }] });
+    const start = await call('sf_scenario', { start: title });
+    assert.equal(start.body.routeFirst, undefined, title);
+    assert.equal((await call(...open)).isError, false, title);
+    await call('sf_scenario', { end: title, result: 'FAIL', reason: 'probe' });
+  }
+  await firstOf(call, 'Same app', 'Open a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: the app the session started with matches');
+  await call('sf_scenario', { end: 'Same app', result: 'FAIL', reason: 'probe' });
+  await firstOf(call, 'Any app', 'Any app');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'a route that names no app matches in any app');
+});
+
+test('route first: a session started with the app\'s label matches a route that names its developer name', async (t) => {
+  const { call, file } = await serve(t, { started: false });
+  await call('sf_start', { org: 'stub', app: 'SfUi_App', appLabel: 'SF UI App' });
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'SfUi_App' }]);
+  await firstOf(call, 'Label', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
+test('route first: a login whose app failed matches on the requirement alone; an unreadable catalogue matches nothing', async (t) => {
+  const { call, file } = await serve(t, { app: 'SfUi_App' });
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }]);
+  assert.equal((await call('sf_login_as', { user: '005noapps' }, 10_000)).body.code, 'APP_UNAVAILABLE');
+  await firstOf(call, 'No app', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  const broken = await serve(t, { broken: true });
+  const start = await firstOf(broken.call, 'Broken', 'Close a Case');
+  assert.equal(start.isError, false, JSON.stringify(start.body));
+  assert.equal((await broken.call(...open)).isError, false);
+});
