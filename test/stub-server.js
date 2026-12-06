@@ -122,6 +122,7 @@ lib.api.call = async (s, path) => {
   if (path === '/leak-bearer') throw new lib.SfUiError('API_ERROR', 'stub', { cause: `Bearer ${TOKEN}` });
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
+  if (path === '/ui-api/object-info/Stub__c' && process.env.STUB_NAME_FIELD) return { nameFields: [process.env.STUB_NAME_FIELD] };
   // STUB_RECORDS: the records a Name read finds, made before the session started or after it (now).
   if (path.startsWith('/query?q=') && process.env.STUB_RECORDS) {
     const asked = decodeURIComponent(path).match(/'[A-Za-z0-9]+'/g)?.map((x) => x.slice(1, 16)) ?? [];

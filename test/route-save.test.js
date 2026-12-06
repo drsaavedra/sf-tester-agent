@@ -1498,6 +1498,12 @@ test('sf_save_route finds a created record\'s Name a step holds URL-encoded, quo
   assert.deepEqual(out.body.evidence?.literals.filter((h) => h.kind === 'name').map((h) => [h.step, h.value]), [[2, 'SMOKE TEST 42'], [3, 'SQ00000007']], JSON.stringify(out.body));
 });
 
+test('the Name check reads the object\'s own name field, such as a Case\'s CaseNumber', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, CaseNumber: '00001026', made: 'after' }]), STUB_NAME_FIELD: 'CaseNumber' } });
+  const out = await call('sf_save_route', entryOf('case@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_api', args: { path: '/echo/00001026' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, '00001026', 'name']], JSON.stringify(out.body));
+});
+
 test('a code bug in the Name check stops the save rather than passing the route with its Names unchecked', async (t) => {
   const { call, saved } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_OBJECT: 'bug' } });
   const out = await call('sf_save_route', entryOf('bug@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/SQ00000001` } }, { tool: 'sf_api', args: check }]));
