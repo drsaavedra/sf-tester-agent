@@ -62,13 +62,17 @@ whose Id no step held is not caught by its Name. Cutting dead ends, writing the 
 model are not built yet.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
-`sf_scenario` `start` names a planned scenario whose requirement, trimmed, is the requirement of a tested route in the
-catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
-reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` runs one of those ids in the scenario.
-An `sf_run_route` with another id, or none, is refused too, before any of its steps runs, when one of its steps is such a tool. A green, a red or a `STALE_ROUTE`
-replay lifts the refusal, and so does the end of the scenario or a start on another org. A retried `start` keeps a
-refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the requirement. Looks, logins and the
-records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
+`sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
+the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
+reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
+scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildcard and a `{{stepN.path}}`
+reference must be sent as saved. The same id with other steps is another route, as is an `sf_run_route` with another id
+or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
+message names the first step that differs. A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the
+end of the scenario or a start on another org. A replay lifts its requirement for the rest of the run: a later scenario
+of that requirement gets no `routeFirst` until `sf_end` or a start on another org. A negative scenario never gets one. A
+retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
+requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
 
 Before a saved route runs, `sf_run_route` checks it against the org with no browser: the hash of its app, of the
@@ -1068,7 +1072,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `RECORD_NOT_SHOWN` | 1 | `list.js` | {recordId} is not open beside the split view list |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
-| `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org |
+| `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
