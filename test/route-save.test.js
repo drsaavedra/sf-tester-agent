@@ -1640,6 +1640,17 @@ test('route first: a retry that rewords the requirement keeps a refusal still du
   assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
 });
 
+test('route first: a scenario ended after a replay and started again waits for a new replay', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Twice', 'Close a Case');
+  await call('sf_run_route', { id: 'r1@x', steps: [opened] });
+  assert.equal((await call(...open)).isError, false, 'control: the replay lifted it');
+  await call('sf_scenario', { end: 'Twice', result: 'FAIL', reason: 'probe' });
+  await call('sf_scenario', { start: 'Twice' });
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
 test('route first: a start on another org closes the scenario, and its refusal with it', async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
