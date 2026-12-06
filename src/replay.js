@@ -265,7 +265,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     const users = new Map();
     const userOf = async (persona) => {
       const key = JSON.stringify(persona);
-      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self));
+      // A failed user query is the test setup's fault, as no user is (NO_PERSONA_USER): both end ERROR.
+      if (!users.has(key)) users.set(key, await validity.userFor(rest.query, persona, self).catch((e) => { throw Object.assign(e, { setup: true }); }));
       return users.get(key);
     };
     const lacks = new Map(); // an app (lower case) the alias's user cannot open, with its APP_UNAVAILABLE, for this run
@@ -289,7 +290,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
       const why = (check?.unchecked || []).filter((u) => u !== validity.formNote(p.entry.validity?.page?.object));
       const note = skip || broke || baseline ? undefined : !p.entry.validity ? 'unknown: no validity saved'
         : check?.state === 'unknown' ? ['unknown', why.join('; ')].filter(Boolean).join(': ') : why.length ? `unchecked: ${why.join('; ')}` : undefined;
-      const r = { id: p.entry.id, status: broke ? 'fail' : 'skip', ms: check || broke ? Date.now() - checkedAt : 0, ...(broke ? { error: broke } : { reason: skip }), ...(check?.state === 'stale' && { remap: true }), ...(note && { note }), ...(p.entry.requirement && { requirement: p.entry.requirement }) };
+      const r = { id: p.entry.id, status: broke ? 'error' : 'skip', ms: check || broke ? Date.now() - checkedAt : 0, ...(broke ? { error: broke } : { reason: skip }), ...(check?.state === 'stale' && { remap: true }), ...(note && { note }), ...(p.entry.requirement && { requirement: p.entry.requirement }) };
       const mine = [];
       const attempt = async (routeIndex) => {
         const t0 = Date.now();
@@ -311,7 +312,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
               lacks.set(want.toLowerCase(), unavailable);
               restarted = await srv.call('sf_start', { org, budget: 0 });
             }
-            if (restarted.isError) throw new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`);
+            // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other start is setup.
+            if (restarted.isError) throw Object.assign(new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: toolCode(restarted.text) !== 'APP_UNAVAILABLE' });
             if (!unavailable) inApp = want;
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
           }
@@ -320,7 +322,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             if (user !== self) { // the alias's user can hold the persona too
               inApp = DOWN; // the next route restarts as the alias's user
               const as = await srv.call('sf_login_as', { user, ...(want && { app: want }) });
-              if (as.isError) throw new Error(`sf_login_as for ${persona.profile}: ${as.text}`);
+              if (as.isError) throw Object.assign(new Error(`sf_login_as for ${persona.profile}: ${as.text}`), { setup: true });
             }
           }
           const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
@@ -330,8 +332,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
-          // No user on the org holds the persona: the test setup failed, not the product (a TAS failure). Still red.
-          got = { status: e.code === 'NO_PERSONA_USER' ? 'error' : 'fail', error: String(e.message || e) };
+          // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record stays FAIL.
+          got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
@@ -354,6 +356,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // search index still lists never shares a name with the rerun's, nor with another route's rerun.
           got = await attempt(`r${p.routeIndex}`);
           Object.assign(got, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
+          if (got.status === 'error') got.status = 'fail'; // a rerun that could not start leaves the first red standing
         }
         Object.assign(r, got);
       }

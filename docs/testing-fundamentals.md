@@ -53,15 +53,17 @@ defect is not in the SUT. The table gives the results of the tester agent and of
 | `BLOCKED` | Tester agent | The brief does not give an entry criterion, for example the app or the users. The tester asks a question and does not start. | Entry criteria not met (CTFL 5.1.3) | Not a run |
 | `SETUP NEEDED` | Tester agent | `sf_preflight` finds a user who is not ready, for example a missing permission. There is no question: the developer does the setup and runs the tester again. | Entry criteria not met (CTFL 5.1.3) | Not a run |
 | `STALE` | Both | A saved route is red on a page that changed since it was saved. | Failed | Yes |
-| `ERROR` | `replay` | No user on the org has the persona of the route (`NO_PERSONA_USER`). The route does not start. | TAS failure | Yes |
+| `ERROR` | `replay` | The test setup fails before the route starts, for example no user has the persona (`NO_PERSONA_USER`) or the check of sf-tester throws. | TAS failure | Yes |
 | `SKIP` | `replay` | The route is not for this org, for example a persona route on production. | Not run | No |
 | `SKIP` with `stale (...): remap it with the tester` | `replay` | The check before the run finds the page changed, so the route does not start. | Failed | Yes |
 
 A `STALE` red stays a failure, not a TAS failure. A changed page can also be a real defect, for example a field that a
 change removed from a layout.
 
-`NO_PERSONA_USER` is the only route result that is `ERROR` today. Other failures before a route starts, for example
-an API error or Login As turned off, are still `FAIL`. `replay` also prints `ERROR` for a fault of the run, for
+A route is `ERROR` when no user has the persona, the user query fails, `sf_login_as` is refused, a session restart
+fails, or the validity check throws. Three failures before a route starts stay `FAIL`, because the change under test
+can cause them: a placeholder record that the org refuses, a restart that cannot open the app of the route
+(`APP_UNAVAILABLE`), and a red route whose rerun cannot start. `replay` also prints `ERROR` for a fault of the run, for
 example a server that does not stop. It prints `CLEANUP FAIL` for a record that cleanup cannot delete. JUnit writes
 all three as `<error>`.
 

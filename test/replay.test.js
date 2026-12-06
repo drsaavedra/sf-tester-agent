@@ -652,12 +652,12 @@ test('two routes of a persona with no sets and nothing else to compare are both 
   for (const id of ['a@x', 'b@x']) assert.match(out.find((l) => l.includes(id)), new RegExp(`^PASS ${id} \\d+ms \\(unknown: nothing saved has a hash to compare\\)$`));
 });
 
-test('a bug in the check fails that route alone, and the rest of the replay runs', async (t) => {
+test('a bug in the check is a setup error for that route alone, and the rest of the replay runs', async (t) => {
   const { out, run } = twoChecked(t, async () => { if (!out.some((l) => l.includes('a@x'))) throw new TypeError('boom'); return { state: 'valid' }; });
   assert.equal(await run(), 1);
-  assert.match(out.find((l) => l.includes('a@x')), /^FAIL a@x \d+ms the check threw: boom$/);
+  assert.match(out.find((l) => l.includes('a@x')), /^ERROR a@x \d+ms the check threw: boom$/);
   assert.match(out.find((l) => l.includes('b@x')), /^PASS b@x /, 'the next route ran');
-  assert.equal(out.at(-1), 'checked 2, passed 1, failed 1, skipped 0');
+  assert.equal(out.at(-1), 'checked 2, passed 1, failed 0, skipped 0, errored 1');
 });
 
 test('a route the check stops reports how long the check took, on its line and in JUnit', async (t) => {
@@ -1036,12 +1036,12 @@ test('a red route restarts the session before the next route, in that route\'s a
   red = 'restart';
   starts.length = 0;
   const { results: r } = await replay.replay({ org: 'x', app: 'SF UI App', file, rest, tools: spy, only: /^[ab]@/ });
-  assert.deepEqual(r.map((x) => [x.id, x.status, x.retried]), [['a@x', 'fail', { step: undefined, error: 'NOT_FOUND: x' }], ['b@x', 'fail', undefined]], 'a failed restart is a refusal before the route: no rerun');
+  assert.deepEqual(r.map((x) => [x.id, x.status, x.retried]), [['a@x', 'fail', { step: undefined, error: 'NOT_FOUND: x' }], ['b@x', 'error', undefined]], 'a failed restart is a refusal before the route: no rerun, and a setup error');
   assert.match(r[1].error, /^sf_start in app SF UI App \(restart after a red\): LOGIN_FAILED/, 'the next route names why it failed');
   red = 'rerun'; // a@x's rerun cannot restart either, so b@x's restart follows a refusal, not a red route
   starts.length = 0;
   const { results: twice } = await replay.replay({ org: 'x', app: 'SF UI App', file, rest, tools: spy, only: /^[ab]@/ });
-  assert.deepEqual(twice.map((x) => [x.id, x.status]), [['a@x', 'fail'], ['b@x', 'fail']]);
+  assert.deepEqual(twice.map((x) => [x.id, x.status]), [['a@x', 'fail'], ['b@x', 'error']], 'a red whose rerun cannot start stays a red');
   assert.match(twice[1].error, /\(restart after a red\): LOGIN_FAILED/, 'a refused rerun keeps the hint for the next route');
 });
 
@@ -1315,13 +1315,13 @@ test('perm sets match in any order, in the catalogue or from the org', async (t)
   }
 });
 
-test('an API error in the user lookup fails one route, and the next asks again', async (t) => {
+test('an API error in the user lookup is a setup error for one route, and the next asks again', async (t) => {
   const r = personaRun(t);
   const { run, query } = r;
   let calls = 0;
   r.setQuery(async (q) => { calls += 1; if (calls === 1) throw new Error('API_ERROR: 503'); return query(q); });
   const { results } = await run();
-  assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'pass']);
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'pass']);
 });
 
 test('a persona with no matching user is a test setup error that names it, and the run goes on', async (t) => {
@@ -1397,18 +1397,18 @@ test('a failed restart after a refused login does not blame an older red route',
     return tools.call(name, args);
   };
   const { results } = await replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call }, only: /^[abc]@/ });
-  assert.deepEqual(results.map((r) => [r.id, r.status]), [['c@x', 'fail'], ['b@x', 'fail'], ['a@x', 'fail']]);
+  assert.deepEqual(results.map((r) => [r.id, r.status]), [['c@x', 'fail'], ['b@x', 'error'], ['a@x', 'error']]);
   assert.equal(results[2].error, 'sf_start in app undefined: LOGIN_FAILED', 'b@x restarted after c@x\'s red, so a@x\'s restart follows b@x\'s login');
 });
 
-test('a login that fails is a red for that route, and the next route still runs', async (t) => {
+test('a login that fails is a setup error for that route, and the next route still runs', async (t) => {
   const r = personaRun(t);
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   fs.copyFileSync(r.file, file);
   const refuse = async (name, args) => (name === 'sf_login_as' ? { isError: true, text: 'LOGIN_AS_DISABLED' } : { ...(await tools.call(name, args)), ...(name === 'sf_start' && { text: '{"userId":"005self"}' }) });
   const query = async (q) => (q.includes('FROM User') ? [{ Id: '005b' }] : [{ AssigneeId: '005b', PermissionSet: { Name: 'Probe_Read' } }]);
   const { results } = await replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call: refuse }, only: /^[abc]@/ });
-  assert.deepEqual(results.map((x) => x.status), ['pass', 'fail', 'fail']);
+  assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
   assert.match(results[1].error, /sf_login_as for Read Only: LOGIN_AS_DISABLED/);
   assert.equal(log.filter((l) => l === 'call sf_start').length, 2, 'a failed login still restarts the next route, and a refusal before the route gets no rerun');
 });
