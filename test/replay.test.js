@@ -1332,7 +1332,7 @@ test('a persona with no matching user is a test setup error that names it, and t
   const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] } });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
-  assert.match(results[1].error, /NO_PERSONA_USER: no active user with profile Read Only has exactly these perm sets: Nobody/);
+  assert.match(results[1].error, /^NO_PERSONA_USER: no active user with profile Read Only has exactly these perm sets: Nobody/, 'the code leads, not a query label');
   assert.deepEqual(r.logins, []);
 });
 

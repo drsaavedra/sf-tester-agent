@@ -263,7 +263,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
     // Marks a rejected call as the test setup's fault, so the route ends ERROR, and names the call in the message.
-    const asSetup = (what) => (e) => { throw Object.assign(new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`), { setup: true }); };
+    // An SfUiError (NO_PERSONA_USER) already names its cause, so it keeps its code and message.
+    const asSetup = (what) => (e) => { throw Object.assign(e instanceof SfUiError ? e : new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e }), { setup: true }); };
     // An app the user cannot open can be the change under test, so APP_UNAVAILABLE stays FAIL; any other refusal is setup.
     const setupRefusal = (text) => toolCode(text) !== 'APP_UNAVAILABLE';
     const users = new Map();
@@ -309,14 +310,15 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             inApp = DOWN; // a failed start leaves no session, so the next route starts one whatever its app
             // An app the alias's user lacked earlier is not tried again for a persona route.
             const known = persona && typeof want === 'string' && lacks.has(want.toLowerCase());
-            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) }).catch(asSetup(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}`));
+            const head = `sf_start in app ${want}${red ? ' (restart after a red)' : ''}`;
+            let restarted = known ? { isError: true, text: lacks.get(want.toLowerCase()) } : await srv.call('sf_start', { org, budget: 0, ...(want && { app: want }) }).catch(asSetup(head));
             // A persona the alias's user holds gets no login that could open the app, so it fails here as one with none.
             if (restarted.isError && persona && toolCode(restarted.text) === 'APP_UNAVAILABLE' && (await userOf(persona)) !== self) {
               unavailable = restarted.text;
               lacks.set(want.toLowerCase(), unavailable);
-              restarted = await srv.call('sf_start', { org, budget: 0 }).catch(asSetup(`sf_start in app ${want}: ${restarted.text}; with no app`));
+              restarted = await srv.call('sf_start', { org, budget: 0 }).catch(asSetup(`${head}: ${restarted.text}; with no app`));
             }
-            if (restarted.isError) throw Object.assign(new Error(`sf_start in app ${want}${red ? ' (restart after a red)' : ''}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: setupRefusal(restarted.text) });
+            if (restarted.isError) throw Object.assign(new Error(`${head}: ${unavailable ? `${unavailable}; with no app: ` : ''}${restarted.text}`), { setup: setupRefusal(restarted.text) });
             if (!unavailable) inApp = want;
             red = false; // a new session: a later failed restart follows whatever ends this one, not an older red
           }
