@@ -212,9 +212,16 @@ function routesFor(led, title) {
   if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(want)) return undefined;
   let entries;
   try { entries = lib.combinations.list({ file: catalogueOf() }); } catch { return undefined; } // no readable catalogue: nothing to replay
+  // No catalogue of its own (the bundled routes only): no saved values to show.
+  const saved = (() => { try { return lib.combinations.own(catalogueOf()).placeholders ?? {}; } catch (e) { if (e?.code !== 'NO_CATALOGUE') throw e; return {}; } })();
   const apps = [led.app, state.s?.app?.developerName];
   const routes = entries.filter((c) => c.status !== 'candidate' && c.requirement?.trim() === want && (!c.app || led.noApp || apps.includes(c.app)))
-    .map(({ id, route, validity }) => ({ id, placeholders: [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))], call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } }));
+    .map(({ id, route, validity }) => {
+      const placeholders = [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
+      // The value each placeholder was saved with (Dave, 2026-12-06: it defaults to the saved record), so the tester can fill it.
+      const values = Object.fromEntries(placeholders.filter((n) => saved[n]?.value !== undefined).map((n) => [n, saved[n].value]));
+      return { id, placeholders, ...(Object.keys(values).length && { values }), call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } };
+    });
   return routes.length ? { scenario: title, requirement: want, routes } : undefined;
 }
 // A sent value matches a saved one when deep-equal, a {{name}} in a saved string read as a non-empty wildcard

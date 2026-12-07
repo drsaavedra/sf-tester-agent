@@ -1937,6 +1937,19 @@ test('end save: a route promoted under auto lifts route first for its requiremen
   assert.deepEqual((await firstOf(call, 'Next', 'Close a Case')).body.routeFirst?.map((r) => r.id), [idOf('Saves')]);
 });
 
+test('route first lists the value each placeholder was saved with, so the saved record can be replayed', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), SF_TESTER_PROMOTE: 'auto' } });
+  await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }] });
+  assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]], false)).body.route.promoted, true);
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' });
+  const [due] = (await firstOf(call, 'Next', 'Close a Case')).body.routeFirst ?? [];
+  assert.deepEqual([due?.placeholders, due?.values], [['stubId'], { stubId: LIT }], JSON.stringify(due));
+  const bare = await serve(t, { catalogue: false }); // the bundled routes only: no saved values, and the start still opens
+  const start = await firstOf(bare.call, 'Plain', 'Close a Case');
+  assert.equal(start.isError, false, JSON.stringify(start.body));
+});
+
 test('end save: under auto, a route whose Name read failed stays a candidate and says unread', async (t) => {
   for (const [fails, promoted] of [['1', false], ['', true]]) {
     const { call, file } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_QUERY_FAILS: fails, SF_TESTER_PROMOTE: 'auto' } });
