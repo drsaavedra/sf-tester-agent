@@ -1,0 +1,12 @@
+<aura:component implements="lightning:actionOverride">
+    <!-- The Tab override of SfUiHome__c: its home is this page, not a list (custom-home fixture for sf_open_list). -->
+    <lightning:navigation aura:id="nav"/>
+    <lightning:card title="SF UI Home">
+        <aura:set attribute="actions">
+            <lightning:button label="New SF UI Home" onclick="{!c.create}"/>
+        </aura:set>
+        <div class="slds-p-horizontal_small">
+            <c:sfUiInputs/>
+        </div>
+    </lightning:card>
+</aura:component>

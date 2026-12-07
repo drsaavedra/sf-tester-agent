@@ -43,18 +43,45 @@ Each check is recorded with the oracle that proved it, and `sf_scenario` `end` r
 ![First run: read, map, find the way, run, save the route. Every push after: find the route, fill in record ids, one sf_run_route call, pass or the step that broke](runs.excalidraw.svg)
 
 The first run on a feature is the expensive one. A scenario that passes saves its route to your catalogue, with the
-persona it ran as, when the run sent its plan and the scenario opened its own page and checked something on it. A
-saved route is a draft, a `candidate` in the catalogue: it keeps the run as it happened, dead ends and literal values included, so replays and CI
-skip it until it is promoted to `tested`. The route starts with the last green `sf_verify_checks` call of the session that has no
+persona it ran as, when the run sent its plan and the scenario opened its own page and checked something on it. The
+saved route keeps the run as it happened, dead ends included. Each record literal in it becomes a `{{name}}` placeholder:
+every record Id, and the Name or an autonumber of a record the run created. The name is the object's API name in lower
+camel case without its namespace or `__c`, then `Id`, `Name` or the field (`squawkId`, `squawkName`, `squawkSquawkID`). A
+second record of the same object gets `2` (`squawk2Id`), an Id whose object cannot be read gets `record1Id`, and a name
+that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
+`needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
+replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
+`--values`, or change its entry to one that makes a record. The route starts with the last green `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call.
 
-`SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`, which lets the tester promote a route it judges sound when it saves
-the route with `sf_save_route` and `promote`. `manual` leaves every route to a person, who promotes it with `sf_promote_route`. An unknown
-value reads as `manual`, and the result carries a warning. A persona route and a remap are always held as a candidate for a
-person. Promotion by code (dead ends cut, literals as placeholders, one green replay with no model) is not built yet.
+`SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left as
+`tested`, and the tester promotes a route it judges sound when it saves the route with `sf_save_route` and `promote`.
+`end`'s result says `promoted`. `manual` leaves every route to a person: it is saved as a `candidate`, which replays and
+CI skip until the person promotes it with `sf_promote_route`. An unknown value reads as `manual`, and the result carries a
+warning. A persona route and a remap are always held as a candidate for a person. A route that holds a record Id, or the
+Name of a record the run created, is never promoted. `sf_save_route` and `sf_promote_route` do not swap literals: they
+refuse such a route with `BAD_ARGS`, which names each literal with its step, its argument and the `{{name}}` placeholder
+or `{{stepN.<path>}}` to use. A literal that `end` cannot swap, a Name held only URL-encoded (`SMOKE+TEST+42`), stays in
+the route: `end` saves it as a candidate that lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
+or URL-encoded in a step's arguments. A name field that is a picklist, such as a Task's Subject, names nothing, so a
+free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
+whose Id no step held is not caught by its Name. Cutting dead ends and one green replay with no model are not built
+yet.
 
-After promotion, a rerun is one `sf_run_route` call with the record ids filled in. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
+After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
+`sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
+the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
+reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
+scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildcard and a `{{stepN.path}}`
+reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS` before any step runs, naming its step,
+its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
+or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
+message names the first step that differs. A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the
+end of the scenario or a start on another org. A replay lifts its requirement for the rest of the run: a later scenario
+of that requirement gets no `routeFirst` until `sf_end` or a start on another org. A negative scenario never gets one. A
+retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
+requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
 
 Before a saved route runs, `sf_run_route` checks it against the org with no browser: the hash of its app, of the
@@ -268,7 +295,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   deploy. Give the `object`, a `match` of one or more fields and values, and `expect` with one or more of `read`,
   `edit`, `delete`, `transfer` and `share` (`share` is full access). The admin query of `match` must find exactly one
   record, else the check is an ERROR that gives the count. The check reads `UserRecordAccess` for an active user with
-  the persona's profile and exactly its permission sets, as the replay finds a persona's user. When no user matches, the
+  the persona's profile and exactly its permission sets: the user `sf_preflight` names, an ERROR when that user does not
+  match, or with no named user the persona's `userId` if the check gives one and it matches, else the first match by
+  username. When no user matches, the
   check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
@@ -769,10 +798,15 @@ route with no `validity` gives a plain `FAIL`. So does a red on another page, un
 the view of the session's user, and a route compares only the page that it ended on.
 
 A route saved after `sf_login_as` also keeps its persona: the profile and the permission sets of that user, with a hash of
-what each set grants, in
+what each set grants, and the user's Id, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
-permission sets, so Login As must be on, unless the alias's user matches. If no user matches, the route fails with
+permission sets: the saved user while that user still matches, as two users of one persona can see different records,
+else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
+is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
+keeps the saved user. If no
+user matches, the route fails with
 `NO_PERSONA_USER`. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts
 with no app and opens the app in `sf_login_as`, as the tester does; a route with no persona, or a persona that the
 alias's user holds, fails on that app. An `--app` that the alias's user cannot open stops the whole replay. On a production org, the replay skips the route and logs in as no one. A page is compared only between
@@ -906,8 +940,8 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_login_as` | `login` | Become another user for this whole session (needs Login As enabled). |
 | `sf_whoami` | `read` | The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read ... |
 | `sf_open_record` | `readSideEffect` | Open a record page and wait until it has loaded. |
-| `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name or its label (a Visualforce, Lightning component or web tab), as the App Launcher would. |
-| `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), or the object home when listView is left out. |
+| `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name, its label, or its API name without a managed package's ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. |
+| `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out ... |
 | `sf_open_related_list` | `readSideEffect` | Open a record's related list by relationship name (Contacts, Things__r). |
 | `sf_list` | `uiWrite` | Act on the list view sf_open_list opened, as a user does; each action is confirmed apart from its click, from the server where it can. |
 | `sf_search` | `readSideEffect` | Global search from the header box, as a user types it. |
@@ -916,7 +950,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_form_model` | `readSideEffect` | The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. |
 | `sf_object_context` | `read` | The Salesforce facts a tester cannot see on the page, for one object ... |
 | `sf_edit_record` | `readSideEffect` | Open the standard Edit dialog for a record as this user. |
-| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user ... |
+| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user (CUSTOM_HOME when the object home is a custom page) ... |
 | `sf_edit_inline` | `readSideEffect` | Open inline edit from the pencil on one view field of a record page (the detail panel becomes a form with a footer Save). |
 | `sf_set_fields` | `read` | Set fields on the open edit form by API name. |
 | `sf_save` | `uiWrite` | Save the open form. |
@@ -924,7 +958,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_lwc_read` | `readSideEffect` | Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. |
 | `sf_upload_file` | `uiWrite` | Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would ... |
 | `sf_click` | `uiWrite` | Click by role and accessible name (name "" for an unnamed icon button), or by exact text for an element with no role, in a component (recordId + lwcApiName, opens the record), the newest modal (inModal), or the current page ... |
-| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select takes value as an option label; VALUE_NOT_FOUND lists the options) ... |
+| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select, or a combobox that takes no text such as a button or a read-only box, takes value as an option label and picks it; VALUE_NOT_FOUND lists the options) ... |
 | `sf_press` | `uiWrite` | Press a key on whatever has focus ... |
 | `sf_on_top` | `readSideEffect` | Stacking and clipping check on a target ... |
 | `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page), so a tooltip opens or a hover style applies ... |
@@ -937,7 +971,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
 | `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
-| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other). |
+| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName (one name ends in `__<name>`), matches (two or more do) or nearest, and hintUnread when the hint cannot be read. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for pixel or layout measurement only, never for navigation. |
@@ -992,16 +1026,17 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 46 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 55 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
+| `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
-| `FIELD_NOT_EDITABLE` | 2 | `form.js` | {apiName} is read-only for this user |
+| `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
 | `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
@@ -1012,7 +1047,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
 | `LIST_MISMATCH` | 1 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server) |
-| `LIST_UNAVAILABLE` | 4 | `nav.js` | {what} did not load |
+| `LIST_UNAVAILABLE` | 7 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
 | `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
@@ -1047,12 +1082,14 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `RECORD_NOT_SHOWN` | 1 | `list.js` | {recordId} is not open beside the split view list |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
+| `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
 | `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
 | `SEARCH_FAILED` | 5 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
+| `SELECTION_HELD` | 1 | `act.js` | {name} holds "{holds}"; clear it first with its "{clear}" button, then fill |
 | `SELECTION_MISMATCH` | 2 | `list.js` | the status line counts {x.selected} selected, not {n} |
 | `SESSION_REPLACED` | 1 | `server.js` | another sf_start or sf_end on {id} ran while this one started, so this browser was closed |
 | `SF_CORE_LOAD_FAILED` | 1 | `session.js` | the sf CLI's @salesforce/core did not load on Node v{node}: {e.message}. {next} |
@@ -1132,7 +1169,7 @@ These are the `SF_TESTER_*` variables that the code under `src/` reads.
 | `SF_TESTER_IDLE_MS` | 30 minutes | When an idle session closes, in milliseconds |
 | `SF_TESTER_CAP_IDLE_MS` | 2 minutes | At the session cap, the session idle longest past this time (a tester that ended without `sf_end`) gives way to the new one. In milliseconds. |
 | `SF_TESTER_COMBINATIONS` | the bundled `combinations.json`, for reading | Your own combinations catalogue, used when the session's `sf_start` was given no `catalogue`: the order is that `catalogue`, then this variable, then the bundled file for reading. Routes are saved to the first of the two that is set; with neither, a save is refused with `NO_CATALOGUE`, and `replay` needs `--catalogue`. |
-| `SF_TESTER_PROMOTE` | `auto` | Who promotes a saved route. `auto` lets the tester promote a route when it saves with `promote`. `manual` leaves every route to a person. An unknown value reads as `manual`, with a warning. |
+| `SF_TESTER_PROMOTE` | `auto` | Who promotes a saved route. `auto` lets `sf_scenario` `end` save a route with no literal left as tested, and the tester promote a route when it saves with `promote`. `manual` leaves every route to a person. An unknown value reads as `manual`, with a warning. |
 | `SF_TESTER_IMPROVEMENTS` | `~/.sf-tester/improvements.jsonl` | Where testers record the gaps they hit |
 | `SF_TESTER_CHECKS` | none | The check file for `verify` when `--checks` is not given. With neither, `verify` stops as bad usage. |
 | `SF_TESTER_REPLAY_SIDE_EFFECTS` | unset | `1` makes `replay` run the routes marked `sideEffects`, as `--side-effects` does. |

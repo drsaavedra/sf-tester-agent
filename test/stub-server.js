@@ -32,7 +32,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
-  return { alias, noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
+  return { alias, ...(alias === 'skewed' && { serverSkewMs: -3_600_000 }), noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
 let reads = 0;
@@ -95,13 +95,20 @@ let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
+// STUB_NS: the object has a namespace, as stackng__Squawk__c has; a 005 id is a User.
+const STUB_OBJECT = process.env.STUB_NS ? 'ns__Stub__c' : 'Stub__c';
+// A Name read's object, with no describe: found only when read as admin under a deadline; STUB_OBJECT=bug is a code bug.
+const signals = new Set(); // the deadlines the Name check's object reads were given, read back at /signals
+lib.discover.objectOf = async (s, id, opts) => { if (process.env.STUB_OBJECT === 'bug') throw new TypeError('stub bug'); if (opts?.signal) signals.add(opts.signal); return process.env.STUB_RECORDS && opts?.as === 'admin' && opts.signal ? (id.startsWith('005') ? 'User' : STUB_OBJECT) : undefined; };
 
 // sf_api answers that would collide with the wrapper's at (one with its own at, ones that are not objects),
 // and a failure that carries the moments a tool reached before it threw.
-const answers = { '/created': { recordId: '001STUB' }, '/created-at': { at: 'x', recordId: '001ATBOX' }, '/created-mixed': { recordId: 5, result: { recordId: '001MIX' } }, '/own-at': { at: 'x', n: 1 }, '/string': 'abc', '/number': 0, '/list': [1, 2], '/null': null, '/empty': {}, '/slow': { n: 1 } };
+const answers = { '/created': { recordId: '001STUB' }, '/created-at': { at: 'x', recordId: '001ATBOX' }, '/created-mixed': { recordId: 5, result: { recordId: '001MIX' } }, '/own-at': { at: 'x', n: 1 }, '/string': 'abc', '/number': 0, '/list': [1, 2], '/null': null, '/empty': {}, '/slow': { n: 1 }, '/made': { recordId: 'a0X5g000002MaDeEAF' }, '/made-typed': { recordId: 'a0X5g000003TyPeEAF' } };
 lib.api.assertRead = () => {}; // the paths below are fake answers, not org paths
-lib.api.call = async (s, path) => {
+lib.api.call = async (s, path, opts) => {
+  if (opts?.signal && /^\/(ui-api\/object-info\/|query\?q=)/.test(path)) signals.add(opts.signal); // the Name check's other reads
   if (path === '/reads') return { reads };
+  if (path === '/signals') return { distinct: signals.size };
   if (path === '/polls') return { polls: (polls += 1) }; // counts each poll
   if (path === '/polled') return { polls };
   if (path.startsWith('/echo/')) return { echo: path }; // a path that carries a record id, to assert on
@@ -120,6 +127,18 @@ lib.api.call = async (s, path) => {
   if (path === '/leak-bearer') throw new lib.SfUiError('API_ERROR', 'stub', { cause: `Bearer ${TOKEN}` });
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
+  // STUB_NAME_FIELD: the name field, listed after FirstName as a Contact lists its own; STUB_NAME_TYPE its dataType.
+  if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_NAME_FIELD) { const f = process.env.STUB_NAME_FIELD; return { nameFields: ['FirstName', f], fields: { FirstName: { dataType: 'String', nameField: false }, [f]: { dataType: process.env.STUB_NAME_TYPE || 'String', nameField: true } } }; }
+  // STUB_AUTO_FIELD: an autonumber beside Name and a formula, as a squawk's SquawkID__c is; UI API flags neither as such.
+  if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_AUTO_FIELD) { const ro = { dataType: 'String', createable: false, updateable: false, calculated: false }; return { nameFields: ['Name'], fields: { Id: ro, Name: { dataType: 'String', nameField: true, createable: true, updateable: true, calculated: false }, [process.env.STUB_AUTO_FIELD]: ro, Formula__c: { ...ro, calculated: true } } }; }
+  // STUB_RECORDS: the records a Name read finds, made before the session started or after it (now).
+  if (path.startsWith('/query?q=') && process.env.STUB_RECORDS) {
+    const asked = decodeURIComponent(path).match(/'[A-Za-z0-9]+'/g)?.map((x) => x.slice(1, 16)) ?? [];
+    // A path is a file read at each query, so a test can give a CreatedDate it learns after the start; org time is skewed as s is.
+    const list = JSON.parse(process.env.STUB_RECORDS.startsWith('/') ? require('node:fs').readFileSync(process.env.STUB_RECORDS, 'utf8') : process.env.STUB_RECORDS);
+    const at = (made) => (made === 'before' ? '2000-01-01T00:00:00.000+0000' : made === 'after' ? new Date(Date.now() + (s.serverSkewMs ?? 0)).toISOString() : made);
+    return { records: list.filter((r) => asked.includes(r.Id.slice(0, 15))).map(({ made, ...r }) => ({ ...r, CreatedDate: at(made) })) };
+  }
   return answers[path];
 };
 
@@ -154,6 +173,11 @@ lib.nav.openTab = (s, tab, opts) => {
   };
   return realOpenTab({ ...s, origin: '', page }, tab, opts);
 };
+// An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
+const realOpenList = lib.nav.openList;
+lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'CustomHome__c'
+  ? { customHome: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
+  : realOpenList(s, objectApiName, ...rest));
 lib.form.createRecord = async () => ({ missing: [], model: { fields: [] } }); // the New dialog opens
 lib.session.pageErrors = async () => ({ errors: [] }); // sf_page_errors finds none
 const realVerifyLive = lib.deploy.verifyLive; // sf_verify_live finds the marker live, any other is STALE_BUILD as before
