@@ -60,7 +60,8 @@ unless the route already runs the same call.
 `end`'s result says `promoted`. `manual` leaves every route to a person: it is saved as a `candidate`, which replays and
 CI skip until the person promotes it with `sf_promote_route`. An unknown value reads as `manual`, and the result carries a
 warning. A persona route and a remap are always held as a candidate for a person. A route that holds a record Id, or the
-Name of a record the run created, is never promoted. `sf_save_route` and `sf_promote_route` do not swap literals: they
+Name of a record the run created, is never promoted. When `end` cannot read a record's Name (an org error or no answer
+in 10 s), it keeps the route a candidate and says `unread`, as a created Name may be left in a step. `sf_save_route` and `sf_promote_route` do not swap literals: they
 refuse such a route with `BAD_ARGS`, which names each literal with its step, its argument and the `{{name}}` placeholder
 or `{{stepN.<path>}}` to use. A literal that `end` cannot swap, a Name held only URL-encoded (`SMOKE+TEST+42`), stays in
 the route: `end` saves it as a candidate that lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
@@ -71,14 +72,15 @@ yet.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
-the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst`, and each tool that opens,
+the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst` (each route's id, its
+`placeholders`, the `values` they were saved with, and its `sf_run_route` call), and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
 scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildcard and a `{{stepN.path}}`
 reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS` before any step runs, naming its step,
 its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
 message names the first step that differs. A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the
-end of the scenario or a start on another org. A replay lifts its requirement for the rest of the run: a later scenario
+end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
 of that requirement gets no `routeFirst` until `sf_end` or a start on another org. A negative scenario never gets one. A
 retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
 requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
