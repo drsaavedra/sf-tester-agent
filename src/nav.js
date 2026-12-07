@@ -14,6 +14,8 @@ const segment = (...values) => { for (const v of values) if (v !== undefined && 
 // Loaded = the highlights panel renders, or the record home draws and no panel follows within PANEL_MS (a template
 // with none: highlights false); failed = the flexipage error card, which comes with the record home.
 const PANEL_MS = 5_000; // the panel came 0 to 0.3 s after the record home, cold page included (measured on sfui-pool-2)
+// The page moves focus to body 0.5 to 1.5 s after the panel (measured, DevHub2); a popup opened before that closes.
+const FOCUS_MS = 3_000;
 async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {}) {
   segment(recordId, objectApiName);
   const path = `/lightning/r/${objectApiName ? `${objectApiName}/` : ''}${recordId}/view`;
@@ -29,6 +31,8 @@ async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {})
     const text = (await s.page.locator(A.pageError).first().innerText()).slice(0, 200);
     throw new SfUiError('RECORD_UNAVAILABLE', `${recordId} did not load`, { recordId, text });
   }
+  // act.recordToasts' init script sets the flag; a page that never moves focus goes on after FOCUS_MS.
+  await s.page.waitForFunction(() => window.__sfUiPageFocus, null, { timeout: FOCUS_MS }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   // Lightning shows a 15-character id as its 18-character form.
   await s.page.waitForURL(new RegExp(`/lightning/r/[^/]+/${recordId}\\w{0,3}/view`), { timeout });
   await requireEnglish(s); // every record-page tool comes through here
