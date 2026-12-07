@@ -592,6 +592,9 @@ async function saveRun(led, title, steps, weak, from) {
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
     }, { file: into, promoted, placeholders: entries });
+    // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
+    const want = led.plan?.[title]?.requirement?.trim();
+    if (promoted && want) (led.lifted ??= new Set()).add(want);
     return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }), ...(unread && !literals.length && { unread, note: 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route' }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';

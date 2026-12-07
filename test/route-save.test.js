@@ -1925,6 +1925,18 @@ test('end save: under auto, a literal left, a persona route or a remap stays a c
   assert.ok(doc.candidates.at(-1).validity?.persona, 'the last candidate is the persona route');
 });
 
+test('end save: a route promoted under auto lifts route first for its requirement for the rest of the run, not the next run', async (t) => {
+  const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }, { title: 'Again', kind: 'positive', requirement: ' Close a Case ' }] });
+  assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', check]], false)).body.route.promoted, true);
+  const again = await call('sf_scenario', { start: 'Again' });
+  assert.equal(again.body.routeFirst, undefined, JSON.stringify(again.body));
+  assert.equal((await call(...open)).isError, false, 'the open tool is allowed');
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' }); // control: a new run waits on it again
+  assert.deepEqual((await firstOf(call, 'Next', 'Close a Case')).body.routeFirst?.map((r) => r.id), [idOf('Saves')]);
+});
+
 test('end save: under auto, a route whose Name read failed stays a candidate and says unread', async (t) => {
   for (const [fails, promoted] of [['1', false], ['', true]]) {
     const { call, file } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_QUERY_FAILS: fails, SF_TESTER_PROMOTE: 'auto' } });
