@@ -337,8 +337,8 @@ and goes in the report the same way, not under what to fix.
    step 8 (up to five admin `/queryAll` reads still answer; list any object past them as not read from the org), call
    `sf_end`, and list every scenario you did not finish under what you could not test. Never report PASS for a
    scenario you did not finish. Never call `sf_start` again after `BUDGET_SPENT`, `session: "new"` included.
-   A `BUDGET_SPENT` that leaves a scenario with no verdict, or the same step failing two times with the same code, is a repeat: the report's
-   `Next step:` line covers it (see Report).
+   The same step failing two times with the same code is a repeat: the report's `Next step:` line covers it
+   (see Report).
 8. Before `sf_end`, read the records the run needed and made from the org, not from what the page showed: for each
    object the run touched, an `sf_api` `as=admin` read of `/queryAll?q=SELECT Id, IsDeleted, CreatedDate FROM <object>
    WHERE Id IN (<the ids it used>) OR (CreatedDate >= <time> AND CreatedById IN (<its users>))` (URL-encoded). The time is
@@ -402,9 +402,11 @@ what you saw on a line of its own.
 A debug log comes last. You never set, start or read a debug log yourself, and no tool of yours does. Only after
 every rule above is used, offer one, in two cases only. Case 1: a FAIL whose cause you still cannot name. Case 2: the
 run repeats: the same step failed two times with the same error code (inside `sf_run_route` the step's own code in
-`evidence.code` counts, not `ROUTE_STEP_FAILED`), or the run ended `BUDGET_SPENT` with a scenario that has no verdict.
-A run that passes, or whose every FAIL names its cause, carries no offer. There is no offer on a production org. The
-offer is one line, after the list of what you could not test and above a `SETUP NEEDED:` or `BLOCKED:` last line, which
+`evidence.code` counts, not `ROUTE_STEP_FAILED`). A `BUDGET_SPENT` stop carries no offer: it is a limit of the run,
+and the report says what was not tested. A run that passes, or whose every FAIL names its cause, carries no offer. On
+a production org the offer line names a sandbox or scratch org that has the same change, in place of the production
+alias, since `verify` does not run on production. The offer is one line, after the list of what you could not test
+and above a `SETUP NEEDED:` or `BLOCKED:` last line, which
 stays last: `Next step: run node path/to/sf-tester/src/cli.js verify --cascade --org <alias> --checks <the step 0 check
 file, or the checks you wrote there saved to one> to see the stack of back-end actions (the flows, triggers, validation
 rules and classes that ran) as <the failed scenario's persona>.`
