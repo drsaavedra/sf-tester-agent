@@ -132,6 +132,7 @@ lib.api.call = async (s, path, opts) => {
   // STUB_AUTO_FIELD: an autonumber beside Name and a formula, as a squawk's SquawkID__c is; UI API flags neither as such.
   if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_AUTO_FIELD) { const ro = { dataType: 'String', createable: false, updateable: false, calculated: false }; return { nameFields: ['Name'], fields: { Id: ro, Name: { dataType: 'String', nameField: true, createable: true, updateable: true, calculated: false }, [process.env.STUB_AUTO_FIELD]: ro, Formula__c: { ...ro, calculated: true } } }; }
   // STUB_RECORDS: the records a Name read finds, made before the session started or after it (now).
+  if (path.startsWith('/query?q=') && process.env.STUB_QUERY_FAILS) throw new lib.SfUiError('API_ERROR', 'stub: the Name query failed'); // as an unselectable field would
   if (path.startsWith('/query?q=') && process.env.STUB_RECORDS) {
     const asked = decodeURIComponent(path).match(/'[A-Za-z0-9]+'/g)?.map((x) => x.slice(1, 16)) ?? [];
     // A path is a file read at each query, so a test can give a CreatedDate it learns after the start; org time is skewed as s is.
