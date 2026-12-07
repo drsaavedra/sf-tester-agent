@@ -464,9 +464,10 @@ function swapLiterals(route, hits, taken, hash) {
     const n = index.get(`${obj}:${h.record}`);
     const base = `${obj === 'record' || n > 1 ? `${obj}${n}` : obj}${h.kind === 'id' ? 'Id' : h.nameField ? 'Name' : bare(h.field)}`;
     // Free when unused, or holding this value (an Id's 15- or 18-character form); an entry with no value (create, text) is not.
-    const had = entries[base] ?? (base in taken ? taken[base] ?? {} : undefined);
-    const free = had === undefined || (h.kind === 'id' ? String(had.value).slice(0, 15) === h.record : had.value === h.value);
-    const name = free ? base : `${base}_${hash}`;
+    const fits = (n) => { const had = entries[n] ?? (n in taken ? taken[n] ?? {} : undefined); return had === undefined || (h.kind === 'id' ? String(had.value).slice(0, 15) === h.record : had.value === h.value); };
+    // The hashed name is checked too: one held with another value would replay against that record.
+    let name = base;
+    for (let k = 1; !fits(name); k += 1) name = k === 1 ? `${base}_${hash}` : `${base}_${hash}_${k}`;
     const where = h.object ? `a ${h.object} record` : 'a record whose object could not be read';
     if (!entries[name] && !(name in taken)) entries[name] = { about: `${h.kind === 'id' ? `${where} Id` : `the ${h.field} of ${where}`}, saved from ${h.label ?? h.value}`, value: h.value };
     named.set(h.value, name);
