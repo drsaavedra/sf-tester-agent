@@ -34,6 +34,25 @@ test('openRecord waits for a Highlights Panel that draws after the record home',
   assert.equal(r.highlights, undefined);
 });
 
+// The record page's load-time focus move to body closes a popup opened before it (combobox@sidebar's step-1 flake).
+const PANEL = '<style>records-highlights2 { display: block; height: 10px }</style><records-highlights2></records-highlights2>';
+test('openRecord returns once the page has moved focus to body, not before and not at the bound', async (t) => {
+  const s = await page(t, `${PANEL}<one-record-home-flexipage2><button>Size</button></one-record-home-flexipage2>
+    <script>setTimeout(() => { document.body.tabIndex = -1; document.body.focus(); window.__moved = Date.now(); }, 800)</script>`);
+  await nav.openRecord(s, 'a03000000000001AAA', { objectApiName: 'Thing__c', timeout: 20_000 });
+  const gap = await s.page.evaluate(() => window.__moved && Date.now() - window.__moved);
+  assert.ok(gap !== undefined, 'the page moved focus to body before openRecord returned');
+  assert.ok(gap < 1_000, `openRecord returned ${gap} ms after the move, not on it`);
+});
+
+test('openRecord goes on within its bound on a page that never moves focus to body', async (t) => {
+  const s = await page(t, `${PANEL}<one-record-home-flexipage2><div>region main</div></one-record-home-flexipage2>`);
+  const start = Date.now();
+  const r = await nav.openRecord(s, 'a03000000000001AAA', { objectApiName: 'Thing__c', timeout: 20_000 });
+  assert.equal(r.highlights, undefined);
+  assert.ok(Date.now() - start < 6_000, `openRecord took ${Date.now() - start} ms`);
+});
+
 test('search names a search that opens no results page SEARCH_FAILED', async (t) => {
   const s = await page(t, '<div class="forceSearchAssistantDialog"><input placeholder="Search..."></div><button>Search</button>');
   await s.page.goto(`${ORIGIN}/lightning/page/home`);

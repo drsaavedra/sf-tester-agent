@@ -184,6 +184,8 @@ async function recordToasts(context) {
   lists.set(context, []);
   await context.exposeFunction('__sfUiToast', (t) => lists.get(context).push(t));
   await context.addInitScript(() => {
+    // A record page moves focus to body once after it draws, closing any popup opened before: nav.openRecord waits for it.
+    window.addEventListener('focusin', (e) => { if (e.composedPath()[0] === document.body) window.__sfUiPageFocus = Date.now(); }, true);
     const pending = new Set(); // LWC toasts no force:showToast has answered yet
     window.addEventListener('force:showToast', (e) => {
       const d = (e.getParams && e.getParams()) || (e.detail && (e.detail.data || e.detail)) || {};
