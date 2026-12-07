@@ -529,6 +529,24 @@ test('an sf_verify_checks step runs on the session\'s org, takes absolute paths 
   assert.deepEqual([alone.isError, alone.body.verdict, alone.body.lines], [false, 'red', ['FAIL other /abs/red.json']]);
 });
 
+// A route step meets its tool's schema made strict: a key the tool does not take is refused before step 0 runs.
+test('sf_run_route refuses a step with a key its tool does not take, as BAD_ARGS naming the step', async (t) => {
+  const { call } = await serve(t);
+  const route = (args) => call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args }] });
+  assert.equal((await route({ tab: 'SfUi_Vf' })).isError, false, 'control: the step without the key runs');
+  const r = await route({ tab: 'SfUi_Vf', bogus: 1 });
+  assert.deepEqual([r.isError, r.body.code, r.body.evidence], [true, 'BAD_ARGS', { step: 0, tool: 'sf_open_tab' }], JSON.stringify(r.body));
+});
+
+// The step schema is the call's with since omitted, and strict, so since is refused, not dropped.
+test('an sf_verify_checks route step with since is refused as BAD_ARGS naming the step', async (t) => {
+  const { call } = await serve(t);
+  const route = (args) => call('sf_run_route', { steps: [{ tool: 'sf_verify_checks', args }] });
+  assert.equal((await route({ checksFile: '/abs/ok.json' })).isError, false, 'control: the step without since runs');
+  const r = await route({ since: 'origin/main', checksFile: '/abs/ok.json' });
+  assert.deepEqual([r.isError, r.body.code, r.body.evidence], [true, 'BAD_ARGS', { step: 0, tool: 'sf_verify_checks' }], JSON.stringify(r.body));
+});
+
 test('a verify call is captured with no org and a path relative to the catalogue, which sf_combinations gives back absolute', async (t) => {
   const { call, saved, dir } = await serve(t);
   const abs = { tool: 'sf_verify_checks', args: { checksFile: path.join(dir, 'checks', 'ok.json') } };

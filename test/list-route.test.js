@@ -26,8 +26,8 @@ test('sf_run_route refuses a bad sf_list step at plan time, before step 0, no or
   }
 });
 
-// D3 edge: a check before sf_login_as is no step after it, so a display or mass step must not stand as the route's check.
-test('a route whose only sf_list step is display or mass does not save; one with sort does', async (t) => {
+// An sf_list whose list.run echoes its action and arguments, through the MCP server on the stub org.
+async function serveList(t) {
   const fs = require('node:fs');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-list-route-'));
@@ -37,8 +37,36 @@ test('a route whose only sf_list step is display or mass does not save; one with
   const client = new Client({ name: 'sf-list-route', version: '0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', pre, path.join(__dirname, '..', 'src', 'server.js')], env }));
   t.after(() => client.close());
-  const call = async (name, args = {}) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const raw = (name, args = {}) => client.callTool({ name, arguments: args });
+  const call = async (name, args = {}) => JSON.parse((await raw(name, args)).content[0].text);
   await call('sf_start', { org: 'stub' });
+  return { raw, call };
+}
+
+// A direct call meets the SDK's input schema, before the tool runs: a wrong type or a missing required field is refused
+// with the JSON-RPC invalid-params code, and a key the tool does not take is dropped, not refused (a route step refuses it).
+const invalidParams = (r) => [r.isError, /^MCP error -32602:/.test(r.content[0].text)];
+test('a direct sf_list call with a wrong type is refused as invalid params', async (t) => {
+  const { raw } = await serveList(t);
+  const r = await raw('sf_list', { action: 'sort', column: 5 });
+  assert.deepEqual(invalidParams(r), [true, true], JSON.stringify(r));
+});
+
+test('a direct sf_list call with no action, its required field, is refused as invalid params', async (t) => {
+  const { raw } = await serveList(t);
+  const r = await raw('sf_list', { column: 'Kind' });
+  assert.deepEqual(invalidParams(r), [true, true], JSON.stringify(r));
+});
+
+test('a direct sf_list call drops a key it does not take, and runs without it', async (t) => {
+  const { call } = await serveList(t);
+  const out = await call('sf_list', { action: 'sort', column: 'Kind', bogus: 1 });
+  assert.deepEqual([out.action, out.column, 'bogus' in out], ['sort', 'Kind', false], JSON.stringify(out));
+});
+
+// D3 edge: a check before sf_login_as is no step after it, so a display or mass step must not stand as the route's check.
+test('a route whose only sf_list step is display or mass does not save; one with sort does', async (t) => {
+  const { call } = await serveList(t);
   const run = async (title, step) => {
     await call('sf_scenario', { plan: [{ title, kind: 'positive' }] });
     await call('sf_scenario', { start: title });
