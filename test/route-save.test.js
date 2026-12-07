@@ -1925,6 +1925,15 @@ test('end save: under auto, a literal left, a persona route or a remap stays a c
   assert.ok(doc.candidates.at(-1).validity?.persona, 'the last candidate is the persona route');
 });
 
+test('end save: under auto, a route whose Name read failed stays a candidate and says unread', async (t) => {
+  for (const [fails, promoted] of [['1', false], ['', true]]) {
+    const { call, file } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_QUERY_FAILS: fails, SF_TESTER_PROMOTE: 'auto' } });
+    const out = (await run(call, 'Unread', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_click', { text: 'SQ00000001' }], ['sf_api', check]])).body.route;
+    assert.deepEqual([out.saved, out.promoted, out.unread], [true, promoted, fails ? true : undefined], JSON.stringify(out));
+    assert.deepEqual(lists(file)[promoted ? 0 : 1], [[idOf('Unread'), promoted ? 'tested' : 'candidate']], fails ? 'failed read' : 'control');
+  }
+});
+
 test('end save: a route promoted under auto meets the next run\'s scenario of the same requirement with routeFirst; under manual none', async (t) => {
   for (const [mode, due] of [['', [idOf('Saves')]], ['manual', undefined]]) {
     const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: mode } });
