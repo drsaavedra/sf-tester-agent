@@ -17,7 +17,8 @@ const { slug } = require('../src/combinations');
 async function serve(t, { catalogue = true, broken = false, env: more, prefix = 'sf-route-', app, started = true, org = 'stub' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const file = path.join(dir, 'catalogue.json');
-  const env = { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'imp.jsonl'), ...more };
+  // manual keeps an end save a candidate, which saved() reads; a test of the default passes SF_TESTER_PROMOTE: ''.
+  const env = { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'imp.jsonl'), SF_TESTER_PROMOTE: 'manual', ...more };
   delete env.SF_TESTER_COMBINATIONS;
   if (catalogue) env.SF_TESTER_COMBINATIONS = file;
   if (broken) fs.mkdirSync(file); // a catalogue that cannot be read: EISDIR, no SfUiError
@@ -55,7 +56,7 @@ test('a PASS saves the navigation and the check, not the failed call, with the p
   await call(...open); // before start: the scenario's own
   const end = await run(call, 'Case A saves', 'PASS', [['sf_api', { path: '/fails' }], ['sf_api', { ...check, session: 'default' }]]); // run's own re-plan leaves requirement out
   const id = idOf('Case A saves');
-  assert.deepEqual(end.body.route, { saved: true, id, file, replay: replayOf(file, id) }, JSON.stringify(end.body));
+  assert.deepEqual(end.body.route, { saved: true, id, file, replay: replayOf(file, id), promoted: false }, JSON.stringify(end.body));
   const [entry, ...rest] = saved();
   assert.equal(rest.length, 0);
   assert.deepEqual(entry.route, [opened, { tool: 'sf_api', args: check }]);
@@ -97,13 +98,26 @@ test('a scenario that begins mid-page with no page left open is NO_ENTRY; a page
   assert.equal(second.body.route.saved, true, JSON.stringify(second.body));
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: check }]);
 });
+test('a scenario that enters by an sf_open_list on a custom home, which warns, saves its route: not NO_ENTRY', async (t) => {
+  const { call, saved } = await serve(t);
+  const home = { tool: 'sf_open_list', args: { objectApiName: 'CustomHome__c' } };
+  await call('sf_scenario', { plan: [{ title: 'Custom home', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Custom home' });
+  const opened = await call(home.tool, home.args);
+  assert.match(opened.body.warning, /custom page and not a list/, JSON.stringify(opened.body)); // the warning reaches the result
+  assert.match(opened.body.snapshot, /^custom home/);
+  await call('sf_api', check);
+  const end = await call('sf_scenario', { end: 'Custom home', result: 'PASS' });
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route, [home, { tool: 'sf_api', args: check }]);
+});
 test('a scenario that starts on the page the last one left saves a route that opens it', async (t) => {
   const { call, saved } = await serve(t);
   const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };
   await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]); // a FAIL leaves its page open too
   const end = await run(call, 'Clicks', 'PASS', [click, ['sf_api', check]]);
   assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
-  assert.deepEqual(saved()[0].route, [record, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }]);
+  assert.deepEqual(saved()[0].route, [{ ...record, args: { recordId: '{{record1Id}}' } }, { tool: click[0], args: click[1] }, { tool: 'sf_api', args: check }]); // the end save's placeholder
   // The page it started on, not one it opened later; and that entry's check is not this scenario's.
   await run(call, 'Asserts', 'PASS', [['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }]]);
   assert.deepEqual((await run(call, 'Check before', 'PASS', [['sf_api', check], click])).body.route, { saved: false, reason: 'NO_CHECK' }); // the kept page's check does not count
@@ -122,7 +136,7 @@ test('a check on the kept record keeps the carry; one on another record is NO_EN
   await run(call, 'Opens', 'FAIL', [[record.tool, record.args]]);
   const same = await run(call, 'Approves', 'PASS', [click, assertOn('001STUB0000000A')]);
   assert.equal(same.body.route.saved, true, JSON.stringify(same.body));
-  assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '001STUB0000000A'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
+  assert.deepEqual(saved().at(-1).route.map((x) => [x.tool, x.args.recordId]), [['sf_open_record', '{{record1Id}}'], ['sf_click', undefined], ['sf_assert_field', '{{step0.recordId}}']]); // the opened record, by reference
   await run(call, 'Opens again', 'FAIL', [[record.tool, record.args]]);
   assert.deepEqual((await run(call, 'Elsewhere', 'PASS', [click, assertOn('001STUB0000000B')])).body.route, { saved: false, reason: 'NO_ENTRY' });
   await run(call, 'Opens once more', 'FAIL', [[record.tool, record.args]]);
@@ -168,7 +182,7 @@ test('a scenario that clicks from record X to record Y keeps no X entry; a tab o
   assert.deepEqual((await run(call, 'After the move', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' }, 'not X');
   await run(call, 'Opens X, stays', 'PASS', [x, click, ['sf_api', check]]); // control: a click that moves nothing
   assert.equal((await run(call, 'After staying', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
-  assert.deepEqual(saved().at(-1).route[0], { tool: x[0], args: x[1] });
+  assert.deepEqual(saved().at(-1).route[0], { tool: x[0], args: { recordId: '{{record1Id}}' } });
   await run(call, 'Opens a tab', 'PASS', [open, ['sf_click', { text: 'navigate' }], ['sf_api', check]]); // a tab entry is not checked against the URL
   assert.equal((await run(call, 'After the tab', 'PASS', [click, ['sf_api', check]])).body.route.saved, true);
 });
@@ -1471,4 +1485,506 @@ test('a save refuses the bundled catalogue by a link to it too, as sf_start does
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}'); // as SF_TESTER_COMBINATIONS could name it: never rewritten
   assert.throws(() => promote('x', { file: path.join(dir, 'package.json') }), { code: 'NO_CATALOGUE', message: /not a route catalogue/ });
   assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), '{"name":"x"}');
+});
+
+// A record literal ties a route to one record of one org (synthetic ids and Names in the shape of a real run's).
+const LIT = 'a0X5g000001AbCdEAF';
+const made = (list) => ({ STUB_RECORDS: JSON.stringify(list) });
+const entryOf = (id, route) => ({ id, component: id, container: 'x', interaction: 'i', task: 't', requirement: 'r', route });
+
+test('sf_save_route refuses a literal record Id, plain or %27-encoded, and the Name of a record the run created', async (t) => {
+  const { call, saved } = await serve(t, { env: made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }, { Id: 'a0X5g000009OlDeEAF', Name: 'SQ00000009', made: 'before' }]) });
+  const route = [opened, { tool: 'sf_api', args: { path: `/echo/q%27${LIT}%27` } }, { tool: 'sf_api', args: { path: '/echo/SQ00000001' } }, { tool: 'sf_api', args: check }];
+  const out = await call('sf_save_route', entryOf('lit@x', route));
+  assert.equal(out.body.code, 'BAD_ARGS', JSON.stringify(out.body));
+  assert.deepEqual(out.body.evidence.literals.map((h) => [h.step, h.arg, h.value, h.kind]), [[1, 'path', LIT, 'id'], [2, 'path', 'SQ00000001', 'name']]);
+  assert.match(out.body.message, /\{\{name\}\} placeholder/);
+  assert.match(out.body.message, /\{\{stepN\.records\.0\.Name\}\}/);
+  assert.match(out.body.message, /whose Id no step held is not caught/, 'the known limit');
+  // A record made before the session is not this run's: its Name stays, its Id is still refused.
+  const old = await call('sf_save_route', entryOf('old@x', [opened, { tool: 'sf_api', args: { path: '/echo/a0X5g000009OlDeEAF/SQ00000009' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(old.body.evidence.literals.map((h) => h.kind), ['id']);
+  // Controls: a placeholder route, and a field name of an id's length (ConvertedAccountId), save.
+  assert.equal((await call('sf_save_route', entryOf('ph@x', [opened, { tool: 'sf_api', args: { path: '/echo/{{squawkId}}/ConvertedAccountId' } }, { tool: 'sf_api', args: check }]))).isError, false);
+  assert.deepEqual(saved().map((c) => c.id), ['ph@x']);
+});
+
+test('sf_save_route finds a created record\'s Name a step holds URL-encoded, quoted or with its spaces as +', async (t) => {
+  const { call } = await serve(t, { env: made([{ Id: 'a0X5g000005SmOkEAF', Name: 'SMOKE TEST 42', made: 'after' }, { Id: 'a0X5g000007QuOtEAF', Name: 'SQ00000007', made: 'after' }]) });
+  const route = [opened, { tool: 'sf_api', args: { path: '/echo/a0X5g000005SmOkEAF/a0X5g000007QuOtEAF' } },
+    { tool: 'sf_api', args: { path: '/echo/q=Name%3D%27SMOKE+TEST+42%27' } }, { tool: 'sf_api', args: { path: '/echo/q=Name%3D%27SQ00000007%27' } }, { tool: 'sf_api', args: check }];
+  const out = await call('sf_save_route', entryOf('enc@x', route));
+  assert.deepEqual(out.body.evidence?.literals.filter((h) => h.kind === 'name').map((h) => [h.step, h.value]), [[2, 'SMOKE TEST 42'], [3, 'SQ00000007']], JSON.stringify(out.body));
+});
+
+test('the Name check reads the field object-info marks as the name, such as a Case\'s CaseNumber, not the first one listed', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, FirstName: 'Jane', CaseNumber: '00001026', made: 'after' }]), STUB_NAME_FIELD: 'CaseNumber' } });
+  const out = await call('sf_save_route', entryOf('case@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_api', args: { path: '/echo/00001026' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, '00001026', 'name']], JSON.stringify(out.body));
+});
+
+test('the Name check also reads an autonumber a step holds, such as a squawk number inside a longer Name, and not a formula', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001 | Trip: None', SquawkID__c: 'SQ00000001', Formula__c: 'Client 1', made: 'after' }]), STUB_AUTO_FIELD: 'SquawkID__c' } });
+  const out = await call('sf_save_route', entryOf('auto@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_fill', args: { name: 'Search', value: 'SQ00000001' } }, { tool: 'sf_click', args: { text: 'Client 1' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(out.body.evidence?.literals.map((h) => [h.step, h.value, h.kind]), [[1, LIT, 'id'], [2, 'SQ00000001', 'name']], JSON.stringify(out.body));
+});
+
+test('a name field that is a picklist, such as a Task\'s Subject, names nothing: a button label holds the same word', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, Subject: 'Call', made: 'after' }]), STUB_NAME_FIELD: 'Subject', STUB_NAME_TYPE: 'ComboBox' } });
+  const out = await call('sf_save_route', entryOf('task@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}` } }, { tool: 'sf_click', args: { text: 'Call' } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual(out.body.evidence?.literals.map((h) => h.kind), ['id'], JSON.stringify(out.body));
+});
+
+test('the Name check reads every object under one deadline, so a hung org holds a save once, not once per id', async (t) => {
+  const { call } = await serve(t, { env: made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]) });
+  await call('sf_save_route', entryOf('two@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/a0X5g000009OlDeEAF` } }, { tool: 'sf_api', args: check }]));
+  assert.equal((await call('sf_api', { path: '/signals' })).body.distinct, 1);
+});
+
+test('a code bug in the Name check stops the save rather than passing the route with its Names unchecked', async (t) => {
+  const { call, saved } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_OBJECT: 'bug' } });
+  const out = await call('sf_save_route', entryOf('bug@x', [opened, { tool: 'sf_api', args: { path: `/echo/${LIT}/SQ00000001` } }, { tool: 'sf_api', args: check }]));
+  assert.deepEqual([out.body.code, saved().length], ['UNEXPECTED', 0], JSON.stringify(out.body));
+});
+
+test('the end save swaps a literal Id or a created record\'s Name for a placeholder that defaults to it, and sf_promote_route takes it', async (t) => {
+  const { call, saved, file } = await serve(t, { env: made([{ Id: 'a0X5g000002MaDeEAF', Name: 'SQ00000002', made: 'after' }, { Id: 'a0X5g000003TyPeEAF', Name: 'TYPED00001', made: 'after' }]) });
+  const id = (await run(call, 'Literal', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual([id.saved, id.literals, id.note, id.placeholders], [true, undefined, undefined, [{ step: 1, arg: 'path', value: LIT, placeholder: '{{stubId}}' }]], JSON.stringify(id));
+  // The run's create returned the id, so the route reads it as {{step1.recordId}}; its Name becomes a placeholder.
+  const name = (await run(call, 'Made', 'PASS', [open, ['sf_api', { path: '/made' }], ['sf_api', { path: '/echo/SQ00000002' }], ['sf_api', check]])).body.route;
+  assert.deepEqual(name.placeholders, [{ step: 2, arg: 'path', value: 'SQ00000002', placeholder: '{{stubName}}' }], JSON.stringify(name));
+  // A Name a step up to the create holds is typed by the route, which makes it again on a replay.
+  const typed = (await run(call, 'Typed', 'PASS', [open, ['sf_api', { path: '/echo/TYPED00001' }], ['sf_api', { path: '/made-typed' }], ['sf_api', { path: '/echo/TYPED00001' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([typed.saved, typed.placeholders, typed.literals], [true, undefined, undefined], JSON.stringify(typed));
+  assert.deepEqual(saved().map((c) => [c.id, c.status, c.needs, c.literals, c.route[1].args.path]), [[idOf('Literal'), 'candidate', ['stubId'], undefined, '/echo/{{stubId}}'], [idOf('Made'), 'candidate', ['stubName'], undefined, '/made'], [idOf('Typed'), 'candidate', [], undefined, '/echo/TYPED00001']]);
+  assert.equal(saved()[1].route[2].args.path, '/echo/{{stubName}}');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).placeholders, { stubId: { about: `a Stub__c record Id, saved from ${LIT}`, value: LIT }, stubName: { about: 'the Name of a Stub__c record, saved from SQ00000002', value: 'SQ00000002' } });
+  for (const t2 of ['Literal', 'Made', 'Typed']) assert.equal((await call('sf_promote_route', { id: idOf(t2) })).isError, false, t2);
+});
+
+test('a Name seen before a step that only opened its record by Id is not typed by the route: both become placeholders', async (t) => {
+  const { call } = await serve(t, { env: made([{ Id: 'a0X5g000004OpEnEAF', Name: 'SQ00000004', made: 'after' }]) });
+  const out = (await run(call, 'Seen', 'PASS', [open, ['sf_api', { path: '/echo/SQ00000004' }], ['sf_open_record', { recordId: 'a0X5g000004OpEnEAF' }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.placeholders?.map((h) => [h.step, h.placeholder]), [[2, '{{stubId}}'], [1, '{{stubName}}']], JSON.stringify(out));
+});
+
+test('the end save of a run\'s shape (an opened record, its autonumber, two user Ids in a query) leaves no literal in any step', async (t) => {
+  const users = ['0058s00000NRUxdAAH', '0058s00000MmNhVAAV'];
+  const rows = [{ Id: LIT, Name: 'SQ00000001 | Trip: None', ns__SquawkID__c: 'SQ00000001', made: 'after' }, { Id: users[0], Name: 'Ann Probe', made: 'before' }, { Id: users[1], Name: 'Bo Probe', made: 'before' }];
+  const { call, saved, file } = await serve(t, { env: { ...made(rows), STUB_NS: '1', STUB_AUTO_FIELD: 'ns__SquawkID__c' } });
+  const query = `/echo/q=SELECT+Id+FROM+X+WHERE+CreatedById+IN+(%27${users[0]}%27,%27${users[1]}%27)`;
+  const out = (await run(call, 'Rated', 'PASS', [open, ['sf_open_record', { recordId: LIT }], ['sf_fill', { name: 'Search', value: 'SQ00000001' }], ['sf_api', { path: query }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.placeholders?.map((h) => [h.step, h.arg, h.placeholder]), [[1, 'recordId', '{{stubId}}'], [3, 'path', '{{userId}}'], [3, 'path', '{{user2Id}}'], [2, 'value', '{{stubSquawkID}}']], JSON.stringify(out));
+  assert.equal(out.literals, undefined);
+  const [entry] = saved();
+  const { literalIds, holdsName, fill } = require('../src/combinations');
+  assert.deepEqual(literalIds(entry.route), []);
+  assert.ok(!JSON.stringify(entry.route).includes('SQ00000001'), JSON.stringify(entry.route));
+  assert.deepEqual(entry.needs, ['stubId', 'userId', 'user2Id', 'stubSquawkID']);
+  const { placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(placeholders, {
+    stubId: { about: 'a ns__Stub__c record Id, saved from SQ00000001 | Trip: None', value: LIT },
+    userId: { about: 'a User record Id, saved from Ann Probe', value: users[0] },
+    user2Id: { about: 'a User record Id, saved from Bo Probe', value: users[1] },
+    stubSquawkID: { about: 'the ns__SquawkID__c of a ns__Stub__c record, saved from SQ00000001', value: 'SQ00000001' },
+  });
+  assert.ok(!holdsName(JSON.stringify(entry.route), 'SQ00000001'));
+  // The placeholder route replays, filled with the saved values.
+  const values = Object.fromEntries(Object.entries(placeholders).map(([k, v]) => [k, v.value]));
+  assert.deepEqual(fill(entry.route, values), [opened, { tool: 'sf_open_record', args: { recordId: LIT } }, { tool: 'sf_fill', args: { name: 'Search', value: 'SQ00000001' } }, { tool: 'sf_api', args: { path: query } }, { tool: 'sf_api', args: check }], 'filled, the route is the run');
+  const replayed = await call('sf_run_route', { steps: fill(entry.route, values) });
+  assert.equal(replayed.isError, false, JSON.stringify(replayed.body));
+});
+
+test('an end-save placeholder whose name the catalogue holds with another value gets the route id\'s hash; the same value reuses it', async (t) => {
+  const other = 'a0X5g000008OtHeEAF';
+  const { call, saved, file } = await serve(t, { env: made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }, { Id: 'a0X5g000007QuOtEAF', Name: 'SQ00000007', made: 'after' }]) });
+  await run(call, 'First', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]]);
+  const clash = (await run(call, 'Second', 'PASS', [open, ['sf_api', { path: `/echo/${other}` }], ['sf_api', check]])).body.route;
+  const hash = idOf('Second').split('@')[0].slice(-6);
+  assert.deepEqual(clash.placeholders?.map((h) => h.placeholder), [`{{stubId_${hash}}}`], JSON.stringify(clash));
+  const same = (await run(call, 'Third', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}/${LIT.slice(0, 15)}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(same.placeholders?.map((h) => h.placeholder), ['{{stubId}}', '{{stubId}}'], 'the same value, and its 15-character form, reuse the name');
+  const short = (await run(call, 'Short', 'PASS', [open, ['sf_api', { path: `/echo/${LIT.slice(0, 15)}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(short.placeholders?.map((h) => h.placeholder), ['{{stubId}}'], 'the 15-character form alone too');
+  const { placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.entries(placeholders).map(([k, v]) => [k, v.value]), [['stubId', LIT], [`stubId_${hash}`, other]], 'the first value is kept');
+  // A Name held only URL-encoded is not swapped: it stays a literal the promote refuses; the Id beside it is swapped.
+  const encoded = (await run(call, 'Encoded', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000009SmOkEAF/q=SMOKE+TEST+9' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([encoded.placeholders?.map((h) => h.placeholder), encoded.literals?.map((h) => h.value)], [['{{stubId_' + idOf('Encoded').split('@')[0].slice(-6) + '}}'], ['SMOKE TEST 9']], JSON.stringify(encoded));
+  assert.match(encoded.note, /sf_promote_route refuses/);
+  assert.ok(!Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).placeholders).some((v) => v.value === 'SMOKE TEST 9'), 'no entry for a literal left in the route');
+  assert.equal(saved().at(-1).literals.length, 1);
+  // A Name quoted as %27...%27 is swapped; a longer word that holds it (SQ000000071) is not.
+  const quoted = (await run(call, 'Quoted', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000007QuOtEAF/q=Name%3D%27SQ00000007%27/SQ000000071' }], ['sf_api', check]])).body.route;
+  const qh = idOf('Quoted').split('@')[0].slice(-6);
+  assert.deepEqual([quoted.placeholders?.map((h) => h.placeholder), quoted.literals], [[`{{stubId_${qh}}}`, '{{stubName}}'], undefined], JSON.stringify(quoted));
+  assert.equal(saved().at(-1).route[1].args.path, `/echo/{{stubId_${qh}}}/q=Name%3D%27{{stubName}}%27/SQ000000071`);
+});
+
+test('an end-save hashed placeholder name the catalogue holds with another value is not reused: it gets a number', async (t) => {
+  const [x, y, z] = ['a0X5g000008OtHeEAF', 'a0X5g000004YyYyEAF', 'a0X5g000006ZzZzEAF'];
+  const { call, file } = await serve(t, { env: made([]) });
+  const hash = idOf('Second').split('@')[0].slice(-6);
+  fs.writeFileSync(file, JSON.stringify({ placeholders: { stubId: { about: 'a', value: LIT }, [`stubId_${hash}`]: { about: 'b', value: x } } }));
+  const out = (await run(call, 'Second', 'PASS', [open, ['sf_api', { path: `/echo/${y}/${z}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.placeholders?.map((h) => h.placeholder), [`{{stubId_${hash}_2}}`, '{{stub2Id}}'], JSON.stringify(out));
+  const { placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual([placeholders[`stubId_${hash}`].value, placeholders[`stubId_${hash}_2`]?.value, placeholders.stub2Id?.value], [x, y, z]);
+});
+
+test('an end-save Name swapped in one step and left URL-encoded in another keeps its catalogue entry and its need', async (t) => {
+  const { call, file } = await serve(t, { env: made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }]) });
+  const out = (await run(call, 'Both', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000009SmOkEAF/q=SMOKE+TEST+9' }], ['sf_click', { text: 'SMOKE TEST 9' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([...new Set(out.literals?.map((h) => h.value))], ['SMOKE TEST 9'], JSON.stringify(out)); // the encoded one stays: a candidate
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(doc.candidates[0].route.find((x) => x.tool === 'sf_click').args.text, '{{stubName}}');
+  assert.deepEqual([doc.placeholders.stubName?.value, doc.candidates[0].needs], ['SMOKE TEST 9', ['stubId', 'stubName']], JSON.stringify(doc));
+});
+
+test('an end-save placeholder name the catalogue holds with no value (a create, a text) gets the hash too', async (t) => {
+  const { call, file } = await serve(t, { env: { ...made([{ Id: 'a0X5g000003NaMeEAF', Name: 'SQ00000003 | Trip: None', SquawkID__c: 'SQ00000003', made: 'after' }]), STUB_AUTO_FIELD: 'SquawkID__c' } });
+  fs.writeFileSync(file, JSON.stringify({ placeholders: { stubId: { about: 'made', create: { sobject: 'Stub__c', fields: {} } }, stubName: 'a text' } }));
+  const out = (await run(call, 'Held', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000003NaMeEAF' }], ['sf_click', { text: 'SQ00000003 | Trip: None' }], ['sf_api', check]])).body.route;
+  const h = idOf('Held').split('@')[0].slice(-6);
+  // The autonumber is only inside the Name, which is swapped whole: it gets no placeholder of its own.
+  assert.deepEqual(out.placeholders?.map((x) => x.placeholder), [`{{stubId_${h}}}`, `{{stubName_${h}}}`], JSON.stringify(out));
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.keys(doc.placeholders), ['stubId', 'stubName', `stubId_${h}`, `stubName_${h}`]);
+  assert.deepEqual(doc.candidates[0].needs, [`stubId_${h}`, `stubName_${h}`]);
+});
+
+test('an end-save Id whose object cannot be read becomes record<N>Id', async (t) => {
+  const { call, saved } = await serve(t);
+  const out = (await run(call, 'Unread', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}/a0X5g000008OtHeEAF` }], ['sf_api', check]])).body.route;
+  assert.deepEqual(out.placeholders?.map((h) => h.placeholder), ['{{record1Id}}', '{{record2Id}}'], JSON.stringify(out));
+  assert.equal(saved()[0].route[1].args.path, '/echo/{{record1Id}}/{{record2Id}}');
+});
+
+test('the Name check reads CreatedDate in org time, from the second the run first started', async (t) => {
+  const route = (id, name) => [opened, { tool: 'sf_api', args: { path: `/echo/${id}/${name}` } }, { tool: 'sf_api', args: check }];
+  const kinds = (out) => out.body.evidence?.literals?.map((h) => h.kind);
+  // The org clock an hour behind: a record made now is stamped an hour ago, after the run's start in org time.
+  const skewed = await serve(t, { org: 'skewed', env: made([{ Id: 'a0X5g000005SkEwEAF', Name: 'SQ00000005', made: 'after' }]) });
+  assert.deepEqual(kinds(await skewed.call('sf_save_route', entryOf('skew@x', route('a0X5g000005SkEwEAF', 'SQ00000005')))), ['id', 'name']);
+  // A file read at each query, so a CreatedDate can be set once the start's time is known.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-made-'));
+  const rows = path.join(dir, 'records.json');
+  const stamp = (ms) => fs.writeFileSync(rows, JSON.stringify([{ Id: 'a0X5g000006StAmEAF', Name: 'SQ00000006', made: new Date(ms).toISOString() }]));
+  stamp(0);
+  const { call } = await serve(t, { started: false, env: { STUB_RECORDS: rows } });
+  // CreatedDate has whole seconds: a record made in the second the session started is stamped before its first millisecond.
+  let session;
+  for (let i = 0; i < 5 && !session; i += 1) {
+    const before = Date.now();
+    const id = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+    if (Math.floor(Date.now() / 1000) === Math.floor(before / 1000)) { session = id; stamp(Math.floor(before / 1000) * 1000); }
+  }
+  assert.ok(session, 'a start inside one second');
+  assert.deepEqual(kinds(await call('sf_save_route', { ...entryOf('floor@x', route('a0X5g000006StAmEAF', 'SQ00000006')), session })), ['id', 'name']);
+  // A restart on the same org is the same run: a record made between the two starts is still this run's.
+  await call('sf_start', { org: 'stub' });
+  const between = Date.now();
+  await new Promise((ok) => { setTimeout(ok, 1100); });
+  await call('sf_start', { org: 'stub' });
+  stamp(between + 50);
+  assert.deepEqual(kinds(await call('sf_save_route', { ...entryOf('restart@x', route('a0X5g000006StAmEAF', 'SQ00000006')), session: 'default' })), ['id', 'name']);
+});
+
+// Route first: a tested route whose requirement the started scenario shares, written straight into the catalogue.
+const tested = (file, entries) => fs.writeFileSync(file, JSON.stringify({ combinations: entries.map((e) => ({ component: 'k', container: 'x', interaction: 'i', task: 't', status: 'tested', route: [opened, { tool: 'sf_api', args: { path: '/number', expect: { path: 'result', equals: '{{count}}' } } }], ...e })) }));
+const replayed = [opened, { tool: 'sf_api', args: check }]; // the fixture's steps, {{count}} filled
+const firstOf = async (call, title, requirement) => {
+  await call('sf_scenario', { plan: [{ title, kind: 'positive', requirement }] });
+  return call('sf_scenario', { start: title });
+};
+
+test('a scenario whose requirement matches a tested route refuses the tools that act until sf_run_route ran it; looks stay allowed', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case\n' }]); // both sides trimmed
+  const start = await firstOf(call, 'Closes', '  Close a Case ');
+  assert.deepEqual(start.body.routeFirst.map((r) => [r.id, r.placeholders, r.call.tool, r.call.args.id]), [['r1@x', ['count'], 'sf_run_route', 'r1@x']], JSON.stringify(start.body));
+  const refused = await call(...open);
+  assert.deepEqual([refused.isError, refused.body.code, refused.body.evidence.routes[0].id], [true, 'ROUTE_FIRST', 'r1@x'], JSON.stringify(refused.body));
+  assert.equal((await call('sf_api', check)).isError, false, 'a look is allowed');
+  const other = await call('sf_run_route', { id: 'other@x', steps: [opened] });
+  assert.deepEqual([other.body.code, /before sf_open_tab;/.test(other.body.message)], ['ROUTE_FIRST', true], 'another route that acts is refused, its acting step named');
+  assert.equal((await call('sf_run_route', { steps: [opened] })).body.code, 'ROUTE_FIRST', 'and so is a route with no id');
+  assert.equal((await call('sf_run_route', { steps: [{ tool: 'sf_api', args: check }] })).isError, false, 'a route of looks only runs');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'none of them lifted it');
+  const replay = await call('sf_run_route', { id: 'r1@x', steps: replayed });
+  assert.equal(replay.isError, false, JSON.stringify(replay.body));
+  assert.equal((await call(...open)).isError, false, 'a green replay lifts it');
+});
+
+test('route first: a red or STALE_ROUTE replay lifts it, and so does ending the scenario', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }, { id: 'r2@x', requirement: 'Close a Case' }, { id: 'r3@x', requirement: 'Reopen a Case' }, { id: 'r4@x', requirement: 'Merge a Case' }]);
+  const start = await firstOf(call, 'Red', 'Close a Case');
+  assert.deepEqual(start.body.routeFirst.map((r) => r.id), ['r1@x', 'r2@x'], 'two matches list both');
+  assert.equal((await call('sf_run_route', { id: 'r2@x', steps: [opened, { tool: 'sf_api', args: { ...check, expect: { path: 'result', equals: 1 } } }] })).body.code, 'ROUTE_STEP_FAILED');
+  assert.equal((await call(...open)).isError, false, 'a red replay lifts it');
+  await call('sf_scenario', { end: 'Red', result: 'FAIL', reason: 'probe' });
+  await firstOf(call, 'Stale', 'Reopen a Case'); // a lifted requirement waits no more, so each scenario has its own
+  const stale = await call('sf_run_route', { id: 'r3@x', steps: replayed, validity: { page: { object: 'Stub__c', flexiPage: 'Stale_Page', flexiPageHash: 'h', formHash: 'f' } } });
+  assert.equal(stale.body.code, 'STALE_ROUTE');
+  assert.equal((await call(...open)).isError, false, 'a stale replay lifts it');
+  await call('sf_scenario', { end: 'Stale', result: 'FAIL', reason: 'probe' });
+  await firstOf(call, 'Ended', 'Merge a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  await call('sf_scenario', { end: 'Ended', result: 'FAIL', reason: 'probe' });
+  assert.equal((await call(...open)).isError, false, 'the end lifts it, before any next start');
+});
+
+test('route first: a retried start that brings the plan the first start lacked sets it', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  assert.equal((await call('sf_scenario', { start: 'Late' })).body.routeFirst, undefined, 'control: no plan, no route');
+  const again = await call('sf_scenario', { plan: [{ title: 'Late', kind: 'positive', requirement: 'Close a Case' }], start: 'Late' });
+  assert.deepEqual(again.body.routeFirst?.map((r) => r.id), ['r1@x'], JSON.stringify(again.body));
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
+test('route first: a retry that rewords the requirement keeps a refusal still due', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Kept', 'Close a Case');
+  await call('sf_scenario', { plan: [{ title: 'Kept', kind: 'positive', requirement: 'Close a Case (edited)' }], start: 'Kept' });
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
+test('route first: a negative scenario gets none; a positive one of the same requirement does', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await call('sf_scenario', { plan: [{ title: 'Neg', kind: 'negative', requirement: 'Close a Case' }, { title: 'Pos', kind: 'positive', requirement: 'Close a Case' }] });
+  const neg = await call('sf_scenario', { start: 'Neg' });
+  assert.equal(neg.body.routeFirst, undefined, JSON.stringify(neg.body));
+  assert.equal((await call(...open)).isError, false, 'a negative scenario acts without a replay');
+  await call('sf_scenario', { end: 'Neg', result: 'PASS' });
+  const pos = await call('sf_scenario', { start: 'Pos' });
+  assert.deepEqual(pos.body.routeFirst?.map((r) => r.id), ['r1@x'], 'control: the positive one waits');
+});
+
+test('route first: after one replay of a requirement, later scenarios of it, the same title too, go free until a start on another org', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive', requirement: 'Close a Case' }, { title: 'B', kind: 'positive', requirement: ' Close a Case' }] });
+  await call('sf_scenario', { start: 'A' });
+  await call('sf_run_route', { id: 'r1@x', steps: replayed });
+  await call('sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe' });
+  const b = await call('sf_scenario', { start: 'B' });
+  assert.equal(b.body.routeFirst, undefined, JSON.stringify(b.body));
+  assert.equal((await call(...open)).isError, false, 'B acts without a replay');
+  await call('sf_scenario', { end: 'B', result: 'FAIL', reason: 'probe' });
+  assert.equal((await call('sf_scenario', { start: 'A' })).body.routeFirst, undefined, 'A started again is free too');
+  await call('sf_start', { org: 'other' });
+  const moved = await call('sf_scenario', { start: 'B' });
+  assert.deepEqual(moved.body.routeFirst?.map((r) => r.id), ['r1@x'], 'another org is a new run');
+});
+
+test('route first: a start on another org closes the scenario, and its refusal with it', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Moved', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: refused before the move');
+  await call('sf_start', { org: 'other' });
+  const after = await call(...open);
+  assert.equal(after.isError, false, JSON.stringify(after.body));
+});
+
+test('route first: a retried start keeps a replay that lifted it, and repeats a refusal still due', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Again', 'Close a Case');
+  const due = await call('sf_scenario', { start: 'Again' });
+  assert.deepEqual(due.body.routeFirst?.map((r) => r.id), ['r1@x'], 'a retry before the replay still names the route');
+  await call('sf_run_route', { id: 'r1@x', steps: replayed });
+  await call('sf_scenario', { start: 'Again' });
+  const after = await call(...open);
+  assert.equal(after.isError, false, JSON.stringify(after.body));
+});
+
+test('route first: the waited-on id lifts it only with its saved steps, each {{placeholder}} filled', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Steps', 'Close a Case');
+  const changed = await call('sf_run_route', { id: 'r1@x', steps: [opened, { tool: 'sf_api', args: { ...check, path: '/string' } }] });
+  assert.deepEqual([changed.body.code, /r1@x was sent with steps other than its saved ones, from step 1 \(sf_api, saved sf_api\)/.test(changed.body.message)], ['ROUTE_FIRST', true], changed.body.message);
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: [opened] })).body.code, 'ROUTE_FIRST', 'a step left out is refused');
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: [{ tool: 'sf_api', args: check }] })).isError, false, 'control: a route of looks only runs');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'but with other steps it is another route, and lifts nothing');
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: replayed })).isError, false);
+  assert.equal((await call(...open)).isError, false, 'the saved steps with {{count}} filled lift it');
+});
+
+test('route first: a {{placeholder}} inside a string takes a non-empty value, and a {{stepN.path}} is compared as written', async (t) => {
+  const { call, file } = await serve(t);
+  const made = { tool: 'sf_api', args: { path: '/created' } };
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', route: [{ tool: 'sf_open_tab', args: { tab: 'SfUi_{{tab}}' } }, made, { tool: 'sf_api', args: { path: '/x/{{step1.recordId}}/{{n}}' } }] }]);
+  await firstOf(call, 'Refs', 'Close a Case');
+  const tab = (name, ref = '{{step1.recordId}}') => [{ tool: 'sf_open_tab', args: { tab: name } }, made, { tool: 'sf_api', args: { path: `/x/${ref}/5` } }];
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: tab('Other_Vf') })).body.code, 'ROUTE_FIRST', 'the literal part around the placeholder must match');
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: tab('SfUi_') })).body.code, 'ROUTE_FIRST', 'an empty placeholder is not filled');
+  const ref = await call('sf_run_route', { id: 'r1@x', steps: tab('SfUi_Vf', '{{step1.Id}}') });
+  assert.deepEqual([ref.body.code, /from step 2 \(sf_api/.test(ref.body.message)], ['ROUTE_FIRST', true], ref.body.message);
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: tab('SfUi_Vf', '{{step1-recordId}}') })).body.code, 'ROUTE_FIRST', 'the text around a placeholder is literal, its dot included');
+  const replay = await call('sf_run_route', { id: 'r1@x', steps: tab('SfUi_Vf') });
+  assert.notEqual(replay.body.code, 'ROUTE_FIRST', JSON.stringify(replay.body));
+  assert.equal((await call(...open)).isError, false, 'the filled placeholder and the same reference lift it');
+});
+
+test('route first: a {{name}} sent unfilled is BAD_ARGS and lifts nothing; a {{stepN.path}} sent as saved still lifts', async (t) => {
+  const { call, file } = await serve(t);
+  const made = { tool: 'sf_api', args: { path: '/created' } };
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }, { id: 'r2@x', requirement: 'Open a Case', route: [made, opened, { tool: 'sf_api', args: { ...check, path: '/x/{{step0.recordId}}' } }] }]);
+  const start = await firstOf(call, 'Unfilled', 'Close a Case');
+  const sent = start.body.routeFirst[0].call;
+  const raw = await call(sent.tool, sent.args);
+  assert.deepEqual([raw.body.code, raw.body.evidence?.step, raw.body.evidence?.arg, raw.body.evidence?.placeholder], ['BAD_ARGS', 1, 'expect.equals', '{{count}}'], JSON.stringify(raw.body));
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'route first stays due');
+  assert.equal((await call('sf_run_route', { id: 'r1@x', steps: replayed })).isError, false);
+  assert.equal((await call(...open)).isError, false, 'the same replay filled lifts it');
+  await call('sf_scenario', { end: 'Unfilled', result: 'FAIL', reason: 'x' });
+  const ref = await firstOf(call, 'Ref', 'Open a Case');
+  const lifted = await call('sf_run_route', ref.body.routeFirst[0].call.args);
+  assert.notEqual(lifted.body.code, 'BAD_ARGS', JSON.stringify(lifted.body));
+  assert.equal((await call(...open)).isError, false, 'a {{step0.recordId}} sent as saved is no placeholder to fill');
+});
+
+test('an unfilled {{name}} in a replay with no route first due runs as before', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  const steps = JSON.parse(fs.readFileSync(file, 'utf8')).combinations[0].route;
+  const r = await call('sf_run_route', { id: 'r1@x', steps });
+  assert.notEqual(r.body.code, 'BAD_ARGS', JSON.stringify(r.body));
+});
+
+test('route first: a refusal is the server holding the tester, not a tool error sf_end asks it to account for', async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
+  await firstOf(call, 'Held', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  assert.equal((await call('sf_api', { path: '/fails' })).isError, true, 'control: a real tool error');
+  const end = await call('sf_end', {});
+  assert.deepEqual(end.body.improvements?.errors.map((e) => e.tool), ['sf_api'], JSON.stringify(end.body));
+});
+
+test('route first: no requirement, another requirement, a candidate or another app leaves the session unchanged', async (t) => {
+  const { call, file } = await serve(t, { app: 'SfUi_App' });
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }, { id: 'r2@x', requirement: 'Open a Case', app: 'SfUi_App' }, { id: 'r3@x' }, { id: 'r4@x', requirement: 'Any app' }]); // r3: no requirement; r4: no app
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...doc, candidates: [{ ...doc.combinations[1], id: 'c1@x', requirement: 'Draft a Case' }] }));
+  for (const [title, requirement] of [['None', undefined], ['Other req', 'Delete a Case'], ['Other app', 'Close a Case'], ['Candidate', 'Draft a Case']]) {
+    await call('sf_scenario', { plan: [{ title, kind: 'positive', ...(requirement && { requirement }) }] });
+    const start = await call('sf_scenario', { start: title });
+    assert.equal(start.body.routeFirst, undefined, title);
+    assert.equal((await call(...open)).isError, false, title);
+    await call('sf_scenario', { end: title, result: 'FAIL', reason: 'probe' });
+  }
+  await firstOf(call, 'Same app', 'Open a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: the app the session started with matches');
+  await call('sf_scenario', { end: 'Same app', result: 'FAIL', reason: 'probe' });
+  await firstOf(call, 'Any app', 'Any app');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'a route that names no app matches in any app');
+});
+
+test('route first: a session started with the app\'s label matches a route that names its developer name', async (t) => {
+  const { call, file } = await serve(t, { started: false });
+  await call('sf_start', { org: 'stub', app: 'SfUi_App', appLabel: 'SF UI App' });
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'SfUi_App' }]);
+  await firstOf(call, 'Label', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+});
+
+test('route first: a login whose app failed matches on the requirement alone; an unreadable catalogue matches nothing', async (t) => {
+  const { call, file } = await serve(t, { app: 'SfUi_App' });
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case', app: 'Other' }]);
+  assert.equal((await call('sf_login_as', { user: '005noapps' }, 10_000)).body.code, 'APP_UNAVAILABLE');
+  await firstOf(call, 'No app', 'Close a Case');
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST');
+  const broken = await serve(t, { broken: true });
+  const start = await firstOf(broken.call, 'Broken', 'Close a Case');
+  assert.equal(start.isError, false, JSON.stringify(start.body));
+  assert.equal((await broken.call(...open)).isError, false);
+});
+
+// The end save promotes as sf_save_route does: under SF_TESTER_PROMOTE auto, the default, a route with no literal left is tested.
+const lists = (file) => { const doc = JSON.parse(fs.readFileSync(file, 'utf8')); return [doc.combinations ?? [], doc.candidates ?? []].map((l) => l.map((c) => [c.id, c.status])); };
+
+test('end save: under auto, the default, a route with no literal left is saved tested and says promoted; manual or a typo keeps a candidate', async (t) => {
+  const a = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), SF_TESTER_PROMOTE: '' } });
+  const out = (await run(a.call, 'Auto', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]])).body.route;
+  assert.deepEqual([out.saved, out.promoted, out.placeholders?.map((h) => h.placeholder), out.warning], [true, true, ['{{stubId}}'], undefined], JSON.stringify(out));
+  assert.deepEqual(lists(a.file), [[[idOf('Auto'), 'tested']], []]);
+  for (const [mode, warned] of [['manual', false], ['off', true]]) {
+    const m = await serve(t, { env: { SF_TESTER_PROMOTE: mode } });
+    const kept = (await run(m.call, 'Kept', 'PASS', [open, ['sf_api', check]])).body.route;
+    assert.deepEqual([kept.saved, kept.promoted, /SF_TESTER_PROMOTE is "off"/.test(kept.warning ?? '')], [true, false, warned], JSON.stringify(kept));
+    assert.deepEqual(lists(m.file), [[], [[idOf('Kept'), 'candidate']]], mode);
+  }
+});
+
+test('end save: under auto, a literal left, a persona route or a remap stays a candidate', async (t) => {
+  const { call, file } = await serve(t, { env: { ...made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }]), SF_TESTER_PROMOTE: 'auto' } });
+  // A Name held only URL-encoded stays a literal (see the placeholder tests), so the route is no one's to promote.
+  const literal = (await run(call, 'Encoded', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000009SmOkEAF/q=SMOKE+TEST+9' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([literal.saved, literal.promoted, literal.literals?.length], [true, false, 1], JSON.stringify(literal));
+  const first = (await run(call, 'Find it', 'PASS', [open, ['sf_api', check]])).body.route;
+  assert.equal(first.promoted, true, 'control: a plain route is promoted');
+  await call('sf_scenario', { plan: [{ title: 'Find it', kind: 'positive', replaces: first.id }] });
+  const remap = (await run(call, 'Find it', 'PASS', [open, ['sf_api', check]], false)).body.route;
+  assert.deepEqual([remap.saved, remap.promoted], [true, false], JSON.stringify(remap));
+  assert.equal((await call('sf_login_as', { user: '005other' })).isError, false);
+  const persona = (await run(call, 'As another user', 'PASS', [open, ['sf_api', check]])).body.route;
+  assert.deepEqual([persona.saved, persona.promoted], [true, false], JSON.stringify(persona));
+  assert.deepEqual(lists(file), [[[idOf('Find it'), 'tested']], [[idOf('Encoded'), 'candidate'], [remap.id, 'candidate'], [persona.id, 'candidate']]]);
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(doc.candidates.at(-1).validity?.persona, 'the last candidate is the persona route');
+});
+
+test('end save: a route promoted under auto lifts route first for its requirement for the rest of the run, not the next run', async (t) => {
+  const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }, { title: 'Again', kind: 'positive', requirement: ' Close a Case ' }] });
+  assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', check]], false)).body.route.promoted, true);
+  const again = await call('sf_scenario', { start: 'Again' });
+  assert.equal(again.body.routeFirst, undefined, JSON.stringify(again.body));
+  assert.equal((await call(...open)).isError, false, 'the open tool is allowed');
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' }); // control: a new run waits on it again
+  assert.deepEqual((await firstOf(call, 'Next', 'Close a Case')).body.routeFirst?.map((r) => r.id), [idOf('Saves')]);
+});
+
+test('route first lists the value each placeholder was saved with, so the saved record can be replayed', async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), SF_TESTER_PROMOTE: 'auto' } });
+  await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }] });
+  assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_api', check]], false)).body.route.promoted, true);
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' });
+  const [due] = (await firstOf(call, 'Next', 'Close a Case')).body.routeFirst ?? [];
+  assert.deepEqual([due?.placeholders, due?.values], [['stubId'], { stubId: LIT }], JSON.stringify(due));
+  const bare = await serve(t, { catalogue: false }); // the bundled routes only: no saved values, and the start still opens
+  const start = await firstOf(bare.call, 'Plain', 'Close a Case');
+  assert.equal(start.isError, false, JSON.stringify(start.body));
+});
+
+test('end save: under auto, a route whose Name read failed stays a candidate and says unread', async (t) => {
+  for (const [fails, promoted] of [['1', false], ['', true]]) {
+    const { call, file } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_QUERY_FAILS: fails, SF_TESTER_PROMOTE: 'auto' } });
+    const out = (await run(call, 'Unread', 'PASS', [open, ['sf_api', { path: `/echo/${LIT}` }], ['sf_click', { text: 'SQ00000001' }], ['sf_api', check]])).body.route;
+    assert.deepEqual([out.saved, out.promoted, out.unread], [true, promoted, fails ? true : undefined], JSON.stringify(out));
+    assert.deepEqual(lists(file)[promoted ? 0 : 1], [[idOf('Unread'), promoted ? 'tested' : 'candidate']], fails ? 'failed read' : 'control');
+  }
+});
+
+test('end save: a route promoted under auto meets the next run\'s scenario of the same requirement with routeFirst; under manual none', async (t) => {
+  for (const [mode, due] of [['', [idOf('Saves')]], ['manual', undefined]]) {
+    const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: mode } });
+    await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }] });
+    assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', check]], false)).body.route.saved, true, mode);
+    await call('sf_end', {});
+    await call('sf_start', { org: 'stub' }); // a new run
+    const start = await firstOf(call, 'Again', 'Close a Case');
+    assert.deepEqual(start.body.routeFirst?.map((r) => r.id), due, `${mode || 'auto'}: ${JSON.stringify(start.body)}`);
+  }
 });

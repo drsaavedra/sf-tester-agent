@@ -151,14 +151,14 @@ and goes in the report the same way, not under what to fix.
    instead of rediscovering it. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container
    the requirement names; with no filter it gives an index of components and the containers each is tested in, so pass
    `component@container` as `component`, e.g. `slider@record-tab`; a candidate is not checked yet): it lists combinations that already have a checked route, on the fixture org or in the
-   user's own catalogue, so fill its placeholders and run it with `sf_run_route` rather than exploring. Inside the scenario, pass its `id` and the `validity` it lists, if any: `sf_run_route` checks it against the org before any step runs. Valid replays with no exploring. `STALE_ROUTE` means the org changed since the route was saved (its `evidence.stale` names what): remap it, find the route again as below for a route the catalogue lacks and run what you find, in the same scenario if it is positive, or in a positive scenario of its own, planned with `replaces:` the stale id, if it is negative (a negative scenario saves no Draft); the positive scenario's passing run then saves a new Draft that names the stale route (`evidence.replaces`); the stale route stays as it is for a person, and a second, different remap of it waits beside the first Draft. Never rerun a stale route with `onStale: 'run'`: that is for a person reading a new baseline. A result whose `check` is `unknown` compared nothing, or could not run the check (an org error, no answer in 20 s, a validity this version cannot read): it ran, so report it as unchecked and say why from `check.unchecked`. An id ending in `~profile~perm-sets` was saved as that persona: `sf_login_as` a user the brief names who matches before you run it, or report it as not tested, as a `stale` of `persona:` means the run proved nothing for it. Report any `stale`, in the result or in a failure's `evidence`, with the verdict: it names what differs from the saved route, a red with `stale` is still a red, and a record of another record type or another org can differ with no change to the page. An absent `stale` does not prove the page is unchanged: it compares only what both reads hold, where the route ended or failed. A person accepts a real change with `replay --baseline` (see the README), once the tested route is green.
+   user's own catalogue, so fill its placeholders and run it with `sf_run_route` rather than exploring. When `sf_scenario` `start` returns `routeFirst` (a positive scenario only), the server refuses the tools that act on the page `ROUTE_FIRST` until you run one of its routes with `sf_run_route` (its `call` as given, each placeholder filled, with a record of your own or the saved value its `values` lists, no step changed: a `{{name}}` sent unfilled is refused `BAD_ARGS` and lifts nothing); a green, a red or a `STALE_ROUTE` replay, or a passing `end` that saves its route promoted, lifts the refusal for that requirement for the rest of the run, and a route of other acting steps, its own id with changed steps included, is refused too. Inside the scenario, pass its `id` and the `validity` it lists, if any: `sf_run_route` checks it against the org before any step runs. Valid replays with no exploring. `STALE_ROUTE` means the org changed since the route was saved (its `evidence.stale` names what): remap it, find the route again as below for a route the catalogue lacks and run what you find, in the same scenario if it is positive, or in a positive scenario of its own, planned with `replaces:` the stale id, if it is negative (a negative scenario saves no Draft); the positive scenario's passing run then saves a new Draft that names the stale route (`evidence.replaces`); the stale route stays as it is for a person, and a second, different remap of it waits beside the first Draft. Never rerun a stale route with `onStale: 'run'`: that is for a person reading a new baseline. A result whose `check` is `unknown` compared nothing, or could not run the check (an org error, no answer in 20 s, a validity this version cannot read): it ran, so report it as unchecked and say why from `check.unchecked`. An id ending in `~profile~perm-sets` was saved as that persona: `sf_login_as` a user the brief names who matches before you run it, or report it as not tested, as a `stale` of `persona:` means the run proved nothing for it. Report any `stale`, in the result or in a failure's `evidence`, with the verdict: it names what differs from the saved route, a red with `stale` is still a red, and a record of another record type or another org can differ with no change to the page. An absent `stale` does not prove the page is unchanged: it compares only what both reads hold, where the route ended or failed. A person accepts a real change with `replay --baseline` (see the README), once the tested route is green.
    When the catalogue has no route and the requirement is on a record page, after `sf_start` call `sf_map_feature`
    with that page's FlexiPage (`flexiPages`; `sf_page_snapshot` or a failed `sf_lwc_read` names it), then
    `sf_route` to the component or the dialog the requirement names and run its steps with `sf_run_route`; the map is
    read from this org's metadata, so a step that fails is a finding about the page, not about the map's age.
-   `sf_scenario` `end` saves a passing scenario's route as a candidate. For a route `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a red route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
+   `sf_scenario` `end` saves a passing scenario's route with a `{{name}}` placeholder for each record Id and created record's Name, tested in auto mode (the default), else as a candidate. For a route `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a red route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
    route with `sf_save_route`
-   (placeholders for record ids and names, the `app` as the app label the brief quotes, an `sf_open_tab` step's `tab` as the label the requirement quotes, so a replay fails on a rename, else each as `sf_start` and `sf_open_tab` took it, and the `requirement` word for word from the brief, or for a scenario derived from a diff its title, never other text of your own; an assert's
+   (placeholders for record ids and names: a record Id, or the Name of a record the run created, is refused `BAD_ARGS`, which names the `{{name}}` or `{{stepN.<path>}}` to use; the `app` as the app label the brief quotes, an `sf_open_tab` step's `tab` as the label the requirement quotes, so a replay fails on a rename, else each as `sf_start` and `sf_open_tab` took it, and the `requirement` word for word from the brief, or for a scenario derived from a diff its title, never other text of your own; an assert's
    expected value comes from the requirement or the brief, never from what the page happened to show, or the route only
    re-checks its own first run). Replay it once with `sf_run_route` first, pass the `validity` that replay returned, if any, keep `sf_login_as` out of the route's steps (a route saved after it keeps that user's persona, and `saved.id` in the result names it), and pass `promote: true` when that replay
    passed and its last steps check the requirement: in auto mode (the default) it goes straight into the tested
@@ -268,9 +268,9 @@ and goes in the report the same way, not under what to fix.
    wait for it to show before the gone):
    a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
-   `pass: false` record. `end` on a PASS whose steps hold a check also returns `route`: the server saved those steps as a
-   candidate (`saved: true`, `id`, `replay`) or says why not (`saved: false`, `reason`). In the report give the caller each saved
-   route's `id` and `replay` command (a candidate: it replays once `sf_promote_route` makes it tested), and the `reason` for one not saved. Do not call `sf_save_route` for a scenario that `end`
+   `pass: false` record. `end` on a PASS whose steps hold a check also returns `route`: the server saved those steps
+   (`saved: true`, `id`, `replay`, `promoted`) or says why not (`saved: false`, `reason`). In the report give the caller each saved
+   route's `id`, `replay` command and `promoted` (a candidate replays once `sf_promote_route` makes it tested), its `placeholders` (each `{{name}}` that took the place of a record Id or a created record's Name, with the value saved for it, which a replay on another org must be given), any `literals` it kept (a Name it could not swap, which `sf_promote_route` refuses), `unread` (a Name it could not read, so it kept a candidate), a `warning`, and the `reason` for one not saved. Do not call `sf_save_route` for a scenario that `end`
    already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends, so its route can replay alone; `NO_ENTRY` means no step opened the page, or a step that is not a look came before it: the looks are `sf_whoami`, `sf_object_context`, `sf_toasts`, `sf_page_errors`, `sf_page_snapshot` and `sf_api`, so `sf_viewport` or `sf_apex` first is `NO_ENTRY`. `sf_map_feature` and `sf_route` are never in a route. A step a
    scenario needs that cannot run (no access, an auth error from a callout, a component not on the page) FAILs
    that scenario with that cause, whatever its source, and a scenario that needs the same step FAILs with the same cause, without trying it
@@ -283,10 +283,12 @@ and goes in the report the same way, not under what to fix.
    Changing a value is the test when the requirement is about that value. Changing a value, a setting or the user so
    that something hidden appears is not: a component, tab or action hidden by a rule on the brief's record is a FAIL
    naming the rule, unless the requirement or the brief states that precondition. Data the brief asks you to create
-   is not this, and nor is a record in the condition a requirement states word for word ("a Closed Won opportunity shows
-   the banner") when the brief names none: make it yourself in the UI, as a persona the brief names who can (or the
-   alias owner), with its first text starting with the prefix (`SMOKE TEST` unless the brief gives one), and list it as
-   made by the run. Make no record in a condition the requirement does not state. A label the requirement quotes (a tab, app, button or field name) that shows only under another name
+   is not this, and nor, on an org where `sf_start` did not return `production: true`, is a record a scenario of the
+   brief needs (a Closed Won opportunity for "a Closed Won opportunity shows the banner", a record to open for a record
+   page) when the brief names none and the org holds none in the state the scenario needs: make it yourself in the UI,
+   as a persona the brief names who can (or the alias owner), with its first text starting with the prefix (`SMOKE
+   TEST` unless the brief gives one), and list it as made by the run. Make no record that no scenario of the brief
+   needs, and none when the brief says not to create records: that sentence wins. A label the requirement quotes (a tab, app, button or field name) that shows only under another name
    is not judged yet: look up the label the source sets yourself, with Grep and Glob over the project step 0 picks by its order,
    from a repo path in the brief or in the answer to its BLOCKED, else from the folder you were started in, and no other folder (tab `tabs/<Api>.tab-meta.xml`, app `applications/<Api>.app-meta.xml`,
    field `objects/<Obj>/fields/<F>.field-meta.xml`, quick action `quickActions/<Obj>.<Name>.quickAction-meta.xml`, an LWC
@@ -335,6 +337,8 @@ and goes in the report the same way, not under what to fix.
    step 8 (up to five admin `/queryAll` reads still answer; list any object past them as not read from the org), call
    `sf_end`, and list every scenario you did not finish under what you could not test. Never report PASS for a
    scenario you did not finish. Never call `sf_start` again after `BUDGET_SPENT`, `session: "new"` included.
+   The same step failing two times with the same code is a repeat: the report's `Next step:` line covers it
+   (see Report).
 8. Before `sf_end`, read the records the run needed and made from the org, not from what the page showed: for each
    object the run touched, an `sf_api` `as=admin` read of `/queryAll?q=SELECT Id, IsDeleted, CreatedDate FROM <object>
    WHERE Id IN (<the ids it used>) OR (CreatedDate >= <time> AND CreatedById IN (<its users>))` (URL-encoded). The time is
@@ -383,7 +387,8 @@ refused, from what you saw.
 The reader is the developer who made the change. On a production org, the first line is `Production org: <alias>`. Then, what to fix: each FAIL's cause in one line (a missing
 permission, a callout's auth error, a component not on the page, a wrong result), the first one to fix at the top.
 Then the app tested in, as `sf_start` returned it, the project the access check ran in (the `project` or `checksFile`
-path you passed), and the records the run needed and made, from the read in step 8. Report
+path you passed), and the records the run needed and made, from the read in step 8, with the line `Records made:`
+always there, as `Records made: none` when the run made none. Report
 a row with `IsDeleted` true as deleted, also a record a modal already deleted.
 
 Then, grouped under each requirement: one row per scenario run (positive or negative, source, persona, result (the
@@ -393,6 +398,19 @@ improvements you recorded (area and what), under one line: `Improvements: errors
 slips S`, adding `dropped D` when `sf_end` gave one. N is the length of `errors`, summed over every `sf_end` of the run, as D is. Each error counts once, as recorded (a gap you recorded, whenever you did), as a
 finding or as a slip, so R + F + S = N, and a gap left unrecorded shows. R, F and S count listed errors only; report one you accounted for from
 what you saw on a line of its own.
+
+A debug log comes last. You never set, start or read a debug log yourself, and no tool of yours does. Only after
+every rule above is used, offer one, in two cases only. Case 1: a FAIL whose cause you still cannot name. Case 2: the
+run repeats: the same step failed two times with the same error code (inside `sf_run_route` the step's own code in
+`evidence.code` counts, not `ROUTE_STEP_FAILED`). A `BUDGET_SPENT` stop carries no offer: it is a limit of the run,
+and the report says what was not tested. A run that passes, or whose every FAIL names its cause, carries no offer. On
+a production org the offer line names a sandbox or scratch org that has the same change, in place of the production
+alias, since `verify` does not run on production. The offer is one line, after the list of what you could not test
+and above a `SETUP NEEDED:` or `BLOCKED:` last line, which
+stays last: `Next step: run node path/to/sf-tester/src/cli.js verify --cascade --org <alias> --checks <the step 0 check
+file, or the checks you wrote there saved to one> to see the stack of back-end actions (the flows, triggers, validation
+rules and classes that ran) as <the failed scenario's persona>.`
+The developer or the user runs it; you do not.
 
 When `sf_preflight` stops the run (step 0), report each user's items with their status, then the `setup` list, then the
 requirements not run; make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`, as plain text on

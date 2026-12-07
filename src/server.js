@@ -93,6 +93,31 @@ function wrap(out) {
   if (out === null || typeof out !== 'object' || Array.isArray(out) || 'at' in out || !Reflect.ownKeys(out).length) out = { result: out };
   return Object.keys(out).length ? out : { ok: true, ...out }; // a result of moments only (a click) is ok too
 }
+// An sf_api /query 400 for a wrong name gets the one name ending in __<name> as realName (an sf_start session has no
+// namespace), two or more as matches, else a field's 10 nearest. One describe as admin, the query not resent.
+async function nameHint(s, path, e, signal) {
+  const ev = e.evidence;
+  const msg = /^query(All)?\/?$/.test(lib.api.routeOf(path)) ? String(ev?.body?.[0]?.message ?? '') : '';
+  const field = ev?.errorCode === 'INVALID_FIELD' && /No such column '([^']+)' on entity '([^']+)'/.exec(msg);
+  const object = ev?.errorCode === 'INVALID_TYPE' && /sObject type '([^']+)' is not supported/.exec(msg);
+  if (!field && !object) return;
+  // Never the wrong name echoed back (an object can be listed and still not open to a query), and never a guess of one.
+  const hintOf = (names, typed) => {
+    const t = typed.toLowerCase();
+    const m = names.filter((n) => n.toLowerCase() !== t && n.toLowerCase().endsWith(`__${t}`));
+    return m.length === 1 ? { realName: m[0] } : m.length > 1 && { matches: m };
+  };
+  try {
+    if (object) {
+      const hint = hintOf(((await lib.api.call(s, '/sobjects', { as: 'admin', signal }))?.sobjects ?? []).map((x) => x.name), object[1]);
+      if (hint) e.evidence = { ...ev, ...hint };
+      return;
+    }
+    const names = (await require('./verify').describeOf({ s, api: lib.api, signal }, field[2]))?.fields.map((f) => f.name);
+    const nearest = names && [...names].sort((a, b) => lib.session.distance(a, field[1]) - lib.session.distance(b, field[1])).slice(0, 10);
+    e.evidence = { ...ev, ...(names && (hintOf(names, field[1]) || { nearest })) };
+  } catch (x) { e.evidence = { ...ev, hintUnread: x.message }; } // the first error stands, and says why it has no hint
+}
 // sf_start's catalogue: an absolute .json path in a folder that exists, never the bundled fixture file. The file is made at the first save.
 function assertCatalogue(file) {
   if (!(isAbsolute(file) && file.endsWith('.json') && statSync(dirname(file), { throwIfNoEntry: false })?.isDirectory())) throw new lib.SfUiError('BAD_ARGS', `catalogue must be an absolute .json path in a folder that exists, not ${file}`, { catalogue: file });
@@ -178,6 +203,71 @@ function charge(led, name, args) {
   if (spent) led.reads += 1; // only a record read gets here once spent
   led.calls += cost;
 }
+// Route first: in a scenario whose requirement matches a tested route, the tools that act on the org or the page wait
+// until sf_run_route ran that route; looks, logins and the run's records stay allowed (finding 2026-12-06 (b)).
+const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
+function routesFor(led, title) {
+  const want = led.plan?.[title]?.requirement?.trim();
+  // Positive scenarios only (an unplanned one is judged positive), and a requirement once a run: a replay lifts it for every later scenario.
+  if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(want)) return undefined;
+  let entries;
+  try { entries = lib.combinations.list({ file: catalogueOf() }); } catch { return undefined; } // no readable catalogue: nothing to replay
+  // No catalogue of its own (the bundled routes only): no saved values to show.
+  const saved = (() => { try { return lib.combinations.own(catalogueOf()).placeholders ?? {}; } catch (e) { if (e?.code !== 'NO_CATALOGUE') throw e; return {}; } })();
+  const apps = [led.app, state.s?.app?.developerName];
+  const routes = entries.filter((c) => c.status !== 'candidate' && c.requirement?.trim() === want && (!c.app || led.noApp || apps.includes(c.app)))
+    .map(({ id, route, validity }) => {
+      const placeholders = [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
+      // The value each placeholder was saved with (Dave, 2026-12-06: it defaults to the saved record), so the tester can fill it.
+      const values = Object.fromEntries(placeholders.filter((n) => saved[n]?.value !== undefined).map((n) => [n, saved[n].value]));
+      return { id, placeholders, ...(Object.keys(values).length && { values }), call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } };
+    });
+  return routes.length ? { scenario: title, requirement: want, routes } : undefined;
+}
+// A sent value matches a saved one when deep-equal, a {{name}} in a saved string read as a non-empty wildcard
+// (a saved string that is only {{name}} takes any scalar); {{stepN.path}} is literal.
+const PLACEHOLDER = /\{\{\w+\}\}/g;
+function sameArg(saved, sent) {
+  if (typeof saved === 'string' && saved.match(PLACEHOLDER)) {
+    if (/^\{\{\w+\}\}$/.test(saved)) return sent !== null && typeof sent !== 'object';
+    const literal = saved.split(PLACEHOLDER).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return typeof sent === 'string' && new RegExp(`^${literal.join('.+')}$`, 's').test(sent);
+  }
+  if (Array.isArray(saved)) return Array.isArray(sent) && saved.length === sent.length && saved.every((v, i) => sameArg(v, sent[i]));
+  if (saved && typeof saved === 'object') {
+    if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return false;
+    const keys = Object.keys(saved);
+    return keys.length === Object.keys(sent).length && keys.every((k) => Object.hasOwn(sent, k) && sameArg(saved[k], sent[k]));
+  }
+  return saved === sent;
+}
+// The first sent step that differs from the saved route's, named, or undefined when they all match.
+function stepDiff(saved = [], sent = []) {
+  for (let i = 0; i < Math.max(saved.length, sent.length); i += 1) {
+    const [a, b] = [saved[i], sent[i]];
+    if (!a || !b || a.tool !== b.tool || !sameArg(a.args ?? {}, b.args ?? {})) return `step ${i} (${b?.tool ?? 'none sent'}, saved ${a?.tool ?? 'none'})`;
+  }
+  return undefined;
+}
+// The first {{name}} a sent value still holds, as [arg path, placeholder]: the wildcard matches it, the replay tests nothing.
+function unfilled(value, at = '') {
+  if (typeof value === 'string') { const hit = value.match(PLACEHOLDER); return hit && [at || 'args', hit[0]]; }
+  if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { const hit = unfilled(v, at ? `${at}.${k}` : k); if (hit) return hit; }
+  return undefined;
+}
+// The waited-on route a replay runs: its id and its saved steps, placeholders filled.
+const waitedOn =(due, args) => due.routes.find((r) => r.id === args.id && !stepDiff(r.call.args.steps, args.steps));
+function routeFirst(led, name, args) {
+  const due = led?.routeFirst;
+  if (!due || due.scenario !== led.open) return; // a start on another org, or sf_end, closes the scenario with no end
+  // A route of other steps is the same acts, run one call around this check: only the waited-on route passes.
+  const acts = name === 'sf_run_route' ? !waitedOn(due, args) && args.steps?.find((x) => ACTS.includes(x.tool))?.tool : ACTS.includes(name) && name;
+  if (!acts) return;
+  const ids = due.routes.map((r) => r.id).join(', ');
+  const same = name === 'sf_run_route' && due.routes.find((r) => r.id === args.id);
+  const differs = same ? `; ${same.id} was sent with steps other than its saved ones, from ${stepDiff(same.call.args.steps, args.steps)}` : '';
+  throw new lib.SfUiError('ROUTE_FIRST', `scenario "${due.scenario}" matches the tested route ${ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before ${acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org${differs}`, { routes: due.routes });
+}
 function readsRecords(name, args) {
   if (name !== 'sf_api' || args.as !== 'admin') return false;
   try { const route = lib.api.routeOf(args.path); return route === 'queryAll' || route.startsWith('queryAll/'); } catch { return false; } // as assertRead reads it
@@ -203,6 +293,7 @@ function tool(name, description, shape, handler) {
     const led = ledgers.get(entry.id); // the one the call started on: a call that outlives sf_end must not reach the next run's
     return current.run({ entry, foundBy: null, scoped: !!args.session }, async () => {
       try {
+        routeFirst(led, name, args);
         charge(led, name, args);
         const out = wrap(await recording(args, extra));
         // A tool that reached a component says how: from the FlexiPage, or inside another component.
@@ -211,7 +302,7 @@ function tool(name, description, shape, handler) {
       } catch (e) {
         // A Playwright wait that ran out is still a LOCATOR_TIMEOUT the agent can act on, so it gets the code and the page.
         const message = redact(String(e.message || e)).slice(0, ERROR_CHARS);
-        if (led && !extra.signal?.aborted && e.code !== 'BUDGET_SPENT') checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
+        if (led && !extra.signal?.aborted && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
         const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: e.evidence }
           : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined } }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
@@ -313,15 +404,106 @@ tool('sf_record_improvement', 'Record something the sf-tester tools could not do
 
 // A mark in the transcript for a person following the run; end also returns the checks its session recorded since start.
 // A passing scenario's steps as a candidate route; any refusal, or a throw, comes back as the reason it was not saved.
-// An id is on its own when no id character, and no %XX code for one (%30 is 0), comes before or after it.
-const NON_ID_CODE = '%(?:[0-2][0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|60|7[B-Fb-f]|[89A-Fa-f][0-9A-Fa-f])';
-const ID_CODE = '%(?:3[0-9]|4[1-9A-Fa-f]|5[0-9Aa]|6[1-9A-Fa-f]|7[0-9Aa])';
+const { NON_ID_CODE, ID_CODE } = lib.nav; // an id is on its own when no id character, or %XX code for one, is beside it
 const idPattern = (id) => new RegExp(`(?:(?<![A-Za-z0-9])|(?<=${NON_ID_CODE}))${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9]|${ID_CODE})`, 'g');
 // Every string value in a step's args, where an id is looked for.
 const strings = (args) => { const out = []; JSON.stringify(args, (_, v) => (typeof v === 'string' && out.push(v), v)); return out; };
+// The Names of the records with these ids that were created since the session started, read as admin: one name-field read
+// and one query per object. A read that fails, or runs past the one 10 s deadline, names nothing for its object and sets unread,
+// so the end save, which swaps the Ids, does not promote. A bug still throws.
+const quiet = (e) => { if (!(e instanceof lib.SfUiError) && !['TimeoutError', 'AbortError'].includes(e?.name)) throw e; };
+// Also gives each id's object and each record's name (made or not), keyed by its 15-character id, for the end save's placeholders.
+async function madeNames(led, ids) {
+  const objects = new Map();
+  const labels = new Map();
+  let unread = false;
+  const miss = (e) => { quiet(e); unread = true; };
+  if (!state.s || !led?.started || !ids.length) return { made: [], objects, labels, unread };
+  const since = Math.floor(led.started / 1000) * 1000; // CreatedDate has whole seconds
+  const signal = AbortSignal.timeout(10_000); // one for every read, so a hung org holds a save 10 s, not 10 s per id
+  const byObject = new Map();
+  for (const id of new Set(ids.filter(lib.nav.isId))) { // id-shaped only: it goes into SOQL
+    const o = await lib.discover.objectOf(state.s, id, { as: 'admin', signal }).catch(miss);
+    if (o) { byObject.set(o, [...(byObject.get(o) || []), id]); objects.set(id.slice(0, 15), o); }
+  }
+  const out = [];
+  for (const [o, list] of byObject) {
+    // A Case's name is CaseNumber: the field object-info marks nameField (a Contact lists FirstName first), Name when it cannot be read.
+    const info = await lib.api.call(state.s, `/ui-api/object-info/${o}`, { as: 'admin', signal }).catch(miss);
+    const field = Object.entries(info?.fields ?? {}).find(([, f]) => f?.nameField)?.[0] ?? info?.nameFields?.[0] ?? 'Name';
+    // A Task's Subject is a picklist word such as Call, which a button label holds too: the org's value, not this record's.
+    const named = ['Picklist', 'ComboBox'].includes(info?.fields?.[field]?.dataType) ? [] : [field];
+    // An autonumber (a squawk's SQ26115715 inside a longer Name): UI API has no flag, so a read-only String that is no formula.
+    const autos = Object.entries(info?.fields ?? {}).filter(([k, f]) => k !== 'Id' && f?.dataType === 'String' && f.createable === false && f.updateable === false && f.calculated === false).map(([k]) => k);
+    const fields = [...new Set([...named, ...autos])];
+    if (!fields.length) continue;
+    const q = `SELECT Id, ${fields.join(', ')}, CreatedDate FROM ${o} WHERE Id IN (${list.map((x) => `'${x}'`).join(',')})`;
+    const rows = (await lib.api.call(state.s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin', signal }).then((r) => r?.records, miss)) ?? [];
+    for (const r of rows) {
+      if (r[fields[0]]) labels.set(r.Id.slice(0, 15), String(r[fields[0]]));
+      if (Date.parse(r.CreatedDate) >= since) for (const f of fields) if (r[f]) out.push({ id: r.Id, name: String(r[f]), field: f, nameField: named.includes(f) });
+    }
+  }
+  return { made: out, objects, labels, unread };
+}
+// The literals a route holds: every record Id, and the Name of a record this run created in every step that holds it, unless
+// a step up to the one that returned its id (from) holds it: the route typed that Name, so a replay makes it again.
+async function literalsOf(led, route, from = new Map()) {
+  const ids = lib.combinations.literalIds(route);
+  const { made, objects, labels, unread } = await madeNames(led, [...ids.map((h) => h.value), ...from.keys()]);
+  const names = made.flatMap(({ id, name, field, nameField }) => {
+    const record = { record: id.slice(0, 15), object: objects.get(id.slice(0, 15)), field, nameField };
+    const at = route.flatMap(({ tool, args }, step) => { const hit = lib.combinations.argStrings(args).find(([, v]) => lib.combinations.holdsName(v, name)); return hit ? [{ step, tool, arg: hit[0], value: name, kind: 'name', ...record }] : []; });
+    return at[0]?.step <= (from.get(id.slice(0, 15)) ?? -1) ? [] : at;
+  });
+  const of = (h) => { const record = h.value.slice(0, 15); return { record, object: objects.get(record), label: labels.get(record) }; };
+  return { hits: [...ids.map((h) => ({ ...h, ...of(h) })), ...names], unread };
+}
+// The end save's swap (Dave, 2026-12-06): each literal becomes a {{name}} whose catalogue value is the saved one, so a same-org replay
+// runs. taken is the catalogue's placeholders; a name there with another value gets _<hash>. Gives the route, new entries, swaps and leftovers.
+const bare = (api) => api.replace(/__c$/, '').replace(/^[A-Za-z0-9]+?__/, ''); // stackng__SquawkID__c -> SquawkID
+function swapLiterals(route, hits, taken, hash) {
+  const index = new Map(); // a record's number among its object's records
+  const count = {};
+  const entries = {};
+  const named = new Map(); // value -> placeholder
+  for (const h of hits) {
+    if (named.has(h.value)) continue;
+    const obj = h.object ? bare(h.object).replace(/^./, (c) => c.toLowerCase()) : 'record';
+    if (!index.has(`${obj}:${h.record}`)) index.set(`${obj}:${h.record}`, (count[obj] = (count[obj] || 0) + 1));
+    const n = index.get(`${obj}:${h.record}`);
+    const base = `${obj === 'record' || n > 1 ? `${obj}${n}` : obj}${h.kind === 'id' ? 'Id' : h.nameField ? 'Name' : bare(h.field)}`;
+    // Free when unused, or holding this value (an Id's 15- or 18-character form); an entry with no value (create, text) is not.
+    const fits = (n) => { const had = entries[n] ?? (n in taken ? taken[n] ?? {} : undefined); return had === undefined || (h.kind === 'id' ? String(had.value).slice(0, 15) === h.record : had.value === h.value); };
+    // The hashed name is checked too: one held with another value would replay against that record.
+    let name = base;
+    for (let k = 1; !fits(name); k += 1) name = k === 1 ? `${base}_${hash}` : `${base}_${hash}_${k}`;
+    const where = h.object ? `a ${h.object} record` : 'a record whose object could not be read';
+    if (!entries[name] && !(name in taken)) entries[name] = { about: `${h.kind === 'id' ? `${where} Id` : `the ${h.field} of ${where}`}, saved from ${h.label ?? h.value}`, value: h.value };
+    named.set(h.value, name);
+  }
+  const swap = (v) => [...named].reduce((text, [lit, name]) => text.replace(idPattern(lit), `{{${name}}}`), v);
+  const out = route.map((x) => ({ ...x, args: JSON.parse(JSON.stringify(x.args), (_, v) => (typeof v === 'string' ? swap(v) : v)) }));
+  // ponytail: a Name held only URL-encoded (SMOKE+TEST+42) is not swapped; it stays a literal the promote refuses.
+  const all = lib.combinations.argStrings(out.map((x) => x.args)).map(([, v]) => v);
+  const left = hits.filter((h) => all.some((v) => (h.kind === 'id' ? new RegExp(idPattern(h.value).source).test(v) : lib.combinations.holdsName(v, h.value))));
+  // A literal inside another one swapped first (an autonumber inside its Name) is gone with it: no placeholder of its own.
+  const held = JSON.stringify(out);
+  const swapped = hits.filter((h) => !left.includes(h) && held.includes(`{{${named.get(h.value)}}}`)).map(({ step, arg, value }) => ({ step, arg, value, placeholder: `{{${named.get(value)}}}` }));
+  // Entries and needs follow the placeholders the saved route holds: a value swapped in one step and left in another still needs its entry.
+  const inRoute = (k) => held.includes(`{{${k}}}`);
+  return { route: out, entries: Object.fromEntries(Object.entries(entries).filter(([k]) => inRoute(k))), swapped, left, needs: [...new Set(named.values())].filter(inRoute) };
+}
+// auto, the default, lets the tester promote what it judges sound; manual leaves every route to a person. An unknown value
+// reads as manual, so a typo meant to keep a person in the loop never promotes; the route is still kept, with a warning.
+function promoteMode() {
+  const raw = String(process.env.SF_TESTER_PROMOTE || '').trim().toLowerCase();
+  const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
+  return { mode, ...(!['', 'auto', 'manual'].includes(raw) && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
+}
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
-  // replay runs only tested routes, so a candidate is promoted first.
+  // replay runs only tested routes: a route kept as a candidate runs once it is promoted.
   const sq = (text) => `'${text.replace(/'/g, `'\\''`)}'`; // single-quoted for a shell, an apostrophe closed and escaped
   const replay = (id, file) => `node ${sq(join(__dirname, 'cli.js'))} replay --catalogue ${sq(file)} --org ${sq(led.org)} --only '^${id}$'`;
   try {
@@ -394,7 +576,12 @@ async function saveRun(led, title, steps, weak, from) {
     });
     try { planRoute(route); } catch (e) { return no('BAD_ARGS', { message: e.message }); }
     const into = catalogueOf(); // the session's own catalogue
-    lib.combinations.own(into); // NO_CATALOGUE before any org read
+    const { placeholders: taken } = lib.combinations.own(into); // NO_CATALOGUE before any org read
+    // Each record literal becomes a {{name}} placeholder; one that cannot be swapped keeps the route a candidate sf_promote_route refuses.
+    // A step whose own args held the id (an open) only echoed it: it made nothing, so a Name before it is no typed one.
+    const echoed = (x) => strings(x.args).some((v) => new RegExp(idPattern(x.recordId).source).test(v));
+    const returned = new Map(steps.flatMap((x, j) => (x.recordId && !echoed(x) ? [[x.recordId.slice(0, 15), j]] : [])));
+    const { hits, unread } = await literalsOf(led, route, returned);
     const own = (await lib.validity.read(state.s)) || {};
     const persona = own.persona ?? await lib.validity.personaOf(state.s); // the read already names a logged-in user
     // Every id carries a short hash of the title: two titles that slug alike, or not at all, keep ids of their own. A remap
@@ -402,12 +589,20 @@ async function saveRun(led, title, steps, weak, from) {
     // its Draft never takes the stale route's id, a different remap waits beside it, the same remap twice is DUPLICATE_ID.
     const replaces = led.plan?.[title]?.replaces;
     const validity = persona ? { ...own, persona } : Object.keys(own).length ? own : undefined;
-    const slug = `${lib.combinations.slug(title) || 'scenario'}-${createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6)}`;
+    const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
+    const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
+    const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
+    // A route with no literal left is promoted as sf_save_route promotes; a persona route or a remap waits for a person.
+    const { mode, warning } = promoteMode();
+    const promoted = mode === 'auto' && !literals.length && !unread && !validity?.persona && !replaces;
     const { saved, file } = lib.combinations.save({
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
-      requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route, validity,
-    }, { file: into, promoted: false });
-    return { saved: true, id: saved.id, file, replay: replay(saved.id, file) };
+      requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
+    }, { file: into, promoted, placeholders: entries });
+    // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
+    const want = led.plan?.[title]?.requirement?.trim();
+    if (promoted && want) (led.lifted ??= new Set()).add(want);
+    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }), ...(unread && !literals.length && { unread, note: 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route' }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
     // Only a bug in saving is not an SfUiError: sf_end lists it with the run's tool errors.
@@ -416,7 +611,7 @@ async function saveRun(led, title, steps, weak, from) {
   }
 }
 
-tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the transcript shows each one under its requirement and `end` can judge it. plan lists them before the first step, each with its requirement, its source (requirement, brief or org rule) and a technique where one applies. start names the one you begin; end with result closes one: PASS or FAIL, with reason on a FAIL. One call can end one scenario and start the next; start a scenario before ending it, and one call with the same start and end does both, for a scenario you FAIL without trying (a PASS that way is BAD_ARGS). end returns checks, the typed records its session made since start; verdict, PASS or FAIL by code (on a positive scenario any check whose last record failed makes it FAIL whatever result says; a negative keeps result); overruled: true when verdict differs from result; unplanned: true when no plan on this session named the scenario, so it was judged as positive; and weak: true on a PASS whose checks are all missing or marked weak (a layout check whose expect copied a px number from an earlier reading of the same aim carries weak: true and a reason, and counts as no check). On a session that sent a plan (steps are captured only after one, else end gives NO_STEPS), a PASS verdict whose steps open a page (or, when the first step after the leading looks opens no page and no later step opens one, an sf_assert_field, sf_form_model or sf_actions on the record shown not counting, start on the page the last scenario\'s last entry step opened, since sf_start or sf_login_as, which then leads the route: an sf_assert_field, sf_form_model or sf_actions page as sf_open_record of its record; never after sf_create_record or sf_edit_record, an entry by an id a step of that scenario returned, an entry that ran but was not recorded, a failed step that acts on the page, a route that failed after its entry, or a record page the page no longer shows at its end, which leave NO_ENTRY until the next entry) and then hold a check also saves them as a candidate route in your catalogue, the session\'s sf_start catalogue or else SF_TESTER_COMBINATIONS (looks before the page opens are left out, except the first sf_api that returned an id a later step uses; an sf_verify_checks call with a green verdict and no since is kept where it ran, before the page opens too (there, a call repeated with the same arguments once, the last), with no org and its checksFile or project stored relative to the catalogue\'s folder; the session\'s last such call on its own org, outside a scenario and with no only, before the plan too, leads every route end saves until sf_end, or an sf_start that is not a restart of the live session on the same org, unless the route holds the same call; a route needs a check that is not marked weak after its page opens). A route that holds an sf_measure or sf_on_top with expect also gets an sf_viewport step you never ran, at the size live when its first such check ran. End returns route, { saved: true, id, file, replay } with replay the command that runs it once sf_promote_route has made it tested, or { saved: false, reason } (NO_CATALOGUE, DUPLICATE_ID, NO_CHECK, NEGATIVE, NO_ENTRY, BAD_ARGS, NO_STEPS, SAVE_ROUTES_OFF when sf_start\'s saveRoutes is off, or the code of the error that stopped the save, with its message); a FAIL has no route. Pass the session the checks ran on; with no session a plan, start or end is refused while a named session is open, and "default" names the default one. Changes nothing in the org.',
+tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the transcript shows each one under its requirement and `end` can judge it. plan lists them before the first step, each with its requirement, its source (requirement, brief or org rule) and a technique where one applies. start names the one you begin; end with result closes one: PASS or FAIL, with reason on a FAIL. One call can end one scenario and start the next; start a scenario before ending it, and one call with the same start and end does both, for a scenario you FAIL without trying (a PASS that way is BAD_ARGS). end returns checks, the typed records its session made since start; verdict, PASS or FAIL by code (on a positive scenario any check whose last record failed makes it FAIL whatever result says; a negative keeps result); overruled: true when verdict differs from result; unplanned: true when no plan on this session named the scenario, so it was judged as positive; and weak: true on a PASS whose checks are all missing or marked weak (a layout check whose expect copied a px number from an earlier reading of the same aim carries weak: true and a reason, and counts as no check). On a session that sent a plan (steps are captured only after one, else end gives NO_STEPS), a PASS verdict whose steps open a page (or, when the first step after the leading looks opens no page and no later step opens one, an sf_assert_field, sf_form_model or sf_actions on the record shown not counting, start on the page the last scenario\'s last entry step opened, since sf_start or sf_login_as, which then leads the route: an sf_assert_field, sf_form_model or sf_actions page as sf_open_record of its record; never after sf_create_record or sf_edit_record, an entry by an id a step of that scenario returned, an entry that ran but was not recorded, a failed step that acts on the page, a route that failed after its entry, or a record page the page no longer shows at its end, which leave NO_ENTRY until the next entry) and then hold a check also saves them as a route in your catalogue, the session\'s sf_start catalogue or else SF_TESTER_COMBINATIONS (looks before the page opens are left out, except the first sf_api that returned an id a later step uses; an sf_verify_checks call with a green verdict and no since is kept where it ran, before the page opens too (there, a call repeated with the same arguments once, the last), with no org and its checksFile or project stored relative to the catalogue\'s folder; the session\'s last such call on its own org, outside a scenario and with no only, before the plan too, leads every route end saves until sf_end, or an sf_start that is not a restart of the live session on the same org, unless the route holds the same call; a route needs a check that is not marked weak after its page opens). A route that holds an sf_measure or sf_on_top with expect also gets an sf_viewport step you never ran, at the size live when its first such check ran. End returns route, { saved: true, id, file, replay, promoted } with replay the command that runs it once it is tested. Each record Id the route holds, and the Name or an autonumber of a record created since sf_start whose Id a step returned and that no step up to that one holds, becomes a {{name}} placeholder (squawkId, squawkName, squawkSquawkID; a second record squawk2Id; record1Id for an Id whose object cannot be read; _<hash> for a name your catalogue holds with another value), listed in the route\'s needs, given a catalogue entry whose value is the saved one so a replay on the same org runs as saved, and returned as placeholders (step, arg, value, placeholder). A route with no literal left is saved tested (promoted: true) under SF_TESTER_PROMOTE auto, the default, and a candidate under manual or any other value (with a warning); a persona route or a remap stays a candidate. A literal end cannot swap (a Name held only URL-encoded) is returned in literals with a note: that candidate sf_promote_route refuses. Or { saved: false, reason } (NO_CATALOGUE, DUPLICATE_ID, NO_CHECK, NEGATIVE, NO_ENTRY, BAD_ARGS, NO_STEPS, SAVE_ROUTES_OFF when sf_start\'s saveRoutes is off, or the code of the error that stopped the save, with its message); a FAIL has no route. A start of a positive scenario whose planned requirement (trimmed) equals a tested route\'s in your catalogue, in the session\'s app or a route that names none, returns routeFirst, each such route\'s id, placeholders, the values they were saved with and sf_run_route call: until sf_run_route replays one of those routes in the scenario (its id and its saved steps, a {{name}} placeholder a wildcard and a {{stepN.path}} sent as saved; green, red or STALE_ROUTE), the tools that open, read through or act on the page are refused ROUTE_FIRST; looks, logins and the run\'s records are not, and the scenario\'s end, or a start on another org, lifts it (a retried start keeps a refusal a replay lifted or one still due, and sets one when its plan brings the requirement). A replay lifts its requirement for the run: a later scenario of it gets no routeFirst until sf_end or a start on another org, and a negative scenario never gets one. Pass the session the checks ran on; with no session a plan, start or end is refused while a named session is open, and "default" names the default one. Changes nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -481,7 +676,14 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       // A remap is cleared once it has saved (or its Draft already stands); a FAIL, or a PASS that saved nothing, keeps it for the retry.
       if ((out.route?.saved || out.route?.reason === 'DUPLICATE_ID') && led.plan?.[mark.end]?.replaces) { const { replaces, ...kept } = led.plan[mark.end]; led.plan = { ...led.plan, [mark.end]: kept }; }
     }
-    if (mark.start && mark.start !== mark.end) checks.begin(led, mark.start);
+    if (led?.routeFirst?.scenario === mark.end) delete led.routeFirst;
+    if (mark.start && mark.start !== mark.end) {
+      const retried = led.open === mark.start;
+      checks.begin(led, mark.start);
+      // A retried start keeps a refusal still due; one that brings the plan the first lacked sets it.
+      led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
+      if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
+    }
     return out;
   });
 
@@ -553,10 +755,12 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
       // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
-      if (!sameUser) Object.assign(led, { verify: undefined, open: null, gen: led.gen + 1 });
+      if (!sameUser) Object.assign(led, { verify: undefined, open: null, lifted: undefined, gen: led.gen + 1 });
       else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
       // Only a start that succeeded sets it; one that leaves it out keeps the session's on the same org, and another org is a new run.
       const ownCatalogue = catalogue ?? (sameUser ? led.catalogue : undefined);
+      // The run's start, which a record's CreatedDate is read against; a restart on the same org is the same run.
+      if (!sameUser || !led.started) led.started = Date.now() + (entry.s.serverSkewMs ?? 0);
       Object.assign(led, { catalogue: ownCatalogue, user, headed: show, budget: limit, routesAsked, saveRoutes: routes, org, steps: [], lastEntry: undefined, app: app && (appLabel ?? app), noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked (or its quoted label), for the route's entry
       return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
@@ -621,11 +825,11 @@ tool('sf_open_record', 'Open a record page and wait until it has loaded. Returns
     return { ...r, flexiPage: await lib.discover.renderedPage(state.s) };
   });
 
-tool('sf_open_tab', 'Open a custom tab by its API name or its label (a Visualforce, Lightning component or web tab), as the App Launcher would. Returns the tab as { name, label }, plus warning when the value is an API name that is also another tab\'s label (the name wins), or an API-name-shaped underscore value that is only a tab\'s label (opened by label), the label being what the user sees (null, with labelReason, when the list could not be read or lacks the tab), and the main area snapshot. A Visualforce page sits in an iframe: measure inside it with sf_measure frame iframe[name^=vfFrameId]. Throws TAB_UNAVAILABLE with the tabs the user can open (tabsReason when the list could not be read), or AMBIGUOUS when two tabs share the label.',
+tool('sf_open_tab', 'Open a custom tab by its API name, its label, or its API name without a managed package\'s ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. Returns the tab as { name, label }, plus warning when the value is an API name that is also another tab\'s label (the name wins), an API-name-shaped underscore value that is only a tab\'s label (opened by label), or a name with no prefix (the warning names the tab opened), the label being what the user sees (null, with labelReason, when the list could not be read or lacks the tab), and the main area snapshot. A Visualforce page sits in an iframe: measure inside it with sf_measure frame iframe[name^=vfFrameId]. Throws TAB_UNAVAILABLE with the tabs the user can open (tabsReason when the list could not be read), or AMBIGUOUS when two tabs share the label or the name after a prefix.',
   { tab: z.string().min(1).describe('tab API name (e.g. My_VF_Tab) or label') },
   async ({ tab }) => { const { main, tab: opened } = await lib.nav.openTab(need(), tab); return { tab: opened, url: state.s.page.url(), snapshot: await snapshot(main) }; });
 
-tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName), or the object home when listView is left out. Returns the main area snapshot (the split pane for a list shown as Split View, with warning when that pane does not render; an empty Split View list hides its pane, so it returns the main area with no warning). Throws LIST_UNAVAILABLE.',
+tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out. Returns the main area snapshot (the split pane for a list shown as Split View, with warning when that pane does not render; an empty Split View list hides its pane, so it returns the main area with no warning), with warning naming the list view opened for a label or a name with no prefix. An object home that is a custom page (a Tab override) returns that page with warning: go on with sf_click and sf_fill. Throws LIST_UNAVAILABLE when no one list view or several match the name, with listViews (apiName, label; the 20 nearest the name), listViewCount, and matches for several; when a custom home shows its error card (Something went wrong); and when the list does not load and whether the home is a custom page could not be read, with overridesUnread.',
   { objectApiName: z.string(), listView: z.string().optional() },
   async ({ objectApiName, listView }) => { const main = await lib.nav.openList(need(), objectApiName, listView); return { url: state.s.page.url(), ...(main.warning && { warning: main.warning }), snapshot: await snapshot(main) }; });
 
@@ -698,7 +902,7 @@ tool('sf_edit_record', 'Open the standard Edit dialog for a record as this user.
     return { source: state.form.model.source, missing: state.form.missing, editable };
   });
 
-tool('sf_create_record', 'Open the New dialog for an object as this user: New is pressed on the object home, as a user does: a button named New or New <object label>, or that item in the home\'s overflow menu (the Task home, a split view, has New Task under Show N more actions), and a home with none throws ACTION_NOT_AVAILABLE, one with two (two New, or two New <object label> and no New) at a second look a second apart AMBIGUOUS, controls naming each, with nothing pressed: no tool opens the form from one of them (after a New pressed with sf_click, sf_set_fields and sf_save are NO_FORM), so end BLOCKED naming both; the form is never opened by its URL. A Task create stays on the Task home and its toast holds no id, so sf_save returns the one Task this user created with the typed Subject during the save (recordIdFrom says so); none or more than one such Task is CREATE_UNCONFIRMED (tasksMade: the count), as is a failed read of them (unread says why), and an empty Subject is outcome blocked (the dialog requires one). Once its id is known the new record is read back and checked as an edit is (each field set, a lookup picked by name by the id of the option picked): a saved create carries values when a field was set (none: nothing was compared), a field it does not hold, or a lookup set by id or cleared that was not compared, is CREATE_UNCONFIRMED with recordId and values, and a failed read with recordId and unread: the record exists, so do not create it again. Once the form\'s dialog has closed, sf_set_fields and sf_save on it throw FORM_CLOSED and never reach another dialog; while another dialog stays over it, FORM_COVERED names that dialog. On an object with several record types, pass recordType (its label): New is pressed and that type chosen in the picker; without it, RECORD_TYPE_REQUIRED lists them. Keeps the form open for sf_set_fields; sf_save then returns the new recordId.',
+tool('sf_create_record', 'Open the New dialog for an object as this user: New is pressed on the object home, as a user does: a button named New or New <object label>, or that item in the home\'s overflow menu (the Task home, a split view, has New Task under Show N more actions), an object home that is a custom page (a Tab override) throws CUSTOM_HOME with its snapshot and nothing pressed (open it with sf_open_list, then sf_click and sf_fill), a home with none throws ACTION_NOT_AVAILABLE, one with two (two New, or two New <object label> and no New) at a second look a second apart AMBIGUOUS, controls naming each, with nothing pressed: no tool opens the form from one of them (after a New pressed with sf_click, sf_set_fields and sf_save are NO_FORM), so end BLOCKED naming both; the form is never opened by its URL. A Task create stays on the Task home and its toast holds no id, so sf_save returns the one Task this user created with the typed Subject during the save (recordIdFrom says so); none or more than one such Task is CREATE_UNCONFIRMED (tasksMade: the count), as is a failed read of them (unread says why), and an empty Subject is outcome blocked (the dialog requires one). Once its id is known the new record is read back and checked as an edit is (each field set, a lookup picked by name by the id of the option picked): a saved create carries values when a field was set (none: nothing was compared), a field it does not hold, or a lookup set by id or cleared that was not compared, is CREATE_UNCONFIRMED with recordId and values, and a failed read with recordId and unread: the record exists, so do not create it again. Once the form\'s dialog has closed, sf_set_fields and sf_save on it throw FORM_CLOSED and never reach another dialog; while another dialog stays over it, FORM_COVERED names that dialog. On an object with several record types, pass recordType (its label): New is pressed and that type chosen in the picker; without it, RECORD_TYPE_REQUIRED lists them. Keeps the form open for sf_set_fields; sf_save then returns the new recordId.',
   { objectApiName: z.string(), recordType: z.string().optional().describe('record type label, e.g. Partner Account') },
   async ({ objectApiName, recordType }) => {
     state.form = await lib.form.createRecord(need(), objectApiName, { recordType });
@@ -776,7 +980,7 @@ tool('sf_click', 'Click by role and accessible name (name "" for an unnamed icon
   { name: z.string().optional(), role: z.string().optional().describe('ARIA role, default button (menuitem, link, tab, checkbox...)'), text: z.string().optional().describe('exact text, in place of role and name, for an element the snapshot shows only as text'), download: z.boolean().optional().describe('the click starts a file download: save it and return download (name, path, bytes); NO_DOWNLOAD if none starts'), ...aim, ...where },
   async ({ name, role, text, row, column, nth, download, ...at }) => lib.act.click(await scopeOf(need(), at), { name, role, text, row, column, nth, download }));
 
-tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select takes value as an option label; VALUE_NOT_FOUND lists the options); row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back after typing: VALUE_NOT_SET, with what the box holds, when the box cut it (maxlength) or kept another value. A Lightning date, time or number box parses its text only once left, so it is then left (a blur): VALUE_NOT_SET, with its help text, when the component kept no value (a date or time not in the user\'s format, letters in a number).',
+tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select, or a combobox that takes no text such as a button or a read-only box, takes value as an option label and picks it; VALUE_NOT_FOUND lists the options); row and column narrow to one table cell. A disabled or read-only box is FIELD_NOT_EDITABLE once it stays so for 0.5 s; a record picker that holds a choice is SELECTION_HELD, naming its clear button. For the standard record edit form use sf_set_fields. Each value is read back after typing: VALUE_NOT_SET, with what the box holds, when the box cut it (maxlength) or kept another value. A Lightning date, time or number box parses its text only once left, so it is then left (a blur): VALUE_NOT_SET, with its help text, when the component kept no value (a date or time not in the user\'s format, letters in a number).',
   { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const out = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
@@ -885,7 +1089,7 @@ tool('sf_verify_live', 'Prove a component runs the deployed build by finding tex
   { recordId: z.string(), lwcApiName: z.string(), marker: z.string().regex(/\S/, 'needs a non-space character') },
   async ({ recordId, lwcApiName, marker }) => ({ live: await lib.deploy.verifyLive(need(), recordId, lwcApiName, marker) }));
 
-tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only (PATH_REFUSED for any other). as=user runs in the page as the current user (UI API only); as=admin uses the token (queries, tooling). The q of /query, /queryAll, /tooling/query, /tooling/queryAll and /search is everything after ?q=, written raw or encoded: it is sent encoded, so % + & # in a literal stay as written (a + is a plus, not a space), while a raw literal that is also an escape (LIKE 'A%20B') decodes; a q with a lone surrogate is INVALID_VALUE. A record read of /ui-api/records or /ui-api/list-records answers text as stored: UI API's entity escapes (R&amp;D) are undone. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }. With expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that result, { result } included, as in {{stepN.path}}) equals expect.equals (polled up to expect.timeoutMs), so a route can fail on what only an API shows.`,
+tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only (PATH_REFUSED for any other). as=user runs in the page as the current user (UI API only); as=admin uses the token (queries, tooling). The q of /query, /queryAll, /tooling/query, /tooling/queryAll and /search is everything after ?q=, written raw or encoded: it is sent encoded, so % + & # in a literal stay as written (a + is a plus, not a space), while a raw literal that is also an escape (LIKE 'A%20B') decodes; a q with a lone surrogate is INVALID_VALUE. A record read of /ui-api/records or /ui-api/list-records answers text as stored: UI API's entity escapes (R&amp;D) are undone. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }. With expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that result, { result } included, as in {{stepN.path}}) equals expect.equals (polled up to expect.timeoutMs), so a route can fail on what only an API shows. A /query or /queryAll API_ERROR for a wrong name (INVALID_FIELD, INVALID_TYPE) carries in evidence realName when exactly one name ends in __<the name> (the name with its namespace prefix), matches when two or more do, or for a field nearest, up to 10 of its object's field names; a hint that cannot be read adds hintUnread with its message; the query is not sent again.`,
   {
     path: z.string().describe('path after /services/data/vXX.X, e.g. /ui-api/object-info/Account'),
     as: z.enum(['user', 'admin']).optional(),
@@ -898,7 +1102,8 @@ tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/$
     lib.api.assertRead(path); // here too, so a refusal comes before the session check
     for (const end = Date.now() + (expect?.timeoutMs || 0); ; await new Promise((r) => setTimeout(r, 500))) {
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_api ${path}`, { path }); // stop polling
-      const r = await lib.api.call(need(), path, { as });
+      const s = need();
+      const r = await lib.api.call(s, path, { as }).catch(async (e) => { await nameHint(s, path, e, signal); throw e; });
       const actual = expect && checks.at(wrap(r), expect.path);
       if (!expect || actual === expect.equals) return r;
       if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${JSON.stringify(actual)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual });
@@ -982,11 +1187,20 @@ const staleNext = ({ negative, open, id, remap }) => {
   if (!remap) return 'plan the scenario with replaces naming the stale route';
   return id !== remap ? `this scenario's Draft names ${remap}, so ${id} needs a scenario of its own` : `this scenario's Draft will name ${remap}`;
 };
-tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments (leave session out: the route\'s session applies), in order. Every step\'s arguments are checked before any step runs (BAD_ARGS, or PATH_REFUSED for a path sf_api refuses), and sf_start, sf_end, sf_run_route, sf_preflight (it names its own org) and the tools that keep a record of the run (sf_scenario, sf_save_route, sf_promote_route, sf_record_improvement, sf_fix_improvement) cannot be steps. An sf_verify_checks step leaves out org, as it runs on the route session\'s org, takes an absolute checksFile or project and meets the call\'s own argument rules (BAD_ARGS before any step otherwise; sf_combinations gives a saved route\'s paths absolute), counts against the session\'s budget as a direct call does, charged with the route before any step runs (BUDGET_SPENT, and no step runs, when they do not fit), and fails the route on any verdict but green (code VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked, verify\'s lines in evidence). A string argument can carry {{stepN.path}}, a value an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}); one to a step not yet run, or to a value that is not there, is BAD_ARGS naming the step. Returns steps (each tool with its at moments), last, the final step\'s whole result, timings (the milliseconds of each stage, and stepMs, one time per step; in the evidence too when a step fails), and validity, the app and record page the route ended on, with the persona only when a login names one, or the persona read is the one the route\'s own validity names (any other is read to compare, not to save). A read that threw comes back as unread, so a red with no stale may be a page nobody read; a route with a saved validity that opened no page reads its app and persona only, and unread says the page was not read. The first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. Given a saved route\'s validity, it is first checked against the org with no browser (app, FlexiPage, the persona\'s permission sets and its profile\'s own set): stale refuses the route with STALE_ROUTE, naming what changed, before any step runs, so you remap it (find the route again, and the passing scenario saves a new Draft with replaces; a negative scenario saves none, so remap in a positive one of its own); onStale run skips the check (the CLI replay checks first). The result carries check: valid, stale or unknown (nothing compared, or the check could not run: it runs, and unchecked says why), and what could not be checked before the run (the form, read where the route ends). A result or a failure also adds stale, what has changed on that page since the route was saved; a red with stale is still a red.',
+tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments (leave session out: the route\'s session applies), in order. Every step\'s arguments are checked before any step runs (BAD_ARGS, or PATH_REFUSED for a path sf_api refuses), and sf_start, sf_end, sf_run_route, sf_preflight (it names its own org) and the tools that keep a record of the run (sf_scenario, sf_save_route, sf_promote_route, sf_record_improvement, sf_fix_improvement) cannot be steps. An sf_verify_checks step leaves out org, as it runs on the route session\'s org, takes an absolute checksFile or project and meets the call\'s own argument rules (BAD_ARGS before any step otherwise; sf_combinations gives a saved route\'s paths absolute), counts against the session\'s budget as a direct call does, charged with the route before any step runs (BUDGET_SPENT, and no step runs, when they do not fit), and fails the route on any verdict but green (code VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked, verify\'s lines in evidence). A string argument can carry {{stepN.path}}, a value an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}); one to a step not yet run, or to a value that is not there, is BAD_ARGS naming the step. Returns steps (each tool with its at moments), last, the final step\'s whole result, timings (the milliseconds of each stage, and stepMs, one time per step; in the evidence too when a step fails), and validity, the app and record page the route ended on, with the persona only when a login names one, or the persona read is the one the route\'s own validity names (any other is read to compare, not to save). A read that threw comes back as unread, so a red with no stale may be a page nobody read; a route with a saved validity that opened no page reads its app and persona only, and unread says the page was not read. The first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. Given the id a ROUTE_FIRST refusal names and that route\'s saved steps (a {{name}} placeholder a wildcard that must be filled: one sent as {{name}} is BAD_ARGS naming its step, arg and placeholder, before any step runs, and lifts nothing; a {{stepN.path}} as saved), any run of it, green, red or STALE_ROUTE, lifts that refusal for the requirement for the rest of the run; while one is due, a route with another id or none, or that id with other steps, is refused ROUTE_FIRST before any step runs when one of its steps opens, reads through or acts on the page, which the message names, with the first step that differs for that id. Given a saved route\'s validity, it is first checked against the org with no browser (app, FlexiPage, the persona\'s permission sets and its profile\'s own set): stale refuses the route with STALE_ROUTE, naming what changed, before any step runs, so you remap it (find the route again, and the passing scenario saves a new Draft with replaces; a negative scenario saves none, so remap in a positive one of its own); onStale run skips the check (the CLI replay checks first). The result carries check: valid, stale or unknown (nothing compared, or the check could not run: it runs, and unchecked says why), and what could not be checked before the run (the form, read where the route ends). A result or a failure also adds stale, what has changed on that page since the route was saved; a red with stale is still a red.',
   { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() })).min(1), id: z.string().min(1).optional().describe('the saved route\'s id, from sf_combinations: a stale refusal inside a positive scenario makes that scenario\'s Draft name it; a negative scenario saves no Draft, so remap in a positive one'), onStale: z.enum(['refuse', 'run']).optional().describe('refuse (the default): a route the pre-run check finds stale runs no step; run: no check, for the CLI replay (it checks first) and replay --baseline; a tester remaps a stale route instead'), validity: z.unknown().optional().describe('a saved route\'s validity, from sf_combinations, to check it and to report what changed since it was saved, or that it ran as another persona than the one it names; leave it out for a route that has none') },
   unwound(async ({ steps, id, validity, onStale = 'refuse' }, extra) => {
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
     const plan = planRoute(steps);
+    // Running the route a scenario waits on lifts its refusal, whatever the replay's colour, stale included.
+    if (id && led?.routeFirst && waitedOn(led.routeFirst, { id, steps })) {
+      // A {{name}} sent as saved matches its own wildcard: refused, so route first stays due until it is filled.
+      for (const [i, step] of steps.entries()) {
+        const [arg, placeholder] = unfilled(step.args) ?? [];
+        if (placeholder) throw new lib.SfUiError('BAD_ARGS', `step ${i} ${step.tool}: ${arg} still holds ${placeholder}; fill it with the value this run tests (route first stays due until a replay with its placeholders filled)`, { step: i, tool: step.tool, arg, placeholder });
+      }
+      (led.lifted ??= new Set()).add(led.routeFirst.requirement); delete led.routeFirst;
+    }
     // A baseline only reports, so one a hand edit broke counts as none rather than refusing the route.
     const saved = validityShape.safeParse(validity).data;
     const sw = stopwatch();
@@ -1074,7 +1288,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
 
 // planRoute is sf_run_route's own check, so a saved route is one it would run.
 // ponytail: a {{placeholder}} in a number or boolean arg is refused here; fill it before checking if that bites.
-tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason says why), or a red route you recovered, to your own catalogue: the catalogue you pass, else the file your session\'s sf_start catalogue names, else SF_TESTER_COMBINATIONS, as a candidate that sf_combinations lists at once. With promote it goes straight into the tested routes that replays and CI run, under SF_TESTER_PROMOTE auto, the default; under manual, or any other value (with a warning), it stays a candidate a person promotes with sf_promote_route, and promoted says which. Use {{name}} placeholders for record ids and names, listed in needs. Pass the app you checked it in, so a replay runs it there, and the validity sf_run_route returned for this route, so a replay can say what changed behind a red (from a run as the user a replay will use: a persona\'s validity is saved as a persona route). A route saved after sf_login_as keeps that user\'s persona (profile and perm sets) in validity and on its id, and a replay logs in as a user who matches. An sf_verify_checks step leaves out org (it runs on the route session\'s org), and its checksFile or project, an absolute path, is stored relative to the catalogue\'s folder. Save an sf_open_tab step with the tab label the requirement quotes, and the app as the app label the brief quotes, so a replay fails on a rename; with no quoted label, as sf_open_tab and sf_start took it. Refuses NO_CATALOGUE when no catalogue is passed and neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, DUPLICATE_ID for an id already there, and BAD_ARGS for a step sf_run_route would refuse, an sf_login_as step or a catalogue sf_start would refuse. The persona comes from the session that logged in, so, catalogue passed or not, it also refuses BAD_ARGS for no session while a named session is open, NO_SESSION for a session you name that has no open browser (never started, ended, closed), and VIEWER_UNKNOWN after a failed login. A route whose validity holds a persona needs no logged-in session, so it skips those three, but its catalogue comes from the call, else a known session ("default" names the default session\'s): with no catalogue passed it is refused BAD_ARGS for no session while an open named session keeps its own catalogue, and NO_SESSION for a session it cannot find. Pass your session if you logged in, so the route keeps its persona; after its sf_end, a persona route is saved with the catalogue itself, and any other route that names that session is refused. A persona route given promote is saved as a candidate with a note saying so: a person promotes it with sf_promote_route, and with no page read in its validity the note also says it has no baseline.',
+tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason says why), or a red route you recovered, to your own catalogue: the catalogue you pass, else the file your session\'s sf_start catalogue names, else SF_TESTER_COMBINATIONS, as a candidate that sf_combinations lists at once. With promote it goes straight into the tested routes that replays and CI run, under SF_TESTER_PROMOTE auto, the default; under manual, or any other value (with a warning), it stays a candidate a person promotes with sf_promote_route, and promoted says which. Use {{name}} placeholders for record ids and names, listed in needs. Pass the app you checked it in, so a replay runs it there, and the validity sf_run_route returned for this route, so a replay can say what changed behind a red (from a run as the user a replay will use: a persona\'s validity is saved as a persona route). A route saved after sf_login_as keeps that user\'s persona (profile and perm sets) in validity and on its id, and a replay logs in as a user who matches. An sf_verify_checks step leaves out org (it runs on the route session\'s org), and its checksFile or project, an absolute path, is stored relative to the catalogue\'s folder. Save an sf_open_tab step with the tab label the requirement quotes, and the app as the app label the brief quotes, so a replay fails on a rename; with no quoted label, as sf_open_tab and sf_start took it. Refuses NO_CATALOGUE when no catalogue is passed and neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, DUPLICATE_ID for an id already there, and BAD_ARGS for a step sf_run_route would refuse, an sf_login_as step, a catalogue sf_start would refuse, or a record literal: a step arg holding a record Id, or the Name of a record created since this session started whose Id the route holds (read as admin), each named with its step, arg and the {{name}} placeholder or {{stepN.<path>}} to use (a record the run made whose Id no step held is not caught by its Name). The persona comes from the session that logged in, so, catalogue passed or not, it also refuses BAD_ARGS for no session while a named session is open, NO_SESSION for a session you name that has no open browser (never started, ended, closed), and VIEWER_UNKNOWN after a failed login. A route whose validity holds a persona needs no logged-in session, so it skips those three, but its catalogue comes from the call, else a known session ("default" names the default session\'s): with no catalogue passed it is refused BAD_ARGS for no session while an open named session keeps its own catalogue, and NO_SESSION for a session it cannot find. Pass your session if you logged in, so the route keeps its persona; after its sf_end, a persona route is saved with the catalogue itself, and any other route that names that session is refused. A persona route given promote is saved as a candidate with a note saying so: a person promotes it with sf_promote_route, and with no page read in its validity the note also says it has no baseline.',
   {
     id: z.string().min(1).describe('component@container, unique in the catalogue; a persona is added to it'),
     component: z.string().min(1).describe('the base component, e.g. lightning-combobox'),
@@ -1093,6 +1307,8 @@ tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason say
   async ({ promote, catalogue, ...entry }) => {
     const file = catalogueOf(catalogue); // a persona route needs no login, but its catalogue still comes from the call or a known session
     planRoute(entry.route);
+    // A literal Id, or the Name of a record this run created, ties the route to that record: refused, naming what to use.
+    lib.combinations.refuseLiterals((await literalsOf(ledgers.get(state.id), entry.route)).hits, entry.id);
     // A step's user is a username, which no other org has, and a green one leaves the next route on that user.
     if (entry.route.some((r) => r.tool === 'sf_login_as')) throw new lib.SfUiError('BAD_ARGS', 'a saved route has no sf_login_as step: log in first, and the route keeps that user\'s persona', { id: entry.id });
     if (!entry.validity?.persona) {
@@ -1108,19 +1324,14 @@ tool('sf_save_route', 'Save a route sf_scenario end did not save (its reason say
     }
     // A persona's route is run as another user by a replay: a person judges that, never the tester, so promote saves a candidate.
     const held = !!promote && !!entry.validity?.persona;
-    // auto, the default, lets the tester promote what it judges sound; manual leaves every route to a person.
-    // An unknown value reads as manual: a typo meant to keep a person in the loop never promotes, and the route the run
-    // checked is still kept, with a warning naming the setting.
-    const raw = String(process.env.SF_TESTER_PROMOTE || '').trim().toLowerCase();
-    const known = ['', 'auto', 'manual'].includes(raw);
-    const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
+    const { mode, warning } = promoteMode();
     const promoted = mode === 'auto' && !!promote && !held && !entry.replaces; // a remap waits for a person, who retires the stale route
     const note = [held && 'a persona route is not promoted by the tester: saved as a candidate, which a person promotes with sf_promote_route',
       entry.validity?.persona && !entry.validity.page && 'a persona route is saved with no baseline: replay --baseline reads one once it is tested and green'].filter(Boolean).join('; ');
-    return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(!known && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
+    return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(warning && { warning }) };
   });
 
-tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tested, so replays and CI run it: a person\'s call; a remap (a candidate with replaces) also retires the stale route it names (retired), kept under replaced in the file, the way routes are promoted when SF_TESTER_PROMOTE is manual. Refuses NO_CATALOGUE when neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, NO_SESSION for a session it cannot find when no catalogue is passed, NOT_FOUND, listing the candidates, for an id that is not one, DUPLICATE_ID for an id that appears more than once in the file, and ALREADY_REPLACED for a remap whose stale route another remap already retired (run the remap again against that route). BAD_ARGS for a catalogue sf_start would refuse, or for no session and no catalogue given while an open named session keeps its own catalogue. Pass the session whose sf_start named the catalogue, or, after its sf_end, the catalogue itself; needs no open browser.',
+tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tested, so replays and CI run it: a person\'s call; a remap (a candidate with replaces) also retires the stale route it names (retired), kept under replaced in the file, the way routes are promoted when SF_TESTER_PROMOTE is manual. Refuses NO_CATALOGUE when neither the session\'s sf_start catalogue nor SF_TESTER_COMBINATIONS names a file, or the file named is not a route catalogue, NO_SESSION for a session it cannot find when no catalogue is passed, NOT_FOUND, listing the candidates, for an id that is not one, DUPLICATE_ID for an id that appears more than once in the file, and ALREADY_REPLACED for a remap whose stale route another remap already retired (run the remap again against that route). BAD_ARGS for a route that holds a record Id, or the Name of a created record that sf_scenario end found (its literals), naming each with the {{name}} placeholder or {{stepN.<path>}} to use (a record the run made whose Id no step held is not caught by its Name), or for a catalogue sf_start would refuse, or for no session and no catalogue given while an open named session keeps its own catalogue. Pass the session whose sf_start named the catalogue, or, after its sf_end, the catalogue itself; needs no open browser.',
   { id: z.string().min(1).describe('the candidate\'s id, component@container'), catalogue: catalogueInput },
   async ({ id, catalogue }) => lib.combinations.promote(id, { file: catalogueOf(catalogue) }));
 

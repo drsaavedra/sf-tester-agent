@@ -227,6 +227,17 @@ async function apps(s) {
 
 const fold = (x) => String(x ?? '').toLowerCase();
 const distinct = (list, key) => list.filter((x, i) => list.findIndex((y) => fold(y[key]) === fold(x[key])) === i); // a repeated entry once, its first
+// Edit distance of two names, case ignored, for the nearest real names to a wrong one.
+function distance(a, b) {
+  [a, b] = [fold(a), fold(b)];
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
 // Each match's label and the components (host tags) it sits in, for an AMBIGUOUS that names the controls.
 const controlsOf = (loc) => loc.evaluateAll((els) => els.map((n) => {
   const hosts = [];
@@ -344,4 +355,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
