@@ -318,3 +318,22 @@ test('a look is a tool classed read or apiRead, and none of the state steps a ro
   for (const tool of LOOKS) assert.ok([...CLASSES.read, ...CLASSES.apiRead].includes(tool), tool);
   for (const tool of ['sf_apex', 'sf_viewport', 'sf_modal', 'sf_cancel', 'sf_set_fields']) assert.equal(LOOKS.includes(tool), false, tool);
 });
+
+// Dave, 2026-12-03: a debug log only as the last step, offered for the developer to run, never set by the tester.
+// Third and fourth rulings: a BUDGET_SPENT stop carries no offer; on production the offer names a sandbox or scratch org.
+test('agent offers verify --cascade only as the last step, in two cases', () => {
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
+  assert.match(agent, /You never set, start or read a debug log yourself, and no tool of yours does\. Only after every rule above is used, offer one, in two cases only\./);
+  assert.match(agent, /Case 1: a FAIL whose cause you still cannot name\./);
+  assert.match(agent, /Case 2: the run repeats: the same step failed two times with the same error code \(inside `sf_run_route` the step's own code in `evidence\.code` counts, not `ROUTE_STEP_FAILED`\)\./);
+  assert.match(agent, /A `BUDGET_SPENT` stop carries no offer: it is a limit of the run, and the report says what was not tested\./);
+  assert.doesNotMatch(agent, /ended `BUDGET_SPENT` with a scenario that has no verdict/);
+  assert.match(agent, /The same step failing two times with the same code is a repeat: the report's `Next step:` line covers it/);
+  assert.doesNotMatch(agent, /A `BUDGET_SPENT` that leaves a scenario with no verdict/);
+  assert.match(agent, /A run that passes, or whose every FAIL names its cause, carries no offer\./);
+  assert.match(agent, /stays last: `Next step: run node path\/to\/sf-tester\/src\/cli\.js verify --cascade --org <alias> --checks <the step 0 check file, or the checks you wrote there saved to one> to see the stack of back-end actions \(the flows, triggers, validation rules and classes that ran\) as <the failed scenario's persona>\.` The developer or the user runs it; you do not\./);
+  assert.match(agent, /On a production org the offer line names a sandbox or scratch org that has the same change, in place of the production alias, since `verify` does not run on production\./);
+  assert.doesNotMatch(agent, /There is no offer on a production org/);
+  assert.doesNotMatch(raw, /trace ?flag|DebugLevel/i);
+});
