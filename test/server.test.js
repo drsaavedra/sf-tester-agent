@@ -556,3 +556,11 @@ lib.api.call = async (s, p, opts) => {
   const slash = await query('/query/?q=SELECT Id, Description__c FROM ns__Obj__c');
   assert.deepEqual([slash.evidence.realName, slash.made], ['ns__Description__c', 1], 'a route written with a trailing slash gets the hint: ' + JSON.stringify(slash));
 });
+
+test('every library function the stub server replaces is one the library exports', () => {
+  // A stub on a missing export hides it: sf_scenario end threw "lib.discover.objectOf is not a function" on an org.
+  const lib = require('..');
+  const names = [...fs.readFileSync(path.join(__dirname, 'stub-server.js'), 'utf8').matchAll(/^lib\.(\w+)\.(\w+) =/gm)];
+  assert.ok(names.length > 30, `found ${names.length} stubs`);
+  for (const [, mod, fn] of names) assert.equal(typeof lib[mod]?.[fn], 'function', `lib.${mod}.${fn}`);
+});

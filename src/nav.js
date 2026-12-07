@@ -387,6 +387,14 @@ async function search(s, text, { timeout = 60_000 } = {}) {
 // A 15- or 18-character record id's shape; a name of that shape passes too.
 const isId = (v) => /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(String(v));
 
+// An id is on its own when no id character, and no %XX code for one (%30 is 0), comes before or after it.
+const NON_ID_CODE = '%(?:[0-2][0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|60|7[B-Fb-f]|[89A-Fa-f][0-9A-Fa-f])';
+const ID_CODE = '%(?:3[0-9]|4[1-9A-Fa-f]|5[0-9Aa]|6[1-9A-Fa-f]|7[0-9Aa])';
+const ID_TOKEN = new RegExp(`(?:(?<![A-Za-z0-9])|(?<=${NON_ID_CODE}))[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?![A-Za-z0-9]|${ID_CODE})`, 'g');
+// The record ids a text holds: an id-shaped word with 4 or more digits, so a field name such as ConvertedAccountId is not one.
+// ponytail: a 15-letter word with 4 digits reads as an id; 0 of the bundled routes' words do (2 digits at most).
+const idsIn = (text) => (String(text).match(ID_TOKEN) || []).filter((w) => (w.match(/[0-9]/g) || []).length >= 4);
+
 // Whether a Lightning URL is that record's page (first 15 characters of the id).
 const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(recordId).slice(0, 15)}\\w*/view`).test(url);
 
@@ -394,4 +402,4 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-module.exports = { SPLIT, splitPane, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, showsRecord };
+module.exports = { SPLIT, splitPane, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
