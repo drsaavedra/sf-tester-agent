@@ -480,7 +480,9 @@ function swapLiterals(route, hits, taken, hash) {
   // A literal inside another one swapped first (an autonumber inside its Name) is gone with it: no placeholder of its own.
   const held = JSON.stringify(out);
   const swapped = hits.filter((h) => !left.includes(h) && held.includes(`{{${named.get(h.value)}}}`)).map(({ step, arg, value }) => ({ step, arg, value, placeholder: `{{${named.get(value)}}}` }));
-  return { route: out, entries: Object.fromEntries(Object.entries(entries).filter(([k]) => swapped.some((s) => s.placeholder === `{{${k}}}`))), swapped, left, needs: [...new Set(swapped.map((s) => s.placeholder.slice(2, -2)))] };
+  // Entries and needs follow the placeholders the saved route holds: a value swapped in one step and left in another still needs its entry.
+  const inRoute = (k) => held.includes(`{{${k}}}`);
+  return { route: out, entries: Object.fromEntries(Object.entries(entries).filter(([k]) => inRoute(k))), swapped, left, needs: [...new Set(named.values())].filter(inRoute) };
 }
 // auto, the default, lets the tester promote what it judges sound; manual leaves every route to a person. An unknown value
 // reads as manual, so a typo meant to keep a person in the loop never promotes; the route is still kept, with a warning.

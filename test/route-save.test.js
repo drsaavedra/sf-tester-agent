@@ -1616,6 +1616,15 @@ test('an end-save hashed placeholder name the catalogue holds with another value
   assert.deepEqual([placeholders[`stubId_${hash}`].value, placeholders[`stubId_${hash}_2`]?.value, placeholders.stub2Id?.value], [x, y, z]);
 });
 
+test('an end-save Name swapped in one step and left URL-encoded in another keeps its catalogue entry and its need', async (t) => {
+  const { call, file } = await serve(t, { env: made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }]) });
+  const out = (await run(call, 'Both', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000009SmOkEAF/q=SMOKE+TEST+9' }], ['sf_click', { text: 'SMOKE TEST 9' }], ['sf_api', check]])).body.route;
+  assert.deepEqual([...new Set(out.literals?.map((h) => h.value))], ['SMOKE TEST 9'], JSON.stringify(out)); // the encoded one stays: a candidate
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(doc.candidates[0].route.find((x) => x.tool === 'sf_click').args.text, '{{stubName}}');
+  assert.deepEqual([doc.placeholders.stubName?.value, doc.candidates[0].needs], ['SMOKE TEST 9', ['stubId', 'stubName']], JSON.stringify(doc));
+});
+
 test('an end-save placeholder name the catalogue holds with no value (a create, a text) gets the hash too', async (t) => {
   const { call, file } = await serve(t, { env: { ...made([{ Id: 'a0X5g000003NaMeEAF', Name: 'SQ00000003 | Trip: None', SquawkID__c: 'SQ00000003', made: 'after' }]), STUB_AUTO_FIELD: 'SquawkID__c' } });
   fs.writeFileSync(file, JSON.stringify({ placeholders: { stubId: { about: 'made', create: { sobject: 'Stub__c', fields: {} } }, stubName: 'a text' } }));
