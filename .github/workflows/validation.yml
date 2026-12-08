@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+# One Node for every job, the one the maintainer runs: this repo shares patterns, not a supported product.
+env:
+  NODE_VERSION: 24.x
+
 jobs:
   # test/select-tests.js names the test files the PR's diff reaches: all, a list, or none. --no-renames keeps a
   # renamed file's old path, which reads as deleted and selects all. A selector failure fails this job.
@@ -26,7 +30,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Select the test files this pull request affects
         id: select
         shell: bash
@@ -54,7 +58,6 @@ jobs:
       !cancelled() && (github.event_name != 'pull_request'
       || (needs.select.result == 'success' && needs.select.outputs.mode == 'all'))
     runs-on: ubuntu-latest
-    # One Node, the one the maintainer runs: this repo shares patterns, not a supported product.
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       # The files npm test runs; node sorts them before it shards, so the 4 shards cover each file once.
@@ -78,7 +81,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       - name: Run the selected test files
@@ -100,7 +103,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       - name: Select the routes this pull request affects
@@ -136,7 +139,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       - name: Install the Salesforce CLI
