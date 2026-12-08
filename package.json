@@ -8,7 +8,7 @@
     "sf-tester": "src/cli.js"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 test/*.test.js"
+    "test": "node --test --test-concurrency=1 --test-force-exit test/*.test.js"
   },
   "license": "Apache-2.0",
   "author": "Dave Renald Saavedra",
