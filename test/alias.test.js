@@ -72,7 +72,7 @@ test('sfCore finds the sf CLI\'s own core on PATH without a shell, and says what
 });
 
 // The CLI's own core throws at load on Node below 22.10 (webidl.util.markAsUncloneable): a coded error names the Node,
-// and blames it only when it is below 22.10; on a Node above, the load error is the cause.
+// and blames it only when it is below sf-tester's floor, 24; on a Node above, the load error is the cause.
 test('sfCore turns a core that throws at load into a coded error naming the running Node', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-cli-'));
   const pkg = path.join(root, 'cli');
@@ -83,13 +83,14 @@ test('sfCore turns a core that throws at load into a coded error naming the runn
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   fs.symlinkSync(path.join(pkg, 'bin', 'run.js'), path.join(bin, 'sf'));
+  const real = Object.getOwnPropertyDescriptor(process.versions, 'node');
+  t.after(() => Object.defineProperty(process.versions, 'node', real));
   try {
-    assert.throws(() => session.sfCore({ PATH: bin }), (e) => e.code === 'SF_CORE_LOAD_FAILED' && e.message.includes(process.version)
-      && !/Node 22\.10 or later/.test(e.message) && /reinstall the sf CLI/.test(e.message) && e.evidence.cause === 'webidl.util.markAsUncloneable is not a function' && e.cause instanceof TypeError);
-    const real = Object.getOwnPropertyDescriptor(process.versions, 'node');
-    t.after(() => Object.defineProperty(process.versions, 'node', real));
-    Object.defineProperty(process.versions, 'node', { ...real, value: '22.9.0' });
-    assert.throws(() => session.sfCore({ PATH: bin }), (e) => e.code === 'SF_CORE_LOAD_FAILED' && /Node v22\.9\.0: .*sf-tester needs Node 22\.10 or later/.test(e.message));
+    Object.defineProperty(process.versions, 'node', { ...real, value: '24.0.0' });
+    assert.throws(() => session.sfCore({ PATH: bin }), (e) => e.code === 'SF_CORE_LOAD_FAILED' && e.message.includes('v24.0.0')
+      && !/Node 24 or later/.test(e.message) && /reinstall the sf CLI \(npm/.test(e.message) && e.evidence.cause === 'webidl.util.markAsUncloneable is not a function' && e.cause instanceof TypeError);
+    Object.defineProperty(process.versions, 'node', { ...real, value: '23.11.0' });
+    assert.throws(() => session.sfCore({ PATH: bin }), (e) => e.code === 'SF_CORE_LOAD_FAILED' && /Node v23\.11\.0: .*sf-tester needs Node 24 or later/.test(e.message));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

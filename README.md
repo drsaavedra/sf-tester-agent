@@ -29,7 +29,7 @@ Both got it right, and the generic agent was faster. For one check, use it. The 
 
 ## Install
 
-Needs Node 22.10+, the Salesforce CLI logged in to your org, Google Chrome and Claude Code. To test as a second user, the org needs "Administrators Can Log in as Any User" turned on.
+Needs Node 24+, the Salesforce CLI logged in to your org, Google Chrome and Claude Code. To test as a second user, the org needs "Administrators Can Log in as Any User" turned on.
 
 ```
 git clone https://github.com/drsaavedra/sf-tester-agent && cd sf-tester-agent && npm ci
