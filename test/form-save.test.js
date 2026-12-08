@@ -5,8 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, form, api, nav, modal } = require('..');
-const { account } = require('./helpers');
+const { form, api, nav } = require('..');
 const { SfUiError } = require('../src/errors');
 const { auraLookup, auraRow, switcherLookup } = require('./form-pages');
 

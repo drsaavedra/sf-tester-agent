@@ -5,8 +5,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, form, api } = require('..');
-const { probe, stamp } = require('./helpers');
+const { form, api } = require('..');
+const { stamp } = require('./helpers');
 const { SfUiError } = require('../src/errors');
 
 // No org: a Task create stays on the Task home and its toast holds no id, so the new id is the one Task with the typed
