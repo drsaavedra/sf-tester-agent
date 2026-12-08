@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# One Node for every job, the one the maintainer runs: this repo shares patterns, not a supported product.
+# release-preview.yml sets the same; change both together.
+env:
+  NODE_VERSION: 24.x
+
 jobs:
   # test/select-tests.js names the test files the PR's diff reaches: all, a list, or none. --no-renames keeps a
   # renamed file's old path, which reads as deleted and selects all. A selector failure fails this job.
@@ -26,7 +31,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Select the test files this pull request affects
         id: select
         shell: bash
@@ -46,7 +51,7 @@ jobs:
             echo "mode=list" >> "$GITHUB_OUTPUT"; echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
           fi
 
-  # The whole suite in 4 shards, each on its own runner and one file at a time: on main, by hand, and on a
+  # The whole suite in shards, each on its own runner and one file at a time: on main, by hand, and on a
   # PR whose selection is all. A failed select skips it, and the failed select keeps the PR red.
   npm-tests:
     needs: select
@@ -54,25 +59,24 @@ jobs:
       !cancelled() && (github.event_name != 'pull_request'
       || (needs.select.result == 'success' && needs.select.outputs.mode == 'all'))
     runs-on: ubuntu-latest
-    # The slowest healthy shard took 25 min (run 47642177804); a hung one would otherwise run to GitHub's 6 h limit.
-    timeout-minutes: 45
-    # 22.10.0 is the engines floor: the newest 22 alone would pass a dependency that needs a later one.
+    # The slowest healthy shard took 8 min (runs 47987896218, 47987900162); a hung one would otherwise run to 6 h.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        node: [22.10.0, 22.x]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
-      # The files npm test runs; node sorts them before it shards, so the 4 shards cover each file once.
+      # The files npm test runs; node sorts them and deals them out in turn, so each file runs once. The count keeps
+      # the four long form files apart (test/select-tests.test.js checks it), since one file is one shard's unit.
       - name: Run shard ${{ matrix.shard }} of the test suite
         # --test-force-exit: a file exits once its tests finish, even when a leaked handle (a Chrome) holds it open.
-        run: node --test --test-concurrency=1 --test-force-exit --test-shard=${{ matrix.shard }}/4 test/*.test.js
+        run: node --test --test-concurrency=1 --test-force-exit --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js
 
   npm-tests-selected:
     needs: select
@@ -81,15 +85,11 @@ jobs:
     # Unsharded, and the selector does not cap a list built from several files: the whole suite ran 2370 s of
     # tests in run 47833211007 (~40 min), so the limit leaves room for a slow runner.
     timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22.10.0, 22.x]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       - name: Run the selected test files
@@ -111,7 +111,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       - name: Select the routes this pull request affects
@@ -147,8 +147,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          # The Salesforce CLI 2.154 needs Node 22.10: below it its login dies on webidl.util.markAsUncloneable.
-          node-version: 22.x
+          node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
       - name: Install the Salesforce CLI
