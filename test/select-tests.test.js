@@ -101,3 +101,11 @@ test('the workflow shards the suite as many ways as its matrix has shards', () =
   assert.equal([...yml.matchAll(/--test-shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/g)].length, 1);
 });
 
+// Node deals the sorted files to shards in turn, so a new file can put two long form files on one runner again.
+test('the four long form test files run on four different shards', () => {
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'validation.yml'), 'utf8');
+  const n = yml.match(/^\s+shard: \[([\d, ]+)\]$/m)[1].split(',').length;
+  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort();
+  const shardOf = ['form.test.js', 'form-save.test.js', 'form-left-save.test.js', 'form-fields.test.js'].map((f) => files.indexOf(f) % n);
+  assert.equal(new Set(shardOf).size, 4, `shards ${shardOf.map((s) => s + 1)} of ${n}: change the shard count`);
+});
