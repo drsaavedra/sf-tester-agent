@@ -93,11 +93,27 @@ test('in this repo every test file is reached from src, and the dynamic requires
   assert.deepEqual(real.opaque, [{ file: 'src/session.js', sites: 1 }]);
 });
 
-// A shard count in the matrix that differs from the one in --test-shard runs some files nowhere, and CI stays green.
-test('the workflow shards the suite as many ways as its matrix has shards', () => {
+// The npm-tests matrix holds only the shard axis: strategy.job-total, the --test-shard total, counts every axis.
+function shardCount() {
   const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'validation.yml'), 'utf8');
-  const shards = yml.match(/^\s+shard: \[([\d, ]+)\]$/m)[1].split(',').map(Number);
-  const totals = [...yml.matchAll(/--test-shard=\$\{\{ matrix\.shard \}\}\/(\d+)/g)].map((m) => Number(m[1]));
+  const matrix = /^ {2}npm-tests:\n[\s\S]*?^ {6}matrix:\n((?: {8}.*\n)+)/m.exec(yml)?.[1];
+  assert.match(matrix ?? '', /^ {8}shard: \[[\d, ]+\]\n$/, 'npm-tests has a matrix of one key, shard, as a flow list');
+  return { yml, shards: matrix.match(/\[([\d, ]+)\]/)[1].split(',').map(Number) };
+}
+
+// A hard-coded total in --test-shard, or one the matrix disagrees with, runs some files nowhere, and CI stays green.
+test('the workflow shards the suite as many ways as its matrix has shards', () => {
+  const { yml, shards } = shardCount();
   assert.deepEqual(shards, shards.map((_, i) => i + 1), 'shards number 1 to N');
-  assert.deepEqual(totals, [shards.length]);
+  assert.equal([...yml.matchAll(/--test-shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/g)].length, 1);
+});
+
+// Node deals the sorted files to shards in turn: files added among the form ones can put two on one runner again.
+test('the four long form test files run on four different shards', () => {
+  const n = shardCount().shards.length;
+  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort();
+  const at = ['form.test.js', 'form-save.test.js', 'form-left-save.test.js', 'form-fields.test.js'].map((f) => [f, files.indexOf(f)]);
+  assert.deepEqual(at.filter(([, i]) => i < 0), [], 'a form test file was renamed or removed: name it here');
+  const shardOf = at.map(([, i]) => i % n);
+  assert.equal(new Set(shardOf).size, 4, `shards ${shardOf.map((x) => x + 1)} of ${n}: change the shard count`);
 });
