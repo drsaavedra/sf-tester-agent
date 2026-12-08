@@ -59,6 +59,8 @@ jobs:
       !cancelled() && (github.event_name != 'pull_request'
       || (needs.select.result == 'success' && needs.select.outputs.mode == 'all'))
     runs-on: ubuntu-latest
+    # The slowest healthy shard took 8 min (runs 47987896218, 47987900162); a hung one would otherwise run to 6 h.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -73,12 +75,16 @@ jobs:
       # The files npm test runs; node sorts them and deals them out in turn, so each file runs once. The count keeps
       # the four long form files apart (test/select-tests.test.js checks it), since one file is one shard's unit.
       - name: Run shard ${{ matrix.shard }} of the test suite
-        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js
+        # --test-force-exit: a file exits once its tests finish, even when a leaked handle (a Chrome) holds it open.
+        run: node --test --test-concurrency=1 --test-force-exit --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js
 
   npm-tests-selected:
     needs: select
     if: github.event_name == 'pull_request' && needs.select.result == 'success' && needs.select.outputs.mode == 'list'
     runs-on: ubuntu-latest
+    # Unsharded, and the selector does not cap a list built from several files: the whole suite ran 2370 s of
+    # tests in run 47833211007 (~40 min), so the limit leaves room for a slow runner.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -89,7 +95,7 @@ jobs:
       - name: Run the selected test files
         env:
           FILES: ${{ needs.select.outputs.files }}
-        run: node --test --test-concurrency=1 $FILES
+        run: node --test --test-concurrency=1 --test-force-exit $FILES
 
   # A PR replays only the routes its diff affects (--since its base); a fork's PR gets no secrets, so it skips.
   # The full suite replays main by hand (and weekly once the schedule is back); a manual run off main does not.
