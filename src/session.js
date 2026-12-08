@@ -8,13 +8,14 @@ const { recordToasts } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // The core throws at load on a Node it does not support (below 22.10: webidl.util.markAsUncloneable), so say which
-// Node, and blame it only below sf-tester's own floor, 24; above, the load error is the cause (a missing dependency).
+// Node, and blame it below sf-tester's engines floor; above, the load error is the cause (a missing dependency).
+const NODE_FLOOR = Number(/\d+/.exec(require('../package.json').engines.node)[0]);
 function loadCore(dir) {
   try { return require(dir); } catch (e) {
     if (e.code === 'MODULE_NOT_FOUND' && /'@salesforce\/core'/.test(e.message)) throw e;
     const node = process.versions.node;
     const major = Number(node.split('.')[0]);
-    const next = major < 24 ? 'sf-tester needs Node 24 or later' : 'reinstall the sf CLI (npm install -g @salesforce/cli): this Node is new enough';
+    const next = major < NODE_FLOOR ? `sf-tester needs Node ${NODE_FLOOR} or later; on it, reinstall the sf CLI if this persists` : 'reinstall the sf CLI (npm install -g @salesforce/cli): this Node is new enough';
     throw Object.assign(new SfUiError('SF_CORE_LOAD_FAILED', `the sf CLI's @salesforce/core did not load on Node v${node}: ${e.message}. ${next}`, { node: `v${node}`, cause: e.message }), { cause: e });
   }
 }
