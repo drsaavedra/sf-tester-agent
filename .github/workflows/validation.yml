@@ -1,12 +1,10 @@
 name: validation
 
-# A pull request runs the node:test files its diff reaches; main and a manual run run them all.
+# Manual runs only for now, at each phase end. Add `pull_request:` and `push: branches: [main]` back under `on:`
+# to restore per-PR runs: a pull request then runs the node:test files its diff reaches, main runs them all.
 # The weekly run (cron '0 16 * * 0') is off in the preview: add it back under `on:` with the org secret.
 # The org tests skip without SF_TESTER_ORG and SF_TESTER_USER, and the browser tests use the runner's Chrome.
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 # Read-only token: no job here writes to the repo.
