@@ -870,7 +870,7 @@ jobs:
           path: sf-tester
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci --prefix sf-tester
       - run: npm install -g @salesforce/cli
       - run: echo "${{ secrets.SFDX_AUTH_URL }}" > auth.txt
