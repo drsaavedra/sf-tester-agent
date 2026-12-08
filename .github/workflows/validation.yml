@@ -78,8 +78,9 @@ jobs:
     needs: select
     if: github.event_name == 'pull_request' && needs.select.result == 'success' && needs.select.outputs.mode == 'list'
     runs-on: ubuntu-latest
-    # Unsharded, and the selector does not cap a list built from several files: the whole suite runs ~38 min.
-    timeout-minutes: 60
+    # Unsharded, and the selector does not cap a list built from several files: the whole suite ran 2370 s of
+    # tests in run 47833211007 (~40 min), so the limit leaves room for a slow runner.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
