@@ -887,7 +887,9 @@ jobs:
 ### This repo's validation org
 
 The `replay-routes` job in `.github/workflows/validation.yml` replays the fixture routes on a Developer Edition
-org. A pull request replays only the routes it affects, with `--since` its base branch. A separate plan job works
+org. For now the workflow runs only by hand, at the end of each development phase; `pull_request:` and `push:` come
+back under `on:` to restore per-PR runs. With them on, a pull request replays only the routes it affects, with `--since`
+its base branch. A separate plan job works
 that out first, so a pull request that affects none never waits for the org. The full suite takes about 40 minutes,
 so it runs by hand, on `main`. A weekly run is planned and is off in this preview. Its replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
@@ -1191,7 +1193,7 @@ a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of 
 `test/fixture/config/platform-user-def.json`), not the org's admin: the tests log in as it and expect its limits.
 
 Before you close a goal whose pull requests changed `src/` (other than `src/combinations.json`), replay every tested
-route on that scratch org, once, at the goal's final commit. A pull request does not wait for it: its CI replays the
+route on that scratch org, once, at the goal's final commit. A pull request does not wait for it: with per-PR CI on, its CI replays the
 smoke slice and the routes with a step the changed tool file is for, so a change that breaks any other route is found
 by the full replay at the goal's close.
 
