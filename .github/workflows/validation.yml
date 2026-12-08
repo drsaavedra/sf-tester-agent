@@ -54,7 +54,7 @@ jobs:
       !cancelled() && (github.event_name != 'pull_request'
       || (needs.select.result == 'success' && needs.select.outputs.mode == 'all'))
     runs-on: ubuntu-latest
-    # A healthy shard takes up to 25 min; a hung one would otherwise run to GitHub's 6 h limit.
+    # The slowest healthy shard took 25 min (run 47642177804); a hung one would otherwise run to GitHub's 6 h limit.
     timeout-minutes: 45
     # 22.10.0 is the engines floor: the newest 22 alone would pass a dependency that needs a later one.
     strategy:
@@ -71,7 +71,7 @@ jobs:
         run: npm ci
       # The files npm test runs; node sorts them before it shards, so the 4 shards cover each file once.
       - name: Run shard ${{ matrix.shard }} of the test suite
-        # --test-force-exit: a file whose tests all passed still exits when a leaked handle (a Chrome) holds it open.
+        # --test-force-exit: a file exits once its tests finish, even when a leaked handle (a Chrome) holds it open.
         run: node --test --test-concurrency=1 --test-force-exit --test-shard=${{ matrix.shard }}/4 test/*.test.js
 
   npm-tests-selected:
