@@ -12,6 +12,7 @@ permissions:
   contents: read
 
 # One Node for every job, the one the maintainer runs: this repo shares patterns, not a supported product.
+# release-preview.yml sets the same; change both together.
 env:
   NODE_VERSION: 24.x
 
