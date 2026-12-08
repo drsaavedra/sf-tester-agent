@@ -147,7 +147,7 @@ The roadmap is in the [README](../README.md#roadmap). This section says why sf-t
 
 The install commands are in the [README](../README.md#install). This section holds the detail behind them.
 
-You need Node 22.10 or later, the Salesforce CLI logged in to your org, and Google Chrome.
+You need Node 24 or later, the Salesforce CLI logged in to your org, and Google Chrome.
 
 The agent file lists `ToolSearch`, so the tester loads each tool's schema when it first needs it instead of all at the
 start: about 17k fewer tokens of starting context, and 17% to 37% fewer cache-read tokens per run on the bench. This
@@ -654,7 +654,7 @@ Measured 2026-11-09. A Salesforce release can change what a check proves, so rec
 | Generated `verify` class | the org's latest, 68.0 here | From 67.0 Apex runs in user context, so `runAs` enforces CRUD and FLS |
 | REST, Tooling and Metadata reads | pinned 60.0 | A route's hash must not move with each release |
 | Salesforce CLI | 2.154.4 | Runs the check-only validate |
-| Node | 24.21.0 locally, 22.10.0 and 22.x in CI | |
+| Node | 24.21.0 locally, 24.x in CI | |
 | Claude Code CLI | 2.1.319 | Tool search, see Setup |
 
 On a new release, read these pages before you trust a green:
