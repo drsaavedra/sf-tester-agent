@@ -97,7 +97,7 @@ test('in this repo every test file is reached from src, and the dynamic requires
 test('the workflow shards the suite as many ways as its matrix has shards', () => {
   const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'validation.yml'), 'utf8');
   const shards = yml.match(/^\s+shard: \[([\d, ]+)\]$/m)[1].split(',').map(Number);
-  const totals = [...yml.matchAll(/--test-shard=\$\{\{ matrix\.shard \}\}\/(\d+)/g)].map((m) => Number(m[1]));
   assert.deepEqual(shards, shards.map((_, i) => i + 1), 'shards number 1 to N');
-  assert.deepEqual(totals, [shards.length]);
+  assert.equal([...yml.matchAll(/--test-shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/g)].length, 1);
 });
+

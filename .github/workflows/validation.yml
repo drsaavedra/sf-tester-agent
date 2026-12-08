@@ -51,7 +51,7 @@ jobs:
             echo "mode=list" >> "$GITHUB_OUTPUT"; echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
           fi
 
-  # The whole suite in 6 shards, each on its own runner and one file at a time: on main, by hand, and on a
+  # The whole suite in shards, each on its own runner and one file at a time: on main, by hand, and on a
   # PR whose selection is all. A failed select skips it, and the failed select keeps the PR red.
   npm-tests:
     needs: select
@@ -70,10 +70,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
         run: npm ci
-      # The files npm test runs; node sorts them and deals them out in turn, so each file runs once. Six spread the
-      # four form test files over separate shards (about 8 min each, run 47980069851); a new file shifts the deal.
+      # The files npm test runs; node sorts them and deals them out in turn, so each file runs once. The count keeps
+      # the four long form files apart (test/select-tests.test.js checks it), since one file is one shard's unit.
       - name: Run shard ${{ matrix.shard }} of the test suite
-        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/6 test/*.test.js
+        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js
 
   npm-tests-selected:
     needs: select
