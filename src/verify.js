@@ -257,6 +257,9 @@ function badChecks(file, proj = null) {
     }
     if (c.kind === 'grants') {
       const e = c.expect;
+      // Persona controls test the persona's field read (choice 7), and their names reach SOQL: a field check only, plain API names.
+      if (c.controls != null && (c.field == null || typeof c.controls !== 'object' || Array.isArray(c.controls) || !Object.keys(c.controls).length
+        || Object.entries(c.controls).some(([k, v]) => !['deny', 'allow'].includes(k) || typeof v !== 'string' || !FIELD.test(v)))) return fail('controls is { deny?, allow? } on a field check, each a field of the object the persona cannot (deny) or can (allow) read, as a plain API name');
       // A custom or user permission name reaches a file path and SOQL; it asks held only, and an object beside it would be ignored.
       if (c.permission != null) {
         if (typeof c.permission !== 'string' || !FIELD.test(c.permission)) return fail('permission must be a plain API name');
@@ -1765,7 +1768,9 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
   if (ok && session?.length) return null;
   try {
     const got = await computedRead(c, ctx, cell);
-    return got.value === ok ? { note: 'computed agrees' } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}): read as the user` };
+    // A read no persona control vouched for is flagged (choice 7); a split still goes to the page.
+    const flag = got.controlled ? '' : '; no persona control';
+    return got.value === ok ? { note: `computed agrees${flag && ' (no persona control)'}` } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}${flag}): read as the user` };
   } catch (e) {
     notUsage(e);
     return { note: `computed void: ${e.message}` };
@@ -1812,7 +1817,32 @@ async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
     throw voided(ctx.tier1aVoid);
   }
   const col = COMPUTED[kind][verb];
-  return { value: Boolean(mine[col]), why: `${table} ${col} for ${user.name}` };
+  // The check's persona controls test this user's field read; one that fails voids the field cells it vouches for (choices 7, 8).
+  const controlled = Boolean(c.controls);
+  if (controlled) {
+    for (const [role, name] of Object.entries(c.controls)) {
+      const failed = await once(`control ${user.id} ${sobject}.${name} ${role}`, () => personaControl(ctx, rest, { sobject, d, entity: entity.DurableId, user, role, name }));
+      if (failed) throw voided(`not determinable at the tiers this user has: failed persona control: ${failed}`);
+    }
+  }
+  return { value: Boolean(mine[col]), why: `${table} ${col} for ${user.name}`, controlled };
+}
+// One persona control: the user's UserFieldAccess IsAccessible on a named field must be false (deny) or true (allow).
+// Returns the cause it failed, or null. A field that cannot be a control (spec v5 rule 7's shape) fails it too.
+async function personaControl(ctx, rest, { sobject, d, entity, user, role, name }) {
+  const f = describeField(d, name);
+  const what = `${sobject}.${name}`;
+  if (!f) return `${role} control ${what} is not a field the admin's describe holds`;
+  if (f.permissionable === false || f.compoundFieldName || ['address', 'location'].includes(f.type)) return `${role} control ${what} is not permissionable or is compound`;
+  try {
+    const id = await fieldDurableId(ctx, rest, sobject, entity, f.name);
+    const [row] = await rest(`SELECT IsAccessible FROM UserFieldAccess WHERE DurableId = '${sq(`${id}.${user.id}`)}'`);
+    if (!row) return `UserFieldAccess has no row for ${user.name} on ${role} control ${what}`;
+    return Boolean(row.IsAccessible) === (role === 'allow') ? null : `${user.name} ${row.IsAccessible ? 'can' : 'cannot'} read ${role} control ${what}`;
+  } catch (e) {
+    notUsage(e);
+    return `${role} control ${what} not read: ${e.message}`;
+  }
 }
 // FieldDefinition's DurableId; a custom field the admin cannot read has none, so it is built from Tooling CustomField's 15-char id.
 async function fieldDurableId(ctx, rest, sobject, entity, name) {

@@ -172,8 +172,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, heldBy and Tier 1a computed org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 13);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, heldBy and Tier 1a computed and persona control org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 14);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
@@ -2723,18 +2723,18 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   const p = project(t, [grants('g', { read: true, edit: false })]);
   const agree = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const r = await go1a(p, agree);
-  assert.deepEqual(r.out.slice(0, 2), [`PASS g read SfUiProbe__c (org; ${NOTE}; computed agrees) [verified]`, `PASS g edit SfUiProbe__c (org; ${NOTE}; computed agrees) [verified]`], r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 2), [`PASS g read SfUiProbe__c (org; ${NOTE}; computed agrees (no persona control)) [verified]`, `PASS g edit SfUiProbe__c (org; ${NOTE}; computed agrees (no persona control)) [verified]`], r.out.join('\n'));
   assert.ok(agree.asked.includes("SELECT IsReadable, IsCreatable, IsEditable, IsDeletable FROM UserEntityAccess WHERE UserId = '005A' AND EntityDefinitionId = '01I0'"), agree.asked.join('\n'));
   assert.equal(agree.asked.filter((q) => /FROM UserEntityAccess/.test(q)).length, 2, 'one row per user, shared by the verbs');
   // The user's computed row says no read and yes edit: both cells split, whatever the declared verdict was.
   const split = await go1a(p, computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [0, 0, 1, 0], [ADMIN]: ALL } }));
-  assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x): read as the user (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
-  assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x\)/, split.out.join('\n'));
+  assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x; no persona control): read as the user (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
+  assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x; no persona control\)/, split.out.join('\n'));
   // The alias's username names the admin when sf_start's token user is not there.
   const named = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const call = named.api.call;
   named.api.call = async (s, q, ...x) => (/FROM User WHERE Username = 'admin@x'/.test(decodeURIComponent(q)) ? { records: [{ Id: ADMIN }] } : call(s, q, ...x));
-  assert.match((await go1a(p, named, { username: 'admin@x' })).out[0], /computed agrees\) \[verified\]$/);
+  assert.match((await go1a(p, named, { username: 'admin@x' })).out[0], /computed agrees \(no persona control\)\) \[verified\]$/);
 });
 
 test('grants Tier 1a: a failed admin control voids the cell and every later one; no row, no persona user and a failed read are void, never a red', async (t) => {
@@ -2761,13 +2761,13 @@ test('grants Tier 1a: a field reads UserFieldAccess by its FieldDefinition Durab
   const p = project(t, [fgrants('g', { read: true, edit: true })]);
   const o = computedOrg(org({ describe: { ...SIZE_F, createable: true, updateable: true }, fieldGrants: ['Read', 'Edit'] }), { ufa: { '005A': [1, 1, 0], [ADMIN]: [1, 1, 1] }, uea: { '005A': ALL, [ADMIN]: ALL } });
   const r = await go1a(p, o);
-  assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees) [verified]`, r.out.join('\n'));
-  assert.match(r.out[1], /^NEEDS BROWSER g edit SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsUpdatable for user-005A@x\): read as the user/, r.out.join('\n'));
+  assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees (no persona control)) [verified]`, r.out.join('\n'));
+  assert.match(r.out[1], /^NEEDS BROWSER g edit SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsUpdatable for user-005A@x; no persona control\): read as the user/, r.out.join('\n'));
   assert.ok(o.asked.includes("SELECT IsAccessible, IsCreatable, IsUpdatable FROM UserFieldAccess WHERE DurableId = '01I0.00N0.005A'"), o.asked.join('\n'));
   assert.ok(o.asked.includes("SELECT DurableId FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = 'SfUiProbe__c' AND QualifiedApiName = 'Size__c'"), o.asked.join('\n'));
   // No FieldDefinition row: a custom field's id comes from CustomField (15 chars); a standard field is not determinable.
   const cf = computedOrg(org({ describe: { ...SIZE_F, createable: true, updateable: true }, fieldGrants: ['Read', 'Edit'] }), { fieldDef: null, customField: '00N000000000001AAA', ufa: { '005A': [1, 1, 1], [ADMIN]: [1, 1, 1] }, uea: { '005A': ALL, [ADMIN]: ALL } });
-  assert.match((await go1a(p, cf)).out[0], /computed agrees\) \[verified\]$/);
+  assert.match((await go1a(p, cf)).out[0], /computed agrees \(no persona control\)\) \[verified\]$/);
   assert.ok(cf.asked.includes("SELECT IsAccessible, IsCreatable, IsUpdatable FROM UserFieldAccess WHERE DurableId = '01I0.00N000000000001.005A'"), cf.asked.join('\n'));
   const std = project(t, [fgrants('g', { read: true }, { field: 'Description' })]);
   const none = computedOrg(org({ describe: { name: 'Description', permissionable: true }, fieldGrants: ['Read'] }), { fieldDef: null, uea: { '005A': ALL, [ADMIN]: ALL } });
@@ -2793,10 +2793,66 @@ test('grants Tier 1a: sf_preflight\'s named user that the persona read does not 
   const ctx = (o, self) => ({ s: { tokenUserId: ADMIN }, api: o.api, proj: { root: p.dir, dirs: [], namespace: null }, self, unrun: [], time: {} });
   const o = computedOrg(org({ objectGrants: ['Read'], users: [['005A', ['SfUi_Probe']], ['005B', ['SfUi_Probe']]] }), { uea: { '005A': [0, 0, 0, 0], '005B': ALL, [ADMIN]: ALL } });
   const [named] = await verify.RUNNERS.grants(checks, ctx(o, '005B'));
-  assert.match(named.detail, /computed agrees$/, 'control: the named user is read');
+  assert.match(named.detail, /computed agrees \(no persona control\)$/, 'control: the named user is read');
   const [other] = await verify.RUNNERS.grants(checks, ctx(o, '005Z'));
   assert.equal(other.status, 'pass', JSON.stringify(other));
   assert.match(other.detail, /computed void: the named user 005Z is not among the users read for this persona$/);
+});
+
+// A field check with persona controls Hidden__c and Open__c: hidden and open are the persona user's IsAccessible on each;
+// size the user's Size__c row.
+const controlOrg = ({ hidden = 0, open = 1, size = [1, 1, 1], down = false, noRow = false } = {}) => {
+  const fields = [{ ...SIZE_F, createable: true, updateable: true }, { name: 'Hidden__c', permissionable: true }, { name: 'Open__c', permissionable: true }, { name: 'Name', permissionable: false }, { name: 'Spot__c', permissionable: true, type: 'location' }, { name: 'Part__c', permissionable: true, compoundFieldName: 'Spot__c' }];
+  const o = computedOrg(org({ describe: fields, fieldGrants: ['Read'] }), { ufa: { '005A': size, [ADMIN]: [1, 1, 1] }, uea: { '005A': ALL, [ADMIN]: ALL } });
+  const call = o.api.call;
+  o.api.call = async (s, p, ...x) => {
+    const q = decodeURIComponent(p.split('q=')[1] || '');
+    const def = q.match(/FROM FieldDefinition .*QualifiedApiName = '(Hidden__c|Open__c)'$/);
+    if (def) return (o.asked.push(q), { records: [{ DurableId: `01I0.${def[1]}` }] });
+    const ctl = q.match(/^SELECT IsAccessible FROM UserFieldAccess WHERE DurableId = '01I0\.(Hidden__c|Open__c)\.005A'$/);
+    if (ctl && down) throw new Error('ufa down');
+    if (ctl && noRow) return (o.asked.push(q), { records: [] });
+    if (ctl) return (o.asked.push(q), { records: [{ IsAccessible: Boolean(ctl[1] === 'Hidden__c' ? hidden : open) }] });
+    return call(s, p, ...x);
+  };
+  return o;
+};
+const CONTROLS = { controls: { deny: 'Hidden__c', allow: 'Open__c' } };
+
+test('grants Tier 1a: persona controls that pass drop the "no persona control" flag; an object cell keeps it', async (t) => {
+  const p = project(t, [fgrants('g', { read: true }, CONTROLS)]);
+  const o = controlOrg();
+  assert.equal((await go1a(p, o)).out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees) [verified]`);
+  assert.equal(o.asked.filter((q) => /^SELECT IsAccessible FROM UserFieldAccess/.test(q)).length, 2, o.asked.join('\n'));
+  // A split under passed controls still goes to the page, unflagged.
+  assert.match((await go1a(p, controlOrg({ size: [0, 1, 1] }))).out[0], /^NEEDS BROWSER g read SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsAccessible for user-005A@x\): read as the user/);
+});
+
+test('grants Tier 1a: a failed persona control voids the persona\'s field cell, never a split or a red', async (t) => {
+  const p = project(t, [fgrants('g', { read: true }, CONTROLS)]);
+  const VOID = 'computed void: not determinable at the tiers this user has: failed persona control';
+  // The persona reads the deny field: the agreeing cell is void, not "computed agrees".
+  assert.equal((await go1a(p, controlOrg({ hidden: 1 }))).out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; ${VOID}: user-005A@x can read deny control SfUiProbe__c.Hidden__c) [verified]`);
+  // A split behind a failed control is void too: the declared PASS stays.
+  assert.equal((await go1a(p, controlOrg({ hidden: 1, size: [0, 1, 1] }))).out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; ${VOID}: user-005A@x can read deny control SfUiProbe__c.Hidden__c) [verified]`);
+  assert.match((await go1a(p, controlOrg({ open: 0 }))).out[0], /failed persona control: user-005A@x cannot read allow control SfUiProbe__c.Open__c\) \[verified\]$/);
+  // A control the describe lacks cannot vouch: void with that cause.
+  const gone = project(t, [fgrants('g', { read: true }, { controls: { deny: 'Gone__c' } })]);
+  assert.match((await go1a(gone, controlOrg())).out[0], /failed persona control: deny control SfUiProbe__c.Gone__c is not a field the admin's describe holds\) \[verified\]$/);
+  // A field with no field-level security (or a compound) is granted to everyone, so it cannot vouch either.
+  const exempt = project(t, [fgrants('g', { read: true }, { controls: { allow: 'Name' } })]);
+  assert.match((await go1a(exempt, controlOrg())).out[0], /failed persona control: allow control SfUiProbe__c.Name is not permissionable or is compound\) \[verified\]$/);
+  for (const allow of ['Spot__c', 'Part__c']) assert.match((await go1a(project(t, [fgrants('g', { read: true }, { controls: { allow } })]), controlOrg())).out[0], new RegExp(`failed persona control: allow control SfUiProbe__c.${allow} is not permissionable or is compound\\) \\[verified\\]$`), allow);
+  assert.match((await go1a(p, controlOrg({ noRow: true }))).out[0], /failed persona control: UserFieldAccess has no row for user-005A@x on deny control SfUiProbe__c.Hidden__c\) \[verified\]$/);
+  // A control read that throws vouches for nothing: void with its cause.
+  assert.match((await go1a(p, controlOrg({ down: true }))).out[0], /failed persona control: deny control SfUiProbe__c.Hidden__c not read: ufa down\) \[verified\]$/);
+});
+
+test('grants controls BAD_CHECK: a field check only, deny and allow as plain API names', () => {
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.equal(bad(fgrants('a', { read: true }, CONTROLS)), undefined, 'control: a good check');
+  for (const controls of [{}, [], 'Hidden__c', { deny: "X' OR" }, { other: 'Hidden__c' }, { deny: 3 }]) assert.match(bad(fgrants('a', { read: true }, { controls })), /^a: controls is \{ deny\?, allow\? \} on a field check/, JSON.stringify(controls));
+  assert.match(bad(grants('a', { read: true }, { controls: { deny: 'Hidden__c' } })), /^a: controls is/, 'an object check');
 });
 
 test('grants Tier 1a: a branch answer and a session-based yes read no computed row', async (t) => {
