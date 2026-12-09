@@ -195,6 +195,8 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_save_route'), /its checksFile or project, an absolute path, is stored relative to the catalogue's folder/);
   assert.match(said('sf_verify_checks'), /a verdict other than green fails the step; called by itself, it returns the verdict/);
+  // The non-admin alias is one of the "not run" causes (verify.js returns 2 on NOT_ADMIN_ALIAS).
+  assert.match(said('sf_verify_checks'), /or not run: [^)]*an org alias whose user lacks View All Data \(problem NOT_ADMIN_ALIAS naming that user/);
   assert.match(said('sf_run_route'), /only when a login names one, or the persona read is the one the route's own validity names/);
 });
 
