@@ -9,6 +9,14 @@ change the org, a PASS can show an org that the repo does not ship.
 ## Rules
 
 1. A tool writes to the org only through the UI, as the user of the session. The permissions of that user apply.
+   One exception: a tool can create, update or delete a record through the REST API as the user, when all of these
+   are true:
+   - The test is about the org as it is deployed, not about a branch. A branch is tested by the check-only validate.
+   - The user logs in with its own CLI login, not through Login As.
+   - The org is not a production org.
+   - The tool writes only records that the test creates, and the test deletes them before it ends.
+
+   Rule 2 still applies: the tool takes field values, not an HTTP method or a request body.
 2. A tool does not take an HTTP method, a request body or a free URL. The token of the alias owner is for reads that
    the user cannot do.
 3. `api.call` in `src/api.js` checks each GET against `READ_ROOTS`, for every caller. This list names what passes. Do
