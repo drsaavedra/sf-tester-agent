@@ -17119,33 +17119,39 @@
           }
         },
         {
-          "tool": "sf_click",
+          "tool": "sf_list",
           "args": {
-            "role": "button",
-            "name": "Filters"
-          }
-        },
-        {
-          "tool": "sf_click",
-          "args": {
-            "role": "button",
-            "name": "Remove filter: \"Probe Name contains {{probeName}}\""
-          }
-        },
-        {
-          "tool": "sf_click",
-          "args": {
-            "role": "button",
-            "name": "Save"
+            "action": "removeFilter",
+            "field": "Probe Name",
+            "operator": "contains",
+            "value": "{{probeName}}"
           }
         }
       ],
       "status": "tested",
       "verified": {
-        "on": "2026-10-21",
-        "by": "night run aa21033c on sfui-fixture"
+        "on": "2026-12-09",
+        "by": "replay alone on DevHub2, with a forced red after and before the save"
       },
-      "notes": "a filter added in the panel changes nothing until the panel is saved, and saving keeps it on the list view for everyone, so the route uses its own list view and removes its filter at the end; a run that fails between the two saves leaves the filter there, and the next run then finds no row until it is removed by hand"
+      "notes": "a filter added in the panel changes nothing until the panel is saved, and saving keeps it on the list view for everyone, so the route uses its own list view and removes its filter at the end, through sf_list removeFilter, which reloads a Filters panel that does not draw; after a red the replay runs cleanup, the same remove, so neither the rerun nor the next run meets the filter",
+      "cleanup": [
+        {
+          "tool": "sf_open_list",
+          "args": {
+            "objectApiName": "SfUiProbe__c",
+            "listView": "Filter_Probes"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "removeFilter",
+            "field": "Probe Name",
+            "operator": "contains",
+            "value": "{{probeName}}"
+          }
+        }
+      ]
     },
     {
       "id": "sf-list-filter@list-view-filters",
@@ -17185,10 +17191,28 @@
       ],
       "status": "tested",
       "verified": {
-        "on": "2026-11-12",
-        "by": "replay on sfui-s4-fixtures"
+        "on": "2026-12-09",
+        "by": "replay alone on DevHub2, with a forced red after and before the save"
       },
-      "notes": "a saved filter stays on the list view for everyone, so the route removes its own; a run that fails between the two steps leaves it there, as add-filter@list-view-filters can, and the fix is a redeploy of Filter_Probes. Each step is confirmed by the UI API list-info and list-records"
+      "notes": "a saved filter stays on the list view for everyone, so the route removes its own, and after a red the replay runs cleanup, the same remove. Each step is confirmed by the UI API list-info and list-records",
+      "cleanup": [
+        {
+          "tool": "sf_open_list",
+          "args": {
+            "objectApiName": "SfUiProbe__c",
+            "listView": "Filter_Probes"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "removeFilter",
+            "field": "Probe Name",
+            "operator": "contains",
+            "value": "{{probeName}}"
+          }
+        }
+      ]
     },
     {
       "id": "datatable-row-select@record-tab",
