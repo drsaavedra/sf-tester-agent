@@ -171,8 +171,8 @@ const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.
 const DOWN = Symbol('no session');
 // A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure.
 const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND']);
-// The code of the step that failed, from a ROUTE_STEP_FAILED body; none for any other text.
-const stepCode = (text) => { try { return JSON.parse(text).evidence?.code; } catch { return undefined; } };
+// The failed step's index and code, from a ROUTE_STEP_FAILED body; none for any other text.
+const stepOf = (text) => { try { return JSON.parse(text).evidence ?? {}; } catch { return {}; } };
 // One app named in two cases is the same app, so it needs no restart.
 const sameApp = (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
@@ -255,7 +255,9 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
       const steps = combinations.fill(entry.cleanup, v, placeholders);
       out = await srv.call('sf_run_route', { steps }, routeCeiling(steps));
     } catch (e) { out = { isError: true, text: String(e.message || e) }; }
-    if (!out.isError || NOTHING_TO_UNDO.has(stepCode(out.text))) return;
+    // Nothing to undo counts from the last step only: an earlier step that stops the list skips the steps after it.
+    const { code, failedAt } = stepOf(out.text);
+    if (!out.isError || (NOTHING_TO_UNDO.has(code) && failedAt === entry.cleanup.length - 1)) return;
     cleanup.push({ route: entry.id, error: failure(out.text).error });
     onCleanup(cleanup.at(-1));
   };

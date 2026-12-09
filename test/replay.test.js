@@ -883,6 +883,11 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   assert.deepEqual(flake.order.filter((o) => !o.startsWith('route Company')), ['route red', `tidy p${flake.stamp}n002`, 'route red'], 'a green rerun leaves nothing to undo');
   const step = (code) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'ROUTE_STEP_FAILED: sf_list failed', evidence: { failedAt: 0, tool: 'sf_list', code, error: `${code}: x` } }) });
   assert.deepEqual((await run(step('FILTER_NOT_FOUND'))).cleanup, [], 'a red before the save leaves no filter to remove');
+  const two = JSON.parse(fs.readFileSync(file, 'utf8'));
+  two.combinations[2].cleanup = [...all.combinations[2].cleanup, ...all.combinations[2].cleanup];
+  fs.writeFileSync(file, JSON.stringify(two));
+  assert.ok((await run(step('FILTER_NOT_FOUND'))).cleanup.length > 0, 'none to remove at step 0 of 2 stops the second remove: not clean');
+  fs.writeFileSync(file, JSON.stringify(all));
   const failed = await run(step('NOT_FOUND'));
   assert.deepEqual(failed.cleanup.map((c) => [c.route, c.error]), [['c@x', 'sf_list: NOT_FOUND: x'], ['c@x', 'sf_list: NOT_FOUND: x']]);
   assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
