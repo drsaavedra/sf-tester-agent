@@ -890,6 +890,12 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   fs.writeFileSync(file, JSON.stringify(all));
   const failed = await run(step('NOT_FOUND'));
   assert.deepEqual(failed.cleanup.map((c) => [c.route, c.error]), [['c@x', 'sf_list: NOT_FOUND: x'], ['c@x', 'sf_list: NOT_FOUND: x']]);
+  const hung = await replay.replay({ org: 'x', file, rest, only: /^c@/, tools: { ...tools, call: async (name, args) => {
+    if (name === 'sf_run_route' && args.steps[0].tool === 'sf_list') throw new Error('cleanup ran');
+    if (name === 'sf_run_route') throw new Error('MCP error -32001: Request timed out');
+    return tools.call(name, args);
+  } } });
+  assert.match(hung.cleanup[0].error, /^not run: the route's sf_run_route did not answer \(MCP error -32001: Request timed out\)/, 'no cleanup beside a route that may still run');
   assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
   assert.equal(cli.cleanupLine({ sobject: 'Account', id: '001', error: 'gone' }), 'CLEANUP FAIL Account 001 gone', 'control: a record keeps its line');
 });

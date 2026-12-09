@@ -249,9 +249,11 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     return [gone, already];
   };
   // A route's cleanup steps undo a change its UI saved (a list view filter), in the red try's session, with its values.
-  const undo = async (entry, v) => {
+  const undo = async (entry, v, unanswered) => {
     let out;
     try {
+      // A route call that never answered may still act on the page, so no cleanup runs beside it.
+      if (unanswered) throw new Error(`not run: the route's sf_run_route did not answer (${unanswered}), so it may still be acting`);
       const steps = combinations.fill(entry.cleanup, v, placeholders);
       out = await srv.call('sf_run_route', { steps }, routeCeiling(steps));
     } catch (e) { out = { isError: true, text: String(e.message || e) }; }
@@ -320,6 +322,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
         let ran = false; // a refusal before sf_run_route (a placeholder record) left the page as it was; DOWN covers a login
         let got;
         let v; // this try's values, for its cleanup
+        let unanswered; // why its sf_run_route call rejected
         try {
           // An entry's own app restarts the session in it; the next entry without one goes back to the run's.
           const want = p.entry.app ?? app;
@@ -355,7 +358,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           ran = true;
           // Checked above (or read anew for --baseline), so sf_run_route does not check it again.
           const steps = combinations.fill(p.entry.route, v, placeholders);
-          const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
+          const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps))
+            .catch((e) => { unanswered = String(e.message || e); throw e; });
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
           // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record or an
@@ -363,7 +367,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         // Undone before a rerun or the next route can meet it; its time is the route's, as the delete between tries is.
-        if (ran && got.status === 'fail' && p.entry.cleanup) await undo(p.entry, v);
+        if (ran && got.status === 'fail' && p.entry.cleanup) await undo(p.entry, v, unanswered);
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
         // refused before its route leaves red as it was, so a rerun's failed restart keeps the hint for the next.
