@@ -902,6 +902,12 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   assert.deepEqual([refused.results[0].status, refused.cleanup], ['fail', []], 'a try refused before its route made no change to undo');
   assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
   assert.equal(cli.cleanupLine({ sobject: 'Account', id: '001', error: 'gone' }), 'CLEANUP FAIL Account 001 gone', 'control: a record keeps its line');
+  const out = [];
+  const junitFile = path.join(path.dirname(file), 'cleanup.xml');
+  const code = await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^c@', '--junit', junitFile], { log: (l) => out.push(l), warn: (l) => out.push(l), rest,
+    tools: { ...tools, call: async (name, args) => (name === 'sf_run_route' && args.steps[0].tool === 'sf_list' ? step('NOT_FOUND') : tools.call(name, args)) } });
+  assert.deepEqual([code, out.at(-1)], [1, 'checked 1, passed 0, failed 1, skipped 0, 1 route cleanups failed']);
+  assert.match(fs.readFileSync(junitFile, 'utf8'), /<testcase [^>]*name="cleanup route c@x"[^>]*><error message="sf_list: NOT_FOUND: x"\/>/);
 });
 
 // A red on a changed page gets none either: the STALE test above sends sf_run_route once.
