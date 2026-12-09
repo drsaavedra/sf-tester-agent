@@ -304,6 +304,9 @@ test('sf_api as=admin from a persona alias names the user whose token read it', 
   const failed = await call('sf_api', { path: '/fails', as: 'admin' }, 10_000);
   assert.deepEqual([failed.isError, failed.body.code], [true, 'API_ERROR']);
   assert.match(failed.body.evidence.readAs, label);
+  const mismatch = await call('sf_api', { path: '/created', as: 'admin', expect: { path: 'recordId', equals: 'other' } }, 10_000);
+  assert.deepEqual([mismatch.isError, mismatch.body.code], [true, 'VALUE_MISMATCH']);
+  assert.match(mismatch.body.evidence.readAs, label);
   assert.equal('readAs' in (await call('sf_api', { path: '/created', as: 'user' }, 10_000)).body, false, 'control: as=user is the page');
   // Control: an alias whose flag was not read (the stub's admin) answers unlabelled.
   const { body: { session } } = await call('sf_start', { org: 'stub', session: 'new' }, 10_000);

@@ -1109,7 +1109,7 @@ tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/$
       const r = await lib.api.call(s, path, { as }).catch(async (e) => { await nameHint(s, path, e, signal); if (readAs && e instanceof lib.SfUiError) e.evidence = { ...e.evidence, readAs }; throw e; });
       const actual = expect && checks.at(wrap(r), expect.path);
       if (!expect || actual === expect.equals) return readAs ? { ...wrap(r), readAs } : r;
-      if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${JSON.stringify(actual)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual });
+      if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${JSON.stringify(actual)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual, ...(readAs && { readAs }) });
     }
   });
 
