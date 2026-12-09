@@ -2165,9 +2165,13 @@ async function recordAccessCheck(c, ctx) {
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
 }
-// The active restriction and scoping rules, Tooling only (spec limit 54), once a run; a refused read (400 INVALID_TYPE
-// for a user who cannot read the type, 11d) is kept as its cause; a stop is not. Not gated on View Restriction and Scoping Rules.
-const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api, ctx.signal)('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true').catch((e) => { if (ctx.signal?.aborted) throw e; return { unread: e.message }; }));
+// The active restriction and scoping rules, Tooling only (spec limit 54), once a run; only a refused read (400 INVALID_TYPE
+// for a user who cannot read the type, 11d) is kept as its cause; any other failure is that check's ERROR, and the next reads again.
+const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api, ctx.signal)('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true').catch((e) => {
+  if (!ctx.signal?.aborted && e.evidence?.status === 400) return { unread: e.message };
+  ctx.restrictionRules = undefined;
+  throw e;
+}));
 // The verbs of yes a rule on the object can take away: none when no rule targets it or the user holds the bypass,
 // View All for read and Modify All for the rest, from the user's own sets and profile. No user-criteria evaluator.
 async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {

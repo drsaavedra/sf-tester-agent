@@ -3628,6 +3628,17 @@ test('recordAccess: a refused rule read is "not read: can apply", and the rules 
   assert.ok(!stopped.out.some((l) => l.startsWith('NEEDS BROWSER ra')), stopped.out.join('\n'));
 });
 
+test('recordAccess: a rule read that fails other than 400 is that check\'s ERROR, not cached; the next check reads again', async (t) => {
+  const o = org({ access: [URA(true)], rules: [] });
+  let n = 0;
+  const blip = { ...o.api, call: async (s, p, x) => { if (/RestrictionRule/.test(decodeURIComponent(p)) && !n++) throw Object.assign(new Error('Service Unavailable'), { evidence: { status: 503 } }); return o.api.call(s, p, x); } };
+  const r = await gora(project(t, [ra('a', { read: true }), ra('b', { read: true })]), { ...o, api: blip });
+  assert.ok(r.out.some((l) => /^ERROR a .*Service Unavailable/.test(l)), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /can apply/.test(l)), r.out.join('\n'));
+  assert.match(r.out.find((l) => / b /.test(l)), /^PASS b /, r.out.join('\n'));
+  assert.equal(o.asked.filter((x) => /FROM RestrictionRule/.test(x)).length, 1, 'the 503 is not cached: b reads the rules again');
+});
+
 test('recordAccess with timeoutMs reads again every 500 ms until the answer matches or the time ends; without it, one read', async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const naps = [];
