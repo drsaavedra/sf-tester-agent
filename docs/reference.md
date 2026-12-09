@@ -716,7 +716,8 @@ route whose validity check threw, a `STALE` red on a changed page and a run that
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
 removes at its end, for example a list view filter. After each red try that reached the route, `replay` runs the
 cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a red rerun.
-A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. A cleanup that fails prints
+A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. The same result on an earlier
+step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last step. A cleanup that fails prints
 `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the route gets no rerun. If the
 `sf_run_route` call of a try does not answer, the route can still run, so `replay` does not run the cleanup. It prints
 `CLEANUP FAIL` for that try. `replay --since` selects a route by its cleanup steps as well as by its route steps.
