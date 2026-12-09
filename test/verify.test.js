@@ -3272,6 +3272,18 @@ test('recordAccess finds the persona\'s user by set names as other verify lookup
   assert.match(other.out[0], /^ERROR ra .*NO_PERSONA_USER/, 'control: another set name finds no user');
 });
 
+test('verify reads every page of an org query: a persona user on the second page of users is found', async (t) => {
+  const o = org({ access: [URA(true)] });
+  const call = o.api.call;
+  o.api.call = async (s, p) => {
+    if (p === '/query/01gNEXT-2000') { o.asked.push(p); return { done: true, records: [{ Id: '005A' }] }; }
+    return /FROM User WHERE IsActive/.test(decodeURIComponent(p)) ? { ...(await call(s, p)), done: false, records: [{ Id: '005Z' }], nextRecordsUrl: '/services/data/v60.0/query/01gNEXT-2000' } : call(s, p);
+  };
+  const r = await gora(project(t, [ra('ra', { read: true })]), o);
+  assert.match(r.out[0], /^PASS ra .*user-005A@x/, r.out.join('\n'));
+  assert.ok(o.asked.includes('/query/01gNEXT-2000'), 'the next page is asked by its path under the version root');
+});
+
 test('recordAccess pairs the persona\'s sets with the user\'s one to one, the project namespace aside', async (t) => {
   const run1 = async (sets, held) => {
     const p = project(t, [ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: sets } })]);

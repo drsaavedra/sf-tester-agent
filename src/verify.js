@@ -866,10 +866,17 @@ async function didYouMean(rest, name) {
   return names.length ? `; did you mean ${names.join(' or ')}?` : '';
 }
 
-// A SOQL query as the admin, its rows; signal, if given, stops the call.
-const queryOf = (s, api, signal) => async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
-// The same for the Tooling API.
-const toolingOf = (s, api, signal) => async (soql) => (await api.call(s, `/tooling/query?q=${encodeURIComponent(soql)}`, { as: 'admin', signal })).records;
+// A query as the admin, the rows of every page: a later page by nextRecordsUrl, which api.call takes without its
+// /services/data/vNN prefix (validity.queryPaged reads alike). signal, if given, stops the call.
+const pagedOf = (root) => (s, api, signal) => async (soql) => {
+  let page = await api.call(s, `${root}?q=${encodeURIComponent(soql)}`, { as: 'admin', signal });
+  const rows = [...page.records];
+  while (page.nextRecordsUrl) rows.push(...(page = await api.call(s, page.nextRecordsUrl.replace(/^\/services\/data\/v[\d.]+/, ''), { as: 'admin', signal })).records);
+  return rows;
+};
+// SOQL, and the same for the Tooling API.
+const queryOf = pagedOf('/query');
+const toolingOf = pagedOf('/tooling/query');
 
 // c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
 // A name with a branch set file is a set. Names only: a group file's from the file, the org's in one component query.
@@ -1969,7 +1976,6 @@ async function recordAccessCheck(c, ctx) {
   const differ = [];
   for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingOf(k, ctx));
   if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
-  // ponytail: one page of each query, 2000 rows; validity.queryPaged reads every page but not through ctx.api.
   const rest = queryOf(s, api);
   // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
   const d = await describeOf(ctx, c.object);
