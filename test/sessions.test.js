@@ -289,6 +289,28 @@ test('an sf_api answer keeps its own at and its shape', async (t) => {
   assert.deepEqual(got, { '/own-at': { result: { at: 'x', n: 1 } }, '/string': { result: 'abc' }, '/number': { result: 0 }, '/list': { result: [1, 2] }, '/null': { result: null }, '/empty': { result: {} } });
 });
 
+// No org: a session from a persona's own alias (no View All Data) says whose token an as=admin read used (11b W1), on an
+// answer, a list and an error; an as=user read and an admin alias's session carry no label.
+test('sf_api as=admin from a persona alias names the user whose token read it', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'persona' }, 10_000);
+  const label = /^persona@x's own access, through the sf_start alias's token: that user lacks View All Data/;
+  const { body: { at, ...ok } } = await call('sf_api', { path: '/created', as: 'admin' }, 10_000);
+  assert.equal(ok.recordId, '001STUB');
+  assert.match(ok.readAs, label);
+  const list = await call('sf_api', { path: '/list', as: 'admin' }, 10_000);
+  assert.deepEqual(list.body.result, [1, 2]);
+  assert.match(list.body.readAs, label);
+  const failed = await call('sf_api', { path: '/fails', as: 'admin' }, 10_000);
+  assert.deepEqual([failed.isError, failed.body.code], [true, 'API_ERROR']);
+  assert.match(failed.body.evidence.readAs, label);
+  assert.equal('readAs' in (await call('sf_api', { path: '/created', as: 'user' }, 10_000)).body, false, 'control: as=user is the page');
+  // Control: an alias whose flag was not read (the stub's admin) answers unlabelled.
+  const { body: { session } } = await call('sf_start', { org: 'stub', session: 'new' }, 10_000);
+  const admin = await call('sf_api', { path: '/created', as: 'admin', session }, 10_000);
+  assert.deepEqual([admin.isError, admin.body.recordId, 'readAs' in admin.body], [false, '001STUB', false], 'control: an admin alias');
+});
+
 // No org: the three calls a run spends most of its tool time in say where the time went.
 test('sf_start, sf_login_as and sf_run_route return timings, in milliseconds per stage', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);

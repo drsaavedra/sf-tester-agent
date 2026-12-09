@@ -104,6 +104,9 @@ const VIEWPORT = { width: 1470, height: 956 };
 // Not a sandbox, no trial expiry (a scratch org has one) and not a Developer Edition org is production. It runs like any
 // other org, and sf_start says so: the developer chose it, and what a tester may do there is the agent file's rule.
 const ORG_QUERY = 'SELECT IsSandbox, TrialExpirationDate, OrganizationType FROM Organization';
+const VIEW_ALL_DATA_QUERY = 'SELECT PermissionsViewAllData FROM UserPermissionAccess';
+// A token read's owner when that user lacks View All Data: its answers are the user's own access, not an admin's.
+const readAs = (s) => (s?.viewAllData === false ? `${s.username ?? "the sf_start alias's user"}'s own access, through the sf_start alias's token: that user lacks View All Data, so this is not an admin's read` : null);
 const isProduction = (org) => !org.IsSandbox && !org.TrialExpirationDate && org.OrganizationType !== 'Developer Edition';
 
 // One deadline for sf_start's launch, login and app open, under CI replay's 180 s sf_start ceiling.
@@ -119,7 +122,7 @@ const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_s
 // The token's own login to the Lightning home. server.js redacts sid= from every result, so a goto error is safe.
 const frontdoor = ({ instanceUrl, accessToken }) => `${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`;
 
-async function start({ instanceUrl, accessToken }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
+async function start({ instanceUrl, accessToken, username }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
   const budget = deadline - Date.now(); // what this start was given, for START_TIMEOUT's evidence
   const { chromium } = require('playwright-core');
   // The server's own exit kills Chrome; Playwright's signal handlers would wait on the updater's pipe instead.
@@ -136,7 +139,7 @@ async function start({ instanceUrl, accessToken }, { headless = true, channel = 
     context.setDefaultNavigationTimeout(60_000);
     const toasts = await recordToasts(context); // on from the first document, so every path's toasts are heard
     const page = await context.newPage();
-    const s = { browser, context, page, instanceUrl, accessToken, toasts, errors: [], dropped: 0 };
+    const s = { browser, context, page, instanceUrl, accessToken, username, toasts, errors: [], dropped: 0 };
     // Errors, newest 50, for pageErrors: a crash may show nothing on screen. Aura windows log their uncaught
     // errors as console "Uncaught Error: ..."; an iframe without Aura (Visualforce, a widget) raises pageerror.
     const keep = (message) => {
@@ -150,7 +153,12 @@ async function start({ instanceUrl, accessToken }, { headless = true, channel = 
     s.orgId = me.organization_id;
     s.tokenUserId = me.user_id;
     s.apiVersion = await latestVersion(s, signal);
-    const [org] = (await bearer(s, `/services/data/v${s.apiVersion}/query?q=${encodeURIComponent(ORG_QUERY)}`, signal)).records;
+    // The token owner's own View All Data, as verify reads it: false labels the token's reads (readAs); a failed read is null.
+    const [[org], viewAllData] = await Promise.all([
+      bearer(s, `/services/data/v${s.apiVersion}/query?q=${encodeURIComponent(ORG_QUERY)}`, signal).then((r) => r.records),
+      bearer(s, `/services/data/v${s.apiVersion}/query?q=${encodeURIComponent(VIEW_ALL_DATA_QUERY)}`, signal).then((r) => r?.records?.[0]?.PermissionsViewAllData ?? null, () => null),
+    ]);
+    s.viewAllData = viewAllData;
     s.production = isProduction(org);
     await page.goto(frontdoor(s), { timeout: wait.left(deadline, 60_000) });
     await wait.lightning(page, { timeout: wait.left(deadline, 60_000) });
@@ -359,4 +367,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };

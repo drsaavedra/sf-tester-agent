@@ -212,7 +212,11 @@ async function userId(s, user) {
 // What a tester cannot see on the page: who may read or edit each field (profile and permission sets
 // together, any grant wins), and what runs on save. Admin reads, so it needs no session as the persona.
 // ponytail: muting permission sets and permission set group limits are not applied; add them when an org uses them.
-async function objectContext(s, objectApiName, { users = [], fields } = {}) {
+async function objectContext(s, objectApiName, opts) {
+  // A persona alias's token: a failed read (a 403 on its object-info) is that user's access, not an admin's.
+  return contextOf(s, objectApiName, opts).catch((e) => { const readAs = require('./session').readAs(s); if (readAs && e instanceof SfUiError) e.evidence = { ...e.evidence, readAs }; throw e; });
+}
+async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const obj = objectApiName.replace(/'/g, '');
   // Every page (a field's grants can sit past the first 2,000 rows), a blip retried once; required late: validity needs this file.
   const q = require('./validity').queryPaged(s);
@@ -240,21 +244,21 @@ async function objectContext(s, objectApiName, { users = [], fields } = {}) {
       return [name, { read: any(rows, 'PermissionsRead'), edit: any(rows, 'PermissionsEdit') }];
     })) };
   }
-  const [rules, triggers, flows] = await Promise.all([
-    tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`),
-    tooling(`SELECT Name, Status FROM ApexTrigger WHERE TableEnumOrId = '${obj}'`),
+  // A persona alias's token may not read a part (Tooling 400 INVALID_TYPE): that part is "not read", the rest still answers.
+  const readAs = require('./session').readAs(s);
+  const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (readAs && e instanceof SfUiError && e.code === 'API_ERROR') return `not read: ${e.message}`; throw e; });
+  const [validationRules, triggers, flows] = await Promise.all([
+    part(tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
+    part(tooling(`SELECT Name, Status FROM ApexTrigger WHERE TableEnumOrId = '${obj}'`), (r) => ({ name: r.Name, status: r.Status })),
     // A custom object's TriggerObjectOrEventId is its Id, so the flow filter names it through the relationship.
-    q(`SELECT ApiName, Label, TriggerType, RecordTriggerType FROM FlowDefinitionView WHERE IsActive = true AND TriggerObjectOrEvent.QualifiedApiName = '${obj}'`),
+    part(q(`SELECT ApiName, Label, TriggerType, RecordTriggerType FROM FlowDefinitionView WHERE IsActive = true AND TriggerObjectOrEvent.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ApiName, label: r.Label, when: r.TriggerType, on: r.RecordTriggerType })),
   ]);
   return {
     objectApiName: obj,
     label: info.label,
+    ...(readAs && { readAs }),
     ...(users.length && { access }),
-    onSave: {
-      validationRules: rules.map((r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
-      triggers: triggers.map((r) => ({ name: r.Name, status: r.Status })),
-      flows: flows.map((r) => ({ name: r.ApiName, label: r.Label, when: r.TriggerType, on: r.RecordTriggerType })),
-    },
+    onSave: { validationRules, triggers, flows },
   };
 }
 

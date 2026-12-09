@@ -2070,7 +2070,7 @@ async function defaultConnect(org, api, signal) {
   // The org's namespace, for a project that sets none: its own test class logs as ns.SfTesterVerifyTest. A failed read is null.
   const nsRead = api.call(s, `/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM Organization')}`, { as: 'admin', signal }).then((r) => r?.records?.[0]?.NamespacePrefix || null, () => null);
   // The alias's user's own View All Data (notAdmin); a failed read or no row is null, which stops nothing.
-  const allRead = api.call(s, `/query?q=${encodeURIComponent('SELECT PermissionsViewAllData FROM UserPermissionAccess')}`, { as: 'admin', signal }).then((r) => r?.records?.[0]?.PermissionsViewAllData ?? null, () => null);
+  const allRead = api.call(s, `/query?q=${encodeURIComponent(session.VIEW_ALL_DATA_QUERY)}`, { as: 'admin', signal }).then((r) => r?.records?.[0]?.PermissionsViewAllData ?? null, () => null);
   const [version, res, orgNs, viewAllData] = await Promise.all([session.latestVersion(s, signal), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin', signal }), nsRead, allRead]);
   const o = res?.records?.[0];
   if (!o) throw new SfUiError('API_ERROR', 'the Organization query returned no row', { body: res });
