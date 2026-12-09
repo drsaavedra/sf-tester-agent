@@ -2136,7 +2136,7 @@ test('grants: an org group with Status Updated answers from its own set, muting 
 // holds: the set ids whose object row grants, fieldHolds whose field row does, asked by ParentId IN.
 const bySet = (o, holds, fieldHolds = holds) => {
   const call = o.api.call;
-  o.api.call = async (x, q) => { const d = decodeURIComponent(q); return /FROM (Object|Field)Permissions/.test(d) && /ParentId IN/.test(d) ? (o.asked.push(d), { records: (/FieldPermissions/.test(d) ? fieldHolds : holds).some((h) => d.includes(`'${h}'`)) ? [{ Id: '0o' }] : [] }) : call(x, q); };
+  o.api.call = async (x, q) => { const d = decodeURIComponent(q); return /FROM (Object|Field)Permissions/.test(d) && /ParentId IN/.test(d) ? (o.asked.push(d), { records: (/FieldPermissions/.test(d) ? fieldHolds : holds).some((h) => d.includes(`'${h}'`)) ? [{ Id: '0o', Parent: { Name: 'SfUi_Probe', IsOwnedByProfile: false } }] : [] }) : call(x, q); };
   return o;
 };
 const SESSION_FLAG = 'session-based source: valid only in the session that activates it';
@@ -2154,6 +2154,9 @@ test('grants: a yes only an org session-based set gives is NEEDS BROWSER naming 
   const viaSession = await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'], allData: 'view', allDataIds: ['0PSnamed'] }), []));
   assert.match(viaSession.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: .* activates SfUi_Probe; .*\\(org, View All Data; `), 'View All Data only from the session set: ' + viaSession.out.join('\n'));
   assert.match((await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'] }), []))).out[0], /^FAIL g read SfUiProbe__c .* cannot read/, 'a no is unchanged');
+  // An unexpected yes from a session set stays a FAIL, as recordAccess's does: "must not read" never goes to the page.
+  const not = await gog(project(t, [grants('g', { read: false })]), bySet(org({ sessionSets: ['SfUi_Probe'] }), ['0PSnamed']));
+  assert.match(not.out[0], /^FAIL g read SfUiProbe__c .* can read SfUiProbe__c, the requirement says not/, not.out.join('\n'));
   // A session group's own set measured Type Session (read as a set, above); one of Type Group with the flag is held apart too.
   const grp = project(t, [grpGrants('g', { read: true })]);
   assert.match((await gog(grp, bySet(org({ groupSet: true, sessionSets: ['Grp'], members: [['Grp', 'Other']] }), ['0PSnamed']))).out[0], /^NEEDS BROWSER g read SfUiProbe__c session-based .* activates Grp;/);
@@ -2731,6 +2734,9 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   const split = await go1a(p, computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [0, 0, 1, 0], [ADMIN]: ALL } }));
   assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x; no persona control): read as the user (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
   assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x; no persona control\)/, split.out.join('\n'));
+  // A split under a declared FAIL stays FAIL, the split in its detail (ruling 1: a lower-tier FAIL is final).
+  const failSplit = await go1a(project(t, [grants('g', { read: true })]), computedOrg(org({ objectGrants: [] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } }));
+  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x; no persona control\): read as the user/, failSplit.out.join('\n'));
   // The alias's username names the admin when sf_start's token user is not there.
   const named = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const call = named.api.call;

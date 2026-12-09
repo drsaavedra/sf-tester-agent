@@ -1109,11 +1109,12 @@ const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? RE
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
 // by: grantedBy's text for a missing grant, heldBy's for an unexpected one; branch: a branch file took part in the answer.
 const grantResult = (c, name, { from, branch, session, computed }, ok, want, [can, cannot], by, proves = 'a save') => {
-  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds${computed?.note ? `; ${computed.note}` : ''}`, evidence: sourced(branch) };
-  // A yes resting on a session-based set or group is the page's, read in that session (choice 2); a no is unchanged.
-  if (ok && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; read as the user in that session` };
-  // Declared and computed split: a finding for the page, never a red (PROPOSAL 113).
-  if (computed?.split) return { ...base, status: 'handoff', error: computed.split };
+  const note = computed?.note ?? (ok !== want && computed?.split);
+  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds${note ? `; ${note}` : ''}`, evidence: sourced(branch) };
+  // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
+  if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; read as the user in that session` };
+  // A split under a declared PASS goes to the page (PROPOSAL 113); a declared FAIL is final, the split in its detail (ruling 1).
+  if (computed?.split && ok === want) return { ...base, status: 'handoff', error: computed.split };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
