@@ -201,8 +201,8 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
   // A policy read cut at the deadline is coded, so sf_login_as does not call it a locator timeout.
   const policy = await loginAsEnabled(s, { signal: AbortSignal.timeout(wait.left(deadline)) }).catch((e) => {
     if (e.name === 'TimeoutError') throw new SfUiError('API_ERROR', 'the Login As policy read (readMetadata SecuritySettings) did not answer by the deadline', { phase: 'policy' });
-    // A persona's own alias cannot read it (sf_start goes on without it): Login As needs an admin alias.
-    if (e instanceof SfUiError && e.code === 'API_ERROR') throw new SfUiError('API_ERROR', `${e.message.replace(/^API_ERROR: /, '')}: the session's user cannot read the Login As policy, so it cannot log in as another user; start the session with an admin's alias`, { ...e.evidence, phase: 'policy' });
+    // A persona's own alias cannot read it (sf_start goes on without it): Login As needs an admin alias. An admin's fault surfaces as is.
+    if (readAs(s) && e instanceof SfUiError && e.code === 'API_ERROR') throw new SfUiError('API_ERROR', `${e.message.replace(/^API_ERROR: /, '')}: the session's user cannot read the Login As policy, so it cannot log in as another user; start the session with an admin's alias`, { ...e.evidence, phase: 'policy' });
     throw e;
   });
   if (!policy.loginAs) {

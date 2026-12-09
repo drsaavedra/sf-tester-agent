@@ -441,8 +441,20 @@ test('loginAs on a policy the user cannot read says to start as an admin, no org
   const srv = http.createServer((req, res) => { res.writeHead(500); res.end('<soapenv:Fault/>'); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   try {
-    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
+    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0', viewAllData: false };
     await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && /answered 500: .*start the session with an admin's alias/.test(e.message) && e.evidence.phase === 'policy', 'the reason and what to do');
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+// An admin's policy read that fails (a 500, a reset socket) is that fault, never "cannot read the policy".
+test('loginAs on an admin alias keeps a failed policy read as is, no org', { timeout: 20_000 }, async () => {
+  const srv = http.createServer((req, res) => { if (req.url.endsWith('reset')) return req.socket.destroy(); res.writeHead(500); res.end('<soapenv:Fault/>'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    for (const [tail, said] of [['', /^API_ERROR: readMetadata SecuritySettings answered 500$/], ['/reset', /ECONNRESET|socket hang up|fetch failed/]]) {
+      const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: `60.0${tail}`, viewAllData: true };
+      await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && said.test(e.message) && !/admin's alias/.test(e.message), `admin${tail}`);
+    }
   } finally { srv.closeAllConnections(); srv.close(); }
 });
 

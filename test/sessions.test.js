@@ -976,6 +976,15 @@ test('sf_start starts when the Login As policy cannot be read, and says so, no o
   assert.deepEqual([ok.isError, ok.body.loginAsEnabled, 'loginAsUnread' in ok.body], [false, true, false], 'control: a policy read leaves no unread note');
 });
 
+// No org: an admin alias (View All Data not false) whose policy read fails, by a 500 or a reset, fails the start as before.
+test('sf_start on an admin alias fails on a failed Login As policy read, no org', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  for (const [org, said] of [['policyreset', /ECONNRESET/], ['adminpolicy', /answered 500/]]) {
+    const r = await call('sf_start', { org, session: 'new' }, 10_000);
+    assert.deepEqual([r.isError, r.body.code, said.test(r.body.message)], [true, 'API_ERROR', true], `${org}: ${JSON.stringify(r.body)}`);
+  }
+});
+
 // No org: the start deadline leaves under 5 s, so the app is not tried, and START_TIMEOUT says why.
 test('sf_start with an app and too little deadline left is START_TIMEOUT, no org', async (t) => {
   const call = await serve(t, { STUB_START_MS: '4000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
