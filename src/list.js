@@ -527,9 +527,10 @@ async function filter(s, { field, operator, value, timeout = 15_000 }) {
 async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { rows: false, timeout });
-  const before = filtersOn(c.info, field, operator, value);
-  // None saved is its own code, so a replay's cleanup after an early red tells it from a remove that failed.
-  if (!before) throw new SfUiError('FILTER_NOT_FOUND', `the list view holds no filter "${field} ${operator} ${value}"`, { filters: 0 });
+  // None saved is its own code, so a replay's cleanup after an early red tells it from a remove that failed. A filter
+  // saved just now can reach list-info late (confirmFilters waits too), so none is read again for up to 5 s.
+  const before = filtersOn(c.info, field, operator, value) || filtersOn(await until(() => nav.listInfo(c.s, c.objectApiName, c.listView),
+    (info) => filtersOn(info, field, operator, value) > 0, { timeout: Math.min(5_000, timeout), code: 'FILTER_NOT_FOUND', message: () => `the list view holds no filter "${field} ${operator} ${value}"` }), field, operator, value);
   let reloaded;
   await inPanel(c, async () => {
     reloaded = await filtersPanel(c);
