@@ -83,8 +83,10 @@ function smoke(entries) {
   return [...first.values()].map((e) => e.id);
 }
 
+// A route's steps and the cleanup steps a replay runs after its red: both run tools and name fixture metadata.
+const stepsOf = (e) => [...e.route, ...(e.cleanup || [])];
 // A tab or app is opened by its API name or its label, in any case, as sf_open_tab and sf_start match them.
-const OPENS = { tabs: (e) => e.route.filter((s) => s.tool === 'sf_open_tab').map((s) => s.args?.tab), applications: (e) => [e.app] };
+const OPENS = { tabs: (e) => stepsOf(e).filter((s) => s.tool === 'sf_open_tab').map((s) => s.args?.tab), applications: (e) => [e.app] };
 
 // files: paths from git diff, repo-relative. before, after: the parsed catalogue at the merge base and now. labels: a
 // tab or app file's <label> then and now, since routes open them by the label the requirement or brief quotes.
@@ -100,7 +102,7 @@ function select(files, before, after, labels = {}, packages = []) {
   const wide = { reason: 'smoke', ids: [], from: [] };
   const tools = { reason: 'tools', ids: [], from: [] };
   const stepping = new Set();
-  const text = new Map(now.map((e) => [e.id, `${e.task} ${JSON.stringify(e.route)}`]));
+  const text = new Map(now.map((e) => [e.id, `${e.task} ${JSON.stringify(stepsOf(e))}`]));
   const hits = new Set();
   for (const f of files) {
     const root = rootOf(f, packages);
@@ -155,7 +157,7 @@ function select(files, before, after, labels = {}, packages = []) {
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => e.route.some((s) => stepping.has(s.tool) || Object.entries(s.args || {}).some(([k, v]) => v && stepping.has(`.${k}`)))).map((e) => e.id);
+  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || Object.entries(s.args || {}).some(([k, v]) => v && stepping.has(`.${k}`)))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }

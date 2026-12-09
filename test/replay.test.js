@@ -853,6 +853,72 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
   assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 2, error: 'x', retried: { step: 1, error: 'y' } }]), /"><failure message="step 2 x"\/><system-out>rerun after a red: step 1 y<\/system-out><\/testcase>/, 'a red twice keeps its first red in system-out');
 });
 
+// A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
+// order, with that try's values, so neither the rerun nor the next run meets the change.
+test('a red route\'s cleanup runs after each red try with its values; nothing to undo is fine, a cleanup that fails is CLEANUP FAIL', async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+  all.combinations[2].cleanup = [{ tool: 'sf_list', args: { action: 'removeFilter', field: 'Probe Name', operator: 'contains', value: '{{probeName}}' } }]; // c@x, the red one
+  all.combinations[0].cleanup = all.combinations[2].cleanup; // a@x, green
+  fs.writeFileSync(file, JSON.stringify(all));
+  const run = async (answer, reds = 2) => {
+    const order = [];
+    let left = reds;
+    const call = async (name, args) => {
+      if (name !== 'sf_run_route') return tools.call(name, args);
+      if (args.steps[0].tool === 'sf_list') { order.push(`tidy ${args.steps[0].args.value}`); return answer; }
+      order.push(`route ${args.steps[1].args.text}`);
+      return args.steps[1].args.text === 'red' && left-- <= 0 ? { isError: false, text: '{}' } : tools.call(name, args);
+    };
+    const got = await replay.replay({ org: 'x', file, rest, tools: { ...tools, call }, only: /^[ac]@/ });
+    return { ...got, order };
+  };
+  const ok = { isError: false, text: '{}' };
+  const twice = await run(ok);
+  const s = twice.stamp;
+  assert.deepEqual(twice.order.filter((o) => !o.startsWith('route Company')), ['route red', `tidy p${s}n002`, 'route red', `tidy p${s}nr002`], 'after each red try, with its own probe');
+  assert.equal(twice.order.filter((o) => o.startsWith('tidy')).length, 2, 'a green route runs no cleanup');
+  assert.deepEqual(twice.cleanup, []);
+  const flake = await run(ok, 1);
+  assert.deepEqual(flake.order.filter((o) => !o.startsWith('route Company')), ['route red', `tidy p${flake.stamp}n002`, 'route red'], 'a green rerun leaves nothing to undo');
+  const step = (code) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'ROUTE_STEP_FAILED: sf_list failed', evidence: { failedAt: 0, tool: 'sf_list', code, error: `${code}: x` } }) });
+  assert.deepEqual((await run(step('FILTER_NOT_FOUND'))).cleanup, [], 'a red before the save leaves no filter to remove');
+  const two = JSON.parse(fs.readFileSync(file, 'utf8'));
+  two.combinations[2].cleanup = [...all.combinations[2].cleanup, ...all.combinations[2].cleanup];
+  fs.writeFileSync(file, JSON.stringify(two));
+  assert.ok((await run(step('FILTER_NOT_FOUND'))).cleanup.length > 0, 'none to remove at step 0 of 2 stops the second remove: not clean');
+  fs.writeFileSync(file, JSON.stringify(all));
+  const failed = await run(step('NOT_FOUND'));
+  assert.deepEqual(failed.cleanup.map((c) => [c.route, c.error]), [['c@x', 'sf_list: NOT_FOUND: x']]);
+  assert.deepEqual([failed.order.filter((o) => o === 'route red').length, failed.results.find((r) => r.id === 'c@x').noRerun], [1, 'its cleanup failed, so its change may still be there'], 'no rerun on top of the change a failed cleanup left');
+  const hung = await replay.replay({ org: 'x', file, rest, only: /^c@/, tools: { ...tools, call: async (name, args) => {
+    if (name === 'sf_run_route' && args.steps[0].tool === 'sf_list') throw new Error('cleanup ran');
+    if (name === 'sf_run_route') throw new Error('MCP error -32001: Request timed out');
+    return tools.call(name, args);
+  } } });
+  assert.match(hung.cleanup[0].error, /^not run: the route's sf_run_route did not answer \(MCP error -32001: Request timed out\)/, 'no cleanup beside a route that may still run');
+  const refusing = { ...rest, create: async (sobject, fields) => { if (sobject === 'SfUiDyn__c') throw new Error('REQUIRED_FIELD_MISSING'); return rest.create(sobject, fields); } };
+  const refused = await replay.replay({ org: 'x', file, rest: refusing, only: /^c@/, tools: { ...tools, call: async (name, args) => (name === 'sf_run_route' && args.steps[0].tool === 'sf_list' ? step('NOT_FOUND') : tools.call(name, args)) } });
+  assert.deepEqual([refused.results[0].status, refused.cleanup], ['fail', []], 'a try refused before its route made no change to undo');
+  const failing = { ...tools, call: async (name, args) => (name === 'sf_run_route' && args.steps[0].tool === 'sf_list' ? step('NOT_FOUND') : tools.call(name, args)) };
+  fs.writeFileSync(file, JSON.stringify({ ...all, combinations: all.combinations.map((e) => (e.id === 'c@x' ? { ...e, sideEffects: 'saves a filter' } : e)) }));
+  const side = await replay.replay({ org: 'x', file, rest, tools: failing, sideEffects: true, only: /^c@/ });
+  assert.deepEqual([side.results[0].noRerun, side.cleanup.length], [undefined, 1], 'a route that gets no rerun anyway does not lose one to its cleanup');
+  fs.writeFileSync(file, JSON.stringify({ ...all, combinations: all.combinations.map((e) => (e.id === 'c@x' ? { ...e, cleanup: [] } : e)) }));
+  const empty = await run(step('NOT_FOUND'));
+  assert.deepEqual([empty.cleanup, empty.order.filter((o) => o === 'route red').length], [[], 2], 'an empty cleanup is none: no call, and the rerun runs');
+  fs.writeFileSync(file, JSON.stringify(all));
+  assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
+  assert.equal(cli.cleanupLine({ sobject: 'Account', id: '001', error: 'gone' }), 'CLEANUP FAIL Account 001 gone', 'control: a record keeps its line');
+  const out = [];
+  const junitFile = path.join(path.dirname(file), 'cleanup.xml');
+  const code = await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^c@', '--junit', junitFile], { log: (l) => out.push(l), warn: (l) => out.push(l), rest,
+    tools: { ...tools, call: async (name, args) => (name === 'sf_run_route' && args.steps[0].tool === 'sf_list' ? step('NOT_FOUND') : tools.call(name, args)) } });
+  assert.deepEqual([code, out.at(-1)], [1, 'checked 1, passed 0, failed 1, skipped 0, 1 route cleanups failed']);
+  assert.match(out.find((l) => l.startsWith('FAIL c@x')), /\(no rerun: its cleanup failed, so its change may still be there\)/);
+  assert.match(fs.readFileSync(junitFile, 'utf8'), /<testcase [^>]*name="cleanup route c@x"[^>]*><error message="sf_list: NOT_FOUND: x"\/>/);
+});
+
 // A red on a changed page gets none either: the STALE test above sends sf_run_route once.
 test('a sideEffects route and a stopped run get no rerun', async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });

@@ -169,6 +169,10 @@ const verifyStepBudgetMs = (s) => {
 const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + verifyStepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
+// A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure.
+const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND']);
+// The failed step's index and code, from a ROUTE_STEP_FAILED body; none for any other text.
+const stepOf = (text) => { try { return JSON.parse(text).evidence ?? {}; } catch { return {}; } };
 // One app named in two cases is the same app, so it needs no restart.
 const sameApp = (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
@@ -244,6 +248,23 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     }
     return [gone, already];
   };
+  // A route's cleanup steps undo a change its UI saved (a list view filter), in the red try's session, with its values.
+  // Returns whether the change is gone.
+  const undo = async (entry, v, unanswered) => {
+    let out;
+    try {
+      // A route call that never answered may still act on the page, so no cleanup runs beside it.
+      if (unanswered) throw new Error(`not run: the route's sf_run_route did not answer (${unanswered}), so it may still be acting`);
+      const steps = combinations.fill(entry.cleanup, v, placeholders);
+      out = await srv.call('sf_run_route', { steps }, routeCeiling(steps));
+    } catch (e) { out = { isError: true, text: String(e.message || e) }; }
+    // Nothing to undo counts from the last step only: an earlier step that stops the list skips the steps after it.
+    const { code, failedAt } = stepOf(out.text);
+    if (!out.isError || (NOTHING_TO_UNDO.has(code) && failedAt === entry.cleanup.length - 1)) return true;
+    cleanup.push({ route: entry.id, error: failure(out.text).error });
+    onCleanup(cleanup.at(-1));
+    return false;
+  };
   rest ??= await admin(org, connect);
   // What an earlier run on this org left goes before this run makes anything. A file that does not read is reported.
   let earlier = [];
@@ -262,6 +283,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let inApp = app;
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
+    let cleaned; // the try just made left no change its cleanup could not undo
     // Marks a rejected call as the test setup's fault, so the route ends ERROR, and names the call in the message.
     // An SfUiError (NO_PERSONA_USER) already names its cause, so it keeps its code and message.
     const asSetup = (what) => (e) => { throw Object.assign(e instanceof SfUiError ? e : new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e }), { setup: true }); };
@@ -302,6 +324,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
         const t0 = Date.now();
         let ran = false; // a refusal before sf_run_route (a placeholder record) left the page as it was; DOWN covers a login
         let got;
+        let v; // this try's values, for its cleanup
+        let unanswered; // why its sf_run_route call rejected
         try {
           // An entry's own app restarts the session in it; the next entry without one goes back to the run's.
           const want = p.entry.app ?? app;
@@ -333,17 +357,20 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             // Run as another user than the saved one: said, as two users of one persona can see different records.
             if (persona.userId && validity.id15(user) !== validity.id15(persona.userId)) r.ranAs = `${user}, not the saved user ${persona.userId}${loginAsEnabled === false ? ' (Login As is off, so the saved user was not tried)' : ''}`;
           }
-          const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
+          v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
           ran = true;
           // Checked above (or read anew for --baseline), so sf_run_route does not check it again.
           const steps = combinations.fill(p.entry.route, v, placeholders);
-          const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps));
+          const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps))
+            .catch((e) => { unanswered = String(e.message || e); throw e; });
           got = out.isError ? failure(out.text) : passed(out.text);
         } catch (e) {
           // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record or an
           // APP_UNAVAILABLE stays FAIL.
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
+        // Undone before a rerun or the next route can meet it; its time is the route's, as the delete between tries is.
+        cleaned = !(ran && got.status === 'fail' && p.entry.cleanup?.length) || await undo(p.entry, v, unanswered);
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
         // refused before its route leaves red as it was, so a rerun's failed restart keeps the hint for the next.
@@ -358,7 +385,10 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
         // A red in the route runs once more, on fresh per-route records (the run's are shared) and a fresh session, so a
         // flake does not fail CI; the first red rides along. Not a refusal before the route (a login, an app, a record: a rerun cannot change it), a
         // sideEffects route (a second run repeats its change), nor a red the changed page explains.
-        if (reached && got.status === 'fail' && !got.stale && !p.entry.sideEffects && !signal?.aborted) {
+        const rerun = reached && got.status === 'fail' && !got.stale && !p.entry.sideEffects && !signal?.aborted;
+        // A rerun would meet the change a failed cleanup left, so the first red stands.
+        if (rerun && !cleaned) got.noRerun = 'its cleanup failed, so its change may still be there';
+        else if (rerun) {
           await drop(mine.splice(0));
           const first = got;
           // Its own index, r and the route's: a record the first try left (a failed delete, a save in the UI) or the
@@ -411,7 +441,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.ranAs && `ran as ${r.ranAs}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];

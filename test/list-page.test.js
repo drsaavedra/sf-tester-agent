@@ -273,6 +273,63 @@ test('removeFilter reads a list with no search box as not searched', async (t) =
   assert.deepEqual(await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), { field: 'Kind', value: 'x', filters: 0, rows: 1 });
 });
 
+// A replay's cleanup after a red that came before the filter's save must tell "none to remove" from "could not remove".
+test('removeFilter is refused, its panel untouched, when the list view holds no such filter', async (t) => {
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button onclick="window.opened = true">Filters</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] } : { ...INFO, filteredByInfo: [{ label: 'Kind', operator: 'Equals', operandLabels: ['y'] }] }));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'FILTER_NOT_FOUND' && /holds no filter "Kind equals x"/.test(e.message) && e.evidence.filters === 0);
+  assert.equal(await s.page.evaluate(() => window.opened), undefined, 'the Filters panel was not opened');
+});
+
+test('removeFilter waits for a filter that list-info shows late, then removes it', async (t) => {
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button aria-pressed="true">Filters</button><button>Add Filter</button>
+<button onclick="window.removed = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.removed">Save</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
+  let reads = 0;
+  stub(t, async (_s, p) => {
+    if (p.startsWith('/ui-api/list-records')) return { records: [{ id: ID }] };
+    reads += 1;
+    const saved = await s.page.evaluate(() => window.saved);
+    return { ...INFO, filteredByInfo: reads > 2 && !saved ? [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }] : [] };
+  });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  assert.equal((await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 })).filters, 0);
+  assert.equal(await s.page.evaluate(() => window.saved), true, 'it was removed and saved');
+});
+
+// A wait in which no list-info read answered is API_ERROR, never FILTER_NOT_FOUND, which a cleanup takes as clean.
+test('removeFilter reports a list-info read that hangs past its wait, not FILTER_NOT_FOUND', async (t) => {
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button>Filters</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
+  let reads = 0;
+  stub(t, async (_s, p) => {
+    if (p.startsWith('/ui-api/list-records')) return { records: [{ id: ID }] };
+    reads += 1;
+    if (reads > 1) return new Promise(() => {}); // never settles
+    return { ...INFO, filteredByInfo: [] };
+  });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'API_ERROR' && /did not answer within 2000 ms/.test(e.message));
+});
+
+test('removeFilter reads list-info again after a transient error while it waits for a late filter', async (t) => {
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button aria-pressed="true">Filters</button><button>Add Filter</button>
+<button onclick="window.removed = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.removed">Save</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
+  let reads = 0;
+  stub(t, async (_s, p) => {
+    if (p.startsWith('/ui-api/list-records')) return { records: [{ id: ID }] };
+    reads += 1;
+    if (reads === 2) throw new SfUiError('API_ERROR', 'GET list-info answered 503', { status: 503 });
+    const saved = await s.page.evaluate(() => window.saved);
+    return { ...INFO, filteredByInfo: reads > 2 && !saved ? [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }] : [] };
+  });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  assert.equal((await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 })).filters, 0);
+});
+
 // On the org the grid sometimes keeps the filtered rows after the panel's Save until its Refresh (gate N6): one Refresh
 // on the first mismatch; none when the rows match at once.
 const STALE = (stale) => `<div role="main"><div role="status" aria-label="All">1 item</div><button aria-pressed="true">Filters</button><button>Add Filter</button>
@@ -1038,9 +1095,11 @@ test('a Filters panel that takes 2 s to open gets one click and no reload', asyn
   assert.deepEqual(await panelRun(t, 2_000, false), [0, undefined, [1, 1]]);
 });
 // Gate N3: no reload over ticked rows or an inline draft; a panel dead after the reload, or locked, is a coded error.
+// The list view holds the filter, so removeFilter reaches its panel.
+const HOLDS_X = async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] } : { ...INFO, filteredByInfo: [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }] });
 const panelFail = async (t, html) => {
   const s = await page(t, html);
-  stub(t, LISTS);
+  stub(t, HOLDS_X);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   const e = await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }).then(() => ({}), (x) => x);
   return [e.code, e.evidence, await s.page.evaluate(() => +sessionStorage.loads)];
@@ -1055,7 +1114,7 @@ test('a Filters panel dead after its reload, or shown with no Add Filter, is NOT
 });
 test('a Filters panel that never renders on a searched list is NOT_FOUND, not reloaded away from the search', async (t) => {
   const s = await page(t, PANEL(0, true).replace('<button aria-pressed', '<input type="search" aria-label="Search this list..." value="probe"><button aria-pressed'));
-  stub(t, LISTS);
+  stub(t, HOLDS_X);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'NOT_FOUND' && e.evidence.search === 'probe');
   assert.equal(await s.page.evaluate(() => +sessionStorage.loads), 1);

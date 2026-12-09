@@ -97,7 +97,7 @@ check decides what happens next:
 | Check | What happens |
 |---|---|
 | valid | It replays, with no model. |
-| stale | No step runs. `sf_run_route` refuses with `STALE_ROUTE` and names what changed; the CLI replay skips the route with that reason. The agent remaps it: it finds the route again, and the passing scenario saves a new draft whose `replaces` names the stale route (a negative scenario saves no draft, so the agent remaps in a positive scenario of its own). The stale route stays as it is until a person promotes a draft with `sf_promote_route`, which retires it to `replaced` in the catalogue. A different remap of the same route waits beside the first as a draft of its own; once one is promoted, `sf_promote_route` refuses the other with `ALREADY_REPLACED`, and the tester runs that remap again. |
+| stale | No step runs. `sf_run_route` refuses with `STALE_ROUTE` and names what changed; the CLI replay skips the route with that reason. The agent remaps it: it finds the route again, and the passing scenario saves a new draft whose `replaces` names the stale route (a negative scenario saves no draft, so the agent remaps in a positive scenario of its own). The stale route stays as it is until a person promotes a draft with `sf_promote_route`, which retires it to `replaced` in the catalogue. The promoted route keeps the retired route's `cleanup` and `sideEffects`, unless the draft names its own. A different remap of the same route waits beside the first as a draft of its own; once one is promoted, `sf_promote_route` refuses the other with `ALREADY_REPLACED`, and the tester runs that remap again. |
 | unknown | The check compared nothing: no validity was saved, or it holds only a page with no FlexiPage, or only a persona saved before permission sets were hashed, or a persona with no permission sets and no app or page (`nothing saved has a hash to compare`). Or the check could not run: the org answered with an error or not within 20 s, or the saved validity is a shape this version cannot read. It replays, and the result says `unknown` and lists why. A route with an app or a FlexiPage to compare is `valid` for that, and lists a persona set saved with no hash as unchecked. |
 | none | No saved route: the agent finds one, and the passing scenario saves it as a draft. |
 
@@ -707,12 +707,21 @@ org refuses, and a restart or `sf_login_as` that cannot open the route's app (`A
 rerun stops before the route keeps its first red, and its line says `rerun could not start`.
 
 It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
-record could not be deleted or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
+record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
 reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
 records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a red twice stays red. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
 route whose validity check threw, a `STALE` red on a changed page and a run that was stopped get no rerun.
+A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
+removes at its end, for example a list view filter. After each red try that reached the route, `replay` runs the
+cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a red rerun.
+A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. The same result on an earlier
+step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
+step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
+route gets no rerun, and its line says `no rerun: its cleanup failed`. If the `sf_run_route` call of a try does not
+answer, the route can still run, so `replay` does not run the cleanup. It prints `CLEANUP FAIL` for that try.
+`replay --since` selects a route by its cleanup steps as well as by its route steps.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
 last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route goes red in its steps, the
 next route restarts the browser session in its app or the run's, so a route that failed between two app switches, or
@@ -1050,6 +1059,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
 | `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
+| `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
 | `FORM_CLOSED` | 2 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |
