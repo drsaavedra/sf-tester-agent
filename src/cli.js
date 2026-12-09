@@ -188,7 +188,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   const undone = cleanup.filter((c) => c.route);
   const records = cleanup.filter((c) => !c.route);
   log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${count('error') ? `, errored ${count('error')}` : ''}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${records.length ? `, left ${records.length} records` : ''}${undone.length ? `, ${undone.length} route cleanups failed` : ''}${errors.length ? `, ${errors.length} errors` : ''}`);
-  // A record left is red in the exit code, so it is an error case in the report too.
+  // A record left, or a route cleanup that failed, is red in the exit code, so it is an error case in the report too.
   if (opts.junit) fs.writeFileSync(opts.junit, junit(results, [...errors, ...cleanup.map((c) => ({ name: `cleanup ${what(c)}`, message: c.error }))]));
   // A catalogue that cannot fill a route, an --org with no auth here, or one that cannot be read at connect (as verify)
   // is a run that could not start, not a red route.
