@@ -163,7 +163,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
       onLeftover: (gone, already, of) => log(`removed ${gone} of ${of} records an earlier run left${already ? `, ${already} already gone` : ''}`),
       onWarn: warn,
       onResult: (r) => { results.push(r); log(line(r)); },
-      onCleanup: (c) => { cleanup.push(c); log(`CLEANUP FAIL ${c.sobject} ${c.id} ${c.error}`); },
+      onCleanup: (c) => { cleanup.push(c); log(cleanupLine(c)); },
       onError: (m) => { errors.push(m); log(`ERROR ${m}`); } });
   } catch (e) {
     thrown = e;
@@ -185,9 +185,11 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   const moved = results.filter((r) => r.stale).length;
   const remap = results.filter((r) => r.remap).length;
   const flaky = results.filter((r) => r.retried && r.status === 'pass').length;
-  log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${count('error') ? `, errored ${count('error')}` : ''}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${cleanup.length ? `, left ${cleanup.length} records` : ''}${errors.length ? `, ${errors.length} errors` : ''}`);
+  const undone = cleanup.filter((c) => c.route);
+  const records = cleanup.filter((c) => !c.route);
+  log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${count('error') ? `, errored ${count('error')}` : ''}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${records.length ? `, left ${records.length} records` : ''}${undone.length ? `, ${undone.length} route cleanups failed` : ''}${errors.length ? `, ${errors.length} errors` : ''}`);
   // A record left is red in the exit code, so it is an error case in the report too.
-  if (opts.junit) fs.writeFileSync(opts.junit, junit(results, [...errors, ...cleanup.map((c) => ({ name: `cleanup ${c.sobject} ${c.id}`, message: c.error }))]));
+  if (opts.junit) fs.writeFileSync(opts.junit, junit(results, [...errors, ...cleanup.map((c) => ({ name: `cleanup ${what(c)}`, message: c.error }))]));
   // A catalogue that cannot fill a route, an --org with no auth here, or one that cannot be read at connect (as verify)
   // is a run that could not start, not a red route.
   if (thrown) return ['BAD_ARGS', 'NO_AUTH', 'AUTH_UNREADABLE'].includes(thrown.code) || (thrown.code === 'API_ERROR' && thrown.evidence?.phase === 'connect') ? 2 : 1;
@@ -228,4 +230,8 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, line, stopOnSignals, tabLabels, packages, CODES };
+// A record a delete left, or a route whose cleanup steps failed after a red (its saved UI change may still be there).
+const what = (c) => (c.route ? `route ${c.route}` : `${c.sobject} ${c.id}`);
+const cleanupLine = (c) => `CLEANUP FAIL ${what(c)} ${c.error}`;
+
+module.exports = { main, line, cleanupLine, stopOnSignals, tabLabels, packages, CODES };

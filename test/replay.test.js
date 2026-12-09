@@ -853,6 +853,42 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
   assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 2, error: 'x', retried: { step: 1, error: 'y' } }]), /"><failure message="step 2 x"\/><system-out>rerun after a red: step 1 y<\/system-out><\/testcase>/, 'a red twice keeps its first red in system-out');
 });
 
+// A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
+// order, with that try's values, so neither the rerun nor the next run meets the change.
+test('a red route\'s cleanup runs after each red try with its values; nothing to undo is fine, a cleanup that fails is CLEANUP FAIL', async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+  all.combinations[2].cleanup = [{ tool: 'sf_list', args: { action: 'removeFilter', field: 'Probe Name', operator: 'contains', value: '{{probeName}}' } }]; // c@x, the red one
+  all.combinations[0].cleanup = all.combinations[2].cleanup; // a@x, green
+  fs.writeFileSync(file, JSON.stringify(all));
+  const run = async (answer, reds = 2) => {
+    const order = [];
+    let left = reds;
+    const call = async (name, args) => {
+      if (name !== 'sf_run_route') return tools.call(name, args);
+      if (args.steps[0].tool === 'sf_list') { order.push(`tidy ${args.steps[0].args.value}`); return answer; }
+      order.push(`route ${args.steps[1].args.text}`);
+      return args.steps[1].args.text === 'red' && left-- <= 0 ? { isError: false, text: '{}' } : tools.call(name, args);
+    };
+    const got = await replay.replay({ org: 'x', file, rest, tools: { ...tools, call }, only: /^[ac]@/ });
+    return { ...got, order };
+  };
+  const ok = { isError: false, text: '{}' };
+  const twice = await run(ok);
+  const s = twice.stamp;
+  assert.deepEqual(twice.order.filter((o) => !o.startsWith('route Company')), ['route red', `tidy p${s}n002`, 'route red', `tidy p${s}nr002`], 'after each red try, with its own probe');
+  assert.equal(twice.order.filter((o) => o.startsWith('tidy')).length, 2, 'a green route runs no cleanup');
+  assert.deepEqual(twice.cleanup, []);
+  const flake = await run(ok, 1);
+  assert.deepEqual(flake.order.filter((o) => !o.startsWith('route Company')), ['route red', `tidy p${flake.stamp}n002`, 'route red'], 'a green rerun leaves nothing to undo');
+  const step = (code) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'ROUTE_STEP_FAILED: sf_list failed', evidence: { failedAt: 0, tool: 'sf_list', code, error: `${code}: x` } }) });
+  assert.deepEqual((await run(step('FILTER_NOT_FOUND'))).cleanup, [], 'a red before the save leaves no filter to remove');
+  const failed = await run(step('NOT_FOUND'));
+  assert.deepEqual(failed.cleanup.map((c) => [c.route, c.error]), [['c@x', 'sf_list: NOT_FOUND: x'], ['c@x', 'sf_list: NOT_FOUND: x']]);
+  assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
+  assert.equal(cli.cleanupLine({ sobject: 'Account', id: '001', error: 'gone' }), 'CLEANUP FAIL Account 001 gone', 'control: a record keeps its line');
+});
+
 // A red on a changed page gets none either: the STALE test above sends sf_run_route once.
 test('a sideEffects route and a stopped run get no rerun', async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });

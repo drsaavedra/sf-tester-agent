@@ -169,6 +169,10 @@ const verifyStepBudgetMs = (s) => {
 const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + verifyStepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
+// A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure.
+const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND']);
+// The code of the step that failed, from a ROUTE_STEP_FAILED body; none for any other text.
+const stepCode = (text) => { try { return JSON.parse(text).evidence?.code; } catch { return undefined; } };
 // One app named in two cases is the same app, so it needs no restart.
 const sameApp = (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
@@ -244,6 +248,17 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     }
     return [gone, already];
   };
+  // A route's cleanup steps undo a change its UI saved (a list view filter), in the red try's session, with its values.
+  const undo = async (entry, v) => {
+    let out;
+    try {
+      const steps = combinations.fill(entry.cleanup, v, placeholders);
+      out = await srv.call('sf_run_route', { steps }, routeCeiling(steps));
+    } catch (e) { out = { isError: true, text: String(e.message || e) }; }
+    if (!out.isError || NOTHING_TO_UNDO.has(stepCode(out.text))) return;
+    cleanup.push({ route: entry.id, error: failure(out.text).error });
+    onCleanup(cleanup.at(-1));
+  };
   rest ??= await admin(org, connect);
   // What an earlier run on this org left goes before this run makes anything. A file that does not read is reported.
   let earlier = [];
@@ -302,6 +317,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
         const t0 = Date.now();
         let ran = false; // a refusal before sf_run_route (a placeholder record) left the page as it was; DOWN covers a login
         let got;
+        let v; // this try's values, for its cleanup
         try {
           // An entry's own app restarts the session in it; the next entry without one goes back to the run's.
           const want = p.entry.app ?? app;
@@ -333,7 +349,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
             // Run as another user than the saved one: said, as two users of one persona can see different records.
             if (persona.userId && validity.id15(user) !== validity.id15(persona.userId)) r.ranAs = `${user}, not the saved user ${persona.userId}${loginAsEnabled === false ? ' (Login As is off, so the saved user was not tried)' : ''}`;
           }
-          const v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
+          v = await make(placeholders, p.names.filter((k) => each.has(k)), { ...values, routeIndex }, { create: rest.create, made: mine, tempDir, onMade: kept.add });
           ran = true;
           // Checked above (or read anew for --baseline), so sf_run_route does not check it again.
           const steps = combinations.fill(p.entry.route, v, placeholders);
@@ -344,6 +360,8 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // APP_UNAVAILABLE stays FAIL.
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
+        // Undone before a rerun or the next route can meet it; its time is the route's, as the delete between tries is.
+        if (ran && got.status === 'fail' && p.entry.cleanup) await undo(p.entry, v);
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
         // refused before its route leaves red as it was, so a rerun's failed restart keeps the hint for the next.
