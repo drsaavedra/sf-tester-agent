@@ -904,7 +904,6 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   fs.writeFileSync(file, JSON.stringify({ ...all, combinations: all.combinations.map((e) => (e.id === 'c@x' ? { ...e, sideEffects: 'saves a filter' } : e)) }));
   const side = await replay.replay({ org: 'x', file, rest, tools: failing, sideEffects: true, only: /^c@/ });
   assert.deepEqual([side.results[0].noRerun, side.cleanup.length], [undefined, 1], 'a route that gets no rerun anyway does not lose one to its cleanup');
-  fs.writeFileSync(file, JSON.stringify(all));
   fs.writeFileSync(file, JSON.stringify({ ...all, combinations: all.combinations.map((e) => (e.id === 'c@x' ? { ...e, cleanup: [] } : e)) }));
   const empty = await run(step('NOT_FOUND'));
   assert.deepEqual([empty.cleanup, empty.order.filter((o) => o === 'route red').length], [[], 2], 'an empty cleanup is none: no call, and the rerun runs');
