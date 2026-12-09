@@ -274,7 +274,7 @@ test('removeFilter reads a list with no search box as not searched', async (t) =
 });
 
 // A replay's cleanup after a red that came before the filter's save must tell "none to remove" from "could not remove".
-test('removeFilter is refused at once, its panel untouched, when the list view holds no such filter', async (t) => {
+test('removeFilter is refused, its panel untouched, when the list view holds no such filter', async (t) => {
   const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button onclick="window.opened = true">Filters</button>
 <table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] } : { ...INFO, filteredByInfo: [{ label: 'Kind', operator: 'Equals', operandLabels: ['y'] }] }));
