@@ -416,6 +416,16 @@ test('loginAsEnabled ends at the signal it is given', { timeout: 20_000 }, async
   } finally { srv.closeAllConnections(); srv.close(); }
 });
 
+// A Metadata API that refuses the read (a persona's own token, 500): loginAs says the session needs an admin alias.
+test('loginAs on a policy the user cannot read says to start as an admin, no org', { timeout: 20_000 }, async () => {
+  const srv = http.createServer((req, res) => { res.writeHead(500); res.end('<soapenv:Fault/>'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
+    await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && /answered 500: .*start the session with an admin's alias/.test(e.message) && e.evidence.phase === 'policy', 'the reason and what to do');
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
 // The same never-answering Metadata API: loginAs hands its deadline to the policy read, so it ends there.
 test('loginAs passes its deadline to the policy read, no org', { timeout: 20_000 }, async () => {
   const srv = http.createServer(() => {});
