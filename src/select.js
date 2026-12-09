@@ -83,10 +83,10 @@ function smoke(entries) {
   return [...first.values()].map((e) => e.id);
 }
 
-// A tab or app is opened by its API name or its label, in any case, as sf_open_tab and sf_start match them.
 // A route's steps and the cleanup steps a replay runs after its red: both run tools and name fixture metadata.
 const stepsOf = (e) => [...e.route, ...(e.cleanup || [])];
-const OPENS = { tabs: (e) => e.route.filter((s) => s.tool === 'sf_open_tab').map((s) => s.args?.tab), applications: (e) => [e.app] };
+// A tab or app is opened by its API name or its label, in any case, as sf_open_tab and sf_start match them.
+const OPENS = { tabs: (e) => stepsOf(e).filter((s) => s.tool === 'sf_open_tab').map((s) => s.args?.tab), applications: (e) => [e.app] };
 
 // files: paths from git diff, repo-relative. before, after: the parsed catalogue at the merge base and now. labels: a
 // tab or app file's <label> then and now, since routes open them by the label the requirement or brief quotes.
