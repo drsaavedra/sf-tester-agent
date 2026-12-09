@@ -945,6 +945,15 @@ test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT
   assert.equal((await call('sf_start', { org: 'x' }, 10_000)).isError, false, 'control: a policy read in time starts');
 });
 
+// No org: a policy read the token owner may not make (a persona's own alias, 500) leaves the policy unknown; the start goes on.
+test('sf_start starts when the Login As policy cannot be read, and says so, no org', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const r = await call('sf_start', { org: 'nopolicy' }, 10_000);
+  assert.deepEqual([r.isError, r.body.loginAsEnabled, r.body.loginAsUnread], [false, null, 'API_ERROR: readMetadata SecuritySettings answered 500'], JSON.stringify(r.body));
+  const ok = await call('sf_start', { org: 'x', session: 'new' }, 10_000);
+  assert.deepEqual([ok.isError, ok.body.loginAsEnabled, 'loginAsUnread' in ok.body], [false, true, false], 'control: a policy read leaves no unread note');
+});
+
 // No org: the start deadline leaves under 5 s, so the app is not tried, and START_TIMEOUT says why.
 test('sf_start with an app and too little deadline left is START_TIMEOUT, no org', async (t) => {
   const call = await serve(t, { STUB_START_MS: '4000' }, ['-r', path.join(__dirname, 'stub-server.js')]);

@@ -34,7 +34,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   return { alias, ...(alias === 'skewed' && { serverSkewMs: -3_600_000 }), noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
-lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline
+lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); if (s.alias === 'nopolicy') throw new lib.SfUiError('API_ERROR', 'readMetadata SecuritySettings answered 500', { status: 500 }); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline; nopolicy: the token owner cannot read it
 let reads = 0;
 let polls = 0;
 // STUB_READ_PERSONA: a read names a logged-in user, as the real one does, and asking personaOf again is an error.

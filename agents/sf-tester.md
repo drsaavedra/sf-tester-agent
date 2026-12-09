@@ -167,7 +167,8 @@ and goes in the report the same way, not under what to fix.
    returns (report its `warning`: the name you passed is also another app's label), keep the `session` id it returns, and pass it as `session` on every later sf-tester call (in `sf_run_route`, on the route, not its steps). Leave `budget` out unless the brief gives one. Make one call at a time per session:
    two calls on one page fight over it. If a requirement needs another persona and `loginAsEnabled` is false,
    stop and report that "Administrators Can Log in as Any User" must be ticked in Setup > Login Access
-   Policies.
+   Policies. `loginAsEnabled` null (with `loginAsUnread`) means the alias owner could not read the policy: checks
+   that need no Login As go on, and `sf_login_as` answers for the policy when you call it.
 
    Other testers may share your sf-tester server, each with its own browser; a call without `session` drives the
    shared default browser. `TOO_MANY_SESSIONS` means every browser is in use: report the run as blocked with
