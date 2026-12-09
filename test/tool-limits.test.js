@@ -205,6 +205,10 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(said, /grants \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \}.*or permission .* with expect: \{ held \} \}/);
   assert.match(said, /only asks whether the persona can read, create, edit or delete an object or field, or holds a permission, is a grants check; one about what a save, a call or a flow does is a record, apex or flow check, run under runAs/);
   assert.match(said, /a grants green proves the grant, not that a save succeeds/);
+  // A session-based source grants only in a session that activates it: both kinds say so, the agent too.
+  assert.match(said, /a yes only a session-based set or group gives \(hasActivationRequired\) is NEEDS BROWSER: it holds only in a session that activates it/);
+  assert.match(said, /and so is any true answer for a user who holds a session-based set or group; a false stays final/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A true answer for a user who holds a session-based set or group is NEEDS BROWSER too, as is a `grants` yes that only such a source gives: it holds only in a session that activates it/);
   assert.match(said, /recordAccess \{ object, match: \{ field: value \} finding exactly one record, expect: \{ read\?, edit\?, delete\?, transfer\?, share\? \}, timeoutMs\?/);
   assert.match(said, /A requirement about one record \(can she see this Case, can he edit an Opportunity he does not own\) is a recordAccess check, read from UserRecordAccess for a real user with exactly the persona's profile and sets; it folds in object permissions, not restriction or scoping rules, so a true answer on an object with an active one \(or when the rules cannot be read\) is NEEDS BROWSER/);
   assert.match(said, /Each PASS or FAIL line ends \[verified\] when the platform answered .* or \[predicted\] when a branch file or metadata worked it out .*; report a \[predicted\] PASS as predicted, never as verified/);

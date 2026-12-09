@@ -606,7 +606,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [], sessions = [], sessionSets = [], allDataIds = ['0PSprofile'] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -618,6 +618,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM RestrictionRule/.test(q)) { if (rules === 'fail') throw Object.assign(new Error("sObject type 'RestrictionRule' is not supported."), { evidence: { status: 400 } }); return { records: rules }; }
     if (/FROM PermissionSet WHERE Id IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId/.test(q)) return { records: [{ PermissionsViewAllData: bypass.includes('ViewAllData'), PermissionsModifyAllData: bypass.includes('ModifyAllData') }] };
     if (/FROM ObjectPermissions WHERE SobjectType = .* AssigneeId/.test(q)) return { records: bypass.some((b) => /AllRecords/.test(b)) ? [{ PermissionsViewAllRecords: bypass.includes('ViewAllRecords'), PermissionsModifyAllRecords: bypass.includes('ModifyAllRecords') }] : [] };
+    // sessions: the session-based set names the recordAccess user holds (HasActivationRequired true).
+    if (/FROM PermissionSetAssignment WHERE AssigneeId = .* PermissionSet.HasActivationRequired = true$/.test(q)) return { records: sessions.map((Name) => ({ PermissionSet: { Name, NamespacePrefix: null } })) };
     if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
     if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
@@ -656,14 +658,15 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/NamespacePrefix != null/.test(q)) return { records: (/FROM PermissionSetGroup /.test(q) ? managed.groups : managed.sets).map((NamespacePrefix) => ({ NamespacePrefix })) };
     if (/PermissionsAuthorApex = true/.test(q)) return { records: q.match(/Id IN \(([^)]*)\)/)[1].split(',').some((x) => authorApex.includes(x.replace(/'/g, ''))) ? [{ Id: '0PS' }] : [] };
     // allData also answers the profile set's View All Data or Modify All Data column, asked as a user permission.
-    if (/Permissions(ModifyAllData|ViewAllData) = true/.test(q)) return { records: q.includes("'0PSprofile'") && q.includes(`Permissions${allData === 'modify' ? 'Modify' : 'View'}AllData = true`) && allData ? [{ Id: '0PS' }] : [] };
+    if (/Permissions(ModifyAllData|ViewAllData) = true/.test(q)) return { records: allDataIds.some((x) => q.includes(`'${x}'`)) && q.includes(`Permissions${allData === 'modify' ? 'Modify' : 'View'}AllData = true`) && allData ? [{ Id: '0PS' }] : [] };
     // members: a group's components as [group, set name] pairs, a null set name for a muting set (named by a third item, else Mute); asked by PermissionSet.Name.
     if (/FROM MutingPermissionSet WHERE Id IN/.test(q)) return { records: members.flatMap(([, n, m], i) => (n ? [] : [{ Id: `0QMm${i}`, DeveloperName: m ?? 'Mute' }])) };
     if (/FROM PermissionSetGroupComponent/.test(q) && /PermissionSet\.Name/.test(q)) return { records: members.flatMap(([g, n], i) => (!q.includes(`'${g}'`) ? [] : [{ PermissionSetGroup: { DeveloperName: g, NamespacePrefix: null }, PermissionSetId: n ? `0PSm${i}` : `0QMm${i}`, PermissionSet: n && { Name: n, NamespacePrefix: null } }])) };
     // allData: the profile's set holds 'view' (View All Data) or 'modify' (Modify All Data).
     if (/FROM PermissionSet WHERE Profile.Name/.test(q)) return { records: noProfile ? [] : [{ Id: '0PSprofile', PermissionsViewAllData: allData === 'view', PermissionsModifyAllData: allData === 'modify' }] };
     // groupSet: the name is a group, found as its own set of Type Group; groupStatus is the group's recalculation Status.
-    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
+    // sessionSets: the set names that need session activation (a session group's own set is Type Session, measured).
+    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', HasActivationRequired: sessionSets.some((n) => q.includes(`Name = '${n}'`)), PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
     // The org has no Metadata column on Tooling CustomObject (400 at v60, sfui-pool-3); a page assignment is read by readMetadata (soap below).
     if (/SELECT Metadata FROM CustomObject/.test(q)) throw Object.assign(new Error("No such column 'Metadata' on entity 'CustomObject'"), { evidence: { status: 400 } });
     if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd' }] };
@@ -2125,6 +2128,67 @@ test('grants: an org group with Status Updated answers from its own set, muting 
   assert.match(muted.out[0], /^FAIL g read SfUiProbe__c .* cannot read/, muted.out.join('\n'));
 });
 
+// ---- session-based sources (choices 2 and 12): a yes only they give holds only in a session that activates them ----
+// holds: the set ids whose object row grants, fieldHolds whose field row does, asked by ParentId IN.
+const bySet = (o, holds, fieldHolds = holds) => {
+  const call = o.api.call;
+  o.api.call = async (x, q) => { const d = decodeURIComponent(q); return /FROM (Object|Field)Permissions/.test(d) && /ParentId IN/.test(d) ? (o.asked.push(d), { records: (/FieldPermissions/.test(d) ? fieldHolds : holds).some((h) => d.includes(`'${h}'`)) ? [{ Id: '0o' }] : [] }) : call(x, q); };
+  return o;
+};
+const SESSION_FLAG = 'session-based source: valid only in the session that activates it';
+
+test('grants: a yes only an org session-based set gives is NEEDS BROWSER naming the set; another source, or a no, is unchanged', async (t) => {
+  const p = project(t, [grants('g', { read: true })]);
+  const o = bySet(org({ sessionSets: ['SfUi_Probe'] }), ['0PSnamed']);
+  const r = await gog(p, o);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: Standard Platform User [+] SfUi_Probe can read SfUiProbe__c only in a session that activates SfUi_Probe; read as the user in that session \\(org; .*\\) \\[verified\\]`), r.out.join('\n'));
+  assert.ok(o.asked.includes("/query?q=SELECT Id FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' AND PermissionsRead = true AND ParentId IN ('0PSprofile') LIMIT 1"), 'the other sources are asked without the session set: ' + o.asked.join('\n'));
+  assert.match((await gog(p, bySet(org(), ['0PSnamed']))).out[0], /^PASS g read SfUiProbe__c \(org; /, 'control: the same set needing no activation');
+  assert.match((await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'] }), ['0PSprofile', '0PSnamed']))).out[0], /^PASS g read /, 'the profile grants it too: no session needed');
+  assert.match((await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'], allData: 'view' }), ['0PSnamed']))).out[0], /^PASS g read SfUiProbe__c \(org, View All Data; /, 'View All Data gives read without the session');
+  const viaSession = await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'], allData: 'view', allDataIds: ['0PSnamed'] }), []));
+  assert.match(viaSession.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: .* activates SfUi_Probe; .*\\(org, View All Data; `), 'View All Data only from the session set: ' + viaSession.out.join('\n'));
+  assert.match((await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'] }), []))).out[0], /^FAIL g read SfUiProbe__c .* cannot read/, 'a no is unchanged');
+  // A session group's own set measured Type Session (read as a set, above); one of Type Group with the flag is held apart too.
+  const grp = project(t, [grpGrants('g', { read: true })]);
+  assert.match((await gog(grp, bySet(org({ groupSet: true, sessionSets: ['Grp'], members: [['Grp', 'Other']] }), ['0PSnamed']))).out[0], /^NEEDS BROWSER g read SfUiProbe__c session-based .* activates Grp;/);
+  assert.match((await gog(grp, bySet(org({ groupSet: true, members: [['Grp', 'Other']] }), ['0PSnamed']))).out[0], /^PASS g read /, 'control: a regular group');
+});
+
+test('grants: a field read only a session-based set gives is NEEDS BROWSER', async (t) => {
+  const p = project(t, [grants('g', { read: true }, { field: 'F__c' })]);
+  const describe = { name: 'F__c', permissionable: true, updateable: true, createable: true };
+  const r = await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'], describe }), ['0PSnamed']));
+  assert.match(r.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c.F__c ${SESSION_FLAG}: .* only in a session that activates SfUi_Probe;`), r.out.join('\n'));
+  assert.match((await gog(p, bySet(org({ describe }), ['0PSnamed']))).out[0], /^PASS g read SfUiProbe__c.F__c /, 'control: a set needing no activation');
+  const fieldOnly = await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'], describe }), ['0PSprofile'], ['0PSnamed']));
+  assert.match(fieldOnly.out[0], /^NEEDS BROWSER g read SfUiProbe__c.F__c session-based/, 'the object from the profile, the field from the session set: ' + fieldOnly.out.join('\n'));
+  // View All Fields from a set needing no activation gives the field read without the session.
+  const vaf = project(t, [grants('g', { read: true }, { field: 'F__c', persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'Vaf'] } })]);
+  put(vaf, 'permissionsets/Vaf.permissionset-meta.xml', OBJ_SET({ viewAllFields: true }));
+  const byVaf = await gog(vaf, bySet(org({ sessionSets: ['SfUi_Probe'], describe }), ['0PSprofile'], ['0PSnamed']));
+  assert.match(byVaf.out[0], /^PASS g read SfUiProbe__c.F__c \(branch permission set Vaf, View All Fields; /, byVaf.out.join('\n'));
+});
+
+test('grants: a branch set or group file with hasActivationRequired true is NEEDS BROWSER, predicted; a session set inside a regular group grants without activation', async (t) => {
+  const SESSION_SET = OBJ_SET({ allowRead: true }).replace('<PermissionSet>', '<PermissionSet><hasActivationRequired>true</hasActivationRequired>');
+  const p = project(t, [grants('g', { read: true })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SESSION_SET);
+  const r = await gog(p, org({ objectGrants: [] }));
+  assert.match(r.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: .* only in a session that activates SfUi_Probe; .*\\(branch permission set SfUi_Probe; .*\\) \\[predicted\\]`), r.out.join('\n'));
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  assert.match((await gog(p, org({ objectGrants: [] }))).out[0], /^PASS g read SfUiProbe__c \(branch permission set SfUi_Probe; /, 'control: the element absent');
+  // Groups: a session group makes its member session-based; a regular group lifts a member's activation (Help).
+  const g = project(t, [grants('g', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+  put(g, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
+  put(g, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe']).replace('<PermissionSetGroup>', '<PermissionSetGroup><hasActivationRequired>true</hasActivationRequired>'));
+  assert.match((await gog(g, org({ objectGrants: [] }))).out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: .* activates Grp;`), 'a session group');
+  put(g, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SESSION_SET);
+  put(g, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe']));
+  assert.match((await gog(g, org({ objectGrants: [] }))).out[0], /^PASS g read SfUiProbe__c \(branch permission set SfUi_Probe in group Grp; /, 'a session set in a regular group');
+});
+
 test('grants: an org group whose Status is not Updated gives no answer, an ERROR that names the status', async (t) => {
   for (const status of ['Outdated', 'Updating', 'Failed']) {
     // Its own set holds no row, so read it anyway and a stale group would pass expect read false.
@@ -3301,7 +3365,7 @@ test('recordAccess: a yes under an active restriction or scoping rule on the obj
   // Only an active assignment that needs no session activation bypasses: a not-activated session set grants nothing.
   const o2 = org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllData'] });
   await gora(p, o2);
-  const bySets = o2.asked.filter((x) => /PermissionSetAssignment WHERE AssigneeId = '005A'/.test(x));
+  const bySets = o2.asked.filter((x) => /IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '005A'/.test(x));
   assert.equal(bySets.length, 2, o2.asked.join('\n'));
   assert.ok(bySets.every((x) => x.includes("AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = false)")), bySets.join('\n'));
   const edit = project(t, [ra('ra', { read: true, edit: true })]);
@@ -3318,6 +3382,23 @@ test('recordAccess: a yes under an active restriction or scoping rule on the obj
   // A yes the requirement says is false may be the rule's no: not a FAIL.
   const notWanted = await gora(project(t, [ra('ra', { read: false })]), org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c')] }));
   assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
+});
+
+test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no is unchanged and asks nothing', async (t) => {
+  const p = project(t, [ra('ra', { read: true })]);
+  const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
+  const r = await gora(p, o);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: read the record as user-005A@x in that session (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
+  assert.ok(o.asked.includes("SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = true"), o.asked.join('\n'));
+  assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
+  const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
+  assert.match((await gora(p, no)).out[0], /^FAIL ra .* read is false, the requirement says true/);
+  assert.ok(!no.asked.some((q) => /HasActivationRequired = true/.test(q)), 'no yes, no session read');
+  // URA ignored a session set not activated (11f): a yes the requirement says should not be there stays a FAIL.
+  const unexpected = await gora(project(t, [ra('ra', { read: false })]), org({ access: [URA(true)], sessions: ['SfUi_Sess'] }));
+  assert.equal(unexpected.code, 1);
+  assert.match(unexpected.out[0], /^FAIL ra .* read is true, the requirement says false/, unexpected.out.join('\n'));
 });
 
 test('recordAccess: a refused rule read is "not read: can apply", and the rules are read once a run', async (t) => {

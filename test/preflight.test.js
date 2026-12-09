@@ -394,6 +394,8 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
     if (q === '/sobjects/Probe__c/describe') return { name: 'Probe__c', fields: [{ name: 'Id' }] };
     if (/^SELECT Id FROM Probe__c WHERE Id = /.test(q)) return { records: [{ Id: REC }] };
     if (/FROM User WHERE IsActive = true AND Profile\.Name/.test(q)) return { records: PEERS.map(({ Id }) => ({ Id })) };
+    // A read yes reads the user's session-based sets: none here.
+    if (/PermissionSet\.HasActivationRequired = true$/.test(q)) return { records: [] };
     if (/FROM PermissionSetAssignment/.test(q)) return { records: PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })) };
     if (/SELECT Username FROM User WHERE Id/.test(q)) return { records: [{ Username: PEERS.find((u) => q.includes(u.Id)).Username }] };
     if (/FROM UserRecordAccess/.test(q)) return { records: [{ RecordId: REC, HasReadAccess: true }] };
