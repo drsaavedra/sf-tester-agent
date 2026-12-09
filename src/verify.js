@@ -1782,10 +1782,12 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
   }
 }
 // One cell's computed answer, after the admin control: the admin's own row must equal the admin's own describe (choice 6).
-// A failed control voids every later cell of the run; cells already reported keep theirs.
+// A failed control voids every later cell of that table and object (ruling 8, per read); cells already reported keep theirs.
 async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
   if (skip) throw voided(skip);
-  if (ctx.tier1aVoid) throw voided(ctx.tier1aVoid);
+  const table = kind === 'field' ? 'UserFieldAccess' : 'UserEntityAccess';
+  const voids = (ctx.tier1aVoid ??= {});
+  if (voids[`${table} ${sobject}`]) throw voided(voids[`${table} ${sobject}`]);
   const rest = queryOf(ctx.s, ctx.api, ctx.signal);
   const once = (key, make) => perRun(tier1aSeen, ctx, key, make);
   // The connecting admin: sf_start's token user, else the alias's username.
@@ -1806,7 +1808,6 @@ async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
   const [entity] = await once(`entity ${sobject}`, () => rest(`SELECT DurableId FROM EntityDefinition WHERE QualifiedApiName = '${sq(sobject)}'`));
   if (!entity?.DurableId) throw voided(`no EntityDefinition row for ${sobject}`);
   const fieldName = f?.name ?? c.field;
-  const table = kind === 'field' ? 'UserFieldAccess' : 'UserEntityAccess';
   const what = kind === 'field' ? `${sobject}.${fieldName}` : sobject;
   const id = kind === 'field' ? await once(`field ${what}`, () => fieldDurableId(ctx, rest, sobject, entity.DurableId, fieldName)) : null;
   const q = (u) => (kind === 'field' ? `SELECT IsAccessible, IsCreatable, IsUpdatable FROM UserFieldAccess WHERE DurableId = '${sq(`${id}.${u}`)}'`
@@ -1818,8 +1819,8 @@ async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
     : { IsReadable: d.queryable, IsCreatable: d.createable, IsEditable: d.updateable, IsDeletable: d.deletable };
   const off = Object.keys(expect).filter((k) => Boolean(own[k]) !== Boolean(expect[k]));
   if (off.length) {
-    ctx.tier1aVoid = `failed control: the admin's ${table} row for ${what} differs from the admin's describe on ${off.join(', ')}`;
-    throw voided(ctx.tier1aVoid);
+    voids[`${table} ${sobject}`] = `failed control: the admin's ${table} row for ${what} differs from the admin's describe on ${off.join(', ')}`;
+    throw voided(voids[`${table} ${sobject}`]);
   }
   const col = COMPUTED[kind][verb];
   // The check's persona controls test this user's field read; one that fails voids the field cells it vouches for (choices 7, 8).

@@ -2744,14 +2744,28 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   assert.match((await go1a(p, named, { username: 'admin@x' })).out[0], /computed agrees\) \[verified\]$/);
 });
 
-test('grants Tier 1a: a failed admin control voids the cell and every later one; no row, no persona user and a failed read are void, never a red', async (t) => {
-  const p = project(t, [grants('a', { read: true }), grants('b', { read: true }, { object: 'Other__c' })]);
-  // The admin's own row lacks delete where the admin's describe has it: the split the user's row would give is void.
-  const o = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [0, 0, 0, 0], [ADMIN]: [1, 1, 1, 0] } });
+test('grants Tier 1a: a failed admin control voids the later cells of that object, not another object; no row, no persona user and a failed read are void, never a red', async (t) => {
+  const p = project(t, [grants('a', { read: true }), grants('a2', { edit: true }), grants('b', { read: true }, { object: 'Other__c' })]);
+  // The admin's own row on SfUiProbe__c lacks delete where the admin's describe has it: the split the user's row would give is void.
+  // Other__c (entity 01I1) has a clean admin row: its computed read still runs (ruling 8, per read).
+  const o = computedOrg(org({ objectGrants: ['Read', 'Edit'] }), { uea: { '005A': [0, 0, 0, 0], [ADMIN]: [1, 1, 1, 0] } });
+  const call0 = o.api.call;
+  o.api.call = async (s, q, ...x) => {
+    const d = decodeURIComponent(q);
+    if (/FROM EntityDefinition WHERE QualifiedApiName = 'Other__c'/.test(d)) return (o.asked.push(d), { records: [{ DurableId: '01I1' }] });
+    if (/FROM UserEntityAccess .*EntityDefinitionId = '01I1'/.test(d)) return (o.asked.push(d), { records: [{ IsReadable: true, IsCreatable: true, IsEditable: true, IsDeletable: true }] });
+    return call0(s, q, ...x);
+  };
   const r = await go1a(p, o);
   assert.equal(r.out[0], `PASS a read SfUiProbe__c (org; ${NOTE}; computed void: failed control: the admin's UserEntityAccess row for SfUiProbe__c differs from the admin's describe on IsDeletable) [verified]`, r.out.join('\n'));
-  assert.match(r.out[1], /^PASS b read Other__c \(org; .*computed void: failed control: the admin's UserEntityAccess row for SfUiProbe__c/, r.out.join('\n'));
-  assert.equal(o.asked.filter((q) => /Other__c/.test(q) && /FROM UserEntityAccess/.test(q)).length, 0, 'the void run reads no more rows');
+  assert.match(r.out[1], /^PASS a2 edit SfUiProbe__c \(org; .*computed void: failed control: the admin's UserEntityAccess row for SfUiProbe__c/, r.out.join('\n'));
+  assert.match(r.out[2], /^PASS b read Other__c \(org; .*computed agrees\) \[verified\]$/, r.out.join('\n'));
+  assert.equal(o.asked.filter((q) => /01I1/.test(q) && /FROM UserEntityAccess/.test(q)).length, 2, 'Other__c reads its own rows');
+  // A failed UserFieldAccess control on SfUiProbe__c leaves the object's UserEntityAccess read alone.
+  const fo = computedOrg(org({ describe: { ...SIZE_F, createable: true, updateable: true }, objectGrants: ['Read'], fieldGrants: ['Read', 'Edit'] }), { ufa: { '005A': [1, 1, 1], [ADMIN]: [1, 1, 0] }, uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
+  const fr = await go1a(project(t, [fgrants('f', { read: true }), grants('o', { read: true })]), fo);
+  assert.match(fr.out[0], /^PASS f read SfUiProbe__c.Size__c \(org; .*computed void: failed control: the admin's UserFieldAccess row for SfUiProbe__c.Size__c/, fr.out.join('\n'));
+  assert.match(fr.out[1], /^PASS o read SfUiProbe__c \(org; .*computed agrees\) \[verified\]$/, fr.out.join('\n'));
   // No row for the user: void.
   const one = project(t, [grants('g', { read: true })]);
   assert.match((await go1a(one, computedOrg(org({ objectGrants: ['Read'] }), { uea: { [ADMIN]: ALL } }))).out[0], /^PASS g read SfUiProbe__c \(org; .*computed void: UserEntityAccess has no row for user-005A@x on SfUiProbe__c\) \[verified\]$/);
