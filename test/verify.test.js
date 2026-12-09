@@ -2220,6 +2220,7 @@ test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALI
   assert.deepEqual(r.out, ['NOT_ADMIN_ALIAS persona connects as p@o, who lacks View All Data: these reads need an admin, as a user\'s own access hides objects and apps from them; give an admin\'s alias']);
   // Control: an admin alias on the same org runs the check as before.
   assert.match((await as(true)).out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/);
+  assert.match((await as(null)).out[0], /^ERROR g SfUiProbe__c no object/, 'a failed View All Data read stops nothing');
 });
 
 test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', async (t) => {

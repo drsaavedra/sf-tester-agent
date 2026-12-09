@@ -217,6 +217,26 @@ test('start logs in on a production org and keeps that it is one', { timeout: 60
   }
 });
 
+// No org: start keeps the token owner's own View All Data, which labels a persona alias's reads; a failed read is null.
+test("start keeps the alias user's View All Data, and a failed read of it is null", { timeout: 60_000 }, async (t) => {
+  const page = http.createServer((req, res) => res.setHeader('Content-Type', 'text/html').end("<script>window.$A = { get: () => '005stub' };</script>"));
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  t.after(() => page.close());
+  t.mock.method(require('../src/wait'), 'lightning', async () => {});
+  for (const [vad, want] of [[false, false], [true, true], ['refused', null]]) {
+    const stub = t.mock.method(globalThis, 'fetch', async (url) => {
+      if (url.includes('UserPermissionAccess')) return vad === 'refused' ? new Response('[{"errorCode":"INVALID_TYPE"}]', { status: 400 }) : new Response(JSON.stringify({ records: [{ PermissionsViewAllData: vad }] }));
+      const body = url.endsWith('/userinfo') ? { organization_id: '00Dstub', user_id: '005stub' } : url.endsWith('/services/data/') ? [{ version: '60.0' }] : { records: [{ IsSandbox: true }] };
+      return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
+    });
+    const s = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x', username: 'p@x' });
+    await session.end(s);
+    stub.mock.restore();
+    assert.equal(s.viewAllData, want, String(vad));
+    assert.equal(Boolean(session.readAs(s)?.startsWith("p@x's own access")), want === false, String(vad));
+  }
+});
+
 // No org: a stand-in sf answers the Organization query, so the helpers decide on its row alone.
 test('the org tests stop on a production org before any test runs', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-sf-'));
