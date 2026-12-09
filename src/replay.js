@@ -370,7 +370,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         // Undone before a rerun or the next route can meet it; its time is the route's, as the delete between tries is.
-        cleaned = !(ran && got.status === 'fail' && p.entry.cleanup) || await undo(p.entry, v, unanswered);
+        cleaned = !(ran && got.status === 'fail' && p.entry.cleanup?.length) || await undo(p.entry, v, unanswered);
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
         // refused before its route leaves red as it was, so a rerun's failed restart keeps the hint for the next.

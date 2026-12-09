@@ -905,6 +905,10 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   const side = await replay.replay({ org: 'x', file, rest, tools: failing, sideEffects: true, only: /^c@/ });
   assert.deepEqual([side.results[0].noRerun, side.cleanup.length], [undefined, 1], 'a route that gets no rerun anyway does not lose one to its cleanup');
   fs.writeFileSync(file, JSON.stringify(all));
+  fs.writeFileSync(file, JSON.stringify({ ...all, combinations: all.combinations.map((e) => (e.id === 'c@x' ? { ...e, cleanup: [] } : e)) }));
+  const empty = await run(step('NOT_FOUND'));
+  assert.deepEqual([empty.cleanup, empty.order.filter((o) => o === 'route red').length], [[], 2], 'an empty cleanup is none: no call, and the rerun runs');
+  fs.writeFileSync(file, JSON.stringify(all));
   assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
   assert.equal(cli.cleanupLine({ sobject: 'Account', id: '001', error: 'gone' }), 'CLEANUP FAIL Account 001 gone', 'control: a record keeps its line');
   const out = [];
