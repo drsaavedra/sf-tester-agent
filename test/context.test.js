@@ -177,6 +177,24 @@ test('objectContext from a persona alias reports the parts its token cannot read
   await assert.rejects(discover.objectContext({ viewAllData: true }, 'S4Fix_Item__c'), (e) => e.code === 'API_ERROR' && !('readAs' in e.evidence), 'control: an admin');
 });
 
+// No org: in a persona session only a 400 is "not read"; a 503 (after validity's one retry) on a Tooling read still fails.
+test('objectContext from a persona alias fails on a Tooling read that answers 503, not "not read"', async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  let blip = 'EntityParticle';
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (path.startsWith('/tooling/') && path.includes(`FROM ${blip}`)) throw new SfUiError('API_ERROR', `GET ${path} as admin answered 503`, { status: 503 });
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'Account', fields: { Phone: {} } };
+    return { records: [] };
+  };
+  const persona = { viewAllData: false, username: 'persona@x' };
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Phone'] }), (e) => e.code === 'API_ERROR' && e.evidence.status === 503, 'the field list');
+  blip = 'ApexTrigger';
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Phone'] }), (e) => e.code === 'API_ERROR' && e.evidence.status === 503, 'an onSave part');
+});
+
 test('userId takes a User Id, a username or an sf CLI alias, and refuses a user the org does not have', async (t) => {
   const [realCall, realAlias] = [api.call, session.aliasUsername];
   t.after(() => { api.call = realCall; session.aliasUsername = realAlias; });
