@@ -1762,7 +1762,10 @@ async function fieldGrants(c, ctx, d, sobject) {
 // UserEntityAccess and UserFieldAccess columns per verb, data API only: Tooling gave three object columns wrong.
 const COMPUTED = { object: { read: 'IsReadable', create: 'IsCreatable', edit: 'IsEditable', delete: 'IsDeletable' }, field: { read: 'IsAccessible', edit: 'IsUpdatable' } };
 const tier1aSeen = new WeakMap();
-const voided = (why) => new Error(why);
+class Voided extends Error {}
+const voided = (why) => new Voided(why);
+// A stop, or an error no read coded (a bug), is no void: the check ends STOPPED or ERROR.
+const voidable = (e, ctx) => { if (ctx.signal?.aborted || !(e instanceof SfUiError || e instanceof Voided)) throw e; };
 // The declared answer beside the computed one: a detail note, or a split for the page. A branch answer reads nothing.
 async function computedOf(c, ctx, cell, ok, branch, session) {
   if (branch) return { note: "the org's computed access is about the org before the deploy" };
@@ -1774,6 +1777,7 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
     return got.value === ok ? { note: `computed agrees${flag && ' (no persona control)'}` } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}${flag}): read as the user` };
   } catch (e) {
     notUsage(e);
+    voidable(e, ctx);
     return { note: `computed void: ${e.message}` };
   }
 }
@@ -1782,7 +1786,7 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
 async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
   if (skip) throw voided(skip);
   if (ctx.tier1aVoid) throw voided(ctx.tier1aVoid);
-  const rest = queryOf(ctx.s, ctx.api);
+  const rest = queryOf(ctx.s, ctx.api, ctx.signal);
   const once = (key, make) => perRun(tier1aSeen, ctx, key, make);
   // The connecting admin: sf_start's token user, else the alias's username.
   const admin = await once('admin', async () => {
@@ -1842,6 +1846,7 @@ async function personaControl(ctx, rest, { sobject, d, entity, user, role, name 
     return Boolean(row.IsAccessible) === (role === 'allow') ? null : `${user.name} ${row.IsAccessible ? 'can' : 'cannot'} read ${role} control ${what}`;
   } catch (e) {
     notUsage(e);
+    voidable(e, ctx);
     return `${role} control ${what} not read: ${e.message}`;
   }
 }
@@ -1880,7 +1885,8 @@ async function runGrants(checks, ctx) {
   const out = [];
   for (const c of checks) {
     if (ctx.signal?.aborted) break;
-    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { notUsage(e); out.push({ check: c.id, name: c.permission ?? (c.field ? `${c.object}.${c.field}` : c.object), status: 'error', error: e.message }); }
+    // A read the stop cut short is no answer: the run lists the check STOPPED.
+    try { out.push(...await grantsCheck(c, ctx)); } catch (e) { if (ctx.signal?.aborted) break; notUsage(e); out.push({ check: c.id, name: c.permission ?? (c.field ? `${c.object}.${c.field}` : c.object), status: 'error', error: e.message }); }
   }
   return out;
 }

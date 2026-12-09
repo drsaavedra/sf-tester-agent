@@ -2757,11 +2757,38 @@ test('grants Tier 1a: a failed admin control voids the cell and every later one;
   assert.match((await go1a(one, computedOrg(org({ objectGrants: ['Read'] }), { uea: { [ADMIN]: ALL } }))).out[0], /^PASS g read SfUiProbe__c \(org; .*computed void: UserEntityAccess has no row for user-005A@x on SfUiProbe__c\) \[verified\]$/);
   // No active user holds the persona: the declared PASS stays.
   assert.match((await go1a(one, computedOrg(org({ objectGrants: ['Read'], users: [] }), { uea: { [ADMIN]: ALL } }))).out[0], /^PASS g read SfUiProbe__c \(org; .*computed void: NO_PERSONA_USER: no active user with profile Standard Platform User has exactly these perm sets: SfUi_Probe\) \[verified\]$/);
-  // A read that throws: its cause.
+  // A read that throws a coded error: its cause.
   const down = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': ALL, [ADMIN]: ALL } });
   const call = down.api.call;
-  down.api.call = async (s, q, ...x) => (/FROM UserEntityAccess/.test(decodeURIComponent(q)) ? Promise.reject(new Error('uea down')) : call(s, q, ...x));
-  assert.match((await go1a(one, down)).out[0], /^PASS g read SfUiProbe__c \(org; .*computed void: uea down\) \[verified\]$/);
+  down.api.call = async (s, q, ...x) => (/FROM UserEntityAccess/.test(decodeURIComponent(q)) ? Promise.reject(new SfUiError('API_ERROR', 'uea down')) : call(s, q, ...x));
+  assert.match((await go1a(one, down)).out[0], /^PASS g read SfUiProbe__c \(org; .*computed void: API_ERROR: uea down\) \[verified\]$/);
+});
+
+test('grants Tier 1a: a stop during the computed read is STOPPED and a bug in it is an ERROR, never a void note', async (t) => {
+  const p = project(t, [grants('g', { read: true })]);
+  // The stop lands while the user's row is read; a read given the signal rejects with its reason.
+  const ac = new AbortController();
+  const stop = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': ALL, [ADMIN]: ALL } });
+  const call = stop.api.call;
+  stop.api.call = async (s, q, o, ...x) => {
+    if (/FROM UserEntityAccess/.test(decodeURIComponent(q))) { ac.abort(); if (o?.signal?.aborted) throw o.signal.reason; }
+    return call(s, q, o, ...x);
+  };
+  const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: stop.api, signal: ac.signal, connect: async () => ({ production: false, orgApiVersion: '68.0', tokenUserId: ADMIN }), sf: async () => assert.fail('a grants check runs no sf') });
+  assert.ok(r.out.includes('STOPPED g (stopped by a signal)'), r.out.join('\n'));
+  assert.ok(!r.out.some((l) => /^(PASS|ERROR) g /.test(l)), r.out.join('\n'));
+  // A coded fault after the stop (a reset mid-body) is the stop too, not a void.
+  const ac2 = new AbortController();
+  const late = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': ALL, [ADMIN]: ALL } });
+  const call3 = late.api.call;
+  late.api.call = async (s, q, ...x) => { if (/FROM UserEntityAccess/.test(decodeURIComponent(q))) { ac2.abort(); throw new SfUiError('API_ERROR', 'fetch failed (ECONNRESET)'); } return call3(s, q, ...x); };
+  const r2 = await run(['verify', '--org', 'x', '--checks', p.file], { api: late.api, signal: ac2.signal, connect: async () => ({ production: false, orgApiVersion: '68.0', tokenUserId: ADMIN }), sf: async () => assert.fail('a grants check runs no sf') });
+  assert.ok(r2.out.includes('STOPPED g (stopped by a signal)'), r2.out.join('\n'));
+  // A TypeError is a bug, not an unread row.
+  const bug = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': ALL, [ADMIN]: ALL } });
+  const call2 = bug.api.call;
+  bug.api.call = async (s, q, ...x) => (/FROM UserEntityAccess/.test(decodeURIComponent(q)) ? Promise.reject(new TypeError('boom')) : call2(s, q, ...x));
+  assert.match((await go1a(p, bug)).out[0], /^ERROR g .*boom/);
 });
 
 test('grants Tier 1a: a field reads UserFieldAccess by its FieldDefinition DurableId; a custom field the admin cannot read by CustomField\'s 15-char id', async (t) => {
@@ -2817,7 +2844,7 @@ const controlOrg = ({ hidden = 0, open = 1, size = [1, 1, 1], down = false, noRo
     const def = q.match(/FROM FieldDefinition .*QualifiedApiName = '(Hidden__c|Open__c)'$/);
     if (def) return (o.asked.push(q), { records: [{ DurableId: `01I0.${def[1]}` }] });
     const ctl = q.match(/^SELECT IsAccessible FROM UserFieldAccess WHERE DurableId = '01I0\.(Hidden__c|Open__c)\.005A'$/);
-    if (ctl && down) throw new Error('ufa down');
+    if (ctl && down) throw (down === true ? new SfUiError('API_ERROR', 'ufa down') : down);
     if (ctl && noRow) return (o.asked.push(q), { records: [] });
     if (ctl) return (o.asked.push(q), { records: [{ IsAccessible: Boolean(ctl[1] === 'Hidden__c' ? hidden : open) }] });
     return call(s, p, ...x);
@@ -2852,7 +2879,9 @@ test('grants Tier 1a: a failed persona control voids the persona\'s field cell, 
   for (const allow of ['Spot__c', 'Part__c']) assert.match((await go1a(project(t, [fgrants('g', { read: true }, { controls: { allow } })]), controlOrg())).out[0], new RegExp(`failed persona control: allow control SfUiProbe__c.${allow} is not permissionable or is compound\\) \\[verified\\]$`), allow);
   assert.match((await go1a(p, controlOrg({ noRow: true }))).out[0], /failed persona control: UserFieldAccess has no row for user-005A@x on deny control SfUiProbe__c.Hidden__c\) \[verified\]$/);
   // A control read that throws vouches for nothing: void with its cause.
-  assert.match((await go1a(p, controlOrg({ down: true }))).out[0], /failed persona control: deny control SfUiProbe__c.Hidden__c not read: ufa down\) \[verified\]$/);
+  assert.match((await go1a(p, controlOrg({ down: true }))).out[0], /failed persona control: deny control SfUiProbe__c.Hidden__c not read: API_ERROR: ufa down\) \[verified\]$/);
+  // A bug in the control read is the check's ERROR, not a failed control.
+  assert.match((await go1a(p, controlOrg({ down: new TypeError('boom') }))).out[0], /^ERROR g .*boom/);
 });
 
 test('grants controls BAD_CHECK: a field check only, deny and allow as plain API names', () => {
