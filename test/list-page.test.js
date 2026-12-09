@@ -279,7 +279,7 @@ test('removeFilter is refused at once, its panel untouched, when the list view h
 <table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] } : { ...INFO, filteredByInfo: [{ label: 'Kind', operator: 'Equals', operandLabels: ['y'] }] }));
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
-  await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'FILTER_NOT_FOUND' && /holds no filter "Kind equals x"/.test(e.message));
+  await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'FILTER_NOT_FOUND' && /holds no filter "Kind equals x"/.test(e.message) && e.evidence.filters === 0);
   assert.equal(await s.page.evaluate(() => window.opened), undefined, 'the Filters panel was not opened');
 });
 
@@ -297,6 +297,21 @@ test('removeFilter waits for a filter that list-info shows late, then removes it
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   assert.equal((await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 })).filters, 0);
   assert.equal(await s.page.evaluate(() => window.saved), true, 'it was removed and saved');
+});
+
+// A list-info read that never answers is that read's error, never FILTER_NOT_FOUND, which a cleanup takes as clean.
+test('removeFilter reports a list-info read that hangs past its wait, not FILTER_NOT_FOUND', async (t) => {
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button>Filters</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
+  let reads = 0;
+  stub(t, async (_s, p) => {
+    if (p.startsWith('/ui-api/list-records')) return { records: [{ id: ID }] };
+    reads += 1;
+    if (reads > 2) { await new Promise((r) => { setTimeout(r, 3_000); }); throw new SfUiError('API_ERROR', 'GET list-info timed out'); }
+    return { ...INFO, filteredByInfo: [] };
+  });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'API_ERROR');
 });
 
 // On the org the grid sometimes keeps the filtered rows after the panel's Save until its Refresh (gate N6): one Refresh
