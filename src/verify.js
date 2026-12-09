@@ -2069,14 +2069,21 @@ async function defaultConnect(org, api, signal) {
   const s = { ...(await session.fromAlias(org)), apiVersion: api.PINNED_VERSION };
   // The org's namespace, for a project that sets none: its own test class logs as ns.SfTesterVerifyTest. A failed read is null.
   const nsRead = api.call(s, `/query?q=${encodeURIComponent('SELECT NamespacePrefix FROM Organization')}`, { as: 'admin', signal }).then((r) => r?.records?.[0]?.NamespacePrefix || null, () => null);
-  const [version, res, orgNs] = await Promise.all([session.latestVersion(s, signal), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin', signal }), nsRead]);
+  // The alias's user's own View All Data (notAdmin); a failed read or no row is null, which stops nothing.
+  const allRead = api.call(s, `/query?q=${encodeURIComponent('SELECT PermissionsViewAllData FROM UserPermissionAccess')}`, { as: 'admin', signal }).then((r) => r?.records?.[0]?.PermissionsViewAllData ?? null, () => null);
+  const [version, res, orgNs, viewAllData] = await Promise.all([session.latestVersion(s, signal), api.call(s, `/query?q=${encodeURIComponent(session.ORG_QUERY)}`, { as: 'admin', signal }), nsRead, allRead]);
   const o = res?.records?.[0];
   if (!o) throw new SfUiError('API_ERROR', 'the Organization query returned no row', { body: res });
   s.orgApiVersion = version;
   s.orgNamespace = orgNs;
+  s.viewAllData = viewAllData;
   s.production = session.isProduction(o);
   return s;
 }
+
+// verify and sf_preflight read the org as an admin: a persona alias's reads are filtered by its own access, so a missing
+// object or app would be a wrong cause. Interim gate on View All Data only (one of the columns that differ, n = 1 persona).
+const notAdmin = (s, org) => (s.viewAllData === false ? `${org} connects as ${s.username ?? 'its user'}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias` : null);
 
 // A read that meets the bench key mid-run is bad usage too (readIn), so it exits 2 like a bad flag.
 async function main(a, o = {}) {
@@ -2134,6 +2141,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       return 2;
     }
     if (s.production) { warn(`${a.org} is a production org: verify runs on a scratch org, a sandbox, a trial or a Developer Edition org\n${USAGE}`); return 2; }
+    const persona = notAdmin(s, a.org);
+    if (persona) { warn(`NOT_ADMIN_ALIAS ${persona}`); return 2; }
   }
   // The cover keys each check reads; a group member is read below, as only a changed key needs it.
   const keysOf = (cs) => { for (const c of cs) c.keys = c.covers.filter((k) => reads(c, k, proj)); };
@@ -2307,4 +2316,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
+module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };

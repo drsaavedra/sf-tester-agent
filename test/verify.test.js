@@ -301,7 +301,22 @@ test('defaultConnect takes the last version /services/data/ lists, keeps the pin
   const s = await verify.defaultConnect('o', api);
   assert.deepEqual([s.orgApiVersion, s.apiVersion, s.production, s.username], ['68.0', '60.0', false, 'u@o']);
   assert.equal(typeof s.serverSkewMs, 'number', 'the skew the version read measures stays on s');
-  assert.deepEqual(asked.sort(), ['https://x/services/data/', 'query at 60.0', 'query at 60.0'], 'the version, the Organization row and its namespace');
+  assert.deepEqual(asked.sort(), ['https://x/services/data/', 'query at 60.0', 'query at 60.0', 'query at 60.0'], 'the version, the Organization row, its namespace and the user\'s View All Data');
+  assert.equal(s.viewAllData, null, 'a row with no PermissionsViewAllData stops nothing');
+});
+
+test('defaultConnect reads the alias\'s user\'s own View All Data; a failed read is null', async (t) => {
+  const session = require('../src/session');
+  t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't', username: 'p@o' }));
+  t.mock.method(session, 'latestVersion', async () => '68.0');
+  const answer = (upa) => ({ PINNED_VERSION: '60.0', call: async (s, p) => {
+    if (!decodeURIComponent(p).includes('FROM UserPermissionAccess')) return { records: [{ IsSandbox: true }] };
+    if (upa instanceof Error) throw upa;
+    return { records: [{ PermissionsViewAllData: upa }] };
+  } });
+  assert.equal((await verify.defaultConnect('o', answer(false))).viewAllData, false);
+  assert.equal((await verify.defaultConnect('o', answer(true))).viewAllData, true);
+  assert.equal((await verify.defaultConnect('o', answer(new Error('INVALID_TYPE')))).viewAllData, null);
 });
 
 test('through defaultConnect, an org answering /services/data/ with no JSON exits 2 and deploys nothing', async (t) => {
@@ -2119,6 +2134,20 @@ test('grants: an org group whose Status is not Updated gives no answer, an ERROR
 
 const NO_ROWS = (o) => new RegExp(`^ERROR g ${o} no permission set in the org holds a row for ${o}, so permission rows do not decide its access: no answer`);
 const gone = (o) => { const call = o.api.call; o.api.call = async (s, q) => { if (q.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return call(s, q); }; return o; };
+
+// 11b W3: a persona alias reads an org filtered by its own access, so a missing object was a wrong cause.
+test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALIAS naming the user, not a missing object', async (t) => {
+  const p = project(t, [grants('g', { read: true })]);
+  const as = (viewAllData) => {
+    const o = gone(org({ objectGrants: [], objectRows: false }));
+    return run(['verify', '--org', 'persona', '--checks', p.file], { api: o.api, connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'p@o', viewAllData }), sf: async () => assert.fail('a grants check runs no sf') });
+  };
+  const r = await as(false);
+  assert.equal(r.code, 2, r.out.join('\n'));
+  assert.deepEqual(r.out, ['NOT_ADMIN_ALIAS persona connects as p@o, who lacks View All Data: these reads need an admin, as a user\'s own access hides objects and apps from them; give an admin\'s alias']);
+  // Control: an admin alias on the same org runs the check as before.
+  assert.match((await as(true)).out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/);
+});
 
 test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', async (t) => {
   const o = gone(org({ objectGrants: [], objectRows: false }));
