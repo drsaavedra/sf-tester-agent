@@ -1105,10 +1105,12 @@ const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().end
 const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
 // by: grantedBy's text for a missing grant, heldBy's for an unexpected one; branch: a branch file took part in the answer.
-const grantResult = (c, name, { from, branch, session }, ok, want, [can, cannot], by, proves = 'a save') => {
-  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
+const grantResult = (c, name, { from, branch, session, computed }, ok, want, [can, cannot], by, proves = 'a save') => {
+  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds${computed?.note ? `; ${computed.note}` : ''}`, evidence: sourced(branch) };
   // A yes resting on a session-based set or group is the page's, read in that session (choice 2); a no is unchanged.
   if (ok && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; read as the user in that session` };
+  // Declared and computed split: a finding for the page, never a red (PROPOSAL 113).
+  if (computed?.split) return { ...base, status: 'handoff', error: computed.split };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
@@ -1639,7 +1641,9 @@ async function grantsCheck(c, ctx) {
     // A missing grant names the sets that would grant; an unexpected one the org answered names the persona's own holder.
     const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : !want && got.ids ? await heldBy(ctx, objectFrom(sobject, verb), got.ids) : null;
     // An object the org lacks: whatever grants it there is the branch's answer.
-    return grantResult(c, `${verb} ${c.object}`, { ...got, branch: got.branch || !d }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by);
+    const branch = got.branch || !d;
+    const computed = await computedOf(c, ctx, { kind: 'object', sobject, d, verb }, got.ok, branch, got.session);
+    return grantResult(c, `${verb} ${c.object}`, { ...got, branch, computed }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by);
   }));
   const failed = settled.find((x) => x.status === 'rejected');
   if (failed) throw failed.reason;
@@ -1741,9 +1745,84 @@ async function fieldGrants(c, ctx, d, sobject) {
     const branch = (locked ? false : exempt ? fromFile : (all ?? got).branch) || Boolean(obj?.branch);
     // The session-based sources the yes rests on, field side and object side.
     const session = ok ? [...new Set([...(fieldSession ?? []), ...(obj.session ?? [])])] : null;
-    out.push(grantResult(c, `${verb} ${name}`, { from: why, branch, session }, ok, wanted, [`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`], by));
+    // Rows a computed read cannot speak for (spec field matrix "row can exist"; a compound measured wrong in group A).
+    const skip = exempt ? 'not permissionable, no field-level security to compare' : f?.compoundFieldName ? `${f.name} is part of ${f.compoundFieldName}, which has no FieldDefinition row`
+      : ['address', 'location'].includes(f?.type) ? `${f.name} is a compound field, whose computed row disagreed with describe (measured)` : null;
+    const computed = await computedOf(c, ctx, { kind: 'field', sobject, d, f, verb, skip }, ok, branch, session);
+    out.push(grantResult(c, `${verb} ${name}`, { from: why, branch, session, computed }, ok, wanted,[`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`], by));
   }
   return out;
+}
+
+// ---- Tier 1a: the persona's real user's computed access beside the declared grant (choices 5, 6; PROPOSAL 113) ----
+// UserEntityAccess and UserFieldAccess columns per verb, data API only: Tooling gave three object columns wrong.
+const COMPUTED = { object: { read: 'IsReadable', create: 'IsCreatable', edit: 'IsEditable', delete: 'IsDeletable' }, field: { read: 'IsAccessible', edit: 'IsUpdatable' } };
+const tier1aSeen = new WeakMap();
+const voided = (why) => new Error(why);
+// The declared answer beside the computed one: a detail note, or a split for the page. A branch answer reads nothing.
+async function computedOf(c, ctx, cell, ok, branch, session) {
+  if (branch) return { note: "the org's computed access is about the org before the deploy" };
+  if (ok && session?.length) return null;
+  try {
+    const got = await computedRead(c, ctx, cell);
+    return got.value === ok ? { note: 'computed agrees' } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}): read as the user` };
+  } catch (e) {
+    notUsage(e);
+    return { note: `computed void: ${e.message}` };
+  }
+}
+// One cell's computed answer, after the admin control: the admin's own row must equal the admin's own describe (choice 6).
+// A failed control voids every later cell of the run; cells already reported keep theirs.
+async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
+  if (skip) throw voided(skip);
+  if (ctx.tier1aVoid) throw voided(ctx.tier1aVoid);
+  const rest = queryOf(ctx.s, ctx.api);
+  const once = (key, make) => perRun(tier1aSeen, ctx, key, make);
+  // The connecting admin: sf_start's token user, else the alias's username.
+  const admin = await once('admin', async () => {
+    if (ctx.s.tokenUserId) return ctx.s.tokenUserId;
+    const [me] = ctx.s.username ? await rest(`SELECT Id FROM User WHERE Username = '${sq(ctx.s.username)}'`) : [];
+    if (!me) throw voided('the connecting user is not known, so the admin control cannot run');
+    return me.Id;
+  });
+  // The persona's real user as recordAccess resolves it; none, or another than the one named, voids the cell.
+  const user = await once(`user ${JSON.stringify(c.persona)}`, async () => {
+    const validity = require('./validity');
+    const id = await validity.userFor(rest, c.persona, ctx.self, (a, b) => sameName(ctx.proj.namespace, a, b));
+    if (ctx.self && id !== ctx.self) throw voided(`the named user ${ctx.self} is not among the users read for this persona`);
+    const [u] = await rest(`SELECT Username FROM User WHERE Id = '${sq(id)}'`);
+    return { id, name: u?.Username ?? id };
+  });
+  const [entity] = await once(`entity ${sobject}`, () => rest(`SELECT DurableId FROM EntityDefinition WHERE QualifiedApiName = '${sq(sobject)}'`));
+  if (!entity?.DurableId) throw voided(`no EntityDefinition row for ${sobject}`);
+  const fieldName = f?.name ?? c.field;
+  const table = kind === 'field' ? 'UserFieldAccess' : 'UserEntityAccess';
+  const what = kind === 'field' ? `${sobject}.${fieldName}` : sobject;
+  const id = kind === 'field' ? await once(`field ${what}`, () => fieldDurableId(ctx, rest, sobject, entity.DurableId, fieldName)) : null;
+  const q = (u) => (kind === 'field' ? `SELECT IsAccessible, IsCreatable, IsUpdatable FROM UserFieldAccess WHERE DurableId = '${sq(`${id}.${u}`)}'`
+    : `SELECT IsReadable, IsCreatable, IsEditable, IsDeletable FROM UserEntityAccess WHERE UserId = '${sq(u)}' AND EntityDefinitionId = '${sq(entity.DurableId)}'`);
+  const [mine, own] = await Promise.all([user.id, admin].map((u) => once(`${table} ${what} ${u}`, async () => (await rest(q(u)))[0] ?? null)));
+  // A false row comes back for no access (group B), so no row is no answer.
+  if (!own || !mine) throw voided(`${table} has no row for ${own ? user.name : 'the admin'} on ${what}`);
+  const expect = kind === 'field' ? { IsAccessible: Boolean(f), IsCreatable: Boolean(f?.createable), IsUpdatable: Boolean(f?.updateable) }
+    : { IsReadable: d.queryable, IsCreatable: d.createable, IsEditable: d.updateable, IsDeletable: d.deletable };
+  const off = Object.keys(expect).filter((k) => Boolean(own[k]) !== Boolean(expect[k]));
+  if (off.length) {
+    ctx.tier1aVoid = `failed control: the admin's ${table} row for ${what} differs from the admin's describe on ${off.join(', ')}`;
+    throw voided(ctx.tier1aVoid);
+  }
+  const col = COMPUTED[kind][verb];
+  return { value: Boolean(mine[col]), why: `${table} ${col} for ${user.name}` };
+}
+// FieldDefinition's DurableId; a custom field the admin cannot read has none, so it is built from Tooling CustomField's 15-char id.
+async function fieldDurableId(ctx, rest, sobject, entity, name) {
+  const [fd] = await rest(`SELECT DurableId FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '${sq(sobject)}' AND QualifiedApiName = '${sq(name)}'`);
+  if (fd?.DurableId) return fd.DurableId;
+  if (!/__c$/i.test(name)) throw voided(`not determinable at Tier 1a: the admin cannot read the standard field ${name}`);
+  const [ns, bare] = splitNs(name.replace(/__c$/i, ''));
+  const [cf] = await toolingOf(ctx.s, ctx.api, ctx.signal)(`SELECT Id FROM CustomField WHERE TableEnumOrId = '${sq(entity)}' AND DeveloperName = '${sq(bare)}'${nsRule('NamespacePrefix', ns, ctx.proj)}`);
+  if (!cf) throw voided(`no CustomField row for ${sobject}.${name}`);
+  return `${entity}.${cf.Id.slice(0, 15)}`;
 }
 
 // Whether the persona holds a custom permission (a branch file or an org row by that name) or else a user permission.
