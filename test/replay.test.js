@@ -897,6 +897,9 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
     return tools.call(name, args);
   } } });
   assert.match(hung.cleanup[0].error, /^not run: the route's sf_run_route did not answer \(MCP error -32001: Request timed out\)/, 'no cleanup beside a route that may still run');
+  const refusing = { ...rest, create: async (sobject, fields) => { if (sobject === 'SfUiDyn__c') throw new Error('REQUIRED_FIELD_MISSING'); return rest.create(sobject, fields); } };
+  const refused = await replay.replay({ org: 'x', file, rest: refusing, only: /^c@/, tools: { ...tools, call: async (name, args) => (name === 'sf_run_route' && args.steps[0].tool === 'sf_list' ? step('NOT_FOUND') : tools.call(name, args)) } });
+  assert.deepEqual([refused.results[0].status, refused.cleanup], ['fail', []], 'a try refused before its route made no change to undo');
   assert.equal(cli.cleanupLine(failed.cleanup[0]), 'CLEANUP FAIL route c@x sf_list: NOT_FOUND: x');
   assert.equal(cli.cleanupLine({ sobject: 'Account', id: '001', error: 'gone' }), 'CLEANUP FAIL Account 001 gone', 'control: a record keeps its line');
 });
