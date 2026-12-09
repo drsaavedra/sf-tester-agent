@@ -606,13 +606,18 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     asked.push(p.startsWith('/sobjects') ? p : q);
     // recordAccess: matched records of SfUiPrivate__c; users as [Id, set names] of the profile; access the UserRecordAccess rows in turn, the last kept.
     if (/FROM UserRecordAccess/.test(q)) return { records: access.length > 1 ? [access.shift()] : access };
+    // rules: the active RestrictionRule rows (Tooling), or 'fail' for a refused read; bypass: the user's own columns
+    // (ViewAllData, ModifyAllData from its sets; ViewAllRecords, ModifyAllRecords on the object) that are true.
+    if (/FROM RestrictionRule/.test(q)) { if (rules === 'fail') throw Object.assign(new Error("sObject type 'RestrictionRule' is not supported."), { evidence: { status: 400 } }); return { records: rules }; }
+    if (/FROM PermissionSet WHERE Id IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId/.test(q)) return { records: [{ PermissionsViewAllData: bypass.includes('ViewAllData'), PermissionsModifyAllData: bypass.includes('ModifyAllData') }] };
+    if (/FROM ObjectPermissions WHERE SobjectType = .* AssigneeId/.test(q)) return { records: bypass.some((b) => /AllRecords/.test(b)) ? [{ PermissionsViewAllRecords: bypass.includes('ViewAllRecords'), PermissionsModifyAllRecords: bypass.includes('ModifyAllRecords') }] : [] };
     if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
     if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
@@ -3258,13 +3263,13 @@ test('recordAccess reads the one matched record for the persona\'s user: pass, f
   const p = project(t, [ra('ra', { read: true, edit: false })]);
   const o = org({ access: [URA(true)] });
   const pass = await gora(p, o);
-  assert.equal(pass.out[0], 'PASS ra SfUiPrivate__c a0T000000000000 (read from UserRecordAccess for user-005A@x; restriction rules not included) [verified]');
+  assert.equal(pass.out[0], 'PASS ra SfUiPrivate__c a0T000000000000 (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c) [verified]');
   assert.equal(pass.code, 0);
   assert.ok(o.asked.includes("SELECT Id FROM SfUiPrivate__c WHERE Name = 'Shared' AND Shared__c = true LIMIT 2"), o.asked.join('\n'));
   assert.ok(o.asked.includes("SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '005A' AND RecordId = 'a0T000000000000'"));
   const fail = await gora(p, org({ access: [URA(false)] }));
   assert.equal(fail.code, 1);
-  assert.match(fail.out[0], /^FAIL ra SfUiPrivate__c a0T000000000000 read is false, the requirement says true \(read from UserRecordAccess for user-005A@x; restriction rules not included\) \[verified\]/);
+  assert.match(fail.out[0], /^FAIL ra SfUiPrivate__c a0T000000000000 read is false, the requirement says true \(read from UserRecordAccess for user-005A@x; restriction rules not read, as no access asked is true\) \[verified\]/);
   for (const [matched, said] of [[0, 'no'], [2, '2 or more']]) {
     const r = await gora(p, org({ matched, access: [URA(true)] }));
     assert.equal(r.out[0], `ERROR ra SfUiPrivate__c match finds ${said} SfUiPrivate__c records; it must find exactly 1 (requirement: req ra)`);
@@ -3272,6 +3277,63 @@ test('recordAccess reads the one matched record for the persona\'s user: pass, f
   // Only a user with exactly the persona's sets is the persona: a superset is another view.
   const none = await gora(p, org({ users: [['005B', ['SfUi_Probe', 'Other']]], access: [URA(true)] }));
   assert.match(none.out[0], /^ERROR ra SfUiPrivate__c NO_PERSONA_USER: no active user with profile Standard Platform User has exactly these perm sets: SfUi_Probe/);
+});
+
+// URA ignores restriction and scoping rules (Help; box 1 part 3 measured the false pass): a yes under a rule on the object
+// that the user does not bypass is the browser's; a no stays final (choice 15).
+const RRULE = (TargetEntity, EnforcementType = 'Restrict', DeveloperName = 'R_Open') => ({ DeveloperName, TargetEntity, EnforcementType });
+test('recordAccess: a yes under an active restriction or scoping rule on the object is NEEDS BROWSER unless the user bypasses it; a no stays final', async (t) => {
+  const p = project(t, [ra('ra', { read: true })]);
+  const o = org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c'), RRULE('Other__c', 'Scoping', 'S_Other')] });
+  const r = await gora(p, o);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read true in UserRecordAccess, which ignores restriction and scoping rules: read the record as user-005A@x (read from UserRecordAccess for user-005A@x; restriction rule R_Open) (requirement: req ra)');
+  assert.ok(o.asked.includes('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true'), o.asked.join('\n'));
+  const scoped = await gora(p, org({ access: [URA(true)], rules: [RRULE('sfuiprivate__c', 'Scoping', 'S_Mine')] }));
+  assert.match(scoped.out[0], /^NEEDS BROWSER ra .*scoping rule S_Mine\)/, 'a scoping rule counts, the object name case aside');
+  const other = await gora(p, org({ access: [URA(true)], rules: [RRULE('Other__c')] }));
+  assert.match(other.out[0], /^PASS ra .*no active restriction or scoping rule on SfUiPrivate__c\) \[verified\]/, 'control: a rule on another object');
+  // Bypass: View All for read, Modify All for the rest, from the user's sets and profile or the object.
+  for (const b of ['ViewAllRecords', 'ViewAllData', 'ModifyAllRecords', 'ModifyAllData']) {
+    const by = await gora(p, org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c')], bypass: [b] }));
+    assert.match(by.out[0], /^PASS ra .*restriction rule R_Open; the user bypasses it for read/, b);
+  }
+  // Only an active assignment that needs no session activation bypasses: a not-activated session set grants nothing.
+  const o2 = org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllData'] });
+  await gora(p, o2);
+  const bySets = o2.asked.filter((x) => /PermissionSetAssignment WHERE AssigneeId = '005A'/.test(x));
+  assert.equal(bySets.length, 2, o2.asked.join('\n'));
+  assert.ok(bySets.every((x) => x.includes("AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = false)")), bySets.join('\n'));
+  const edit = project(t, [ra('ra', { read: true, edit: true })]);
+  const viewOnly = await gora(edit, org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllRecords'] }));
+  assert.match(viewOnly.out[0], /^NEEDS BROWSER ra .* edit true in UserRecordAccess.*the user bypasses it for read \(View All\)/, 'View All does not bypass an edit');
+  const modify = await gora(edit, org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ModifyAllRecords'] }));
+  assert.match(modify.out[0], /^PASS ra .*bypasses it for read, edit \(Modify All\)/);
+  // A no stays final: a FAIL for a true the requirement wants, a PASS for a false it does not.
+  const no = await gora(p, org({ access: [URA(false)], rules: [RRULE('SfUiPrivate__c')] }));
+  assert.match(no.out[0], /^FAIL ra .*read is false, the requirement says true/);
+  const mixed = await gora(edit, org({ access: [URA(true, false)], rules: [RRULE('SfUiPrivate__c')] }));
+  assert.match(mixed.out[0], /^FAIL ra .*edit is false, the requirement says true \(/, 'the final no decides; the open yes is not reported as a fail');
+  assert.doesNotMatch(mixed.out[0], /read is/);
+  // A yes the requirement says is false may be the rule's no: not a FAIL.
+  const notWanted = await gora(project(t, [ra('ra', { read: false })]), org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c')] }));
+  assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
+});
+
+test('recordAccess: a refused rule read is "not read: can apply", and the rules are read once a run', async (t) => {
+  const r = await gora(project(t, [ra('ra', { read: true })]), org({ access: [URA(true)], rules: 'fail' }));
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.match(r.out[0], /^NEEDS BROWSER ra .*restriction rules not read \(.*RestrictionRule.*\): can apply\)/);
+  const o = org({ access: [URA(true)], rules: [] });
+  const two = await gora(project(t, [ra('a', { read: true }), ra('b', { read: true })]), o);
+  assert.equal(two.code, 0, two.out.join('\n'));
+  assert.equal(o.asked.filter((x) => /FROM RestrictionRule/.test(x)).length, 1);
+  // A stop during the rule read is no answer, not "not read": the run lists the check STOPPED.
+  const ac = new AbortController();
+  const cut = { ...o.api, call: async (s, p, x) => { if (/RestrictionRule/.test(decodeURIComponent(p))) { assert.equal(x?.signal, ac.signal); ac.abort(); throw new Error('This operation was aborted'); } return o.api.call(s, p, x); } };
+  const stopped = await gora(project(t, [ra('ra', { read: true })]), { api: cut }, { signal: ac.signal });
+  assert.ok(stopped.out.includes('STOPPED ra (stopped by a signal)'), stopped.out.join('\n'));
+  assert.ok(!stopped.out.some((l) => l.startsWith('NEEDS BROWSER ra')), stopped.out.join('\n'));
 });
 
 test('recordAccess with timeoutMs reads again every 500 ms until the answer matches or the time ends; without it, one read', async (t) => {
@@ -3456,7 +3518,7 @@ test('recordAccess sharing: the org reads carry the run\'s signal, and a stop du
   const wrap = (api) => ({ ...api, call: (s, p, o) => { if (!/UserRecordAccess|User|PermissionSet|SfUiPrivate__c WHERE/.test(decodeURIComponent(p))) seen.push([p.split('?')[0], o?.signal === go.signal]); return api.call(s, p, o); } });
   const models = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { wrap, signal: go.signal });
   assert.match(models.out[1], /^PASS ra /, models.out.join('\n'));
-  assert.deepEqual(seen, [['/sobjects/SfUiPrivate__c/describe', true], ['/query', true]]);
+  assert.deepEqual(seen, [['/sobjects/SfUiPrivate__c/describe', true], ['/query', true], ['/tooling/query', true]], 'the restriction rule read last');
 });
 
 test('recordAccess sharing: checks covering one key read it once a run', async (t) => {

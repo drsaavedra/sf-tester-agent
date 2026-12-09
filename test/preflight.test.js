@@ -397,6 +397,8 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
     if (/FROM PermissionSetAssignment/.test(q)) return { records: PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })) };
     if (/SELECT Username FROM User WHERE Id/.test(q)) return { records: [{ Username: PEERS.find((u) => q.includes(u.Id)).Username }] };
     if (/FROM UserRecordAccess/.test(q)) return { records: [{ RecordId: REC, HasReadAccess: true }] };
+    // A read yes reads the active restriction rules (Tooling): none here.
+    if (/FROM RestrictionRule/.test(q)) return { records: [] };
     throw new Error(`unexpected ${q}`);
   } };
   const o = org();

@@ -43,12 +43,14 @@ test('recordAccess reads object permissions and sharing for the persona\'s real 
     check('hidden', 'SfUiPrivate__c', hidden.Id, ['SfUi_Probe_Private_Read'], { read: false }, { timeoutMs: 30_000 }),
   ]);
   const said = r.out.join('\n');
-  const line = (id, rec, user) => `PASS ${id} ${rec} (read from UserRecordAccess for ${user}; restriction rules not included) [verified]`;
+  // A yes reads the object's restriction rules (none on the fixture); a no has none to read.
+  const line = (id, rec, user, note = `no active restriction or scoping rule on ${rec.split(' ')[0]}`) => `PASS ${id} ${rec} (read from UserRecordAccess for ${user}; ${note}) [verified]`;
+  const none = 'restriction rules not read, as no access asked is true';
   // The username proves the persona resolved to that user, not a look-alike.
   assert.ok(r.out.includes(line('acc', `Account ${acc.Id}`, env.user)), said);
-  assert.ok(r.out.includes(line('opp', `Opportunity ${opp.Id}`, env.user)), said);
+  assert.ok(r.out.includes(line('opp', `Opportunity ${opp.Id}`, env.user, none)), said);
   assert.ok(r.out.includes(line('shared', `SfUiPrivate__c ${shared.Id}`, priv.Username)), said);
-  assert.ok(r.out.includes(line('hidden', `SfUiPrivate__c ${hidden.Id}`, priv.Username)), said);
+  assert.ok(r.out.includes(line('hidden', `SfUiPrivate__c ${hidden.Id}`, priv.Username, none)), said);
   assert.equal(r.code, 0, said);
   // Control: the same hidden record asked as readable fails, so the PASS above could have come out red.
   const red = await verify(t, [check('hidden', 'SfUiPrivate__c', hidden.Id, ['SfUi_Probe_Private_Read'], { read: true })]);

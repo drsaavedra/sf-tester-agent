@@ -2007,11 +2007,35 @@ async function recordAccessCheck(c, ctx) {
     if (ctx.signal?.aborted) return null;
     await sleep(500);
   }
-  const detail = `read from UserRecordAccess for ${who?.Username ?? user}; restriction rules not included`;
+  const name = who?.Username ?? user;
+  const open = await ruleOpen(c, ctx, { rest, sobject, user, yes: asked.filter((v) => got[ACCESS[v]] === true) });
+  const detail = `read from UserRecordAccess for ${name}; ${open.note}`;
   const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
-  const off = asked.filter((v) => got[ACCESS[v]] !== c.expect[v]);
+  const off = asked.filter((v) => got[ACCESS[v]] !== c.expect[v] && !open.verbs.includes(v));
+  // A "no" stays final; a "yes" a rule can take away is the browser's, read as the user (choice 15).
+  if (!off.length && open.verbs.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction and scoping rules: read the record as ${name}` };
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
+}
+// The active restriction and scoping rules, Tooling only (spec limit 54), once a run; a refused read (400 INVALID_TYPE
+// for a user who cannot read the type, 11d) is kept as its cause; a stop is not. Not gated on View Restriction and Scoping Rules.
+const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api, ctx.signal)('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true').catch((e) => { if (ctx.signal?.aborted) throw e; return { unread: e.message }; }));
+// The verbs of yes a rule on the object can take away: none when no rule targets it or the user holds the bypass,
+// View All for read and Modify All for the rest, from the user's own sets and profile. No user-criteria evaluator.
+async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
+  if (!yes.length) return { verbs: [], note: 'restriction rules not read, as no access asked is true' };
+  const rules = await activeRules(ctx);
+  const on = rules.unread ? null : rules.filter((r) => String(r.TargetEntity).toLowerCase() === sobject.toLowerCase());
+  if (on && !on.length) return { verbs: [], note: `no active restriction or scoping rule on ${sobject}` };
+  const which = on ? on.map((r) => `${r.EnforcementType === 'Scoping' ? 'scoping' : 'restriction'} rule ${r.DeveloperName}`).join(', ') : `restriction rules not read (${rules.unread}): can apply`;
+  // A session-based set or group not activated grants nothing; its own set says so (measured, sfui-pool-2).
+  const sets = `SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = false`;
+  const [sys, obj] = await Promise.all([rest(`SELECT PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets})`),
+    rest(`SELECT PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND ParentId IN (${sets})`)]);
+  const modify = sys.some((r) => r.PermissionsModifyAllData) || obj.some((r) => r.PermissionsModifyAllRecords);
+  const view = modify || sys.some((r) => r.PermissionsViewAllData) || obj.some((r) => r.PermissionsViewAllRecords);
+  const verbs = yes.filter((v) => !(v === 'read' ? view : modify));
+  return { verbs, note: `${which}${verbs.length < yes.length ? `; the user bypasses it for ${yes.filter((v) => !verbs.includes(v)).join(', ')} (${modify ? 'Modify All' : 'View All'})` : ''}` };
 }
 async function runRecordAccess(checks, ctx) {
   const out = [];
