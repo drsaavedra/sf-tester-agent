@@ -186,6 +186,18 @@ test('every bundled create route stamps the Subject it types per route', () => {
   assert.deepEqual(subjects.filter(([, v]) => !/\{\{stamp\}\}n\{\{routeIndex\}\}/.test(v)), []);
 });
 
+test('promoting a remap keeps the cleanup and sideEffects of the route it retires, unless it names its own', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-remap-')), 'c.json');
+  const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
+  const cleanup = [{ tool: 'sf_list', args: { action: 'removeFilter' } }];
+  fs.writeFileSync(file, JSON.stringify({ placeholders: {}, combinations: [{ id: 'old@x', route, status: 'tested', cleanup, sideEffects: 'saves a filter' }, { id: 'own@x', route, status: 'tested', sideEffects: 'old text' }],
+    candidates: [{ id: 'new@s', route, replaces: 'old@x' }, { id: 'mine@s', route, replaces: 'own@x', sideEffects: 'new text' }] }));
+  const { promoted } = combinations.promote('new@s', { file });
+  assert.deepEqual([promoted.cleanup, promoted.sideEffects], [cleanup, 'saves a filter']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).combinations.find((c) => c.id === 'new@s').cleanup, cleanup, 'written to the file');
+  assert.equal(combinations.promote('mine@s', { file }).promoted.sideEffects, 'new text', 'a remap that names its own keeps it');
+});
+
 test('a hand-edited null task or requirement does not break a lookup', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-null-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];

@@ -160,6 +160,8 @@ function promote(id, { file = ownFile() } = {}) {
   all.combinations.push(tested);
   // A remap's promotion retires the stale route it names: kept under replaced, so no replay or lookup reaches it again.
   const gone = entry.replaces ? all.combinations.findIndex((c) => c.id === entry.replaces) : -1;
+  // The change a route makes outlives a remap of its page: hand-kept cleanup and sideEffects carry over unless it names its own.
+  if (gone >= 0) for (const k of ['cleanup', 'sideEffects']) if (tested[k] === undefined && all.combinations[gone][k] !== undefined) tested[k] = all.combinations[gone][k];
   if (gone >= 0) all.replaced = [...(all.replaced || []), { ...all.combinations.splice(gone, 1)[0], replacedBy: { id, on } }];
   write(file, all);
   return { promoted: tested, file, ...(gone >= 0 && { retired: entry.replaces }) };
