@@ -3642,11 +3642,22 @@ test('recordAccess: a refused rule read is "not read: can apply", and the rules 
   assert.ok(!stopped.out.some((l) => l.startsWith('NEEDS BROWSER ra')), stopped.out.join('\n'));
 });
 
+// A paged read's one retry sleeps on mock timers, so no test pays a real second: tick until the run ends.
+const ticking = async (t, p) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let over = false;
+  p.then(() => { over = true; }, () => { over = true; });
+  while (!over) { await new Promise((done) => setImmediate(done)); t.mock.timers.tick(1000); }
+  t.mock.timers.reset();
+  return p;
+};
+
 test('recordAccess: a rule read that fails other than 400 is that check\'s ERROR, not cached; the next check reads again', async (t) => {
   const o = org({ access: [URA(true)], rules: [] });
   let n = 0;
-  const blip = { ...o.api, call: async (s, p, x) => { if (/RestrictionRule/.test(decodeURIComponent(p)) && !n++) throw Object.assign(new Error('Service Unavailable'), { evidence: { status: 503 } }); return o.api.call(s, p, x); } };
-  const r = await gora(project(t, [ra('a', { read: true }), ra('b', { read: true })]), { ...o, api: blip });
+  // Two 503s: the paged read's one retry takes the first.
+  const blip = { ...o.api, call: async (s, p, x) => { if (/RestrictionRule/.test(decodeURIComponent(p)) && n++ < 2) throw Object.assign(new Error('Service Unavailable'), { evidence: { status: 503 } }); return o.api.call(s, p, x); } };
+  const r = await ticking(t, gora(project(t, [ra('a', { read: true }), ra('b', { read: true })]), { ...o, api: blip }));
   assert.ok(r.out.some((l) => /^ERROR a .*Service Unavailable/.test(l)), r.out.join('\n'));
   assert.ok(!r.out.some((l) => /can apply/.test(l)), r.out.join('\n'));
   assert.match(r.out.find((l) => / b /.test(l)), /^PASS b /, r.out.join('\n'));
@@ -3690,6 +3701,25 @@ test('verify reads every page of an org query: a persona user on the second page
   const r = await gora(project(t, [ra('ra', { read: true })]), o);
   assert.match(r.out[0], /^PASS ra .*user-005A@x/, r.out.join('\n'));
   assert.ok(o.asked.includes('/query/01gNEXT-2000'), 'the next page is asked by its path under the version root');
+});
+
+test('verify retries a blip on a later page once, and a second blip is the check\'s ERROR', async (t) => {
+  const run = async (blips) => {
+    const o = org({ access: [URA(true)] });
+    const call = o.api.call;
+    let asks = 0;
+    o.api.call = async (s, p) => {
+      if (p === '/query/01gNEXT-2000') { if (asks++ < blips) throw new SfUiError('API_ERROR', 'GET /query answered 503', { status: 503 }); return { done: true, records: [{ Id: '005A' }] }; }
+      return /FROM User WHERE IsActive/.test(decodeURIComponent(p)) ? { ...(await call(s, p)), done: false, records: [{ Id: '005Z' }], nextRecordsUrl: '/services/data/v60.0/query/01gNEXT-2000' } : call(s, p);
+    };
+    return { out: (await ticking(t, gora(project(t, [ra('ra', { read: true })]), o))).out, asks };
+  };
+  const once = await run(1);
+  assert.match(once.out[0], /^PASS ra .*user-005A@x/, once.out.join('\n'));
+  assert.equal(once.asks, 2, 'page 2 is asked again after its blip');
+  const twice = await run(2);
+  assert.match(twice.out[0], /^ERROR ra .*answered 503/, twice.out.join('\n'));
+  assert.equal(twice.asks, 2, 'one retry, not more');
 });
 
 test('recordAccess pairs the persona\'s sets with the user\'s one to one, the project namespace aside', async (t) => {

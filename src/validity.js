@@ -47,9 +47,9 @@ async function retryOnce(go, deadline = Infinity, signal) {
   }
 }
 
-// One query page as the alias's user (a later page by nextRecordsUrl), SOQL or, with root /tooling/query, Tooling as
-// navmap reads it; a blip is tried once more after RETRY_MS unless the deadline passed. signal stops the read.
-const pageOf = (s, q, next, deadline, version = api.PINNED_VERSION, root = '/query', signal) => retryOnce(() => api.call({ ...s, apiVersion: version }, next ? next.replace(/^\/services\/data\/v[\d.]+/, '') : `${root}?q=${encodeURIComponent(q)}`, { as: 'admin', signal }), deadline, signal);
+// One query page (a later one by nextRecordsUrl), SOQL or Tooling, through via (verify passes its run's api); a blip
+// is tried once more after RETRY_MS unless the deadline passed. signal stops the read.
+const pageOf = (s, q, next, deadline, version = api.PINNED_VERSION, root = '/query', signal, via = api) => retryOnce(() => via.call({ ...s, apiVersion: version }, next ? next.replace(/^\/services\/data\/v[\d.]+/, '') : `${root}?q=${encodeURIComponent(q)}`, { as: 'admin', signal }), deadline, signal);
 
 // A query whose cut result would read as sets a user does not hold, so a second page is refused, not used.
 const queryAs = (s) => async (q) => {
@@ -60,10 +60,10 @@ const queryAs = (s) => async (q) => {
 
 // Every page of a query, for rows that can pass one page (a big set's field permissions).
 // root '/tooling/query' reads Tooling.
-const queryPaged = (s, deadline, version, root, signal) => async (q) => {
-  let page = await pageOf(s, q, undefined, deadline, version, root, signal);
+const queryPaged = (s, deadline, version, root, signal, via) => async (q) => {
+  let page = await pageOf(s, q, undefined, deadline, version, root, signal, via);
   const rows = [...page.records];
-  while (page.nextRecordsUrl) rows.push(...(page = await pageOf(s, q, page.nextRecordsUrl, deadline, version, undefined, signal)).records);
+  while (page.nextRecordsUrl) rows.push(...(page = await pageOf(s, q, page.nextRecordsUrl, deadline, version, undefined, signal, via)).records);
   return rows;
 };
 

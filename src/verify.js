@@ -871,17 +871,10 @@ async function didYouMean(rest, name) {
   return names.length ? `; did you mean ${names.join(' or ')}?` : '';
 }
 
-// A query as the admin, the rows of every page: a later page by nextRecordsUrl, which api.call takes without its
-// /services/data/vNN prefix (validity.queryPaged reads alike). signal, if given, stops the call.
-const pagedOf = (root) => (s, api, signal) => async (soql) => {
-  let page = await api.call(s, `${root}?q=${encodeURIComponent(soql)}`, { as: 'admin', signal });
-  const rows = [...page.records];
-  while (page.nextRecordsUrl) rows.push(...(page = await api.call(s, page.nextRecordsUrl.replace(/^\/services\/data\/v[\d.]+/, ''), { as: 'admin', signal })).records);
-  return rows;
-};
-// SOQL, and the same for the Tooling API.
-const queryOf = pagedOf('/query');
-const toolingOf = pagedOf('/tooling/query');
+// A query as the admin at the session's version, every page, a blip tried once more: validity.queryPaged through the
+// run's api. validity at call time: it loads the browser helpers. signal, if given, stops the call.
+const queryOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/query', signal, api);
+const toolingOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/tooling/query', signal, api);
 
 // c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
 // A name with a branch set file is a set. Names only: a group file's from the file, the org's in one component query.
