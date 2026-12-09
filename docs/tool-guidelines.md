@@ -14,7 +14,8 @@ change the org, a PASS can show an org that the repo does not ship.
    - The test is about the org as it is deployed, not about a branch. A branch is tested by the check-only validate.
    - The user logs in with its own CLI login, not through Login As.
    - The org is not a production org.
-   - The tool writes only records that the test creates, and the test deletes them before it ends.
+   - The tool writes only records that the test creates, named with the record prefix of the test (`SMOKE TEST`
+     unless the brief gives another). The records can stay in the org as evidence, as records made through the UI do.
 
    Rule 2 still applies: the tool takes field values, not an HTTP method or a request body.
 2. A tool does not take an HTTP method, a request body or a free URL. The token of the alias owner is for reads that
