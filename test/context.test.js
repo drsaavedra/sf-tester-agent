@@ -99,6 +99,31 @@ test('objectContext lists a field the admin cannot read, from Tooling', async (t
   await discover.objectContext({}, 'T__c', { fields: ['Ctl__c'] }); // no user named: still no NOT_FOUND
 });
 
+// No org: a persona alias's token may be refused Tooling EntityParticle (400 INVALID_TYPE, as 11b W2 measured for
+// ValidationRule): the field list is "not read" and falls back to the data API's set, so grants still classify.
+test('objectContext from a persona alias reports a Tooling field list it cannot read, and keeps the data API set', async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (path.startsWith('/tooling/')) throw new SfUiError('API_ERROR', "400 INVALID_TYPE sObject type 'EntityParticle' is not supported", { status: 400 });
+    if (/FROM EntityParticle/.test(path)) return { records: [{ QualifiedApiName: 'Industry' }] };
+    if (/FROM ObjectPermissions/.test(path)) return { records: [{ PermissionsCreate: true, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false }] };
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'Account', fields: { Name: { updateable: true }, Industry: { updateable: true } } };
+    return { records: [] };
+  };
+  const persona = { viewAllData: false, username: 'p@x' };
+  const ctx = await discover.objectContext(persona, 'Account', { fields: ['Name', 'Industry'] });
+  assert.match(ctx.readAs, /^p@x's own access/);
+  assert.match(ctx.fieldList, /^not read: .*400 INVALID_TYPE.*object-info's/);
+  const named = await discover.objectContext(persona, 'Account', { users: ['005000000000001AAA'] });
+  assert.deepEqual(named.access['005000000000001AAA'].fields, { Name: { read: true, edit: true }, Industry: { read: false, edit: false } }, 'Industry keeps its own grants, none');
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Ctl__c'] }), (e) => e.code === 'NOT_FOUND' && /all fields not read/.test(e.message));
+  // Control: an admin's session still fails on the read.
+  await assert.rejects(discover.objectContext({ viewAllData: true }, 'Account', { fields: ['Name'] }), { code: 'API_ERROR' });
+});
+
 // No org: the paging is validity's, so a blip on a query (a 503 on the Tooling trigger read) is tried once more.
 test('objectContext retries a query that failed with a 5xx once', async (t) => {
   const { SfUiError } = require('../src/errors');

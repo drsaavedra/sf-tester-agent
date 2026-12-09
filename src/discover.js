@@ -224,10 +224,15 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const info = await api.call(s, `/ui-api/object-info/${obj}`, { as: 'admin' });
   // Name, system fields and required fields take no field permission: each follows the object (edit only if updateable).
   // Tooling: object-info and the data API's EntityParticle leave out a field the token's user has no permission on.
-  const own = new Set(users.length || fields ? (await tooling(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`)).map((r) => r.QualifiedApiName) : []);
+  // A persona alias's token may not read a part (Tooling 400 INVALID_TYPE): that part is "not read", the rest still answers.
+  const readAs = require('./session').readAs(s);
+  const refused = (e) => readAs && e instanceof SfUiError && e.code === 'API_ERROR';
+  const particles = (read) => read(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`).then((rows) => rows.map((r) => r.QualifiedApiName));
+  let fieldList; // refused: the data API's set, which keeps each field's own grants but leaves out what this user cannot read
+  const own = new Set(users.length || fields ? await particles(tooling).catch((e) => { if (!refused(e)) throw e; fieldList = `not read: ${e.message}; the fields are object-info's, without those this user cannot read`; return particles(q); }) : []);
   const names = fields || [...new Set([...Object.keys(info.fields), ...own])];
   const unknown = names.filter((n) => !info.fields[n] && !own.has(n)); // a typo would otherwise follow the object's access
-  if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}`, { objectApiName: obj, fields: unknown });
+  if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}${fieldList ? ` (all fields ${fieldList})` : ''}`, { objectApiName: obj, fields: unknown });
   const access = {};
   for (const user of users) {
     const id = await userId(s, user);
@@ -245,9 +250,7 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
       return [name, { read: any(rows, 'PermissionsRead'), edit: any(rows, 'PermissionsEdit') }];
     })) };
   }
-  // A persona alias's token may not read a part (Tooling 400 INVALID_TYPE): that part is "not read", the rest still answers.
-  const readAs = require('./session').readAs(s);
-  const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (readAs && e instanceof SfUiError && e.code === 'API_ERROR') return `not read: ${e.message}`; throw e; });
+  const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (refused(e)) return `not read: ${e.message}`; throw e; });
   const [validationRules, triggers, flows] = await Promise.all([
     part(tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
     part(tooling(`SELECT Name, Status FROM ApexTrigger WHERE TableEnumOrId = '${obj}'`), (r) => ({ name: r.Name, status: r.Status })),
@@ -258,6 +261,7 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
     objectApiName: obj,
     label: info.label,
     ...(readAs && { readAs }),
+    ...(fieldList && { fieldList }),
     ...(users.length && { access }),
     onSave: { validationRules, triggers, flows },
   };
