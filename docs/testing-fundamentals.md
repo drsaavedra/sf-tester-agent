@@ -65,7 +65,7 @@ the validity check throws. Two failures before a route starts stay `FAIL`, becau
 them: a placeholder record that the org refuses, and a restart or `sf_login_as` that cannot open the app of the route
 (`APP_UNAVAILABLE`). A red route whose rerun stops before the route keeps its first red. `replay` also prints `ERROR`
 for a fault of the run, for example a server that does not stop. It prints `CLEANUP FAIL` for a record that cleanup
-cannot delete. JUnit writes an `ERROR` route, a fault of the run and a `CLEANUP FAIL` as `<error>`.
+cannot delete, and for a route whose cleanup steps fail after a red. JUnit writes an `ERROR` route, a fault of the run and a `CLEANUP FAIL` as `<error>`.
 
 A stale route that does not start has three counts by design. The console counts it as skipped and as stale to remap.
 JUnit counts it as a failure. The exit code is 1.
