@@ -222,12 +222,13 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const q = require('./validity').queryPaged(s);
   const tooling = require('./validity').queryPaged(s, undefined, undefined, '/tooling/query');
   const info = await api.call(s, `/ui-api/object-info/${obj}`, { as: 'admin' });
-  const names = fields || Object.keys(info.fields);
-  const unknown = names.filter((n) => !info.fields[n]); // a typo would otherwise follow the object's access
+  // Name, system fields and required fields take no field permission: each follows the object (edit only if updateable).
+  // Tooling: object-info and the data API's EntityParticle leave out a field the token's user has no permission on.
+  const own = new Set(users.length || fields ? (await tooling(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`)).map((r) => r.QualifiedApiName) : []);
+  const names = fields || [...new Set([...Object.keys(info.fields), ...own])];
+  const unknown = names.filter((n) => !info.fields[n] && !own.has(n)); // a typo would otherwise follow the object's access
   if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}`, { objectApiName: obj, fields: unknown });
   const access = {};
-  // Name, system fields and required fields take no field permission: each follows the object (edit only if updateable).
-  const own = users.length && new Set((await q(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`)).map((r) => r.QualifiedApiName));
   for (const user of users) {
     const id = await userId(s, user);
     const held = `ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;

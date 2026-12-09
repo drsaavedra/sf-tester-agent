@@ -75,6 +75,30 @@ test('objectContext reads every page of a query', async (t) => {
   assert.ok(paths.includes('/query/01gNEXT-2000'), 'the next page is read under the API root');
 });
 
+// No org: a field the admin has no permission on is missing from its object-info and from the data API's EntityParticle
+// (measured, sfui-pool-2 SfUiTierB__c); Tooling lists it, so a persona's field list and a named field still reach it.
+test('objectContext lists a field the admin cannot read, from Tooling', async (t) => {
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (/FROM EntityParticle/.test(path)) return { records: path.startsWith('/tooling/') ? [{ QualifiedApiName: 'Ctl__c' }, { QualifiedApiName: 'Seen__c' }] : [{ QualifiedApiName: 'Seen__c' }] };
+    if (/FROM FieldPermissions/.test(path)) return { records: [{ Field: 'T__c.Ctl__c', PermissionsRead: true, PermissionsEdit: true }] };
+    if (/FROM ObjectPermissions/.test(path)) return { records: [{ PermissionsCreate: true, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false }] };
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'T', fields: { Name: {}, Seen__c: {} } };
+    return { records: [] };
+  };
+  const ctx = await discover.objectContext({}, 'T__c', { users: ['005000000000001AAA'] });
+  assert.deepEqual(ctx.access['005000000000001AAA'].fields, {
+    Name: { read: true, edit: true },
+    Seen__c: { read: false, edit: false }, // permissionable: its own grants, none, not the object's
+    Ctl__c: { read: true, edit: true },
+  });
+  const named = await discover.objectContext({}, 'T__c', { users: ['005000000000001AAA'], fields: ['Ctl__c'] });
+  assert.deepEqual(named.access['005000000000001AAA'].fields, { Ctl__c: { read: true, edit: true } });
+  await discover.objectContext({}, 'T__c', { fields: ['Ctl__c'] }); // no user named: still no NOT_FOUND
+});
+
 // No org: the paging is validity's, so a blip on a query (a 503 on the Tooling trigger read) is tried once more.
 test('objectContext retries a query that failed with a 5xx once', async (t) => {
   const { SfUiError } = require('../src/errors');
