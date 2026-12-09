@@ -528,6 +528,8 @@ async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { rows: false, timeout });
   const before = filtersOn(c.info, field, operator, value);
+  // None saved is its own code, so a replay's cleanup after an early red tells it from a remove that failed.
+  if (!before) throw new SfUiError('FILTER_NOT_FOUND', `the list view holds no filter "${field} ${operator} ${value}"`, { filters: 0 });
   let reloaded;
   await inPanel(c, async () => {
     reloaded = await filtersPanel(c);
