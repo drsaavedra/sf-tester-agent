@@ -1772,8 +1772,8 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
   if (ok && session?.length) return null;
   try {
     const got = await computedRead(c, ctx, cell);
-    // A read no persona control vouched for is flagged (choice 7); a split still goes to the page.
-    const flag = got.controlled ? '' : '; no persona control';
+    // A field read no persona control vouched for is flagged (choice 7); object checks take no controls (badChecks).
+    const flag = got.controlled || cell.kind !== 'field' ? '' : '; no persona control';
     return got.value === ok ? { note: `computed agrees${flag && ' (no persona control)'}` } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}${flag}): read as the user` };
   } catch (e) {
     notUsage(e);

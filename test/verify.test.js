@@ -2727,21 +2727,21 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   const p = project(t, [grants('g', { read: true, edit: false })]);
   const agree = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const r = await go1a(p, agree);
-  assert.deepEqual(r.out.slice(0, 2), [`PASS g read SfUiProbe__c (org; ${NOTE}; computed agrees (no persona control)) [verified]`, `PASS g edit SfUiProbe__c (org; ${NOTE}; computed agrees (no persona control)) [verified]`], r.out.join('\n'));
+  assert.deepEqual(r.out.slice(0, 2), [`PASS g read SfUiProbe__c (org; ${NOTE}; computed agrees) [verified]`, `PASS g edit SfUiProbe__c (org; ${NOTE}; computed agrees) [verified]`], r.out.join('\n'));
   assert.ok(agree.asked.includes("SELECT IsReadable, IsCreatable, IsEditable, IsDeletable FROM UserEntityAccess WHERE UserId = '005A' AND EntityDefinitionId = '01I0'"), agree.asked.join('\n'));
   assert.equal(agree.asked.filter((q) => /FROM UserEntityAccess/.test(q)).length, 2, 'one row per user, shared by the verbs');
   // The user's computed row says no read and yes edit: both cells split, whatever the declared verdict was.
   const split = await go1a(p, computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [0, 0, 1, 0], [ADMIN]: ALL } }));
-  assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x; no persona control): read as the user (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
-  assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x; no persona control\)/, split.out.join('\n'));
+  assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x): read as the user (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
+  assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x\)/, split.out.join('\n'));
   // A split under a declared FAIL stays FAIL, the split in its detail (ruling 1: a lower-tier FAIL is final).
   const failSplit = await go1a(project(t, [grants('g', { read: true })]), computedOrg(org({ objectGrants: [] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } }));
-  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x; no persona control\): read as the user/, failSplit.out.join('\n'));
+  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x\): read as the user/, failSplit.out.join('\n'));
   // The alias's username names the admin when sf_start's token user is not there.
   const named = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const call = named.api.call;
   named.api.call = async (s, q, ...x) => (/FROM User WHERE Username = 'admin@x'/.test(decodeURIComponent(q)) ? { records: [{ Id: ADMIN }] } : call(s, q, ...x));
-  assert.match((await go1a(p, named, { username: 'admin@x' })).out[0], /computed agrees \(no persona control\)\) \[verified\]$/);
+  assert.match((await go1a(p, named, { username: 'admin@x' })).out[0], /computed agrees\) \[verified\]$/);
 });
 
 test('grants Tier 1a: a failed admin control voids the cell and every later one; no row, no persona user and a failed read are void, never a red', async (t) => {
@@ -2827,7 +2827,7 @@ test('grants Tier 1a: sf_preflight\'s named user that the persona read does not 
   const ctx = (o, self) => ({ s: { tokenUserId: ADMIN }, api: o.api, proj: { root: p.dir, dirs: [], namespace: null }, self, unrun: [], time: {} });
   const o = computedOrg(org({ objectGrants: ['Read'], users: [['005A', ['SfUi_Probe']], ['005B', ['SfUi_Probe']]] }), { uea: { '005A': [0, 0, 0, 0], '005B': ALL, [ADMIN]: ALL } });
   const [named] = await verify.RUNNERS.grants(checks, ctx(o, '005B'));
-  assert.match(named.detail, /computed agrees \(no persona control\)$/, 'control: the named user is read');
+  assert.match(named.detail, /computed agrees$/, 'control: the named user is read');
   const [other] = await verify.RUNNERS.grants(checks, ctx(o, '005Z'));
   assert.equal(other.status, 'pass', JSON.stringify(other));
   assert.match(other.detail, /computed void: the named user 005Z is not among the users read for this persona$/);
@@ -2853,7 +2853,7 @@ const controlOrg = ({ hidden = 0, open = 1, size = [1, 1, 1], down = false, noRo
 };
 const CONTROLS = { controls: { deny: 'Hidden__c', allow: 'Open__c' } };
 
-test('grants Tier 1a: persona controls that pass drop the "no persona control" flag; an object cell keeps it', async (t) => {
+test('grants Tier 1a: persona controls that pass drop the "no persona control" flag', async (t) => {
   const p = project(t, [fgrants('g', { read: true }, CONTROLS)]);
   const o = controlOrg();
   assert.equal((await go1a(p, o)).out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees) [verified]`);
