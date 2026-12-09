@@ -249,6 +249,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     return [gone, already];
   };
   // A route's cleanup steps undo a change its UI saved (a list view filter), in the red try's session, with its values.
+  // Returns whether the change is gone.
   const undo = async (entry, v, unanswered) => {
     let out;
     try {
@@ -259,9 +260,10 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     } catch (e) { out = { isError: true, text: String(e.message || e) }; }
     // Nothing to undo counts from the last step only: an earlier step that stops the list skips the steps after it.
     const { code, failedAt } = stepOf(out.text);
-    if (!out.isError || (NOTHING_TO_UNDO.has(code) && failedAt === entry.cleanup.length - 1)) return;
+    if (!out.isError || (NOTHING_TO_UNDO.has(code) && failedAt === entry.cleanup.length - 1)) return true;
     cleanup.push({ route: entry.id, error: failure(out.text).error });
     onCleanup(cleanup.at(-1));
+    return false;
   };
   rest ??= await admin(org, connect);
   // What an earlier run on this org left goes before this run makes anything. A file that does not read is reported.
@@ -281,6 +283,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     let inApp = app;
     let red = false; // the last try that reached its route was red: a restart's failure names it
     let reached; // the try just made reached sf_run_route
+    let cleaned; // the try just made left no change its cleanup could not undo
     // Marks a rejected call as the test setup's fault, so the route ends ERROR, and names the call in the message.
     // An SfUiError (NO_PERSONA_USER) already names its cause, so it keeps its code and message.
     const asSetup = (what) => (e) => { throw Object.assign(e instanceof SfUiError ? e : new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e }), { setup: true }); };
@@ -367,7 +370,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         // Undone before a rerun or the next route can meet it; its time is the route's, as the delete between tries is.
-        if (ran && got.status === 'fail' && p.entry.cleanup) await undo(p.entry, v, unanswered);
+        cleaned = !(ran && got.status === 'fail' && p.entry.cleanup) || await undo(p.entry, v, unanswered);
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
         // refused before its route leaves red as it was, so a rerun's failed restart keeps the hint for the next.
@@ -382,7 +385,9 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
         // A red in the route runs once more, on fresh per-route records (the run's are shared) and a fresh session, so a
         // flake does not fail CI; the first red rides along. Not a refusal before the route (a login, an app, a record: a rerun cannot change it), a
         // sideEffects route (a second run repeats its change), nor a red the changed page explains.
-        if (reached && got.status === 'fail' && !got.stale && !p.entry.sideEffects && !signal?.aborted) {
+        // A rerun would meet the change a failed cleanup left, so the first red stands.
+        if (reached && got.status === 'fail' && !cleaned) got.rerunRefused = 'its cleanup failed, so its change may still be there';
+        else if (reached && got.status === 'fail' && !got.stale && !p.entry.sideEffects && !signal?.aborted) {
           await drop(mine.splice(0));
           const first = got;
           // Its own index, r and the route's: a record the first try left (a failed delete, a save in the UI) or the

@@ -889,7 +889,8 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   assert.ok((await run(step('FILTER_NOT_FOUND'))).cleanup.length > 0, 'none to remove at step 0 of 2 stops the second remove: not clean');
   fs.writeFileSync(file, JSON.stringify(all));
   const failed = await run(step('NOT_FOUND'));
-  assert.deepEqual(failed.cleanup.map((c) => [c.route, c.error]), [['c@x', 'sf_list: NOT_FOUND: x'], ['c@x', 'sf_list: NOT_FOUND: x']]);
+  assert.deepEqual(failed.cleanup.map((c) => [c.route, c.error]), [['c@x', 'sf_list: NOT_FOUND: x']]);
+  assert.deepEqual([failed.order.filter((o) => o === 'route red').length, failed.results.find((r) => r.id === 'c@x').rerunRefused], [1, 'its cleanup failed, so its change may still be there'], 'no rerun on top of the change a failed cleanup left');
   const hung = await replay.replay({ org: 'x', file, rest, only: /^c@/, tools: { ...tools, call: async (name, args) => {
     if (name === 'sf_run_route' && args.steps[0].tool === 'sf_list') throw new Error('cleanup ran');
     if (name === 'sf_run_route') throw new Error('MCP error -32001: Request timed out');
