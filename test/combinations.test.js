@@ -418,3 +418,14 @@ test('sf_save_route promotes in auto mode, the default; sf_promote_route is how 
   assert.match(kept.body.warning, /SF_TESTER_PROMOTE is "off"/);
   assert.deepEqual(status(typoFile), [['d@x', 'candidate']], 'the checked route is kept as a candidate');
 });
+
+// A replay runs a red route's cleanup as it runs the route, so a check file in it resolves from the catalogue's folder too.
+test('list resolves an sf_verify_checks path in a cleanup as in its route', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-cleanup-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, 'combinations.json');
+  const check = { tool: 'sf_verify_checks', args: { checksFile: 'checks.json' } };
+  fs.writeFileSync(file, JSON.stringify({ placeholders: {}, candidates: [], combinations: [{ id: 'a@x', component: 'a', container: 'x', task: 't', needs: [], status: 'tested', route: [check], cleanup: [check] }] }));
+  const [e] = combinations.list({ file });
+  assert.deepEqual([e.route[0].args.checksFile, e.cleanup[0].args.checksFile], [path.join(dir, 'checks.json'), path.join(dir, 'checks.json')]);
+});

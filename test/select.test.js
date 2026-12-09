@@ -162,6 +162,9 @@ test('a tool module also selects the routes with a step it runs, and every src f
   assert.deepEqual(by(run(['src/modal.js'], MODAL, MODAL)).tools, ['mtrue@rec'], 'a step in a modal, and not one that says inModal false');
   const FRAME = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Read the report', [{ tool: 'sf_wait', args: { frame: 'iframe' } }])], candidates: [] };
   assert.deepEqual(by(run(['src/layer.js'], FRAME, FRAME)).tools, ['f@rec'], 'a step inside an iframe runs layer.js');
+  const TIDY = { combinations: [...NOW.combinations, { ...entry('t@list', 'list view', 'Add a filter', [{ tool: 'sf_click', args: {} }]), cleanup: [{ tool: 'sf_list', args: { action: 'removeFilter' } }] }], candidates: [] };
+  assert.deepEqual(by(run(['src/list.js'], TIDY, TIDY)).tools, ['t@list'], 'a tool only its cleanup runs selects the route');
+  assert.deepEqual(by(run([fx('objects/SfUiProbe__c/listViews/Gone.listView-meta.xml')], { combinations: [...NOW.combinations, { ...entry('u@list', 'list view', 'x'), cleanup: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'Gone' } }] }], candidates: [] }, { combinations: [...NOW.combinations, { ...entry('u@list', 'list view', 'x'), cleanup: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'Gone' } }] }], candidates: [] })).fixture, ['u@list'], 'metadata only its cleanup names selects the route');
   const { TOOLS, WIDE } = require('../src/select');
   const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
   assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());

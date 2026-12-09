@@ -33,7 +33,7 @@ const has = (value, part) => !part || (value ?? '').toLowerCase().includes(part.
 // Tested routes in combinations, routes a person has not promoted yet in candidates; both are listed, only tested replay.
 function list({ component, container, file = defaultFile() } = {}) {
   const all = catalogue({ file });
-  return [...all.combinations, ...all.candidates.map((c) => ({ ...c, status: 'candidate' }))].map((c) => (c.route ? { ...c, route: checkPaths(c.route, file) } : c))
+  return [...all.combinations, ...all.candidates.map((c) => ({ ...c, status: 'candidate' }))].map((c) => (c.route ? { ...c, route: checkPaths(c.route, file), ...(c.cleanup && { cleanup: checkPaths(c.cleanup, file) }) } : c))
     .filter((c) => [c.component, c.id, c.task, c.requirement].some((v) => has(v, component)) && has(c.container, container));
 }
 
