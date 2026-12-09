@@ -533,6 +533,8 @@ async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
   for (const end = Date.now() + Math.min(5_000, timeout); !before && Date.now() < end;) {
     await sleep(250);
     before = filtersOn(await nav.listInfo(c.s, c.objectApiName, c.listView), field, operator, value);
+    // The page was drawn before the server held it, so its panel has no Remove button for it until a reload.
+    if (before) { await c.s.page.reload(); await nav.listShown(c.s, `the list ${c.info.label}`, 30_000, c.info.label); }
   }
   if (!before) throw new SfUiError('FILTER_NOT_FOUND', `the list view holds no filter "${field} ${operator} ${value}"`, { filters: 0 });
   let reloaded;

@@ -283,9 +283,10 @@ test('removeFilter is refused at once, its panel untouched, when the list view h
   assert.equal(await s.page.evaluate(() => window.opened), undefined, 'the Filters panel was not opened');
 });
 
-test('removeFilter waits for a filter that list-info shows late, then removes it', async (t) => {
+test('removeFilter waits for a filter that list-info shows late, reloads the page drawn before it, then removes it', async (t) => {
   const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button aria-pressed="true">Filters</button><button>Add Filter</button>
-<button onclick="window.removed = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.removed">Save</button>
+<button id="rm" hidden onclick="window.removed = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.removed">Save</button>
+<script>sessionStorage.loads = +(sessionStorage.loads || 0) + 1; if (+sessionStorage.loads > 1) document.getElementById('rm').hidden = false;</script>
 <table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
   let reads = 0;
   stub(t, async (_s, p) => {
