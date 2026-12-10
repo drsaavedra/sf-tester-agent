@@ -43,7 +43,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, and L38 from the `recordAccess` check kind.
+A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, and L39 from the admin alias check.
 
 ### Forms and fields
 
@@ -107,7 +107,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 ### Access checks
 
 - **L37** `sf_verify_checks` and `verify` with a `grants` check. A PASS proves that the persona holds the grant. It does not prove that a save succeeds: a validation rule, a trigger or a flow can stop the save. A flow that runs in system context does not obey the grant, thus a persona without the grant can change data through that flow. For what a save does, use a `record`, `apex` or `flow` check.
-- **L38** `sf_verify_checks` and `verify` with a `recordAccess` check. The check reads `UserRecordAccess`, which does not read restriction rules, thus a PASS of read can be wrong when a restriction rule hides the record. The check also reads the sharing of the org, not of the branch. With `--since`, a covered sharing rule or object file that changed gives an ERROR while the org is different from the branch: deploy the change, then run again. A rule that the branch removed stays in the org after a deploy: the ERROR names it, and a destructive deploy removes it. Without `--since`, the check does not compare, thus a PASS can be about sharing that the branch changes.
+- **L38** `sf_verify_checks` and `verify` with a `recordAccess` check. The check reads `UserRecordAccess`, which does not read restriction rules. Thus a true answer on an object with an active restriction rule is NEEDS BROWSER, unless View All or Modify All bypasses the rule. The check does not evaluate the user criteria of a rule, thus a rule that does not apply to the user also gives NEEDS BROWSER. A scoping rule does not remove access: the detail names it and the answer stays. The check also reads the sharing of the org, not of the branch. With `--since`, a covered sharing rule or object file that changed gives an ERROR while the org is different from the branch: deploy the change, then run again. A rule that the branch removed stays in the org after a deploy: the ERROR names it, and a destructive deploy removes it. Without `--since`, the check does not compare, thus a PASS can be about sharing that the branch changes.
+- **L39** `verify`, `sf_verify_checks` and `sf_preflight` need an alias whose user has View All Data, else they stop with `NOT_ADMIN_ALIAS`. This check is an interim one. A custom admin profile with View Setup and Modify Metadata, but without View All Data, can read the org, but the check stops it. A user with View All Data who cannot read Tooling passes the check, and a Tooling read can then fail with an unclear cause.
 
 ## Fixed in this preview
 

@@ -145,7 +145,8 @@ and goes in the report the same way, not under what to fix.
    the one at fault, so run that requirement in the browser too and report both. Every other requirement runs in the
    browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` (no check passed or failed: no checkable change since the ref, `only` named
    no check that covers the change, or every line is `NEEDS BROWSER`; an `only` id that names no check is `not run`) or `not run`
-   (a production org, a bad check, an org it could not read, git diffs past 60 s): report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
+   (a production org, a bad check, an org it could not read, an org alias whose user lacks View All Data
+   (`NOT_ADMIN_ALIAS`: give an admin's alias), git diffs past 60 s): report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
 1. `sf_improvements` first: it lists known gaps and the workarounds earlier runs found, so reuse a workaround
    instead of rediscovering it. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container

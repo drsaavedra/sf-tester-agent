@@ -198,6 +198,9 @@ accounts that can edit only test records.
 `verify` checks a validation rule, a field required on a form, or an Apex call, as a persona, with no browser and no model. A
 check file kept in your project says what each requirement expects. `verify` reads the diff, runs the checks that
 cover what changed, and exits 0 green, 1 red, 2 bad usage or an org it could not read.
+Give `--org` an admin's alias: `verify` and `sf_preflight` read the org as an admin, because the user's own access
+hides objects and apps. When the alias's user does not have View All Data, `verify` exits 2 with `NOT_ADMIN_ALIAS`
+and `sf_preflight` stops with the same code.
 
 ```
 node path/to/sf-tester/src/cli.js verify --org my-scratch --checks verify-checks.json --since origin/main
@@ -277,7 +280,20 @@ for example the load of the check file and the reads of a `pageRequired` check.
   A permission name that is neither a custom permission nor a user permission is an ERROR. The ERROR line of a field
   check names `object.field`. Each result says that it proves the grant,
   not that a save succeeds: a save that a validation rule, a trigger or a flow stops still has the grant. To check
-  what a save does, write a `record`, `apex` or `flow` check. A `grants` check covers `permissionsets`, `fields` and
+  what a save does, write a `record`, `apex` or `flow` check.
+  An expected yes that only a session-based set or group gives is NEEDS BROWSER: it holds only in a session that
+  activates it. An unexpected yes from such a source stays a FAIL.
+  The check also reads the computed access of the persona's real user (`UserEntityAccess` for an object,
+  `UserFieldAccess` for a field), the same user that `recordAccess` reads. When the computed answer agrees, the
+  detail says `computed agrees`. When it does not agree and the declared answer is a PASS, the line is NEEDS BROWSER
+  (`declared yes, computed no`): read it as the user. A declared FAIL stays FAIL, and its detail names the difference.
+  Before it trusts a computed read, the check reads the admin's own row and compares it with the admin's describe.
+  When they do not agree, the computed reads of that table and object are void for the run, and the detail says why.
+  On a field check, give `controls: { deny, allow }`: a field of the same object that the persona's user cannot read,
+  and a field that it can read. One active profile or set must give or not give each, and each must be
+  permissionable and not compound. Without them, the detail says `no persona control`. When the computed read of a
+  control is wrong, that read is void: `not determinable at the tiers this user has`.
+  A `grants` check covers `permissionsets`, `fields` and
   `customPermissions` keys. A `permissionsets` key must be one of the persona's own sets, a `fields` key must name the
   check's object and field, and a `customPermissions` key must name the check's `permission`. A `fields` key thus
   never selects an object check. With `--since`, a check for a persona with a profile and no permission sets runs
@@ -304,6 +320,14 @@ for example the load of the check file and the reads of a `pageRequired` check.
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
   `UserRecordAccess` does not read them. The detail of each result says so.
+  The check then reads the active restriction rules and scoping rules of the org with Tooling, one time for each run.
+  When a restriction rule is on the object, a true answer is NEEDS BROWSER: the rule can remove the access. View All
+  (for read) or Modify All (for the other verbs), from the user's profile or sets, bypasses the rule, and the answer
+  stays. A scoping rule only sets the default records of a list view and does not remove access: the detail names it
+  and the answer stays. When the user cannot read the rules (Tooling 400 `INVALID_TYPE`), the detail says
+  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A false answer stays final.
+  An expected true answer is also NEEDS BROWSER when the user holds a session-based permission set or group: it gives
+  access only in a session that activates it, so read the record as the user in that session.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
   120000), the check reads the answer again each 500 ms until it agrees with `expect` or the time ends. Without it, the
   check reads one time. The check reads the org's sharing, not the branch's. With `--since`, when a covered sharing
@@ -666,8 +690,10 @@ On a new release, read these pages before you trust a green:
 3. `AccessLevel.withPermissionSetId`: a developer preview in scratch orgs with `ApexUserModeWithPermset`. If it is
    generally available, a check could test a permission set without making a user.
 4. Tooling `UserEntityAccess` and `UserFieldAccess`: at 68.0 `UserEntityAccess` returned `IsCreatable`, `IsDeletable`
-   and `IsUpdatable` false for a System Administrator on Account, so sf-tester does not use it. `UserFieldAccess`
-   matched `FieldPermissions` for three users, filtered by a `DurableId` of `<object id>.<field id>.<user id>`.
+   and `IsUpdatable` false for a System Administrator on Account. Thus a `grants` check reads the admin's own row
+   first, and a row that does not agree with the admin's describe makes the computed reads of that object void.
+   `UserFieldAccess` matched `FieldPermissions` for three users, filtered by a `DurableId` of
+   `<object id>.<field id>.<user id>`. Does the admin row still disagree?
 5. `UserRecordAccess`: does it still ignore restriction rules?
 
 Then run `npm test` with `SF_TESTER_ORG` and `SF_TESTER_USER` (see "Tests") on a scratch org of the new release and
@@ -1072,6 +1098,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
 | `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
 | `NOTIFY_NOT_SET` | 1 | `list.js` | "Send notification email" stayed {...}; nothing was submitted |
+| `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
 | `NOT_FOUND` | 12 | `act.js`, `combinations.js`, `discover.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
