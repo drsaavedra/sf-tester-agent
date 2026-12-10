@@ -102,7 +102,7 @@ Salesforce decides access in layers. sf-tester checks each layer on its own, for
 | Screen flows | `flowAccess` | whether the user can run the flow, its run context and the grants its elements need |
 | The page | `pageRequired`, `componentVisible`, then the browser | the layout, the component visibility or what the page did |
 
-Each lower-layer answer is read the way Salesforce computes it, and a second read checks it where the two can differ. A `grants` answer from the permission sets is compared with the user's computed access (`UserEntityAccess`, `UserFieldAccess`), and the admin's own row is the control for that read. When they do not agree on a PASS, the line goes to the browser. On a FAIL, the FAIL stays and its detail names the difference.
+Each lower-layer answer is read the way Salesforce computes it, and a second read checks it where the two can differ. A `grants` answer from the permission sets is compared with the user's computed access (`UserEntityAccess`, `UserFieldAccess`), and the admin's own row is the control for that read. When they do not agree on a PASS, or a control fails, the line goes to the browser. On a FAIL, the FAIL stays and its detail names the difference.
 
 Some access exists only on the page, or only in a session. A restriction rule, a permission set that needs session activation, and anything about what the page shows are not final below the page: those lines say NEEDS BROWSER and name the rule or the set, and the tester reads them as the user. A FAIL from a lower layer is final, so the browser opens only for what the lower layers cannot answer.
 
