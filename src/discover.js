@@ -212,18 +212,29 @@ async function userId(s, user) {
 // What a tester cannot see on the page: who may read or edit each field (profile and permission sets
 // together, any grant wins), and what runs on save. Admin reads, so it needs no session as the persona.
 // ponytail: muting permission sets and permission set group limits are not applied; add them when an org uses them.
-async function objectContext(s, objectApiName, { users = [], fields } = {}) {
+async function objectContext(s, objectApiName, opts) {
+  // A persona alias's token: a failed read (a 403 on its object-info) is that user's access, not an admin's.
+  return contextOf(s, objectApiName, opts).catch((e) => { const readAs = require('./session').readAs(s); if (readAs && e instanceof SfUiError) e.evidence = { ...e.evidence, readAs }; throw e; });
+}
+async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const obj = objectApiName.replace(/'/g, '');
   // Every page (a field's grants can sit past the first 2,000 rows), a blip retried once; required late: validity needs this file.
   const q = require('./validity').queryPaged(s);
   const tooling = require('./validity').queryPaged(s, undefined, undefined, '/tooling/query');
   const info = await api.call(s, `/ui-api/object-info/${obj}`, { as: 'admin' });
-  const names = fields || Object.keys(info.fields);
-  const unknown = names.filter((n) => !info.fields[n]); // a typo would otherwise follow the object's access
-  if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}`, { objectApiName: obj, fields: unknown });
-  const access = {};
   // Name, system fields and required fields take no field permission: each follows the object (edit only if updateable).
-  const own = users.length && new Set((await q(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`)).map((r) => r.QualifiedApiName));
+  // Tooling: object-info and the data API's EntityParticle leave out a field the token's user has no permission on.
+  // A persona alias's token may not read a part (Tooling 400 INVALID_TYPE): that part is "not read", the rest still answers.
+  const readAs = require('./session').readAs(s);
+  // Only a 400 is the token's refusal; a 5xx or a network fault fails as for an admin.
+  const refused = (e) => readAs && require('./validity').refused(e);
+  const particles = (read) => read(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`).then((rows) => rows.map((r) => r.QualifiedApiName));
+  let fieldList; // refused: the data API's set, which keeps each field's own grants but leaves out what this user cannot read
+  const own = new Set(users.length || fields ? await particles(tooling).catch((e) => { if (!refused(e)) throw e; fieldList = `not read: ${e.message}; the fields are object-info's, without those this user cannot read`; return particles(q); }) : []);
+  const names = fields || [...new Set([...Object.keys(info.fields), ...own])];
+  const unknown = names.filter((n) => !info.fields[n] && !own.has(n)); // a typo would otherwise follow the object's access
+  if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}${fieldList ? ` (all fields ${fieldList})` : ''}`, { objectApiName: obj, fields: unknown });
+  const access = {};
   for (const user of users) {
     const id = await userId(s, user);
     const held = `ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
@@ -240,21 +251,20 @@ async function objectContext(s, objectApiName, { users = [], fields } = {}) {
       return [name, { read: any(rows, 'PermissionsRead'), edit: any(rows, 'PermissionsEdit') }];
     })) };
   }
-  const [rules, triggers, flows] = await Promise.all([
-    tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`),
-    tooling(`SELECT Name, Status FROM ApexTrigger WHERE TableEnumOrId = '${obj}'`),
+  const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (refused(e)) return `not read: ${e.message}`; throw e; });
+  const [validationRules, triggers, flows] = await Promise.all([
+    part(tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
+    part(tooling(`SELECT Name, Status FROM ApexTrigger WHERE TableEnumOrId = '${obj}'`), (r) => ({ name: r.Name, status: r.Status })),
     // A custom object's TriggerObjectOrEventId is its Id, so the flow filter names it through the relationship.
-    q(`SELECT ApiName, Label, TriggerType, RecordTriggerType FROM FlowDefinitionView WHERE IsActive = true AND TriggerObjectOrEvent.QualifiedApiName = '${obj}'`),
+    part(q(`SELECT ApiName, Label, TriggerType, RecordTriggerType FROM FlowDefinitionView WHERE IsActive = true AND TriggerObjectOrEvent.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ApiName, label: r.Label, when: r.TriggerType, on: r.RecordTriggerType })),
   ]);
   return {
     objectApiName: obj,
     label: info.label,
+    ...(readAs && { readAs }),
+    ...(fieldList && { fieldList }),
     ...(users.length && { access }),
-    onSave: {
-      validationRules: rules.map((r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
-      triggers: triggers.map((r) => ({ name: r.Name, status: r.Status })),
-      flows: flows.map((r) => ({ name: r.ApiName, label: r.Label, when: r.TriggerType, on: r.RecordTriggerType })),
-    },
+    onSave: { validationRules, triggers, flows },
   };
 }
 

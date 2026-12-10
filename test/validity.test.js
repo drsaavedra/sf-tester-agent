@@ -734,3 +734,13 @@ test('userFor matches a persona\'s sets exactly by default, as replay needs, and
   assert.equal(await validity.userFor(query(['ns__probe_read']), persona(['Probe_Read']), undefined, loose), '005A');
   await assert.rejects(validity.userFor(query(['ns__Probe_Read']), persona(['Probe_Read', 'ns__Probe_Read']), undefined, loose), /NO_PERSONA_USER/);
 });
+
+// One rule for a token's refusal (verify's rule read and discover's persona parts): a coded 400 INVALID_TYPE only.
+test('refused is a coded 400 INVALID_TYPE only: not another 400, a 5xx, a network fault or an uncoded error', () => {
+  assert.equal(validity.refused(new SfUiError('API_ERROR', 'INVALID_TYPE', { status: 400, errorCode: 'INVALID_TYPE' })), true);
+  assert.equal(validity.refused(new SfUiError('API_ERROR', 'MALFORMED_QUERY', { status: 400, errorCode: 'MALFORMED_QUERY' })), false, 'a query fault is no refusal');
+  assert.equal(validity.refused(new SfUiError('NOT_FOUND', 'x', { status: 400, errorCode: 'INVALID_TYPE' })), false, 'only an API_ERROR');
+  assert.equal(validity.refused(new SfUiError('API_ERROR', 'answered 503', { status: 503 })), false);
+  assert.equal(validity.refused(new SfUiError('API_ERROR', 'fetch failed', { cause: 'ECONNRESET' })), false);
+  assert.equal(validity.refused(Object.assign(new Error('x'), { evidence: { status: 400 } })), false, 'an uncoded error is a bug, not a refusal');
+});

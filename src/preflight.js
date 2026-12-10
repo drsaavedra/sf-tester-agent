@@ -216,6 +216,8 @@ const queryOf = (s, signal) => queryPaged(s, undefined, undefined, undefined, si
 // The tool: the alias's token, then preflight with reads that stop on signal.
 async function run({ org, users, app, objects, records, components }, { signal } = {}) {
   const s = await verify.defaultConnect(org, api, signal);
+  const persona = verify.notAdmin(s, org);
+  if (persona) throw new SfUiError('NOT_ADMIN_ALIAS', persona, { org, user: s.username, missing: 'View All Data' });
   const query = queryOf(s, signal);
   const policy = () => session.loginAsEnabled(s, { signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) });
   return preflight({ query, policy, owner: s.username, check: runnerOf(s, signal), namespace: s.orgNamespace }, { users, app, objects, records, components });

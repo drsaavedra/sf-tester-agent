@@ -87,6 +87,25 @@ Without the users, it stops and asks. A missing permission or a component not on
 
 Guardrails: every one of the 52 tools carries a safety class, and a test fails for a tool with none. The agent's own hook keeps it off anything that deploys or edits. Every flag, check kind and error code: [docs/reference.md](docs/reference.md)
 
+## How it checks access
+
+Salesforce decides access in layers. sf-tester checks each layer on its own, for a real user with the persona's profile and permission sets, and reads a layer with no browser where the org can answer. So a red names the layer that failed, and you know where the fix goes.
+
+| Layer | Check | What a red names |
+|---|---|---|
+| The user, Login As and the app | `sf_preflight` | the user, the app or the record the user cannot reach |
+| Object permissions | `grants` with an object | the verb that is missing, and the permission sets that give it |
+| Field-level security | `grants` with a field | the field verb, the object verb when that is missing too, and the sets that give it |
+| Custom and user permissions | `grants` with a permission | the permission and the sets that give it |
+| Apex class access | `classAccess` | the class the user cannot call |
+| Sharing on one record | `recordAccess` | the verb on that record for that user, and a sharing rule that the branch changed |
+| Screen flows | `flowAccess` | whether the user can run the flow, its run context and the grants its elements need |
+| The page | `pageRequired`, `componentVisible`, then the browser | the layout, the component visibility or what the page did |
+
+Each lower-layer answer is read the way Salesforce computes it, and a second read checks it where the two can differ. A `grants` answer from the permission sets is compared with the user's computed access (`UserEntityAccess`, `UserFieldAccess`), and the admin's own row is the control for that read. When they do not agree on a PASS, or a control fails, the line goes to the browser. On a FAIL, the FAIL stays and its detail names the difference.
+
+Some access exists only on the page, or only in a session. A restriction rule, a permission set that needs session activation, and anything about what the page shows are not final below the page: those lines say NEEDS BROWSER and name the rule or the set, and the tester reads them as the user. A FAIL from a lower layer is final, so the browser opens only for what the lower layers cannot answer.
+
 ## Where it loses
 
 The same 6 routes, 3 runs each, 18 runs per arm ([bench](bench/README.md), 2026-10-20):

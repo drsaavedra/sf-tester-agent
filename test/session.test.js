@@ -217,6 +217,26 @@ test('start logs in on a production org and keeps that it is one', { timeout: 60
   }
 });
 
+// No org: start keeps the token owner's own View All Data, which labels a persona alias's reads; a failed read is null.
+test("start keeps the alias user's View All Data, and a failed read of it is null", { timeout: 60_000 }, async (t) => {
+  const page = http.createServer((req, res) => res.setHeader('Content-Type', 'text/html').end("<script>window.$A = { get: () => '005stub' };</script>"));
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  t.after(() => page.close());
+  t.mock.method(require('../src/wait'), 'lightning', async () => {});
+  for (const [vad, want] of [[false, false], [true, true], ['refused', null]]) {
+    const stub = t.mock.method(globalThis, 'fetch', async (url) => {
+      if (url.includes('UserPermissionAccess')) return vad === 'refused' ? new Response('[{"errorCode":"INVALID_TYPE"}]', { status: 400 }) : new Response(JSON.stringify({ records: [{ PermissionsViewAllData: vad }] }));
+      const body = url.endsWith('/userinfo') ? { organization_id: '00Dstub', user_id: '005stub' } : url.endsWith('/services/data/') ? [{ version: '60.0' }] : { records: [{ IsSandbox: true }] };
+      return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
+    });
+    const s = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x', username: 'p@x' });
+    await session.end(s);
+    stub.mock.restore();
+    assert.equal(s.viewAllData, want, String(vad));
+    assert.equal(Boolean(session.readAs(s)?.startsWith("p@x's own access")), want === false, String(vad));
+  }
+});
+
 // No org: a stand-in sf answers the Organization query, so the helpers decide on its row alone.
 test('the org tests stop on a production org before any test runs', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-sf-'));
@@ -413,6 +433,30 @@ test('loginAsEnabled ends at the signal it is given', { timeout: 20_000 }, async
   try {
     const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
     await assert.rejects(session.loginAsEnabled(s, { signal: AbortSignal.timeout(500) }), { name: 'TimeoutError' });
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+// A Metadata API that refuses the read (a persona's own token, 500): loginAs says the session needs an admin alias.
+test('loginAs on a policy the user cannot read says to start as an admin, no org', { timeout: 20_000 }, async () => {
+  const srv = http.createServer((req, res) => { res.writeHead(500); res.end('<soapenv:Fault/>'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    for (const viewAllData of [false, null]) {
+      const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0', viewAllData };
+      await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && /answered 500: .*start the session with an admin's alias/.test(e.message) && e.evidence.phase === 'policy', `the reason and what to do, View All Data ${viewAllData}`);
+    }
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+// An admin's policy read that fails (a 500, a reset socket) is that fault, never "cannot read the policy".
+test('loginAs on an admin alias keeps a failed policy read as is, no org', { timeout: 20_000 }, async () => {
+  const srv = http.createServer((req, res) => { if (req.url.endsWith('reset')) return req.socket.destroy(); res.writeHead(500); res.end('<soapenv:Fault/>'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    for (const [tail, said] of [['', /^API_ERROR: readMetadata SecuritySettings answered 500$/], ['/reset', /ECONNRESET|socket hang up|fetch failed/]]) {
+      const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: `60.0${tail}`, viewAllData: true };
+      await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && said.test(e.message) && !/admin's alias/.test(e.message), `admin${tail}`);
+    }
   } finally { srv.closeAllConnections(); srv.close(); }
 });
 

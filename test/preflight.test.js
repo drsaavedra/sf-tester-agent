@@ -394,9 +394,13 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
     if (q === '/sobjects/Probe__c/describe') return { name: 'Probe__c', fields: [{ name: 'Id' }] };
     if (/^SELECT Id FROM Probe__c WHERE Id = /.test(q)) return { records: [{ Id: REC }] };
     if (/FROM User WHERE IsActive = true AND Profile\.Name/.test(q)) return { records: PEERS.map(({ Id }) => ({ Id })) };
+    // A read yes reads the user's session-based sets: none here.
+    if (/PermissionSet\.HasActivationRequired = true$/.test(q)) return { records: [] };
     if (/FROM PermissionSetAssignment/.test(q)) return { records: PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })) };
     if (/SELECT Username FROM User WHERE Id/.test(q)) return { records: [{ Username: PEERS.find((u) => q.includes(u.Id)).Username }] };
     if (/FROM UserRecordAccess/.test(q)) return { records: [{ RecordId: REC, HasReadAccess: true }] };
+    // A read yes reads the active restriction rules (Tooling): none here.
+    if (/FROM RestrictionRule/.test(q)) return { records: [] };
     throw new Error(`unexpected ${q}`);
   } };
   const o = org();
@@ -450,4 +454,30 @@ test('a stop during the retry wait ends the read without trying again', async (t
   const began = Date.now();
   await assert.rejects(queryOf({}, stop.signal)('SELECT Id FROM User'), { name: 'AbortError' });
   assert.deepEqual([calls, Date.now() - began < 900], [1, true], 'one call, and no full retry wait');
+});
+
+// 11b W4: a persona alias reads AppMenuItem filtered by its own app access, so "deploy it" was a wrong setup step.
+test('the tool given an alias whose user lacks View All Data fails NOT_ADMIN_ALIAS naming the user, not a missing app', async (t) => {
+  const { run } = require('../src/preflight');
+  const api = require('../src/api');
+  const session = require('../src/session');
+  t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't', username: 'p@o' }));
+  t.mock.method(session, 'latestVersion', async () => '68.0');
+  t.mock.method(session, 'loginAsEnabled', async () => ({ loginAs: true }));
+  let viewAllData;
+  // As the persona sees the org: its own user, and no app in AppDefinition or AppMenuItem.
+  t.mock.method(api, 'call', async (s, url) => {
+    const q = decodeURIComponent(url);
+    if (q.includes('FROM UserPermissionAccess')) return { records: [{ PermissionsViewAllData: viewAllData }], done: true };
+    if (q.includes('FROM Organization')) return { records: [{ IsSandbox: true, NamespacePrefix: null }], done: true };
+    if (q.includes('FROM User WHERE')) return { records: [{ ...USERS[0], Username: 'p@o' }], done: true };
+    return { records: [], done: true };
+  });
+  const args = { org: 'persona', users: ['p@o'], app: 'standard__LightningSales' };
+  viewAllData = false;
+  await assert.rejects(run(args), (e) => e.code === 'NOT_ADMIN_ALIAS' && /persona connects as p@o, who lacks View All Data/.test(e.message) && e.evidence.user === 'p@o');
+  // Control: an admin's alias given the same answers runs the preflight.
+  viewAllData = true;
+  const out = await run(args);
+  assert.match(out.setup.join('\n'), /standard__LightningSales/);
 });

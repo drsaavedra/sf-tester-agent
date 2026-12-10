@@ -289,6 +289,31 @@ test('an sf_api answer keeps its own at and its shape', async (t) => {
   assert.deepEqual(got, { '/own-at': { result: { at: 'x', n: 1 } }, '/string': { result: 'abc' }, '/number': { result: 0 }, '/list': { result: [1, 2] }, '/null': { result: null }, '/empty': { result: {} } });
 });
 
+// No org: a session from a persona's own alias (no View All Data) says whose token an as=admin read used (11b W1), on an
+// answer, a list and an error; an as=user read and an admin alias's session carry no label.
+test('sf_api as=admin from a persona alias names the user whose token read it', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'persona' }, 10_000);
+  const label = /^persona@x's own access, through the sf_start alias's token: that user lacks View All Data/;
+  const { body: { at, ...ok } } = await call('sf_api', { path: '/created', as: 'admin' }, 10_000);
+  assert.equal(ok.recordId, '001STUB');
+  assert.match(ok.readAs, label);
+  const list = await call('sf_api', { path: '/list', as: 'admin' }, 10_000);
+  assert.deepEqual(list.body.result, [1, 2]);
+  assert.match(list.body.readAs, label);
+  const failed = await call('sf_api', { path: '/fails', as: 'admin' }, 10_000);
+  assert.deepEqual([failed.isError, failed.body.code], [true, 'API_ERROR']);
+  assert.match(failed.body.evidence.readAs, label);
+  const mismatch = await call('sf_api', { path: '/created', as: 'admin', expect: { path: 'recordId', equals: 'other' } }, 10_000);
+  assert.deepEqual([mismatch.isError, mismatch.body.code], [true, 'VALUE_MISMATCH']);
+  assert.match(mismatch.body.evidence.readAs, label);
+  assert.equal('readAs' in (await call('sf_api', { path: '/created', as: 'user' }, 10_000)).body, false, 'control: as=user is the page');
+  // Control: an alias whose flag was not read (the stub's admin) answers unlabelled.
+  const { body: { session } } = await call('sf_start', { org: 'stub', session: 'new' }, 10_000);
+  const admin = await call('sf_api', { path: '/created', as: 'admin', session }, 10_000);
+  assert.deepEqual([admin.isError, admin.body.recordId, 'readAs' in admin.body], [false, '001STUB', false], 'control: an admin alias');
+});
+
 // No org: the three calls a run spends most of its tool time in say where the time went.
 test('sf_start, sf_login_as and sf_run_route return timings, in milliseconds per stage', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
@@ -943,6 +968,26 @@ test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT
   const r = await call('sf_start', { org: 'slowlogin' }, 10_000);
   assert.deepEqual([r.isError, r.body.code, /did not reach Lightning/.test(r.body.message), /after Lightning loaded/.test(r.body.message)], [true, 'START_TIMEOUT', false, true], r.body.message);
   assert.equal((await call('sf_start', { org: 'x' }, 10_000)).isError, false, 'control: a policy read in time starts');
+});
+
+// No org: a policy read the token owner may not make (a persona's own alias, 500) leaves the policy unknown; the start goes on.
+test('sf_start starts when the Login As policy cannot be read, and says so, no org', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const r = await call('sf_start', { org: 'nopolicy' }, 10_000);
+  assert.deepEqual([r.isError, r.body.loginAsEnabled, r.body.loginAsUnread], [false, null, 'API_ERROR: readMetadata SecuritySettings answered 500'], JSON.stringify(r.body));
+  const unknown = await call('sf_start', { org: 'vadunread', session: 'new' }, 10_000);
+  assert.deepEqual([unknown.isError, unknown.body.loginAsEnabled, unknown.body.loginAsUnread], [false, null, 'API_ERROR: readMetadata SecuritySettings answered 500'], `a failed View All Data read is no admin: ${JSON.stringify(unknown.body)}`);
+  const ok = await call('sf_start', { org: 'x', session: 'new' }, 10_000);
+  assert.deepEqual([ok.isError, ok.body.loginAsEnabled, 'loginAsUnread' in ok.body], [false, true, false], 'control: a policy read leaves no unread note');
+});
+
+// No org: an admin alias (View All Data true) whose policy read fails, by a 500 or a reset, fails the start as before.
+test('sf_start on an admin alias fails on a failed Login As policy read, no org', async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  for (const [org, said] of [['policyreset', /ECONNRESET/], ['adminpolicy', /answered 500/]]) {
+    const r = await call('sf_start', { org, session: 'new' }, 10_000);
+    assert.deepEqual([r.isError, r.body.code, said.test(r.body.message)], [true, 'API_ERROR', true], `${org}: ${JSON.stringify(r.body)}`);
+  }
 });
 
 // No org: the start deadline leaves under 5 s, so the app is not tried, and START_TIMEOUT says why.

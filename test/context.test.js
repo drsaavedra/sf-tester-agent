@@ -75,6 +75,55 @@ test('objectContext reads every page of a query', async (t) => {
   assert.ok(paths.includes('/query/01gNEXT-2000'), 'the next page is read under the API root');
 });
 
+// No org: a field the admin has no permission on is missing from its object-info and from the data API's EntityParticle
+// (measured, sfui-pool-2 SfUiTierB__c); Tooling lists it, so a persona's field list and a named field still reach it.
+test('objectContext lists a field the admin cannot read, from Tooling', async (t) => {
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (/FROM EntityParticle/.test(path)) return { records: path.startsWith('/tooling/') ? [{ QualifiedApiName: 'Ctl__c' }, { QualifiedApiName: 'Seen__c' }] : [{ QualifiedApiName: 'Seen__c' }] };
+    if (/FROM FieldPermissions/.test(path)) return { records: [{ Field: 'T__c.Ctl__c', PermissionsRead: true, PermissionsEdit: true }] };
+    if (/FROM ObjectPermissions/.test(path)) return { records: [{ PermissionsCreate: true, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false }] };
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'T', fields: { Name: {}, Seen__c: {} } };
+    return { records: [] };
+  };
+  const ctx = await discover.objectContext({}, 'T__c', { users: ['005000000000001AAA'] });
+  assert.deepEqual(ctx.access['005000000000001AAA'].fields, {
+    Name: { read: true, edit: true },
+    Seen__c: { read: false, edit: false }, // permissionable: its own grants, none, not the object's
+    Ctl__c: { read: true, edit: true },
+  });
+  const named = await discover.objectContext({}, 'T__c', { users: ['005000000000001AAA'], fields: ['Ctl__c'] });
+  assert.deepEqual(named.access['005000000000001AAA'].fields, { Ctl__c: { read: true, edit: true } });
+  await discover.objectContext({}, 'T__c', { fields: ['Ctl__c'] }); // no user named: still no NOT_FOUND
+});
+
+// No org: a persona alias's token may be refused Tooling EntityParticle (400 INVALID_TYPE, as 11b W2 measured for
+// ValidationRule): the field list is "not read" and falls back to the data API's set, so grants still classify.
+test('objectContext from a persona alias reports a Tooling field list it cannot read, and keeps the data API set', async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (path.startsWith('/tooling/')) throw new SfUiError('API_ERROR', "400 INVALID_TYPE sObject type 'EntityParticle' is not supported", { status: 400, errorCode: 'INVALID_TYPE' });
+    if (/FROM EntityParticle/.test(path)) return { records: [{ QualifiedApiName: 'Industry' }] };
+    if (/FROM ObjectPermissions/.test(path)) return { records: [{ PermissionsCreate: true, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false }] };
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'Account', fields: { Name: { updateable: true }, Industry: { updateable: true } } };
+    return { records: [] };
+  };
+  const persona = { viewAllData: false, username: 'p@x' };
+  const ctx = await discover.objectContext(persona, 'Account', { fields: ['Name', 'Industry'] });
+  assert.match(ctx.readAs, /^p@x's own access/);
+  assert.match(ctx.fieldList, /^not read: .*400 INVALID_TYPE.*object-info's/);
+  const named = await discover.objectContext(persona, 'Account', { users: ['005000000000001AAA'] });
+  assert.deepEqual(named.access['005000000000001AAA'].fields, { Name: { read: true, edit: true }, Industry: { read: false, edit: false } }, 'Industry keeps its own grants, none');
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Ctl__c'] }), (e) => e.code === 'NOT_FOUND' && /all fields not read/.test(e.message));
+  // Control: an admin's session still fails on the read.
+  await assert.rejects(discover.objectContext({ viewAllData: true }, 'Account', { fields: ['Name'] }), { code: 'API_ERROR' });
+});
+
 // No org: the paging is validity's, so a blip on a query (a 503 on the Tooling trigger read) is tried once more.
 test('objectContext retries a query that failed with a 5xx once', async (t) => {
   const { SfUiError } = require('../src/errors');
@@ -93,6 +142,57 @@ test('objectContext retries a query that failed with a 5xx once', async (t) => {
   };
   const ctx = await discover.objectContext({}, 'Account', { fields: ['Phone'] });
   assert.deepEqual(ctx.onSave.triggers, [{ name: 'T', status: 'Active' }]);
+});
+
+// No org: a persona alias's token (no View All Data) may not read Tooling ValidationRule or ApexTrigger (11b W2): each is
+// "not read" and the access and flows still answer; an admin's session, or one whose flag is unread, still throws.
+test('objectContext from a persona alias reports the parts its token cannot read as not read, and answers the rest', async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  let broken = false;
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (/FROM (ApexTrigger|ValidationRule)/.test(path)) throw new SfUiError('API_ERROR', `GET ${path} as admin answered 400 INVALID_TYPE`, { status: 400, errorCode: 'INVALID_TYPE' });
+    if (/FROM FlowDefinitionView/.test(path)) { if (broken) throw new TypeError('stub bug'); return { records: [{ ApiName: 'F', Label: 'F', TriggerType: 'RecordAfterSave', RecordTriggerType: 'Create' }] }; }
+    if (/FROM ObjectPermissions/.test(path)) return { records: [{ PermissionsCreate: false, PermissionsRead: true, PermissionsEdit: false, PermissionsDelete: false }] };
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'Account', fields: { Phone: {} } };
+    return { records: [] };
+  };
+  const persona = { viewAllData: false, username: 'persona@x' };
+  const ctx = await discover.objectContext(persona, 'Account', { users: ['005000000000001AAA'], fields: ['Phone'] });
+  assert.match(ctx.readAs, /^persona@x's own access/);
+  assert.match(ctx.onSave.triggers, /^not read: .*ApexTrigger.*400 INVALID_TYPE/);
+  assert.match(ctx.onSave.validationRules, /^not read: .*ValidationRule.*400 INVALID_TYPE/);
+  assert.deepEqual(ctx.onSave.flows, [{ name: 'F', label: 'F', when: 'RecordAfterSave', on: 'Create' }]);
+  assert.deepEqual(ctx.access['005000000000001AAA'].object, { create: false, read: true, edit: false, delete: false });
+  // Controls: an admin's session and one whose flag was not read still fail on the read; a code bug always throws.
+  await assert.rejects(discover.objectContext({ viewAllData: true }, 'Account', { fields: ['Phone'] }), { code: 'API_ERROR' });
+  await assert.rejects(discover.objectContext({ viewAllData: null }, 'Account', { fields: ['Phone'] }), { code: 'API_ERROR' });
+  broken = true;
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Phone'] }), TypeError);
+  // An object the token owner cannot read (403 on object-info) fails whole, and says whose access it was.
+  api.call = async () => { throw new SfUiError('API_ERROR', 'GET /ui-api/object-info/S4Fix_Item__c as admin answered 403 INSUFFICIENT_ACCESS', { status: 403 }); };
+  await assert.rejects(discover.objectContext(persona, 'S4Fix_Item__c'), (e) => e.code === 'API_ERROR' && /^persona@x's own access/.test(e.evidence.readAs));
+  await assert.rejects(discover.objectContext({ viewAllData: true }, 'S4Fix_Item__c'), (e) => e.code === 'API_ERROR' && !('readAs' in e.evidence), 'control: an admin');
+});
+
+// No org: in a persona session only a 400 is "not read"; a 503 (after validity's one retry) on a Tooling read still fails.
+test('objectContext from a persona alias fails on a Tooling read that answers 503, not "not read"', async (t) => {
+  const { SfUiError } = require('../src/errors');
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  let blip = 'EntityParticle';
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    if (path.startsWith('/tooling/') && path.includes(`FROM ${blip}`)) throw new SfUiError('API_ERROR', `GET ${path} as admin answered 503`, { status: 503 });
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'Account', fields: { Phone: {} } };
+    return { records: [] };
+  };
+  const persona = { viewAllData: false, username: 'persona@x' };
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Phone'] }), (e) => e.code === 'API_ERROR' && e.evidence.status === 503, 'the field list');
+  blip = 'ApexTrigger';
+  await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Phone'] }), (e) => e.code === 'API_ERROR' && e.evidence.status === 503, 'an onSave part');
 });
 
 test('userId takes a User Id, a username or an sf CLI alias, and refuses a user the org does not have', async (t) => {

@@ -195,6 +195,8 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_save_route'), /its checksFile or project, an absolute path, is stored relative to the catalogue's folder/);
   assert.match(said('sf_verify_checks'), /a verdict other than green fails the step; called by itself, it returns the verdict/);
+  // The non-admin alias is one of the "not run" causes (verify.js returns 2 on NOT_ADMIN_ALIAS).
+  assert.match(said('sf_verify_checks'), /or not run: [^)]*an org alias whose user lacks View All Data \(problem NOT_ADMIN_ALIAS naming that user/);
   assert.match(said('sf_run_route'), /only when a login names one, or the persona read is the one the route's own validity names/);
 });
 
@@ -205,8 +207,14 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(said, /grants \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \}.*or permission .* with expect: \{ held \} \}/);
   assert.match(said, /only asks whether the persona can read, create, edit or delete an object or field, or holds a permission, is a grants check; one about what a save, a call or a flow does is a record, apex or flow check, run under runAs/);
   assert.match(said, /a grants green proves the grant, not that a save succeeds/);
+  // A session-based source grants only in a session that activates it: both kinds say so, the agent too.
+  assert.match(said, /an expected yes only a session-based set or group gives \(hasActivationRequired\) is NEEDS BROWSER: it holds only in a session that activates it, and sf_login_as runs no login flow, so a no read in its session is not a FAIL; an org PASS the persona's real user's UserEntityAccess or UserFieldAccess reads the other way is NEEDS BROWSER too \(declared and computed split\): read \/ui-api\/object-info\/<object> with sf_api as=user before the page; a FAIL stays FAIL, the split in its detail/);
+  assert.match(said, /and so is an expected true answer for a user who holds a session-based set or group: read \/ui-api\/records\/<id> with sf_api as=user before the page; a false stays final/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /An expected true answer for a user who holds a session-based set or group is NEEDS BROWSER too, as is an expected `grants` yes that only such a source gives: it holds only in a session that activates it, and `sf_login_as` runs no login flow, so its session may not activate the set: a "no" read as the user there is not a FAIL/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A `grants` PASS from the org that .* reads the other way is NEEDS BROWSER \("declared yes, computed no"\): read `\/ui-api\/object-info\/<object>` with `sf_api` `as=user` after `sf_login_as` as that user, and open the page only if that read cannot answer; a FAIL stays FAIL, the split in its detail/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /Modify All \(the rest\): read `\/ui-api\/records\/<id>\?layoutTypes=Full&modes=View` with `sf_api` `as=user` after `sf_login_as` as that user \(a 403 is no access\), and open the record page only if that read cannot answer/);
   assert.match(said, /recordAccess \{ object, match: \{ field: value \} finding exactly one record, expect: \{ read\?, edit\?, delete\?, transfer\?, share\? \}, timeoutMs\?/);
-  assert.match(said, /A requirement about one record \(can she see this Case, can he edit an Opportunity he does not own\) is a recordAccess check, read from UserRecordAccess for a real user with exactly the persona's profile and sets; it folds in object permissions, not restriction rules/);
+  assert.match(said, /A requirement about one record \(can she see this Case, can he edit an Opportunity he does not own\) is a recordAccess check, read from UserRecordAccess for a real user with exactly the persona's profile and sets; it folds in object permissions, not restriction rules, so a true answer on an object with an active one \(or when the rules cannot be read\) is NEEDS BROWSER/);
   assert.match(said, /Each PASS or FAIL line ends \[verified\] when the platform answered .* or \[predicted\] when a branch file or metadata worked it out .*; report a \[predicted\] PASS as predicted, never as verified/);
   // The budget counts every call (charge in src/server.js), so no description may say a validate is why.
   assert.match(said, /a session's budget counts every call, one whose checks run no validate too/);
@@ -214,7 +222,7 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /holds a custom or user permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run under `runAs`/);
   assert.match(agent, /A `grants` PASS proves the grant, not that a save succeeds/);
-  assert.match(agent.replace(/\s+/g, ' '), /A requirement about one record \("can she see this Case", "can he edit an Opportunity he does not own"\) is a `recordAccess` check, read for a real user with exactly the persona's profile and sets; it does not see restriction rules/);
+  assert.match(agent.replace(/\s+/g, ' '), /A requirement about one record \("can she see this Case", "can he edit an Opportunity he does not own"\) is a `recordAccess` check, read for a real user with exactly the persona's profile and sets; `UserRecordAccess` does not see restriction rules, so a true answer on an object with an active one is NEEDS BROWSER unless the user holds View All/);
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
 });
 
@@ -336,4 +344,13 @@ test('agent offers verify --cascade only as the last step, in two cases', () => 
   assert.match(agent, /On a production org the offer line names a sandbox or scratch org that has the same change, in place of the production alias, since `verify` does not run on production\./);
   assert.doesNotMatch(agent, /There is no offer on a production org/);
   assert.doesNotMatch(raw, /trace ?flag|DebugLevel/i);
+});
+
+// sf_start fails on an unreadable Login As policy only for an alias known to hold View All Data (server.js policy catch).
+test('sf_start says which aliases start without the Login As policy', async () => {
+  const { tools: listed } = await client.listTools();
+  const said = listed.find((t) => t.name === 'sf_start').description;
+  assert.match(said, /not known to hold View All Data \(a persona's own alias, or one whose View All Data read failed\), a failed policy read gives loginAsEnabled null/);
+  assert.match(said, /On an alias known to hold View All Data a failed policy read fails the start\./);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /means the policy read failed on an alias not known to hold View All Data/);
 });

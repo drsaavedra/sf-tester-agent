@@ -1646,7 +1646,8 @@ test('the replay\'s own check reads an org error as unknown, so the route runs',
 test('admin gives up on an org that never answers at the start budget, no org', { timeout: 20_000 }, async (t) => {
   const verify = require('../src/verify');
   const until = async (ok) => { for (const end = Date.now() + 5000; !ok() && Date.now() < end;) await new Promise((r) => setTimeout(r, 20)); };
-  // A server that takes all three connect requests (version, org, namespace) and never answers: the signal must end each.
+  // A server that takes all four connect requests (version, org, namespace, View All Data) and never answers:
+  // the signal must end each.
   let seen = 0, closed = 0;
   const server = require('node:http').createServer((q) => { seen++; q.on('close', () => closed++); }).listen(0);
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -1654,11 +1655,11 @@ test('admin gives up on an org that never answers at the start budget, no org', 
   t.mock.method(require('../src/session'), 'fromAlias', async () => ({ instanceUrl: `http://127.0.0.1:${server.address().port}`, accessToken: 't' }));
   const ac = new AbortController();
   const pending = verify.defaultConnect('x', require('../src/api'), ac.signal);
-  await until(() => seen === 3);
+  await until(() => seen === 4);
   ac.abort(new Error('stop'));
   await assert.rejects(pending);
-  await until(() => closed === 3);
-  assert.deepEqual([seen, closed], [3, 3], 'every connect fetch is aborted, not left open');
+  await until(() => closed === 4);
+  assert.deepEqual([seen, closed], [4, 4], 'every connect fetch is aborted, not left open');
   // admin's own connect gets its signal, and the budget aborts it.
   let got;
   t.mock.method(verify, 'defaultConnect', (o, a, signal) => { got = signal; return new Promise(() => {}); });
