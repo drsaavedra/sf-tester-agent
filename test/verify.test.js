@@ -3632,6 +3632,10 @@ test('recordAccess: a refused rule read is "not read: can apply", and the rules 
   const r = await gora(project(t, [ra('ra', { read: true })]), org({ access: [URA(true)], rules: 'fail' }));
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.match(r.out[0], /^NEEDS BROWSER ra .*restriction rules not read \(.*RestrictionRule.*\): can apply\)/);
+  const refused = org({ access: [URA(true)], rules: 'fail' });
+  const both = await gora(project(t, [ra('a', { read: true }), ra('b', { read: true })]), refused);
+  assert.ok(both.out.filter((l) => /^NEEDS BROWSER (a|b) .*restriction rules not read/.test(l)).length === 2, both.out.join('\n'));
+  assert.equal(refused.asked.filter((x) => /FROM RestrictionRule/.test(x)).length, 1, 'a refused read is kept for the run, not read again');
   const o = org({ access: [URA(true)], rules: [] });
   const two = await gora(project(t, [ra('a', { read: true }), ra('b', { read: true })]), o);
   assert.equal(two.code, 0, two.out.join('\n'));
