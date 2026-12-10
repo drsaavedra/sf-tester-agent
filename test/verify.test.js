@@ -3568,18 +3568,20 @@ test('recordAccess reads the one matched record for the persona\'s user: pass, f
   assert.match(none.out[0], /^ERROR ra SfUiPrivate__c NO_PERSONA_USER: no active user with profile Standard Platform User has exactly these perm sets: SfUi_Probe/);
 });
 
-// URA ignores restriction and scoping rules (Help; box 1 part 3 measured the false pass): a yes under a rule on the object
-// that the user does not bypass is the browser's; a no stays final (choice 15).
+// URA ignores restriction rules (Help; box 1 part 3 measured the false pass): a yes under a restriction rule on the object
+// that the user does not bypass is the browser's; a no stays final (choice 15). A scoping rule restricts no access (finding C).
 const RRULE = (TargetEntity, EnforcementType = 'Restrict', DeveloperName = 'R_Open') => ({ DeveloperName, TargetEntity, EnforcementType });
-test('recordAccess: a yes under an active restriction or scoping rule on the object is NEEDS BROWSER unless the user bypasses it; a no stays final', async (t) => {
+test('recordAccess: a yes under an active restriction rule on the object is NEEDS BROWSER unless the user bypasses it; a scoping rule only is named; a no stays final', async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const o = org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c'), RRULE('Other__c', 'Scoping', 'S_Other')] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read true in UserRecordAccess, which ignores restriction and scoping rules: read the record as user-005A@x (read from UserRecordAccess for user-005A@x; restriction rule R_Open) (requirement: req ra)');
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read true in UserRecordAccess, which ignores restriction rules: read the record as user-005A@x (read from UserRecordAccess for user-005A@x; restriction rule R_Open) (requirement: req ra)');
   assert.ok(o.asked.includes('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true'), o.asked.join('\n'));
   const scoped = await gora(p, org({ access: [URA(true)], rules: [RRULE('sfuiprivate__c', 'Scoping', 'S_Mine')] }));
-  assert.match(scoped.out[0], /^NEEDS BROWSER ra .*scoping rule S_Mine\)/, 'a scoping rule counts, the object name case aside');
+  assert.match(scoped.out[0], /^PASS ra .*scoping rule S_Mine, which scopes default views and restricts no access\) \[verified\]/, 'a scoping rule only is named and hands nothing off, the object name case aside');
+  const both = await gora(p, org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c'), RRULE('SfUiPrivate__c', 'Scoping', 'S_Mine')] }));
+  assert.match(both.out[0], /^NEEDS BROWSER ra .*restriction rule R_Open, scoping rule S_Mine\)/, 'a restriction rule beside a scoping rule still hands off');
   const other = await gora(p, org({ access: [URA(true)], rules: [RRULE('Other__c')] }));
   assert.match(other.out[0], /^PASS ra .*no active restriction or scoping rule on SfUiPrivate__c\) \[verified\]/, 'control: a rule on another object');
   // Bypass: View All for read, Modify All for the rest, from the user's sets and profile or the object.

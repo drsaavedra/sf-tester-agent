@@ -2153,7 +2153,7 @@ async function recordAccessCheck(c, ctx) {
   const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
   const off = asked.filter((v) => got[ACCESS[v]] !== c.expect[v] && !hand.includes(v));
   // A "no" stays final; a "yes" a rule or a session can take away is the browser's, read as the user (choices 15, 2).
-  const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction and scoping rules`,
+  const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction rules`,
     sess.length && `session-based source: valid only in the session that activates it: ${name} holds ${sess.join(', ')}, so ${wanted.join(', ')} true may need that session`].filter(Boolean);
   if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: read the record as ${name}${sess.length ? ' in that session' : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
@@ -2173,7 +2173,11 @@ async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   const rules = await activeRules(ctx);
   const on = rules.unread ? null : rules.filter((r) => String(r.TargetEntity).toLowerCase() === sobject.toLowerCase());
   if (on && !on.length) return { verbs: [], note: `no active restriction or scoping rule on ${sobject}` };
-  const which = on ? on.map((r) => `${r.EnforcementType === 'Scoping' ? 'scoping' : 'restriction'} rule ${r.DeveloperName}`).join(', ') : `restriction rules not read (${rules.unread}): can apply`;
+  // A scoping rule sets default views and takes no access away (Dave, finding C): named, never a hand-off.
+  const scoping = on ? on.filter((r) => r.EnforcementType === 'Scoping').map((r) => `scoping rule ${r.DeveloperName}`) : [];
+  const restrict = on?.filter((r) => r.EnforcementType !== 'Scoping');
+  if (restrict && !restrict.length) return { verbs: [], note: `${scoping.join(', ')}, which scopes default views and restricts no access` };
+  const which = restrict ? [...restrict.map((r) => `restriction rule ${r.DeveloperName}`), ...scoping].join(', ') : `restriction rules not read (${rules.unread}): can apply`;
   // A session-based set or group not activated grants nothing; its own set says so (measured, sfui-pool-2).
   const sets = `SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = false`;
   const [sys, obj] = await Promise.all([rest(`SELECT PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets})`),

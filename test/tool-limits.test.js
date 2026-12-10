@@ -212,7 +212,7 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   assert.match(said, /and so is any true answer for a user who holds a session-based set or group; a false stays final/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A true answer for a user who holds a session-based set or group is NEEDS BROWSER too, as is a `grants` yes that only such a source gives: it holds only in a session that activates it/);
   assert.match(said, /recordAccess \{ object, match: \{ field: value \} finding exactly one record, expect: \{ read\?, edit\?, delete\?, transfer\?, share\? \}, timeoutMs\?/);
-  assert.match(said, /A requirement about one record \(can she see this Case, can he edit an Opportunity he does not own\) is a recordAccess check, read from UserRecordAccess for a real user with exactly the persona's profile and sets; it folds in object permissions, not restriction or scoping rules, so a true answer on an object with an active one \(or when the rules cannot be read\) is NEEDS BROWSER/);
+  assert.match(said, /A requirement about one record \(can she see this Case, can he edit an Opportunity he does not own\) is a recordAccess check, read from UserRecordAccess for a real user with exactly the persona's profile and sets; it folds in object permissions, not restriction rules, so a true answer on an object with an active one \(or when the rules cannot be read\) is NEEDS BROWSER/);
   assert.match(said, /Each PASS or FAIL line ends \[verified\] when the platform answered .* or \[predicted\] when a branch file or metadata worked it out .*; report a \[predicted\] PASS as predicted, never as verified/);
   // The budget counts every call (charge in src/server.js), so no description may say a validate is why.
   assert.match(said, /a session's budget counts every call, one whose checks run no validate too/);
@@ -220,7 +220,7 @@ test('a pure access requirement goes to grants and a save to runAs', async () =>
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /holds a custom or user permission, is a `grants` check, a read with no deploy; what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run under `runAs`/);
   assert.match(agent, /A `grants` PASS proves the grant, not that a save succeeds/);
-  assert.match(agent.replace(/\s+/g, ' '), /A requirement about one record \("can she see this Case", "can he edit an Opportunity he does not own"\) is a `recordAccess` check, read for a real user with exactly the persona's profile and sets; `UserRecordAccess` does not see restriction or scoping rules, so a true answer on an object with an active one is NEEDS BROWSER unless the user holds View All/);
+  assert.match(agent.replace(/\s+/g, ' '), /A requirement about one record \("can she see this Case", "can he edit an Opportunity he does not own"\) is a `recordAccess` check, read for a real user with exactly the persona's profile and sets; `UserRecordAccess` does not see restriction rules, so a true answer on an object with an active one is NEEDS BROWSER unless the user holds View All/);
   assert.match(agent, /Each `PASS` or `FAIL` line ends `\[verified\]` \(the org or `runAs` answered\) or `\[predicted\]` .*; report a `\[predicted\]` PASS as predicted, never as verified/);
 });
 
