@@ -745,10 +745,10 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
         : await lib.session.byDeadline(appNow(entry.s), deadline, "the page's app").catch((e) => { throw e.name === 'TimeoutError' ? lib.session.startTimeout(e, lib.session.START_MS) : e; });
       sw.mark('app');
       // The same deadline: a hung org answer is START_TIMEOUT, as it is inside start().
-      // A policy a persona's own alias (no View All Data) cannot read is unknown: only a Login As needs it, and sf_login_as reads it again.
-      // An admin alias's failed read (a network fault, a 5xx, an expired token) fails the start.
+      // A policy an alias not known to hold View All Data (a persona's, or one whose flag read failed) cannot read is unknown:
+      // only a Login As needs it, and sf_login_as reads it again. A known admin's failed read fails the start.
       const policy = await lib.session.loginAsEnabled(entry.s, { signal: AbortSignal.timeout(lib.session.left(deadline)) }) // after Lightning loaded
-        .catch((e) => { if (e.name === 'TimeoutError') throw lib.session.startTimeout(Object.assign(e, { read: true }), lib.session.START_MS); if (lib.session.readAs(entry.s) && e instanceof lib.SfUiError) return { loginAs: null, unread: e.message }; throw e; });
+        .catch((e) => { if (e.name === 'TimeoutError') throw lib.session.startTimeout(Object.assign(e, { read: true }), lib.session.START_MS); if (entry.s.viewAllData !== true && e instanceof lib.SfUiError) return { loginAs: null, unread: e.message }; throw e; });
       sw.mark('policy');
       // Another sf_start or sf_end on this id, or the idle close, ran during the launch: this browser has no owner.
       if (sessions.get(id) !== entry) throw new lib.SfUiError('SESSION_REPLACED', `another sf_start or sf_end on ${id} ran while this one started, so this browser was closed`, { session: id });

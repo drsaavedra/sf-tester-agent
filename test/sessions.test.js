@@ -975,11 +975,13 @@ test('sf_start starts when the Login As policy cannot be read, and says so, no o
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'nopolicy' }, 10_000);
   assert.deepEqual([r.isError, r.body.loginAsEnabled, r.body.loginAsUnread], [false, null, 'API_ERROR: readMetadata SecuritySettings answered 500'], JSON.stringify(r.body));
+  const unknown = await call('sf_start', { org: 'vadunread', session: 'new' }, 10_000);
+  assert.deepEqual([unknown.isError, unknown.body.loginAsEnabled], [false, null], `a failed View All Data read is no admin: ${JSON.stringify(unknown.body)}`);
   const ok = await call('sf_start', { org: 'x', session: 'new' }, 10_000);
   assert.deepEqual([ok.isError, ok.body.loginAsEnabled, 'loginAsUnread' in ok.body], [false, true, false], 'control: a policy read leaves no unread note');
 });
 
-// No org: an admin alias (View All Data not false) whose policy read fails, by a 500 or a reset, fails the start as before.
+// No org: an admin alias (View All Data true) whose policy read fails, by a 500 or a reset, fails the start as before.
 test('sf_start on an admin alias fails on a failed Login As policy read, no org', async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   for (const [org, said] of [['policyreset', /ECONNRESET/], ['adminpolicy', /answered 500/]]) {
