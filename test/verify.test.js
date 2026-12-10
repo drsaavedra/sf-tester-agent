@@ -2732,11 +2732,11 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   assert.equal(agree.asked.filter((q) => /FROM UserEntityAccess/.test(q)).length, 2, 'one row per user, shared by the verbs');
   // The user's computed row says no read and yes edit: both cells split, whatever the declared verdict was.
   const split = await go1a(p, computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [0, 0, 1, 0], [ADMIN]: ALL } }));
-  assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x): read as the user (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
+  assert.equal(split.out[0], `NEEDS BROWSER g read SfUiProbe__c declared yes, computed no (UserEntityAccess IsReadable for user-005A@x): read /ui-api/object-info/SfUiProbe__c with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (org; ${NOTE}) [verified] (requirement: req g)`, split.out.join('\n'));
   assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x\)/, split.out.join('\n'));
   // A split under a declared FAIL stays FAIL, the split in its detail (ruling 1: a lower-tier FAIL is final).
   const failSplit = await go1a(project(t, [grants('g', { read: true })]), computedOrg(org({ objectGrants: [] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } }));
-  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x\)(?!: read as the user)/, failSplit.out.join('\n'));
+  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x\)(?!: read \/ui-api)/, failSplit.out.join('\n'));
   // The alias's username names the admin when sf_start's token user is not there.
   const named = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const call = named.api.call;
@@ -2758,7 +2758,7 @@ test('grants Tier 1a: a failed admin control sends the later PASS cells of that 
   };
   const r = await go1a(p, o);
   const CTL = "failed control: the admin's UserEntityAccess row for SfUiProbe__c differs from the admin's describe on IsDeletable";
-  assert.equal(r.out[0], `NEEDS BROWSER a read SfUiProbe__c ${CTL}: read as the user (org; ${NOTE}; computed void: ${CTL}) [verified] (requirement: req a)`, r.out.join('\n'));
+  assert.equal(r.out[0], `NEEDS BROWSER a read SfUiProbe__c ${CTL}: read /ui-api/object-info/SfUiProbe__c with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (org; ${NOTE}; computed void: ${CTL}) [verified] (requirement: req a)`, r.out.join('\n'));
   assert.match(r.out[1], /^NEEDS BROWSER a2 edit SfUiProbe__c failed control: the admin's UserEntityAccess row for SfUiProbe__c/, r.out.join('\n'));
   assert.match(r.out[2], /^PASS b read Other__c \(org; .*computed agrees\) \[verified\]$/, r.out.join('\n'));
   assert.equal(o.asked.filter((q) => /01I1/.test(q) && /FROM UserEntityAccess/.test(q)).length, 2, 'Other__c reads its own rows');
@@ -2811,7 +2811,7 @@ test('grants Tier 1a: a field reads UserFieldAccess by its FieldDefinition Durab
   const o = computedOrg(org({ describe: { ...SIZE_F, createable: true, updateable: true }, fieldGrants: ['Read', 'Edit'] }), { ufa: { '005A': [1, 1, 0], [ADMIN]: [1, 1, 1] }, uea: { '005A': ALL, [ADMIN]: ALL } });
   const r = await go1a(p, o);
   assert.equal(r.out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees (no persona control)) [verified]`, r.out.join('\n'));
-  assert.match(r.out[1], /^NEEDS BROWSER g edit SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsUpdatable for user-005A@x; no persona control\): read as the user/, r.out.join('\n'));
+  assert.match(r.out[1], /^NEEDS BROWSER g edit SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsUpdatable for user-005A@x; no persona control\): read \/ui-api\/object-info\/SfUiProbe__c with sf_api as=user after sf_login_as/, r.out.join('\n'));
   assert.ok(o.asked.includes("SELECT IsAccessible, IsCreatable, IsUpdatable FROM UserFieldAccess WHERE DurableId = '01I0.00N0.005A'"), o.asked.join('\n'));
   assert.ok(o.asked.includes("SELECT DurableId FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = 'SfUiProbe__c' AND QualifiedApiName = 'Size__c'"), o.asked.join('\n'));
   // No FieldDefinition row: a custom field's id comes from CustomField (15 chars); a standard field is not determinable.
@@ -2874,7 +2874,7 @@ test('grants Tier 1a: persona controls that pass drop the "no persona control" f
   assert.equal((await go1a(p, o)).out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees) [verified]`);
   assert.equal(o.asked.filter((q) => /^SELECT IsAccessible FROM UserFieldAccess/.test(q)).length, 2, o.asked.join('\n'));
   // A split under passed controls still goes to the page, unflagged.
-  assert.match((await go1a(p, controlOrg({ size: [0, 1, 1] }))).out[0], /^NEEDS BROWSER g read SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsAccessible for user-005A@x\): read as the user/);
+  assert.match((await go1a(p, controlOrg({ size: [0, 1, 1] }))).out[0], /^NEEDS BROWSER g read SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsAccessible for user-005A@x\): read \/ui-api\/object-info\/SfUiProbe__c with sf_api as=user after sf_login_as/);
 });
 
 test('grants Tier 1a: a failed persona control sends a declared PASS to the page and leaves a declared FAIL final, never a split', async (t) => {
@@ -2882,7 +2882,7 @@ test('grants Tier 1a: a failed persona control sends a declared PASS to the page
   const VOID = 'computed void: not determinable at the tiers this user has: failed persona control';
   // The persona reads the deny field: the computed read cannot vouch, so the declared PASS is the page's (ruling 8), not "computed agrees".
   const WHY = 'not determinable at the tiers this user has: failed persona control: user-005A@x can read deny control SfUiProbe__c.Hidden__c';
-  const HAND = `NEEDS BROWSER g read SfUiProbe__c.Size__c ${WHY}: read as the user (org; ${NOTE}; computed void: ${WHY}) [verified] (requirement: req g)`;
+  const HAND = `NEEDS BROWSER g read SfUiProbe__c.Size__c ${WHY}: read /ui-api/object-info/SfUiProbe__c with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (org; ${NOTE}; computed void: ${WHY}) [verified] (requirement: req g)`;
   assert.equal((await go1a(p, controlOrg({ hidden: 1 }))).out[0], HAND);
   // A split behind a failed control is not compared: the same hand-off, never weaker than no control.
   assert.equal((await go1a(p, controlOrg({ hidden: 1, size: [0, 1, 1] }))).out[0], HAND);
@@ -3581,7 +3581,7 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   const o = org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c'), RRULE('Other__c', 'Scoping', 'S_Other')] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read true in UserRecordAccess, which ignores restriction rules: read the record as user-005A@x (read from UserRecordAccess for user-005A@x; restriction rule R_Open) (requirement: req ra)');
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read true in UserRecordAccess, which ignores restriction rules: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access) (read from UserRecordAccess for user-005A@x; restriction rule R_Open) (requirement: req ra)');
   assert.ok(o.asked.includes('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true'), o.asked.join('\n'));
   const scoped = await gora(p, org({ access: [URA(true)], rules: [RRULE('sfuiprivate__c', 'Scoping', 'S_Mine')] }));
   assert.match(scoped.out[0], /^PASS ra .*scoping rule S_Mine, which scopes default views and restricts no access\) \[verified\]/, 'a scoping rule only is named and hands nothing off, the object name case aside');
@@ -3621,7 +3621,7 @@ test('recordAccess: a yes for a user who holds a session-based set or group is N
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: read the record as user-005A@x in that session (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access) in that session (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
   assert.ok(o.asked.includes("SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = true"), o.asked.join('\n'));
   assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
   const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
