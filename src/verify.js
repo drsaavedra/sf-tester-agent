@@ -2162,7 +2162,7 @@ async function recordAccessCheck(c, ctx) {
 // The active restriction and scoping rules, Tooling only (spec limit 54), once a run; only a refused read (400 INVALID_TYPE
 // for a user who cannot read the type, 11d) is kept as its cause; any other failure is that check's ERROR, and the next reads again.
 const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api, ctx.signal)('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true').catch((e) => {
-  if (!ctx.signal?.aborted && e.evidence?.status === 400) return { unread: e.message };
+  if (!ctx.signal?.aborted && require('./validity').refused(e)) return { unread: e.message };
   ctx.restrictionRules = undefined;
   throw e;
 }));

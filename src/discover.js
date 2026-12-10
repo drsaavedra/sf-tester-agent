@@ -227,7 +227,7 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   // A persona alias's token may not read a part (Tooling 400 INVALID_TYPE): that part is "not read", the rest still answers.
   const readAs = require('./session').readAs(s);
   // Only a 400 is the token's refusal; a 5xx or a network fault fails as for an admin.
-  const refused = (e) => readAs && e instanceof SfUiError && e.code === 'API_ERROR' && e.evidence?.status === 400;
+  const refused = (e) => readAs && require('./validity').refused(e);
   const particles = (read) => read(`SELECT QualifiedApiName FROM EntityParticle WHERE EntityDefinition.QualifiedApiName = '${obj}' AND IsPermissionable = true`).then((rows) => rows.map((r) => r.QualifiedApiName));
   let fieldList; // refused: the data API's set, which keeps each field's own grants but leaves out what this user cannot read
   const own = new Set(users.length || fields ? await particles(tooling).catch((e) => { if (!refused(e)) throw e; fieldList = `not read: ${e.message}; the fields are object-info's, without those this user cannot read`; return particles(q); }) : []);
