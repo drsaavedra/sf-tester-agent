@@ -1106,8 +1106,9 @@ const grantResult = (c, name, { from, branch, session, computed }, ok, want, [ca
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds${note ? `; ${note}` : ''}`, evidence: sourced(branch) };
   // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
   if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; read as the user in that session` };
-  // A split under a declared PASS goes to the page (PROPOSAL 113); a declared FAIL is final, the split in its detail (ruling 1).
-  if (computed?.split && ok === want) return { ...base, status: 'handoff', error: `${computed.split}: read as the user` };
+  // A split or a failed control under a declared PASS goes to the page (PROPOSAL 113, ruling 8); a declared FAIL is final (ruling 1).
+  const unsure = computed?.split ?? computed?.failed;
+  if (unsure && ok === want) return { ...base, status: 'handoff', error: `${unsure}: read as the user` };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
@@ -1756,7 +1757,8 @@ async function fieldGrants(c, ctx, d, sobject) {
 const COMPUTED = { object: { read: 'IsReadable', create: 'IsCreatable', edit: 'IsEditable', delete: 'IsDeletable' }, field: { read: 'IsAccessible', edit: 'IsUpdatable' } };
 const tier1aSeen = new WeakMap();
 class Voided extends Error {}
-const voided = (why) => new Voided(why);
+// control: a failed admin or persona control voided it, so a declared PASS goes to the page (ruling 8).
+const voided = (why, control = false) => Object.assign(new Voided(why), { control });
 // A stop, or an error no read coded (a bug), is no void: the check ends STOPPED or ERROR.
 const voidable = (e, ctx) => { if (ctx.signal?.aborted || !(e instanceof SfUiError || e instanceof Voided)) throw e; };
 // The declared answer beside the computed one: a detail note, or a split for the page. A branch answer reads nothing.
@@ -1771,7 +1773,7 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
   } catch (e) {
     notUsage(e);
     voidable(e, ctx);
-    return { note: `computed void: ${e.message}` };
+    return { note: `computed void: ${e.message}`, ...(e.control && { failed: e.message }) };
   }
 }
 // One cell's computed answer, after the admin control: the admin's own row must equal the admin's own describe (choice 6).
@@ -1780,7 +1782,7 @@ async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
   if (skip) throw voided(skip);
   const table = kind === 'field' ? 'UserFieldAccess' : 'UserEntityAccess';
   const voids = (ctx.tier1aVoid ??= {});
-  if (voids[`${table} ${sobject}`]) throw voided(voids[`${table} ${sobject}`]);
+  if (voids[`${table} ${sobject}`]) throw voided(voids[`${table} ${sobject}`], true);
   const rest = queryOf(ctx.s, ctx.api, ctx.signal);
   const once = (key, make) => perRun(tier1aSeen, ctx, key, make);
   // The connecting admin: sf_start's token user, else the alias's username.
@@ -1813,7 +1815,7 @@ async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
   const off = Object.keys(expect).filter((k) => Boolean(own[k]) !== Boolean(expect[k]));
   if (off.length) {
     voids[`${table} ${sobject}`] = `failed control: the admin's ${table} row for ${what} differs from the admin's describe on ${off.join(', ')}`;
-    throw voided(voids[`${table} ${sobject}`]);
+    throw voided(voids[`${table} ${sobject}`], true);
   }
   const col = COMPUTED[kind][verb];
   // The check's persona controls test this user's field read; one that fails voids the field cells it vouches for (choices 7, 8).
@@ -1821,7 +1823,7 @@ async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
   if (controlled) {
     for (const [role, name] of Object.entries(c.controls)) {
       const failed = await once(`control ${user.id} ${sobject}.${name} ${role}`, () => personaControl(ctx, rest, { sobject, d, entity: entity.DurableId, user, role, name }));
-      if (failed) throw voided(`not determinable at the tiers this user has: failed persona control: ${failed}`);
+      if (failed) throw voided(`not determinable at the tiers this user has: failed persona control: ${failed}`, true);
     }
   }
   return { value: Boolean(mine[col]), why: `${table} ${col} for ${user.name}`, controlled };
