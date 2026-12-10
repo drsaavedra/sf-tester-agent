@@ -256,3 +256,21 @@ The routes: `combobox@record-tab`, `radio-decision@multi-screen-flow`, `record-p
 `record-picker@record-tab`, `record-picker@screen-flow` and `rich-text@record-tab`. The run was before 2026-11-06, so
 compare it only with runs before that date (see above). No arm had a defect to find in this run: it measures cost,
 not the verdict.
+
+## Other measurements the README quotes
+
+Each line is one measurement, with its date and its sample size.
+
+- **Starting context** (the run on 2026-10-20, n = 18 per arm, before tool schemas loaded on demand): the sf-tester
+  tool descriptions added about 10k tokens of starting context over the generic Playwright MCP agent.
+- **A coded error is the finding** (defect `visibility-rule`, arm A, n = 3 per run): on 2026-10-26, all 3 testers
+  changed a record until a hidden tab showed, and reported PASS. On 2026-10-27, with the rule that a coded error is the
+  finding, all 3 named the visibility rule and reported FAIL.
+- **Covered text** (defect `overlay-over-status`, arms A and C, n = 3 each): 0 of 6 catches on 2026-10-27, and 6 of 6
+  on 2026-10-28, when a covered text failed `TEXT_COVERED`. Arm D, the generic Playwright agent, caught 0 of 3 on
+  2026-10-27 and was not run again.
+- **Full route replay** (2026-11-30, one scratch org, the 356 routes of `src/combinations.json`): passed 353,
+  failed 0, skipped 3 (the routes marked `sideEffects`), 56 min.
+- **Access layers** (2026-12-10, one org, one user): the checks below the browser named the right layer for 5 of 6
+  known pitfalls. The sixth, a restriction rule, took a rule read plus a read as the user. The reads for two
+  assertions took 0.68 s and 0.64 s with no browser, and each gave the verdict the browser run gave.
