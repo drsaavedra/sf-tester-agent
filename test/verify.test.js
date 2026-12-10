@@ -2736,7 +2736,7 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   assert.match(split.out[1], /^NEEDS BROWSER g edit SfUiProbe__c declared no, computed yes \(UserEntityAccess IsEditable for user-005A@x\)/, split.out.join('\n'));
   // A split under a declared FAIL stays FAIL, the split in its detail (ruling 1: a lower-tier FAIL is final).
   const failSplit = await go1a(project(t, [grants('g', { read: true })]), computedOrg(org({ objectGrants: [] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } }));
-  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x\): read as the user/, failSplit.out.join('\n'));
+  assert.match(failSplit.out[0], /^FAIL g read SfUiProbe__c .*cannot read SfUiProbe__c.*declared no, computed yes \(UserEntityAccess IsReadable for user-005A@x\)(?!: read as the user)/, failSplit.out.join('\n'));
   // The alias's username names the admin when sf_start's token user is not there.
   const named = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const call = named.api.call;

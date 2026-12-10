@@ -1107,7 +1107,7 @@ const grantResult = (c, name, { from, branch, session, computed }, ok, want, [ca
   // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
   if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; read as the user in that session` };
   // A split under a declared PASS goes to the page (PROPOSAL 113); a declared FAIL is final, the split in its detail (ruling 1).
-  if (computed?.split && ok === want) return { ...base, status: 'handoff', error: computed.split };
+  if (computed?.split && ok === want) return { ...base, status: 'handoff', error: `${computed.split}: read as the user` };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
@@ -1767,7 +1767,7 @@ async function computedOf(c, ctx, cell, ok, branch, session) {
     const got = await computedRead(c, ctx, cell);
     // A field read no persona control vouched for is flagged (choice 7); object checks take no controls (badChecks).
     const flag = got.controlled || cell.kind !== 'field' ? '' : '; no persona control';
-    return got.value === ok ? { note: `computed agrees${flag && ' (no persona control)'}` } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}${flag}): read as the user` };
+    return got.value === ok ? { note: `computed agrees${flag && ' (no persona control)'}` } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}${flag})` };
   } catch (e) {
     notUsage(e);
     voidable(e, ctx);
