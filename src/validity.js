@@ -24,7 +24,7 @@ const RETRY_MS = 1000;
 // or 414 would answer the same again, and a TypeError that reaches here is a bug, so none is retried.
 const transient = (e) => (e?.evidence && 'cause' in e.evidence) || e?.evidence?.status >= 500 || e?.evidence?.status === 429;
 // A token's refusal to read a type (Tooling 400 INVALID_TYPE, measured for a persona): a 5xx or a network fault is not one.
-const refused = (e) => e instanceof SfUiError && e.code === 'API_ERROR' && e.evidence?.status === 400;
+const refused = (e) => e instanceof SfUiError && e.code === 'API_ERROR' && e.evidence?.status === 400 && e.evidence.errorCode === 'INVALID_TYPE';
 
 // Metadata's JSON grows with the API version, so a hash read at the session's own version would move with each release.
 const metadata = (s, ...what) => discover.metadataOf({ ...s, apiVersion: api.PINNED_VERSION }, ...what);

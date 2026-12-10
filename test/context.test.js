@@ -107,7 +107,7 @@ test('objectContext from a persona alias reports a Tooling field list it cannot 
   t.after(() => { api.call = real; });
   api.call = async (s, p) => {
     const path = decodeURIComponent(p);
-    if (path.startsWith('/tooling/')) throw new SfUiError('API_ERROR', "400 INVALID_TYPE sObject type 'EntityParticle' is not supported", { status: 400 });
+    if (path.startsWith('/tooling/')) throw new SfUiError('API_ERROR', "400 INVALID_TYPE sObject type 'EntityParticle' is not supported", { status: 400, errorCode: 'INVALID_TYPE' });
     if (/FROM EntityParticle/.test(path)) return { records: [{ QualifiedApiName: 'Industry' }] };
     if (/FROM ObjectPermissions/.test(path)) return { records: [{ PermissionsCreate: true, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false }] };
     if (path.startsWith('/ui-api/object-info/')) return { label: 'Account', fields: { Name: { updateable: true }, Industry: { updateable: true } } };
