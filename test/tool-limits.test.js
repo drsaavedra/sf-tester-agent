@@ -344,3 +344,12 @@ test('agent offers verify --cascade only as the last step, in two cases', () => 
   assert.doesNotMatch(agent, /There is no offer on a production org/);
   assert.doesNotMatch(raw, /trace ?flag|DebugLevel/i);
 });
+
+// sf_start fails on an unreadable Login As policy only for an alias known to hold View All Data (server.js policy catch).
+test('sf_start says which aliases start without the Login As policy', async () => {
+  const { tools: listed } = await client.listTools();
+  const said = listed.find((t) => t.name === 'sf_start').description;
+  assert.match(said, /not known to hold View All Data \(a persona's own alias, or one whose View All Data read failed\), a failed policy read gives loginAsEnabled null/);
+  assert.match(said, /On an alias known to hold View All Data a failed policy read fails the start\./);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /means the policy read failed on an alias not known to hold View All Data/);
+});
