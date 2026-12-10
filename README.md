@@ -260,7 +260,7 @@ A tool-call cap ends open scenarios as not tested, never PASS. Headed runs, test
 
 - **One-command install** as a Claude Code plugin.
 - **The component glossary, checked each release.** The coverage tables and the release replay workflow exist. Its first run is the Spring '27 preview.
-- **Access first, enforced:** the server refuses a page tool until the access check ran.
+- **Access first, enforced.** The agent checks access before any page today. Next, the server refuses a page tool until that check ran.
 - **Experience Cloud sites.**
 - **Parallel replay.** Replay runs one route at a time today.
 - **Bulk testing**, a different job from testing as one user in the UI, as a possible extension.
