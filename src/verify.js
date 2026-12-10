@@ -1105,7 +1105,7 @@ const grantResult = (c, name, { from, branch, session, computed }, ok, want, [ca
   const note = computed?.note ?? (ok !== want && computed?.split);
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds${note ? `; ${note}` : ''}`, evidence: sourced(branch) };
   // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
-  if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; read as the user in that session` };
+  if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; ${noFlow(session)}` };
   // A split or a failed control under a declared PASS goes to the page (PROPOSAL 113, ruling 8); a declared FAIL is final (ruling 1).
   const unsure = computed?.split ?? computed?.failed;
   if (unsure && ok === want) return { ...base, status: 'handoff', error: `${unsure}: ${asUser(`/ui-api/object-info/${c.object}`)}` };
@@ -1113,6 +1113,8 @@ const grantResult = (c, name, { from, branch, session, computed }, ok, want, [ca
 };
 // The cheaper read before the page (spec choice 15): sf_api as=user on a UI API path, in a Login As session.
 const asUser = (path) => `read ${path} with sf_api as=user after sf_login_as, and open the page only if that read cannot answer`;
+// Login As runs no login flow (spec limit 46), so it may lack the session a session-based set needs.
+const noFlow = (sets) => `sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: a no read there is not a FAIL`;
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
 // SObject and WHERE; p the path to its PermissionSet). No `from`: only the branch is searched, and `none` says why.
 async function grantedBy(ctx, granted, from, p = '', none) {
@@ -2159,7 +2161,7 @@ async function recordAccessCheck(c, ctx) {
   // A "no" stays final; a "yes" a rule or a session can take away is the browser's, read as the user (choices 15, 2).
   const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction rules`,
     sess.length && `session-based source: valid only in the session that activates it: ${name} holds ${sess.join(', ')}, so ${wanted.join(', ')} true may need that session`].filter(Boolean);
-  if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access)${sess.length ? ' in that session' : ''}` };
+  if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access)${sess.length ? `; ${noFlow(sess)}` : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
 }

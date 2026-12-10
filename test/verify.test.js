@@ -2146,7 +2146,7 @@ test('grants: a yes only an org session-based set gives is NEEDS BROWSER naming 
   const o = bySet(org({ sessionSets: ['SfUi_Probe'] }), ['0PSnamed']);
   const r = await gog(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.match(r.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: Standard Platform User [+] SfUi_Probe can read SfUiProbe__c only in a session that activates SfUi_Probe; read as the user in that session \\(org; .*\\) \\[verified\\]`), r.out.join('\n'));
+  assert.match(r.out[0], new RegExp(`^NEEDS BROWSER g read SfUiProbe__c ${SESSION_FLAG}: Standard Platform User [+] SfUi_Probe can read SfUiProbe__c only in a session that activates SfUi_Probe; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: a no read there is not a FAIL \\(org; .*\\) \\[verified\\]`), r.out.join('\n'));
   assert.ok(o.asked.includes("/query?q=SELECT Id FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' AND PermissionsRead = true AND ParentId IN ('0PSprofile') LIMIT 1"), 'the other sources are asked without the session set: ' + o.asked.join('\n'));
   assert.match((await gog(p, bySet(org(), ['0PSnamed']))).out[0], /^PASS g read SfUiProbe__c \(org; /, 'control: the same set needing no activation');
   assert.match((await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'] }), ['0PSprofile', '0PSnamed']))).out[0], /^PASS g read /, 'the profile grants it too: no session needed');
@@ -3621,7 +3621,7 @@ test('recordAccess: a yes for a user who holds a session-based set or group is N
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access) in that session (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
   assert.ok(o.asked.includes("SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = true"), o.asked.join('\n'));
   assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
   const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
