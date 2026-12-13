@@ -17,10 +17,11 @@ test('localPage registers the browser close before the launch resolves, no org',
   await new Promise(setImmediate);
   assert.equal(hooks.length, 1, 'the close hook is registered while the launch is still pending');
   let closed = 0;
+  const closing = hooks[0](); // a timed-out test runs its hooks while the launch is still pending
   const context = { newPage: async () => 'page', exposeFunction: async () => {}, addInitScript: async () => {} };
   resolve({ close: async () => { closed++; }, newContext: async () => context });
   assert.equal(await page, 'page');
-  await hooks[0]();
+  await closing;
   assert.equal(closed, 1);
 });
 
