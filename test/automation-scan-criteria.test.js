@@ -1,0 +1,109 @@
+'use strict';
+
+// automation-scan/criteria.js and chain's --record: flow entry conditions and validation formulas, true, false and UNKNOWN.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { UNKNOWN, formula, flowEntry, getter } = require('../automation-scan/criteria');
+const { chain } = require('../automation-scan/chain');
+const scan = require('../automation-scan/scan');
+
+const get = getter({ Total__c: 150, Note__c: null, Reviewed__c: true, Status__c: 'Open' });
+
+test('validation formula: plain comparisons are true or false; $globals, other functions, arithmetic and missing fields are UNKNOWN', () => {
+  assert.equal(formula('Total__c > 100', get), true);
+  assert.equal(formula('Total__c <= 100', get), false);
+  assert.equal(formula('AND(Reviewed__c, Status__c = "Open")', get), true);
+  assert.equal(formula('OR(ISBLANK(Note__c), Total__c < 0)', get), true);
+  assert.equal(formula('NOT(Reviewed__c) && Total__c > 0', get), false);
+  assert.equal(formula('AND(NOT($Permission.Bypass), Total__c > 10)', get), UNKNOWN, 'no running user');
+  assert.equal(formula('AND(NOT($Permission.Bypass), Total__c > 1000)', get), false, 'a settled false side still decides AND');
+  assert.equal(formula('ISCHANGED(Total__c)', get), UNKNOWN);
+  assert.equal(formula('Total__c + 1 > 100', get), UNKNOWN);
+  assert.equal(formula('Missing__c = "a"', get), UNKNOWN, 'a field the state does not give');
+  assert.equal(formula('-Total__c > 100', get), UNKNOWN, 'a sign it does not read');
+  assert.equal(formula('Parent__r.Total__c > 1', get), UNKNOWN);
+  assert.equal(formula('Status__c = "open"', get), UNKNOWN, 'case rules not measured');
+  assert.equal(formula('Note__c > 1', get), UNKNOWN, 'a blank in an ordering compare');
+  assert.equal(formula('Note__c = 0', get), UNKNOWN, 'a blank number may count as zero');
+  assert.equal(formula('Note__c = "a"', get), false, 'a blank text is not "a"');
+  assert.equal(formula('AND(Total__c > 1', get), UNKNOWN, 'text it cannot parse');
+});
+
+test('flow entry: filters by and, or and custom logic; no conditions is true; on-change-only on update is UNKNOWN', () => {
+  const f = (field, operator, value) => ({ field, operator, value });
+  const gt = f('Total__c', 'GreaterThan', { numberValue: '100.0' });
+  const eqOverwrite = f('Note__c', 'EqualTo', { stringValue: 'overwrite' });
+  const viaRef = f('Status__c', 'EqualTo', { elementReference: '$Record.Note__c' });
+  const other = f('Total__c', 'Contains', { stringValue: '1' });
+  assert.equal(flowEntry({ logic: 'and', filters: [gt] }, get, 'update'), true);
+  assert.equal(flowEntry({ logic: 'and', filters: [gt, eqOverwrite] }, get, 'insert'), false, 'a null Note__c is not "overwrite"');
+  assert.equal(flowEntry({ logic: 'or', filters: [gt, eqOverwrite] }, get, 'insert'), true);
+  assert.equal(flowEntry({ logic: '1 AND (2 OR 3)', filters: [gt, eqOverwrite, viaRef] }, get, 'insert'), false);
+  assert.equal(flowEntry({ logic: '1 AND 2 OR 3', filters: [gt, eqOverwrite, viaRef] }, get, 'insert'), UNKNOWN, 'precedence not measured');
+  assert.equal(flowEntry({ logic: 'and', filters: [gt, other] }, get, 'insert'), UNKNOWN, 'an operator it does not read');
+  assert.equal(flowEntry({ logic: 'and', filters: [f('Note__c', 'IsNull', { booleanValue: 'true' })] }, get, 'insert'), true);
+  assert.equal(flowEntry({ formula: '{!$Record.Total__c} > 100', filters: [] }, get, 'insert'), UNKNOWN, 'a flow formula is not parsed');
+  assert.equal(flowEntry({ logic: null, filters: [], formula: null }, get, 'insert'), true);
+  assert.equal(flowEntry({ logic: 'and', filters: [gt], onChangeOnly: true }, get, 'update'), UNKNOWN, 'needs the prior state');
+  assert.equal(flowEntry({ logic: 'and', filters: [gt], onChangeOnly: true }, get, 'insert'), true);
+});
+
+// One save of A__c: a before flow that writes Note__c, an after flow gated on Note__c, a rule and two more flows.
+const flow = (name, timing, entry) => ({ id: `Flow:${name}`, type: 'Flow', object: 'A__c', timing, stage: `${timing}-save-flows`, events: ['insert'], order: null, entry, limits: [] });
+const rule = (name, f) => ({ id: `ValidationRule:A__c.${name}`, type: 'ValidationRule', object: 'A__c', stage: 'validation-rules', events: ['insert', 'update'], formula: f, globals: [] });
+const writes = (from, field) => ({ from, to: `Field:A__c.${field}`, kind: 'writes', confidence: 'extracted' });
+const when = (field, value) => ({ logic: 'and', filters: [{ field, operator: 'EqualTo', value: { stringValue: value } }] });
+const graph = {
+  nodes: [
+    flow('Early', 'before', when('Kind__c', 'x')), flow('Late', 'after', when('Kind__c', 'y')),
+    flow('Gated', 'after', when('Note__c', 'set')), rule('Cap', 'Total__c > 100'), rule('Persona', '$Permission.Bypass'),
+  ],
+  edges: [writes('Flow:Early', 'S__c'), writes('Flow:Early', 'Note__c'), writes('Flow:Late', 'S__c')],
+};
+
+test('chain with a record: a false writer drops out, a true one stays, UNKNOWN stays marked; a field written earlier is UNKNOWN', () => {
+  const ids = (r) => r.chain.map((e) => e.component);
+  const none = chain(graph, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.equal(none.lastWriter.component, 'Flow:Late', 'no record: every writer stays');
+  assert.equal(none.dropped, undefined);
+
+  const r = chain(graph, { object: 'A__c', event: 'insert', field: 'S__c', record: { a__c: { Kind__c: 'x', Note__c: null, Total__c: 5 } } });
+  assert.deepEqual(r.dropped.map((d) => d.component).sort(), ['Flow:Late', 'ValidationRule:A__c.Cap']);
+  assert.equal(r.lastWriter.component, 'Flow:Early', 'the false after flow no longer writes last');
+  const by = Object.fromEntries(r.chain.map((e) => [e.component, e.criteria]));
+  assert.equal(by['Flow:Early'], true);
+  assert.equal(by['ValidationRule:A__c.Persona'], UNKNOWN);
+  assert.equal(by['Flow:Gated'], UNKNOWN, 'Early wrote Note__c before it, so the given null is stale');
+  assert.ok(ids(r).includes('Flow:Gated'));
+
+  const y = chain(graph, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Kind__c: 'y', Note__c: null, Total__c: 500 } } });
+  assert.equal(y.lastWriter.component, 'Flow:Late');
+  assert.deepEqual(y.dropped.map((d) => d.component).sort(), ['Flow:Early', 'Flow:Gated']);
+  assert.equal(y.chain.find((e) => e.component === 'ValidationRule:A__c.Cap').criteria, true);
+});
+
+test('scan.js --record: reads the state file and drops the flow whose entry is false', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-rec-'));
+  fs.mkdirSync(path.join(dir, 'flows'));
+  fs.writeFileSync(path.join(dir, 'flows', 'F.flow-meta.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+  <assignments><name>Set</name><assignmentItems><assignToReference>$Record.S__c</assignToReference><operator>Assign</operator><value><stringValue>f</stringValue></value></assignmentItems></assignments>
+  <start><object>A__c</object><filterLogic>and</filterLogic><filters><field>Kind__c</field><operator>EqualTo</operator><value><stringValue>x</stringValue></value></filters><recordTriggerType>Create</recordTriggerType><triggerType>RecordBeforeSave</triggerType></start>
+  <status>Active</status>
+</Flow>`);
+  const out = path.join(dir, 'out.json');
+  const state = path.join(dir, 'state.json');
+  const run = (kind) => {
+    fs.writeFileSync(state, JSON.stringify({ A__c: { Kind__c: kind } }));
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--record', state, '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  assert.equal(run('x').lastWriter.component, 'Flow:F');
+  const no = run('z');
+  assert.equal(no.lastWriter, null);
+  assert.deepEqual(no.dropped.map((d) => d.component), ['Flow:F']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

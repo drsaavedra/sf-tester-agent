@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 'use strict';
 
-// scan: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> --out <file.json>
+// scan: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>
 // Reads the folder with no org connection and writes one JSON file: { chain, lastWriter, ambiguous, cycles, blindSpots }.
 const fs = require('node:fs');
 const { read } = require('./read');
 const { chain } = require('./chain');
 
-const USAGE = 'usage: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> --out <file.json>';
+const USAGE = 'usage: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>';
 
 function parse(argv) {
   const opts = { dir: null };
   for (let i = 0; i < argv.length; i++) {
-    const m = argv[i].match(/^--(object|event|field|out)$/);
+    const m = argv[i].match(/^--(object|event|field|record|out)$/);
     if (m && argv[i + 1] && !argv[i + 1].startsWith('--')) opts[m[1]] = argv[++i];
     else if (!argv[i].startsWith('--') && !opts.dir) opts.dir = argv[i];
     else throw new Error(`unknown or incomplete argument ${argv[i]}\n${USAGE}`);
@@ -25,7 +25,9 @@ function parse(argv) {
 
 function main(argv) {
   const o = parse(argv);
-  const result = chain(read(o.dir), o);
+  // state.json: { "<Object>": { "<Field>": value } }, the record state the check starts from.
+  const record = o.record ? JSON.parse(fs.readFileSync(o.record, 'utf8')) : undefined;
+  const result = chain(read(o.dir), { ...o, record });
   fs.writeFileSync(o.out, `${JSON.stringify({ dir: o.dir, ...result }, null, 2)}\n`);
   return o.out;
 }

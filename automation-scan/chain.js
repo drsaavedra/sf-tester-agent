@@ -1,8 +1,9 @@
 'use strict';
 
 // chain: one save of one object, ordered by stages.json, with the saves it cascades into; who writes a field last.
-// Input is read()'s graph. No entry criteria here (criteria.js): every component that could run is in the chain.
+// Input is read()'s graph. With a record state, criteria.js drops a flow or rule whose criteria are false; UNKNOWN stays, marked.
 const STAGES = require('./stages.json');
+const { flowEntry, formula, getter } = require('./criteria');
 
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
 const RULE = Object.fromEntries(STAGES.rules.map((r) => [r.id, r]));
@@ -17,7 +18,7 @@ const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) {
 // Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
 const flowRank = (n) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, n.id]);
 
-function chain(graph, { object, event, field }) {
+function chain(graph, { object, event, field, record }) {
   const [fObj, fName] = field.includes('.') ? field.split('.') : [object, field];
   const target = `Field:${fObj}.${fName}`;
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -25,6 +26,8 @@ function chain(graph, { object, event, field }) {
   const entries = [];
   const cycles = [];
   const deferred = [];
+  const dropped = [];
+  const written = new Set();
   let saves = 0;
 
   // One entry for a component in one save; writes and dml are the edges that apply to it there.
@@ -92,7 +95,15 @@ function chain(graph, { object, event, field }) {
     }
     items.sort((a, b) => cmp(a.e.sort, b.e.sort));
     for (const { e, dml } of items) {
+      if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
+        const state = record[Object.keys(record).find((k) => same(k, save.object))];
+        const get = getter(state, (f) => written.has(`field:${save.object}.${f}`.toLowerCase()));
+        const n = nodes.get(e.component);
+        e.criteria = e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
+        if (e.criteria === false) { dropped.push({ component: e.component, object: e.object, event: e.event, save: e.save, reason: 'criteria false' }); continue; }
+      }
       entries.push(e);
+      for (const w of e.writes) written.add(w.toLowerCase());
       for (const d of dml) {
         const key = `${d.from}|${d.to}|${d.op}`;
         const seen = stack.findIndex((s) => s.key === key);
@@ -152,7 +163,7 @@ function chain(graph, { object, event, field }) {
     };
   }
   for (const e of entries) delete e.sort;
-  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots };
+  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped } : {}) };
 }
 
 module.exports = { chain };
