@@ -1,0 +1,173 @@
+'use strict';
+
+// automation-scan/chain.js and scan.js on small inline graphs: stage order, ties, cascades, cycles, blind spots. No org.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { chain } = require('../automation-scan/chain');
+const scan = require('../automation-scan/scan');
+
+const flow = (name, object, timing, events, order = null, limits = []) => ({ id: `Flow:${name}`, type: 'Flow', object, timing, stage: `${timing}-save-flows`, events, order, limits });
+const trig = (name, object, ops, limits = []) => ({ id: `ApexTrigger:${name}`, type: 'ApexTrigger', object, ops, events: [...new Set(ops.map((o) => o.split(' ')[1]))], limits });
+const writes = (from, field, extra = {}) => ({ from, to: `Field:${field}`, kind: 'writes', confidence: from.startsWith('Flow') ? 'extracted' : 'inferred', ...extra });
+const dml = (from, obj, op, extra = {}) => ({ from, to: `CustomObject:${obj}`, kind: 'dml', op, confidence: 'extracted', ...extra });
+const ids = (r) => r.chain.map((e) => e.component);
+
+test('one save in stage order: before flow, before trigger, after trigger, after flow; the after flow writes last', () => {
+  const g = {
+    nodes: [flow('After', 'A__c', 'after', ['insert']), trig('T', 'A__c', ['before insert', 'after insert']), flow('Before', 'A__c', 'before', ['insert'])],
+    edges: [writes('Flow:After', 'A__c.S__c'), writes('ApexTrigger:T', 'A__c.S__c', { ops: ['before insert'] }), writes('Flow:Before', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(ids(r), ['Flow:Before', 'ApexTrigger:T', 'ApexTrigger:T', 'Flow:After']);
+  assert.deepEqual(r.chain.map((e) => e.step), [3, 4, 8, 14]);
+  assert.deepEqual(r.chain.map((e) => e.writesField), [true, true, false, true], 'the trigger writes only in its before op');
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.stage, r.lastWriter.confidence], ['Flow:After', 'after-save-flows', 'extracted']);
+  assert.deepEqual([r.ambiguous, r.cycles, r.blindSpots], [[], [], []]);
+});
+
+test('two triggers on one object and event are ambiguous, never ordered: no last writer is named', () => {
+  const g = {
+    nodes: [trig('Two', 'A__c', ['before update']), trig('One', 'A__c', ['before update'])],
+    edges: [writes('ApexTrigger:One', 'A__c.S__c', { ops: ['before update'] }), writes('ApexTrigger:Two', 'A__c.S__c', { ops: ['before update'] })],
+  };
+  const r = chain(g, { object: 'A__c', event: 'update', field: 'S__c' });
+  assert.equal(r.ambiguous.length, 1);
+  assert.deepEqual([r.ambiguous[0].rule, r.ambiguous[0].members.sort()], ['multiple-apex-triggers', ['ApexTrigger:One', 'ApexTrigger:Two']]);
+  assert.equal(r.lastWriter.component, null);
+  assert.equal(r.lastWriter.confidence, 'ambiguous');
+  assert.deepEqual(r.lastWriter.candidates.sort(), ['ApexTrigger:One', 'ApexTrigger:Two']);
+});
+
+test('flow trigger order: 10 before 20, no value after 1000, 1001+ last; two flows with no value tie', () => {
+  const g = {
+    nodes: [flow('Late', 'A__c', 'before', ['insert'], 1500), flow('N2', 'A__c', 'before', ['insert']), flow('Twenty', 'A__c', 'before', ['insert'], 20),
+      flow('N1', 'A__c', 'before', ['insert']), flow('Ten', 'A__c', 'before', ['insert'], 10)],
+    edges: [writes('Flow:Ten', 'A__c.S__c'), writes('Flow:Twenty', 'A__c.S__c'), writes('Flow:N1', 'A__c.S__c'), writes('Flow:N2', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(ids(r).filter((i) => !/N\d/.test(i)), ['Flow:Ten', 'Flow:Twenty', 'Flow:Late']);
+  assert.ok(ids(r).indexOf('Flow:N1') > ids(r).indexOf('Flow:Twenty') && ids(r).indexOf('Flow:N2') < ids(r).indexOf('Flow:Late'));
+  assert.deepEqual(r.ambiguous.map((a) => [a.rule, a.members.sort()]), [['flows-without-trigger-order', ['Flow:N1', 'Flow:N2']]]);
+  assert.deepEqual([r.lastWriter.candidates.sort(), r.lastWriter.component], [['Flow:N1', 'Flow:N2'], null]);
+  const ordered = chain({ nodes: g.nodes, edges: g.edges.slice(0, 2) }, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.equal(ordered.lastWriter.component, 'Flow:Twenty', 'trigger order 20 runs after 10');
+});
+
+test('a cycle across two objects: its entry point and the edge that closes it', () => {
+  const g = {
+    nodes: [trig('ATrig', 'A__c', ['after update']), flow('BFlow', 'B__c', 'after', ['update'])],
+    edges: [dml('ApexTrigger:ATrig', 'B__c', 'update', { ops: ['after update'] }), dml('Flow:BFlow', 'A__c', 'update'), writes('ApexTrigger:ATrig', 'B__c.C__c', { ops: ['after update'] })],
+  };
+  const r = chain(g, { object: 'A__c', event: 'update', field: 'C__c' });
+  assert.equal(r.cycles.length, 1);
+  assert.deepEqual(r.cycles[0], { entry: 'ApexTrigger:ATrig', path: ['ApexTrigger:ATrig', 'Flow:BFlow', 'ApexTrigger:ATrig'], closingEdge: { from: 'Flow:BFlow', to: 'CustomObject:A__c', op: 'update' } });
+  assert.ok(r.chain.length < 10, 'the cycle stops the cascade');
+});
+
+test('an after-save flow updating its own record: the recursive save skips steps 9 to 17, so the flow runs once', () => {
+  const g = { nodes: [flow('Self', 'A__c', 'after', ['insert', 'update']), trig('T', 'A__c', ['before update'])], edges: [dml('Flow:Self', 'A__c', 'update'), writes('Flow:Self', 'A__c.S__c', { via: 'dml' }), writes('ApexTrigger:T', 'A__c.S__c', { ops: ['before update'] })] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(ids(r), ['Flow:Self', 'ApexTrigger:T']);
+  assert.deepEqual(r.chain[1].at, [14, 4]);
+  assert.equal(r.lastWriter.component, 'ApexTrigger:T');
+  assert.deepEqual(r.cycles, []);
+});
+
+test('roll-up: a child insert re-saves the parent at step 16, and the parent flow writes the parent field', () => {
+  const g = {
+    nodes: [flow('ParentAfter', 'P__c', 'after', ['update'])],
+    edges: [{ from: 'CustomObject:C__c', to: 'Field:P__c.Total__c', kind: 'rollup_summary', confidence: 'extracted' }, writes('Flow:ParentAfter', 'P__c.Band__c', { via: 'dml' }), dml('Flow:ParentAfter', 'P__c', 'update')],
+  };
+  const r = chain(g, { object: 'C__c', event: 'insert', field: 'P__c.Band__c' });
+  assert.deepEqual(ids(r), ['Field:P__c.Total__c', 'Flow:ParentAfter']);
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.at], ['Flow:ParentAfter', [16, 14]]);
+  assert.equal(r.chain[1].object, 'P__c');
+});
+
+test('a workflow field update reruns the update triggers once, in step 11: the second pass writes last', () => {
+  const wf = { id: 'WorkflowRule:A__c.Mark', type: 'WorkflowRule', object: 'A__c', stage: 'workflow-rules', events: ['insert', 'update'], limits: [] };
+  const g = { nodes: [trig('T', 'A__c', ['before update']), wf], edges: [writes('ApexTrigger:T', 'A__c.Count__c', { ops: ['before update'] }), writes('WorkflowRule:A__c.Mark', 'A__c.Reviewed__c')] };
+  const r = chain(g, { object: 'A__c', event: 'update', field: 'Count__c' });
+  assert.deepEqual(r.chain.map((e) => [e.component, e.step]), [['ApexTrigger:T', 4], ['WorkflowRule:A__c.Mark', 11], ['ApexTrigger:T', 11]]);
+  assert.equal(r.chain[2].rule, 'workflow-field-update-rerun');
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.step ?? r.lastWriter.at[0]], ['ApexTrigger:T', 11]);
+  const noWf = chain({ nodes: [g.nodes[0]], edges: [g.edges[0]] }, { object: 'A__c', event: 'update', field: 'Count__c' });
+  assert.equal(noWf.chain.length, 1);
+});
+
+test('an opaque component after the last visible writer hides it; a callout is a blind spot but its writer is named', () => {
+  const g = { nodes: [flow('Decoy', 'A__c', 'before', ['insert']), trig('Disp', 'A__c', ['before insert'], ['dynamic dispatch: Type.forName picks a class at run time'])], edges: [writes('Flow:Decoy', 'A__c.S__c')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates, r.lastWriter.hiddenBy], [null, ['Flow:Decoy'], ['ApexTrigger:Disp']]);
+  assert.deepEqual(r.blindSpots.map((b) => [b.component, b.afterLastWriter]), [['ApexTrigger:Disp', true]]);
+
+  const call = { id: 'ApexClass:Svc', type: 'ApexClass', async: true, blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata', limits: [] };
+  const g2 = { nodes: [trig('T', 'A__c', ['after insert']), call, flow('After', 'A__c', 'after', ['insert'])], edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Svc', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] }, writes('ApexClass:Svc', 'A__c.Score__c'), writes('Flow:After', 'A__c.Score__c')] };
+  const r2 = chain(g2, { object: 'A__c', event: 'insert', field: 'Score__c' });
+  assert.deepEqual(ids(r2), ['ApexTrigger:T', 'Flow:After', 'ApexClass:Svc'], 'queued work runs after the commit');
+  assert.deepEqual([r2.lastWriter.component, r2.lastWriter.stage, r2.lastWriter.via], ['ApexClass:Svc', 'post-commit', ['ApexTrigger:T']]);
+  assert.deepEqual(r2.blindSpots.map((b) => [b.component, b.afterLastWriter]), [['ApexClass:Svc', false]]);
+});
+
+test('scan.js: one command reads a folder and writes one JSON file; bad arguments say the usage', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (before insert) { for (A__c r : Trigger.new) { r.S__c = \'t\'; } }');
+  const out = path.join(dir, 'out.json');
+  assert.equal(scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]), out);
+  const r = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual(Object.keys(r).filter((k) => ['chain', 'lastWriter', 'ambiguous', 'cycles', 'blindSpots'].includes(k)).length, 5);
+  assert.equal(r.lastWriter.component, 'ApexTrigger:T');
+  assert.throws(() => scan.parse([dir, '--object', 'A__c', '--event', 'upsert', '--field', 'S__c', '--out', out]), /--event must be/);
+  assert.throws(() => scan.parse([dir, '--object', 'A__c', '--field', 'S__c', '--out', out]), /missing --event/);
+  assert.throws(() => scan.parse([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out, '--bogus', 'x']), /unknown or incomplete argument --bogus/);
+  assert.throws(() => scan.parse([path.join(dir, 'nope'), '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]), /not a folder/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inside one trigger: a handler that alone writes the field is named; two writers in one body are a tie', () => {
+  const h = (name) => ({ id: `ApexClass:${name}`, type: 'ApexClass', limits: [] });
+  const call = (to) => ({ from: 'ApexTrigger:T', to: `ApexClass:${to}`, kind: 'calls', confidence: 'inferred', ops: ['after insert'] });
+  const g = { nodes: [trig('T', 'A__c', ['after insert']), h('H1'), h('H2')], edges: [call('H1'), call('H2'), writes('ApexClass:H2', 'A__c.S__c')] };
+  const one = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([one.ambiguous, one.lastWriter.component, one.lastWriter.via], [[], 'ApexClass:H2', ['ApexTrigger:T']]);
+  const two = chain({ nodes: g.nodes, edges: [...g.edges, writes('ApexClass:H1', 'A__c.S__c')] }, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([two.ambiguous.map((a) => a.rule), two.lastWriter.component], [['one-trigger-body-order'], null]);
+});
+
+test('work queued inside a cascaded save still runs after the root commit, after the root after-save flow', () => {
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', async: true, limits: [] };
+  const g = {
+    nodes: [trig('AT', 'A__c', ['after insert']), trig('BT', 'B__c', ['after insert']), job, flow('AFlow', 'A__c', 'after', ['insert'])],
+    edges: [dml('ApexTrigger:AT', 'B__c', 'insert', { ops: ['after insert'] }), { from: 'ApexTrigger:BT', to: 'ApexClass:Job', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] },
+      writes('ApexClass:Job', 'A__c.S__c'), writes('Flow:AFlow', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(ids(r), ['ApexTrigger:AT', 'ApexTrigger:BT', 'Flow:AFlow', 'ApexClass:Job']);
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.at], ['ApexClass:Job', [20]]);
+});
+
+test('equal trigger order: alphabetical by API name, ordered, not a tie', () => {
+  const g = { nodes: [flow('Zeta', 'A__c', 'after', ['insert'], 10), flow('Alpha', 'A__c', 'after', ['insert'], 10)], edges: [writes('Flow:Zeta', 'A__c.S__c'), writes('Flow:Alpha', 'A__c.S__c')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([ids(r), r.ambiguous, r.lastWriter.component], [['Flow:Alpha', 'Flow:Zeta'], [], 'Flow:Zeta']);
+});
+
+test('names match without case, as Apex does: a handler writing a__c.s__c is the writer of A__c.S__c', () => {
+  const g = { nodes: [trig('T', 'a__c', ['after insert']), flow('F', 'A__c', 'before', ['insert'])], edges: [writes('ApexTrigger:T', 'a__c.s__c', { ops: ['after insert'] }), writes('Flow:F', 'A__c.S__c')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.equal(r.lastWriter.component, 'ApexTrigger:T');
+});
+
+test('objects that all update each other: the walk stops at its save budget and says so, in well under a second', () => {
+  const objs = Array.from({ length: 8 }, (_, i) => `O${i}__c`);
+  const g = { nodes: objs.map((o) => trig(`T${o}`, o, ['after update'])), edges: objs.flatMap((o) => objs.filter((x) => x !== o).map((x) => dml(`ApexTrigger:T${o}`, x, 'update', { ops: ['after update'] }))) };
+  const t0 = Date.now();
+  const r = chain(g, { object: 'O0__c', event: 'update', field: 'S__c' });
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+  assert.ok(r.chain.length <= 502, `${r.chain.length} entries`);
+  assert.ok(r.blindSpots.some((b) => b.reasons.some((x) => /not followed: more than 500 saves/.test(x))));
+});

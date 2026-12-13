@@ -1,0 +1,158 @@
+'use strict';
+
+// chain: one save of one object, ordered by stages.json, with the saves it cascades into; who writes a field last.
+// Input is read()'s graph. No entry criteria here (criteria.js): every component that could run is in the chain.
+const STAGES = require('./stages.json');
+
+const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
+const RULE = Object.fromEntries(STAGES.rules.map((r) => [r.id, r]));
+const SKIPPED_ON_RECURSION = new Set(RULE['recursive-save-skip'].stages);
+// ponytail: a save budget, not a memo; a repo whose objects all update each other stops here and says so.
+const MAX_SAVES = 500;
+// ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
+const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
+const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === b[i]) continue; if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; return a[i] < b[i] ? -1 : 1; } return 0; };
+
+// Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
+const flowRank = (n) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, n.id]);
+
+function chain(graph, { object, event, field }) {
+  const [fObj, fName] = field.includes('.') ? field.split('.') : [object, field];
+  const target = `Field:${fObj}.${fName}`;
+  const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
+  const out = (id, kind) => graph.edges.filter((e) => e.from === id && (!kind || e.kind === kind));
+  const entries = [];
+  const cycles = [];
+  const deferred = [];
+  let saves = 0;
+
+  // One entry for a component in one save; writes and dml are the edges that apply to it there.
+  function entry(save, node, stage, rank, { writes, dml, via = [], pass = 1, extra = {} }) {
+    const e = {
+      component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
+      stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: writes.map((w) => w.to),
+      writesField: writes.some((w) => same(w.to, target)), confidence: writes.find((w) => same(w.to, target))?.confidence ?? null,
+      cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
+    };
+    if (node.blindSpot) e.blindSpot = node.blindSpotReason;
+    e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
+    return { e, dml };
+  }
+
+  // Trigger entries for one timing (before or after) of an operation, with the classes it calls.
+  function triggerEntries(save, timing, op, stage, pass, extra = {}) {
+    const items = [];
+    for (const t of graph.nodes.filter((n) => n.type === 'ApexTrigger' && same(n.object, save.object) && n.ops.includes(`${timing} ${op}`))) {
+      const on = (e) => !e.ops || e.ops.includes(`${timing} ${op}`);
+      items.push(entry(save, t, stage, [0], { writes: out(t.id, 'writes').filter(on), dml: out(t.id, 'dml').filter(on), pass, extra: { ...extra, trigger: t.id } }));
+      for (const c of [...out(t.id, 'calls'), ...out(t.id, 'async_boundary')].filter(on)) {
+        const k = nodes.get(c.to);
+        if (!k) continue;
+        const it = entry(save, k, c.async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes'), dml: out(k.id, 'dml'), via: [t.id], pass, extra: { ...extra, trigger: t.id, ...(c.async ? { async: c.async } : {}) } });
+        if (c.async) deferred.push({ ...it, save }); else items.push(it);
+      }
+    }
+    return items;
+  }
+
+  // One save: its entries in stage order, each followed by the saves its DML or roll-up starts.
+  function run(save, stack) {
+    const recursive = same(save.parent, save.object);
+    const skip = (stage) => recursive && SKIPPED_ON_RECURSION.has(stage);
+    const mine = (n, ev = save.event) => same(n.object, save.object) && (n.events || []).includes(ev);
+    const items = [];
+    for (const f of graph.nodes.filter((n) => n.type === 'Flow' && mine(n))) {
+      if (!skip(f.stage)) items.push(entry(save, f, f.stage, flowRank(f), { writes: out(f.id, 'writes'), dml: out(f.id, 'dml') }));
+    }
+    items.push(...triggerEntries(save, 'before', save.event, 'before-triggers', 1), ...triggerEntries(save, 'after', save.event, 'after-triggers', 1));
+    for (const v of graph.nodes.filter((n) => n.type === 'ValidationRule' && mine(n))) {
+      items.push(entry(save, v, 'validation-rules', [0, v.id], { writes: [], dml: [], extra: { reads: out(v.id, 'reads').map((r) => r.to), globals: v.globals } }));
+    }
+    if (!skip('workflow-rules')) {
+      let rerun = false;
+      for (const w of graph.nodes.filter((n) => n.type === 'WorkflowRule' && mine(n))) {
+        const writes = out(w.id, 'writes');
+        items.push(entry(save, w, 'workflow-rules', [0, w.id], { writes, dml: [] }));
+        rerun ||= writes.some((x) => same(x.to.split('.')[0], `Field:${save.object}`));
+      }
+      // A same-object field update reruns the before and after update triggers once, in the workflow step.
+      if (rerun) {
+        const extra = { rule: 'workflow-field-update-rerun' };
+        items.push(...triggerEntries(save, 'before', 'update', 'workflow-rules', 2, { ...extra, rerunOf: 'before-triggers' }));
+        items.push(...triggerEntries(save, 'after', 'update', 'workflow-rules', 2, { ...extra, rerunOf: 'after-triggers' }));
+      }
+    }
+    if (!skip('parent-rollup')) {
+      for (const r of graph.edges.filter((e) => e.kind === 'rollup_summary' && same(e.from, `CustomObject:${save.object}`))) {
+        const parent = r.to.split(':')[1].split('.')[0];
+        const w = { to: r.to, confidence: 'extracted' };
+        items.push(entry(save, { id: r.to, type: 'RollupSummary' }, 'parent-rollup', [0, r.to], { writes: [w], dml: [{ from: r.to, to: `CustomObject:${parent}`, op: 'update' }] }));
+      }
+    }
+    items.sort((a, b) => cmp(a.e.sort, b.e.sort));
+    for (const { e, dml } of items) {
+      entries.push(e);
+      for (const d of dml) {
+        const key = `${d.from}|${d.to}|${d.op}`;
+        const seen = stack.findIndex((s) => s.key === key);
+        if (seen >= 0) {
+          const path = stack.slice(seen).map((s) => s.from);
+          const last = stack[stack.length - 1];
+          cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
+          continue;
+        }
+        if (saves >= MAX_SAVES) { e.limits = [...e.limits, `cascade to ${d.to} not followed: more than ${MAX_SAVES} saves`]; continue; }
+        for (const ev of new Set([EVENT[d.op]].filter(Boolean))) {
+          run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
+        }
+      }
+    }
+  }
+
+  run({ object, event, parent: null, depth: 0, at: [], n: 0 }, []);
+  // ponytail: async work after the root commit runs in the order it was queued; its own saves are not followed.
+  for (const { e } of deferred) entries.push({ ...e, at: [STEP['post-commit']] });
+
+  // Ambiguous: ties in the same save, stage and pass the docs leave unordered.
+  const ambiguous = [];
+  const groups = new Map();
+  for (const e of entries) {
+    const k = JSON.stringify([e.save, e.sort, e.async ? 'async' : '']);
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(e);
+  }
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const triggers = new Set(g.map((e) => e.trigger).filter(Boolean));
+    const rule = g.every((e) => e.type === 'Flow') ? 'flows-without-trigger-order' : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
+    // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers.
+    if (rule === 'one-trigger-body-order' && g.filter((e) => e.writesField).length < 2) continue;
+    const id = ambiguous.length;
+    for (const e of g) e.ambiguous = id;
+    ambiguous.push({ id, rule, object: g[0].object, event: g[0].event, stage: g[0].stage, at: g[0].at, members: g.map((e) => e.component), writesField: g.some((e) => e.writesField) });
+  }
+
+  // The last writer of the field; an unordered tie or an opaque component after it leaves the component unnamed.
+  const index = new Map(entries.map((e, i) => [e, i]));
+  const writers = entries.filter((e) => e.writesField);
+  const last = writers[writers.length - 1];
+  const opaque = (e) => e.limits.length > 0;
+  const blindSpots = entries.filter((e) => opaque(e) || e.blindSpot).map((e) => ({
+    component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
+    afterLastWriter: !!last && opaque(e) && (index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
+  }));
+  let lastWriter = null;
+  if (last) {
+    const tied = last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : [last];
+    const hiddenBy = blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component);
+    const sure = tied.length === 1 && !hiddenBy.length;
+    lastWriter = {
+      component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,
+      confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),
+    };
+  }
+  for (const e of entries) delete e.sort;
+  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots };
+}
+
+module.exports = { chain };
