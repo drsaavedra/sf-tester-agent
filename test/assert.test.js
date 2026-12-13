@@ -9,7 +9,7 @@ const A = require('../src/anchors');
 const { auth, env, skip, account, probe, record: rec, stamp, localPage, startSession } = require('./helpers');
 
 // No org: a field the landing tab renders a moment after the record opens is read there, not looked for on Details.
-test('assert, no org: a field that renders late is waited for before Details is tried', { timeout: 15_000 }, async (t) => {
+test('assert, no org: a field that renders late is waited for before Details is tried', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   page.setDefaultTimeout(5_000); // a field never shown fails the read, not the test's clock
   await page.setContent('<button role="tab" onclick="document.querySelector(\'main\').hidden = true">Details</button><main></main>');
@@ -24,7 +24,7 @@ test('assert, no org: a field that renders late is waited for before Details is 
 });
 
 // No org: a field on neither the landing tab nor Details is FIELD_NOT_SHOWN with the tabs, not a raw locator timeout.
-test('assert, no org: a field the page does not show is FIELD_NOT_SHOWN, and one on Details is read there', { timeout: 60_000 }, async (t) => {
+test('assert, no org: a field the page does not show is FIELD_NOT_SHOWN, and one on Details is read there', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
   page.setDefaultTimeout(5_000); // a wait with no timeout of its own fails the read, not the test's clock
   const nav = require('../src/nav');

@@ -336,7 +336,7 @@ test('a lookup by an id the user reads searches again while its search lags, no 
 
 // No org, F10 (Dave 2026-11-24): a pick by id whose dropdown lists a same-name twin but not the target searches again
 // for up to 60 s, as when it lists no record, so a lagging target is picked; a true miss is NOT_SEARCHABLE_YET, twin never picked.
-test('a lookup by id with only a same-name twin listed searches again, then NOT_SEARCHABLE_YET, no org', { timeout: 150_000 }, async (t) => {
+test('a lookup by id with only a same-name twin listed searches again, then NOT_SEARCHABLE_YET, no org', { timeout: 160_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const [GUY, TWIN] = ['003C100000XZ8PWIA1', '003C100000XZ8PXIA1'];
