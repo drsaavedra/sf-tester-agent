@@ -338,7 +338,7 @@ test('pickApp takes a developer name before an earlier label, and refuses a labe
 });
 
 // A local server as the org: it answers the bearer reads, and the frontdoor page never finishes loading.
-test('start has one deadline: a page that never loads ends START_TIMEOUT within it', { timeout: 30_000 }, async () => {
+test('start has one deadline: a page that never loads ends START_TIMEOUT within it', { timeout: 30_000 }, async (t) => {
   const http = require('node:http');
   const srv = http.createServer((req, res) => {
     if (req.url === '/hang') return;
@@ -350,12 +350,11 @@ test('start has one deadline: a page that never loads ends START_TIMEOUT within 
     res.end('<img src="/hang">');
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    const origin = `http://127.0.0.1:${srv.address().port}`;
-    const t0 = Date.now();
-    await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && /did not reach Lightning/.test(e.message) && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
-    assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const origin = `http://127.0.0.1:${srv.address().port}`;
+  const t0 = Date.now();
+  await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && /did not reach Lightning/.test(e.message) && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
+  assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
 });
 
 // No org: a stub fetch answers the REST calls and a local page plays Lightning whose user read answers after 50 s.
@@ -394,80 +393,73 @@ test('a launch that outlasts the deadline is START_TIMEOUT', async (t) => {
 });
 
 // A local server as the org whose userinfo never answers: the bearer reads carry the deadline too.
-test('start ends START_TIMEOUT at its deadline when the org never answers a bearer read', { timeout: 20_000 }, async () => { // 8 s: the launch fits, then the hung read is cut at the deadline
+test('start ends START_TIMEOUT at its deadline when the org never answers a bearer read', { timeout: 20_000 }, async (t) => { // 8 s: the launch fits, then the hung read is cut at the deadline
   const http = require('node:http');
   const srv = http.createServer(() => {}); // answers nothing
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    const t0 = Date.now();
-    await assert.rejects(session.start({ instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 8_000 }), { code: 'START_TIMEOUT' });
-    assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const t0 = Date.now();
+  await assert.rejects(session.start({ instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 8_000 }), { code: 'START_TIMEOUT' });
+  assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
 });
 
 // A local server that sends the headers and stalls the body: the signal's TimeoutError is not "not JSON".
-test('a bearer read whose body stalls past the signal ends as a TimeoutError, not API_ERROR', { timeout: 20_000 }, async () => {
+test('a bearer read whose body stalls past the signal ends as a TimeoutError, not API_ERROR', { timeout: 20_000 }, async (t) => {
   const srv = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.write('['); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' };
-    await assert.rejects(session.latestVersion(s, AbortSignal.timeout(500)), (e) => e.name === 'TimeoutError', 'the stalled body is the deadline');
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' };
+  await assert.rejects(session.latestVersion(s, AbortSignal.timeout(500)), (e) => e.name === 'TimeoutError', 'the stalled body is the deadline');
 });
 
 // A local server that sends half a body and resets: the coded body-read error (the reset) is kept, not "not JSON".
-test('a bearer read whose body is reset keeps the coded reset, not "not JSON"', { timeout: 20_000 }, async () => {
+test('a bearer read whose body is reset keeps the coded reset, not "not JSON"', { timeout: 20_000 }, async (t) => {
   const srv = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' }); res.write('['); setTimeout(() => req.socket.destroy(), 50); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' };
-    await assert.rejects(session.latestVersion(s), (e) => e.code === 'API_ERROR' && !/not JSON/.test(e.message) && !!e.evidence.cause, 'the reset is the error');
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' };
+  await assert.rejects(session.latestVersion(s), (e) => e.code === 'API_ERROR' && !/not JSON/.test(e.message) && !!e.evidence.cause, 'the reset is the error');
 });
 
 // A local server whose Metadata API never answers: loginAsEnabled stops at the signal it is given.
-test('loginAsEnabled ends at the signal it is given', { timeout: 20_000 }, async () => {
+test('loginAsEnabled ends at the signal it is given', { timeout: 20_000 }, async (t) => {
   const http = require('node:http');
   const srv = http.createServer(() => {});
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
-    await assert.rejects(session.loginAsEnabled(s, { signal: AbortSignal.timeout(500) }), { name: 'TimeoutError' });
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
+  await assert.rejects(session.loginAsEnabled(s, { signal: AbortSignal.timeout(500) }), { name: 'TimeoutError' });
 });
 
 // A Metadata API that refuses the read (a persona's own token, 500): loginAs says the session needs an admin alias.
-test('loginAs on a policy the user cannot read says to start as an admin, no org', { timeout: 20_000 }, async () => {
+test('loginAs on a policy the user cannot read says to start as an admin, no org', { timeout: 20_000 }, async (t) => {
   const srv = http.createServer((req, res) => { res.writeHead(500); res.end('<soapenv:Fault/>'); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    for (const viewAllData of [false, null]) {
-      const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0', viewAllData };
-      await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && /answered 500: .*start the session with an admin's alias/.test(e.message) && e.evidence.phase === 'policy', `the reason and what to do, View All Data ${viewAllData}`);
-    }
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  for (const viewAllData of [false, null]) {
+    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0', viewAllData };
+    await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && /answered 500: .*start the session with an admin's alias/.test(e.message) && e.evidence.phase === 'policy', `the reason and what to do, View All Data ${viewAllData}`);
+  }
 });
 
 // An admin's policy read that fails (a 500, a reset socket) is that fault, never "cannot read the policy".
-test('loginAs on an admin alias keeps a failed policy read as is, no org', { timeout: 20_000 }, async () => {
+test('loginAs on an admin alias keeps a failed policy read as is, no org', { timeout: 20_000 }, async (t) => {
   const srv = http.createServer((req, res) => { if (req.url.endsWith('reset')) return req.socket.destroy(); res.writeHead(500); res.end('<soapenv:Fault/>'); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    for (const [tail, said] of [['', /^API_ERROR: readMetadata SecuritySettings answered 500$/], ['/reset', /ECONNRESET|socket hang up|fetch failed/]]) {
-      const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: `60.0${tail}`, viewAllData: true };
-      await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && said.test(e.message) && !/admin's alias/.test(e.message), `admin${tail}`);
-    }
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  for (const [tail, said] of [['', /^API_ERROR: readMetadata SecuritySettings answered 500$/], ['/reset', /ECONNRESET|socket hang up|fetch failed/]]) {
+    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: `60.0${tail}`, viewAllData: true };
+    await assert.rejects(session.loginAs(s, '005x'), (e) => e.code === 'API_ERROR' && said.test(e.message) && !/admin's alias/.test(e.message), `admin${tail}`);
+  }
 });
 
 // The same never-answering Metadata API: loginAs hands its deadline to the policy read, so it ends there.
-test('loginAs passes its deadline to the policy read, no org', { timeout: 20_000 }, async () => {
+test('loginAs passes its deadline to the policy read, no org', { timeout: 20_000 }, async (t) => {
   const srv = http.createServer(() => {});
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  try {
-    const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
-    const t0 = Date.now();
-    await assert.rejects(session.loginAs(s, '005000000000001AAA', { deadline: Date.now() + 500 }), (e) => e.code === 'API_ERROR' && /Login As policy read/.test(e.message));
-    assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
-  } finally { srv.closeAllConnections(); srv.close(); }
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const s = { instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x', apiVersion: '60.0' };
+  const t0 = Date.now();
+  await assert.rejects(session.loginAs(s, '005000000000001AAA', { deadline: Date.now() + 500 }), (e) => e.code === 'API_ERROR' && /Login As policy read/.test(e.message));
+  assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
 });
