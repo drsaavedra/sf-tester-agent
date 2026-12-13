@@ -12,6 +12,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { session } = require('..');
 const { auth, env, skip, localPage, startSession } = require('./helpers');
+// A start the test expects to fail is still ended if it resolves, so a regression cannot leave its Chrome running.
+const ended = (p) => p.then((s) => session.end(s).then(() => s));
 
 // A stub cookie jar: loginAs empties it before a Login As over another.
 const JAR = { clearCookies: async () => {} };
@@ -164,7 +166,7 @@ test('a start that fails before login closes its browser', { timeout: 30_000 }, 
     return browser;
   });
   t.after(() => browser?.close());
-  await assert.rejects(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }), /stub recordToasts/);
+  await assert.rejects(ended(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' })), /stub recordToasts/);
   assert.equal(browser.isConnected(), false);
 });
 
@@ -182,7 +184,7 @@ test('end releases the pipes of an exited Chrome that a process it started still
     const mocked = t.mock.method(chromium, 'launch', (o) => launch.call(chromium, { ...o, executablePath: path.join(dir, 'chrome.sh') }));
     const before = pipes();
     const t0 = Date.now();
-    await assert.rejects(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }), /fetch failed/);
+    await assert.rejects(ended(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' })), /fetch failed/);
     mocked.mock.restore();
     await new Promise(setImmediate);
     return [pipes() - before, Date.now() - t0 < 15_000];
@@ -352,7 +354,7 @@ test('start has one deadline: a page that never loads ends START_TIMEOUT within 
   t.after(() => { srv.closeAllConnections(); srv.close(); });
   const origin = `http://127.0.0.1:${srv.address().port}`;
   const t0 = Date.now();
-  await assert.rejects(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && /did not reach Lightning/.test(e.message) && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
+  await assert.rejects(ended(session.start({ instanceUrl: origin, accessToken: 'x' }, { deadline: Date.now() + 2_000 })), (e) => e.code === 'START_TIMEOUT' && /did not reach Lightning/.test(e.message) && e.evidence.deadlineMs > 1_500 && e.evidence.deadlineMs <= 2_000);
   assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
 });
 
@@ -378,8 +380,8 @@ test('a headed launch with no display is NO_DISPLAY', async (t) => {
   const { chromium } = require('playwright-core');
   const raw = new Error('browserType.launch: Looks like you launched a headed browser without having a XServer running.\nSet either \'headless: true\' or use \'xvfb-run <your-playwright-app>\' before running Playwright.');
   t.mock.method(chromium, 'launch', async () => { throw raw; });
-  await assert.rejects(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }, { headless: false }), { code: 'NO_DISPLAY' });
-  await assert.rejects(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }), (e) => e === raw, 'headless keeps the raw error');
+  await assert.rejects(ended(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }, { headless: false })), { code: 'NO_DISPLAY' });
+  await assert.rejects(ended(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' })), (e) => e === raw, 'headless keeps the raw error');
 });
 
 // No org: the launch gets the time left, and its own timeout is START_TIMEOUT, not Playwright's 180 s default or a raw error.
@@ -387,7 +389,7 @@ test('a launch that outlasts the deadline is START_TIMEOUT', async (t) => {
   const { chromium } = require('playwright-core');
   let given;
   t.mock.method(chromium, 'launch', async (o) => { given = o; throw Object.assign(new Error('browserType.launch: Timeout 2000ms exceeded.'), { name: 'TimeoutError' }); });
-  await assert.rejects(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }, { deadline: Date.now() + 2_000 }), (e) => e.code === 'START_TIMEOUT' && e.evidence.deadlineMs <= 2_000);
+  await assert.rejects(ended(session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }, { deadline: Date.now() + 2_000 })), (e) => e.code === 'START_TIMEOUT' && e.evidence.deadlineMs <= 2_000);
   assert.ok(given.timeout > 0 && given.timeout <= 2_000, `launch timeout ${given.timeout}`);
 });
 
@@ -398,7 +400,7 @@ test('start ends START_TIMEOUT at its deadline when the org never answers a bear
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => { srv.closeAllConnections(); srv.close(); });
   const t0 = Date.now();
-  await assert.rejects(session.start({ instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 8_000 }), { code: 'START_TIMEOUT' });
+  await assert.rejects(ended(session.start({ instanceUrl: `http://127.0.0.1:${srv.address().port}`, accessToken: 'x' }, { deadline: Date.now() + 8_000 })), { code: 'START_TIMEOUT' });
   assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
 });
 
