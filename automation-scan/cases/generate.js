@@ -119,7 +119,8 @@ function workflowXml(rules) {
   return `${XML}<Workflow ${NS}>\n` + rules.map((r) => `    <fieldUpdates>\n        <fullName>${r.rule}_Update</fullName>\n`
     + `        <field>${r.field || 'Last__c'}</field>\n        <formula>&quot;${r.value}&quot;</formula>\n        <name>${r.rule} Update</name>\n`
     + '        <notifyAssignee>false</notifyAssignee>\n        <operation>Formula</operation>\n        <protected>false</protected>\n'
-    + '        <reevaluateOnChange>false</reevaluateOnChange>\n    </fieldUpdates>\n').join('')
+    + '        <reevaluateOnChange>false</reevaluateOnChange>\n'
+    + (r.targetObject ? `        <targetObject>${r.targetObject}</targetObject>\n` : '') + '    </fieldUpdates>\n').join('')
     + rules.map((r) => `    <rules>\n        <fullName>${r.rule}</fullName>\n${r.time ? '' : action(r, '        ')}`
     + `        <active>true</active>\n        <formula>${r.criteria || 'true'}</formula>\n`
     + `        <triggerType>${r.triggerType || 'onCreateOnly'}</triggerType>\n`
@@ -231,7 +232,7 @@ class Case {
     fs.rmSync(path.join(DIR, this.id), { recursive: true, force: true });
     if (this.workflow.length) this.add(`workflows/${this.O}.workflow-meta.xml`, workflowXml(this.workflow));
     for (const [obj, o] of Object.entries(this.objects)) {
-      this.add(`objects/${obj}/${obj}.object-meta.xml`, objectXml(o.label, o.sharing));
+      this.add(`objects/${obj}/${obj}.object-meta.xml`, o.xml || objectXml(o.label, o.sharing));
       for (const [f, text] of Object.entries(o.fields)) this.add(`objects/${obj}/fields/${f}.field-meta.xml`, text);
     }
     for (const [rel, text] of Object.entries(this.files)) {
@@ -682,6 +683,191 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     recursion: { entry: `insert of one ${c.O}`, path: [f1, f2, f3], closingEdge: { from: f1, to: f2, by: 'update of $Record starts a save in which the before-save update flow runs' } },
     expected: unverified(`${SILENT_REENTRY} Neither finding says which record values a later after-save flow reads after an earlier one updated the record (${WEB} row 23).`,
       [f2, f1], `If ${n3} reads the record as the nested save left it, Seen__c names ${f2.slice(5)}; if it reads the first save's values, ${n1}.`) });
+}
+
+// (d) cross-object and async recursion (goal step 2e), and the NEW web shapes of rows 6, 11 and 12.
+const ASYNC = 'Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.';
+// An after update trigger on `on` that updates the `to` rows whose `link` holds one of its ids.
+function cascadeTrigger(c, name, on, to, link, events = 'after update') {
+  c.trigger(name, events, `    List<${to}> rows = [SELECT Id, Trace__c FROM ${to} WHERE ${link} IN :Trigger.newMap.keySet()];\n`
+    + `    for (${to} r : rows) {\n        r.Last__c = '${name}';\n        r.Trace__c = ${traceOf('r', name)};\n    }\n    update rows;\n`, on);
+  return `ApexTrigger:${name}`;
+}
+const tracked = (label, extra = {}) => ({ label, sharing: 'ReadWrite', fields: { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c'), ...extra } });
+{
+  const c = rnext('three-object-cycle');
+  const b = childObject(c);
+  const x = `${c.P}C__c`;
+  c.objects[x] = tracked(`Scan Case ${c.P.slice(8)} C`, { 'Parent__c': fieldXml.lookup('Parent__c', b, `${c.P}Cs`), 'Root__c': fieldXml.lookup('Root__c', c.O, `${c.P}Roots`) });
+  const ta = cascadeTrigger(c, `${c.P}After`, c.O, b, 'Parent__c');
+  const tb = cascadeTrigger(c, `${c.P}BAfter`, b, x, 'Parent__c');
+  const n = `${c.P}CAfter`;
+  c.trigger(n, 'after update', `    List<${c.O}> rows = new List<${c.O}>();\n    for (${x} r : Trigger.new) {\n`
+    + `        rows.add(new ${c.O}(Id = r.Root__c, Last__c = '${n}', Trace__c = ${traceOf('r', n)}));\n    }\n    update rows;\n`, x);
+  const tc = `ApexTrigger:${n}`;
+  rkey(c, 'three-object-cycle', { event: 'update', check: 'The update fails, or Trace__c shows each pass of the cycle.',
+    writers: [c.writer(ta, 8, { on: c.O, writes: `${b}.Last__c` }), c.writer(tb, 8, { on: b, writes: `${x}.Last__c` }), c.writer(tc, 8, { on: x })],
+    recursion: { entry: `update of one ${c.O} with one ${b} child and one ${x} grandchild whose Root__c is that ${c.O}`, path: [ta, tb, tc, ta],
+      closingEdge: { from: tc, to: ta, by: `update of the root ${c.O}` } },
+    expected: { component: tc, stage: { step: 8, label: LABEL[8] }, on: x, fails: DEPTH, why: 'Three after update triggers update the next object; the third updates the first again; nothing stops it.' },
+    record: { [c.O]: { Last__c: 'start', Trace__c: null }, [b]: { Parent__c: `the updated ${c.O}` }, [x]: { Parent__c: `that ${b}`, Root__c: `the updated ${c.O}` } } });
+}
+{
+  const c = rnext('cycle-through-rollup');
+  const p = c.parent();
+  c.objects[c.O].fields['Amount__c'] = fieldXml.number('Amount__c');
+  c.objects[p].fields['Total__c'] = fieldXml.summary('Total__c', 'sum', `${c.O}.Parent__c`, `${c.O}.Amount__c`);
+  Object.assign(c.objects[p].fields, { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c') });
+  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate', { target: toParent(c) });
+  const n = `${c.P}PAfter`;
+  c.trigger(n, 'after update', `    List<${c.O}> rows = [SELECT Id, Amount__c, Trace__c FROM ${c.O} WHERE Parent__c IN :Trigger.newMap.keySet()];\n`
+    + `    for (${c.O} r : rows) {\n        r.Amount__c = (r.Amount__c == null ? 0 : r.Amount__c) + 1;\n        r.Last__c = '${n}';\n`
+    + `        r.Trace__c = ${traceOf('r', n)};\n    }\n    update rows;\n`, p);
+  const tp = `ApexTrigger:${n}`;
+  rkey(c, 'cycle-through-rollup', { check: 'The insert fails, or the child Trace__c shows each pass of the cycle.',
+    writers: [c.writer(f, 14, { writes: `${p}.Last__c` }), c.writer(tp, 16, { on: p, writes: `${c.O}.Amount__c` })],
+    recursion: { entry: `insert of one ${c.O} under an existing ${p}`, path: [f, `Field:${p}.Total__c`, tp, f],
+      closingEdge: { from: tp, to: f, by: `update of the children's Amount__c, which also changes the roll-up ${p}.Total__c ([1:80])` } },
+    expected: unverified(`${SILENT_ROLLUP} ${SILENT_REENTRY}`, [tp, f],
+      `The child flow updates the parent, and the roll-up re-saves it ([1:80]); the parent trigger raises each child's Amount__c, which changes the roll-up again. Whether the nested saves run the flow and the roll-up (a recursive save skips steps 9 to 17, [1:15]) the org run settles.`) });
+}
+{
+  const c = rnext('grandparent-rollup-chain');
+  const p = c.parent();
+  const g = `${c.P}G__c`;
+  c.objects[g] = tracked(`Scan Case ${c.P.slice(8)} Grandparent`, { 'Total__c': fieldXml.summary('Total__c', 'sum', `${p}.Grand__c`, `${p}.Total__c`) });
+  c.objects[p].sharing = 'ControlledByParent';
+  c.objects[p].fields['Grand__c'] = fieldXml.masterDetail('Grand__c', g, `${c.P}Parents`);
+  const n = `${c.P}GBeforeUpdate`;
+  c.trigger(n, 'before update', `    for (${g} r : Trigger.new) {\n        if (r.Total__c != Trigger.oldMap.get(r.Id).Total__c) {\n`
+    + `            r.Last__c = '${n}';\n            r.Trace__c = ${traceOf('r', n)};\n        }\n    }\n`, g);
+  const t = `ApexTrigger:${n}`;
+  rkey(c, 'grandparent-rollup-chain', { field: `${g}.Last__c`, check: `The grandparent's Last__c is ${n} or empty.`, writers: [c.writer(t, 17, { on: g })],
+    recursion: { entry: `insert of one ${c.O} under a ${p} under a ${g}`, path: [`Field:${p}.Total__c`, `Field:${g}.Total__c`, t],
+      closingEdge: 'none: no cycle; a chain from the child to the grandparent through two roll-ups ([1:80], [1:82])' },
+    expected: unverified(SILENT_ROLLUP, [t], `The insert changes ${p}.Total__c (step 16), whose save changes ${g}.Total__c (step 17, [1:82]); if the grandparent's triggers run in that save, ${n} writes Last__c.`),
+    record: { [c.O]: { Last__c: null, Parent__c: `an existing ${p}` }, [p]: { Grand__c: `an existing ${g}` }, [g]: { Last__c: null } } });
+}
+{
+  const c = rnext('cross-object-workflow-on-md-parent');
+  const p = c.parent();
+  Object.assign(c.objects[p].fields, { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c') });
+  c.workflow.push({ rule: 'Set_Parent_Last', value: `${c.O}.Set_Parent_Last`, targetObject: 'Parent__c' });
+  const ww = c.writer(`WorkflowRule:${c.O}.Set_Parent_Last`, 11, { writes: `${p}.Last__c` });
+  const n = `${c.P}PBeforeUpdate`;
+  c.trigger(n, 'before update', setInPlace({ O: p }, n), p);
+  const t = `ApexTrigger:${n}`;
+  rkey(c, 'cross-object-workflow-on-md-parent', { field: `${p}.Last__c`, check: `The parent's Last__c is ${n} or ${c.O}.Set_Parent_Last.`, writers: [ww, c.writer(t, 16, { on: p })],
+    recursion: { entry: `insert of one ${c.O} under an existing ${p}`, path: [ww.component, t], closingEdge: 'none: no cycle; a cross-object field update saves the master-detail parent once ([1:80])' },
+    expected: unverified(SILENT_ROLLUP, [t, ww.component],
+      `The child's workflow rule sets the parent's Last__c through the master-detail field; the parent goes through save ([1:80], "part of a cross-object workflow"). If its before update trigger runs in that save, ${n} is last; if not, the rule is.`),
+    record: { [c.O]: { Last__c: null, Parent__c: `an existing ${p}` }, [p]: { Last__c: null, Trace__c: null } } });
+}
+// A Queueable that sets Last__c and Trace__c on the rows of ids.
+function job(c, name, obj = c.O, after = '') {
+  c.add(`classes/${name}.cls`, `public with sharing class ${name} implements Queueable {\n    private final Set<Id> ids;\n`
+    + `    public ${name}(Set<Id> ids) {\n        this.ids = ids;\n    }\n    public void execute(QueueableContext ctx) {\n`
+    + `        List<${obj}> rows = [SELECT Id, Trace__c FROM ${obj} WHERE Id IN :ids];\n        for (${obj} r : rows) {\n`
+    + `            r.Last__c = '${name}';\n            r.Trace__c = ${traceOf('r', name)};\n        }\n        update rows;\n${after}    }\n}\n`);
+  c.add(`classes/${name}.cls-meta.xml`, codeMeta('ApexClass'));
+  return `ApexClass:${name}`;
+}
+{
+  const c = rnext('queueable-re-enqueue-self-update');
+  const j = job(c, `${c.P}Job`);
+  const n = `${c.P}Enqueue`;
+  c.trigger(n, 'after insert, after update', `    System.enqueueJob(new ${c.P}Job(Trigger.newMap.keySet()));\n`);
+  const t = `ApexTrigger:${n}`;
+  rkey(c, 'queueable-re-enqueue-self-update', { check: 'Trace__c shows how many jobs ran before the chain stopped, or that it did not stop.',
+    writers: [c.writer(j, 20, { enqueuedBy: t })],
+    recursion: { entry: `insert of one ${c.O}`, path: [t, j, t, j], closingEdge: { from: j, to: t, by: 'update of the record that enqueued it, in a new transaction' } },
+    expected: unverified(ASYNC, [j], `Each job updates the record, whose after update trigger enqueues the next job; a static guard cannot stop it, since each job is a new transaction.`) });
+}
+{
+  const c = rnext('platform-event-subscriber-update');
+  const e = `${c.P}E__e`;
+  c.objects[e] = { xml: `${XML}<CustomObject ${NS}>\n    <deploymentStatus>Deployed</deploymentStatus>\n    <eventType>HighVolume</eventType>\n`
+    + `    <label>Scan Case ${c.P.slice(8)} Event</label>\n    <pluralLabel>Scan Case ${c.P.slice(8)} Events</pluralLabel>\n`
+    + '    <publishBehavior>PublishAfterCommit</publishBehavior>\n</CustomObject>\n', fields: { 'Record_Id__c': fieldXml.text('Record_Id__c') } };
+  const pub = `${c.P}Publish`;
+  c.trigger(pub, 'after insert, after update', `    List<${e}> events = new List<${e}>();\n    for (${c.O} r : Trigger.new) {\n`
+    + `        events.add(new ${e}(Record_Id__c = r.Id));\n    }\n    EventBus.publish(events);\n`);
+  const sub = `${c.P}Subscriber`;
+  c.trigger(sub, 'after insert', `    Set<Id> ids = new Set<Id>();\n    for (${e} ev : Trigger.new) {\n        ids.add((Id) ev.Record_Id__c);\n    }\n`
+    + `    List<${c.O}> rows = [SELECT Id, Trace__c FROM ${c.O} WHERE Id IN :ids];\n    for (${c.O} r : rows) {\n`
+    + `        r.Last__c = '${sub}';\n        r.Trace__c = ${traceOf('r', sub)};\n    }\n    update rows;\n`, e);
+  const [tp, ts] = [`ApexTrigger:${pub}`, `ApexTrigger:${sub}`];
+  rkey(c, 'platform-event-subscriber-update', { check: 'Trace__c shows how many times the subscriber ran.', writers: [c.writer(ts, 20, { on: e, publishedBy: tp })],
+    recursion: { entry: `insert of one ${c.O}`, path: [tp, ts, tp], closingEdge: { from: ts, to: tp, by: `update of the publishing record, which publishes ${e} again` } },
+    expected: unverified(`${ASYNC} Neither finding covers platform event delivery.`, [ts],
+      `The trigger publishes an event after commit; the subscriber, in its own transaction, updates the record, whose trigger publishes again.`) });
+}
+{ // row 6: two triggers each enqueue a Queueable that updates the record, so each wakes the other
+  const c = rnext('two-trigger-queueable-ping-pong');
+  c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
+  const ja = job(c, `${c.P}AJob`);
+  const jb = job(c, `${c.P}BJob`);
+  const ta = `${c.P}AEnqueue`;
+  const tb = `${c.P}BEnqueue`;
+  c.trigger(ta, 'after update', `    System.enqueueJob(new ${c.P}AJob(Trigger.newMap.keySet()));\n`);
+  c.trigger(tb, 'after update', `    System.enqueueJob(new ${c.P}BJob(Trigger.newMap.keySet()));\n`);
+  rkey(c, 'two-trigger-queueable-ping-pong', { event: 'update', check: 'Trace__c shows the jobs alternating, and whether the chain stopped.',
+    writers: [c.writer(ja, 20, { enqueuedBy: `ApexTrigger:${ta}` }), c.writer(jb, 20, { enqueuedBy: `ApexTrigger:${tb}` })],
+    recursion: { entry: `update of Status__c on one ${c.O}`, path: [`ApexTrigger:${ta}`, ja, `ApexTrigger:${tb}`, jb],
+      closingEdge: { from: jb, to: `ApexTrigger:${ta}`, by: 'update of the record in a new transaction' } },
+    expected: { ambiguous: [ja, jb], ...unverified(`${ASYNC} ${WEB} row 6 (S6) reports it running forever.`, [ja, jb],
+      'Two after update triggers each enqueue a job that updates the record; each update enqueues two more. Both triggers on one event have no guaranteed order ([1:100]).') },
+    record: { [c.O]: { Status__c: 'Old', Last__c: null, change: { Status__c: 'New' } } } });
+}
+cells.recursion['managed-package-trigger-refires-flow'] = `not covered: ${WEB} row 6 (S5): the writer is a managed package trigger, whose code is in no metadata folder a case can seed; to the scan it is an update with no visible writer, the blind spot case 10 keys.`;
+{ // row 6 (S8): a parent after insert trigger inserts a child whose trigger updates the parent, so the parent's after update runs first
+  const c = rnext('nested-after-update-before-after-insert');
+  const b = childObject(c);
+  const ins = `${c.P}AfterInsert`;
+  c.trigger(ins, 'after insert', `    List<${b}> kids = new List<${b}>();\n    for (${c.O} r : Trigger.new) {\n        kids.add(new ${b}(Parent__c = r.Id));\n    }\n    insert kids;\n`
+    + `    List<${c.O}> rows = [SELECT Id, Trace__c FROM ${c.O} WHERE Id IN :Trigger.newMap.keySet()];\n`
+    + `    for (${c.O} r : rows) {\n        r.Last__c = '${ins}';\n        r.Trace__c = ${traceOf('r', ins)};\n    }\n    update rows;\n`);
+  const bn = `${c.P}BAfterInsert`;
+  c.trigger(bn, 'after insert', `    List<${c.O}> rows = new List<${c.O}>();\n    for (${b} r : Trigger.new) {\n`
+    + `        rows.add(new ${c.O}(Id = r.Parent__c, Last__c = '${bn}'));\n    }\n    update rows;\n`, b);
+  const up = `${c.P}AfterUpdate`;
+  c.trigger(up, 'after update', `    if (!${c.P}Guard.ran) {\n        ${c.P}Guard.ran = true;\n${indent(selfUpdate(c, up))}    }\n`);
+  const guard = guardClass(c, `${c.P}Guard`, 'public static Boolean ran = false;');
+  const [ti, tbi, tu] = [`ApexTrigger:${ins}`, `ApexTrigger:${bn}`, `ApexTrigger:${up}`];
+  rkey(c, 'nested-after-update-before-after-insert', { check: `Trace__c is |${up}|${ins}: the after update ran inside the after insert, before it finished.`,
+    writers: [c.writer(ti, 8), c.writer(tbi, 8, { on: b }), c.writer(tu, 8, { guard })],
+    recursion: { entry: `insert of one ${c.O}`, path: [ti, tbi, tu, ti], closingEdge: { from: tbi, to: tu, by: `update of the parent ${c.O} while its after insert trigger is still running` } },
+    expected: { component: ti, stage: { step: 8, label: LABEL[8] }, guard,
+      why: `${ins} inserts the child before it writes; ${bn} updates the parent, which runs ${up} (nested, guard set); then ${ins} resumes and writes last. Its query reads Trace__c after the nested update.` } });
+}
+{ // row 11: a trigger's future callout updates the same record through the REST API, so each update starts the next
+  const c = rnext('async-callout-into-own-org-loop');
+  const cls = `${c.P}Sync`;
+  c.add(`classes/${cls}.cls`, `public with sharing class ${cls} {\n    @future(callout=true)\n    public static void push(Set<Id> ids) {\n`
+    + `        for (Id i : ids) {\n            HttpRequest req = new HttpRequest();\n            req.setMethod('PATCH');\n`
+    + `            req.setEndpoint('callout:${c.P}_Self/services/data/v66.0/sobjects/${c.O}/' + i);\n`
+    + `            req.setHeader('Content-Type', 'application/json');\n            req.setBody('{"Last__c":"${cls}"}');\n            new Http().send(req);\n        }\n    }\n}\n`);
+  c.add(`classes/${cls}.cls-meta.xml`, codeMeta('ApexClass'));
+  const n = `${c.P}AfterUpdate`;
+  c.trigger(n, 'after insert, after update', `    if (!System.isFuture()) {\n        ${cls}.push(Trigger.newMap.keySet());\n    }\n`);
+  const [t, k] = [`ApexTrigger:${n}`, `ApexClass:${cls}`];
+  rkey(c, 'async-callout-into-own-org-loop', { check: 'Last__c is the callout\'s value, and the debug logs show how many API updates ran.',
+    writers: [c.writer(k, 20, { enqueuedBy: t, via: 'callout' })],
+    recursion: { entry: `insert of one ${c.O}`, path: [t, k, t], closingEdge: { from: k, to: t, by: 'REST API PATCH of the same record, a new transaction in which System.isFuture() is false' } },
+    expected: { blindSpot: k, ...unverified(`${ASYNC} The scan cannot see where the callout's endpoint writes (case 07).`, [k],
+      `The future method's PATCH comes back as an API update; isFuture() is false there, so the trigger calls out again. Needs a named credential ${c.P}_Self that is not in the folder.`) } });
+}
+cells.recursion['two-org-sync-loop'] = `not covered: ${WEB} row 11 (S27): the loop closes in a second org's trigger, whose source is not in this org's metadata; from this org it is the callout blind spot of case 87.`;
+{ // row 12: a flow on the object updates its child records of the same object, which run the same flow
+  const c = rnext('same-object-hierarchy-cascade');
+  c.objects[c.O].fields['Parent__c'] = fieldXml.lookup('Parent__c', c.O, `${c.P}Children`);
+  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'Update', { target: { object: c.O, filters: toChildren(c, c.O).filters } });
+  rkey(c, 'same-object-hierarchy-cascade', { event: 'update', check: 'The grandchild\'s Trace__c names the flow, or is empty.', writers: [c.writer(f, 14)],
+    recursion: { entry: `update of one ${c.O} with a child and a grandchild of the same object`, path: [f, f, f],
+      closingEdge: { from: f, to: f, by: 'update of the child records, which run the same flow for the next level' } },
+    expected: unverified(`${SILENT_RECURSIVE} ${SILENT_REENTRY}`, [f],
+      `The flow updates the children ([1:74]: they go through save); if their save runs after-save flows (step 14, inside the 9 to 17 a recursive save skips), the grandchild is updated too.`),
+    record: { [c.O]: { Last__c: null, Trace__c: null, levels: 3 } } });
 }
 
 // ---- write ----

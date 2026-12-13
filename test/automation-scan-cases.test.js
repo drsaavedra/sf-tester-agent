@@ -111,9 +111,6 @@ function expectedCells(stages) {
   return { pairs, rules: stages.rules.map((r) => r.id), events: ['insert', 'update', 'delete', 'undelete'] };
 }
 
-// Recursion cells goal step 2e fills; every other recursion cell must name a case or a reason.
-const PENDING_2E = new Set(['three-object-cycle', 'cycle-through-rollup', 'grandparent-rollup-chain', 'cross-object-workflow-on-md-parent',
-  'queueable-re-enqueue-self-update', 'platform-event-subscriber-update']);
 // A recursion case states its entry point, its cycle path and the edge that closes it (or 'none: <reason>').
 function recursionShaped(r) {
   const edge = r && r.closingEdge;
@@ -133,7 +130,7 @@ function coverageProblems(dir, stages, log = () => {}) {
     let covered = 0;
     for (const c of cells) {
       const v = (got[c] || '').trim();
-      if (!v) { if ((axis !== 'recursion' || !PENDING_2E.has(c)) && c in got) out.push(`${axis} ${c}: empty cell`); continue; }
+      if (!v) { if (c in got) out.push(`${axis} ${c}: empty cell`); continue; }
       if (v.startsWith('not covered:')) {
         if (!v.slice('not covered:'.length).trim()) out.push(`${axis} ${c}: not covered with no reason`);
         continue;
@@ -149,7 +146,7 @@ function coverageProblems(dir, stages, log = () => {}) {
 
 const STAGES_JSON = JSON.parse(fs.readFileSync(path.join(CASES, '..', 'stages.json'), 'utf8'));
 
-test('every coverage cell names a case or a reason, but the recursion cells of step 2e', (t) => {
+test('every coverage cell names a case or a reason', (t) => {
   const want = expectedCells(STAGES_JSON);
   assert.equal(want.pairs.length, 41);
   assert.equal(want.rules.length, 8);
@@ -172,7 +169,8 @@ test('an emptied, deleted or dangling coverage cell is caught', () => {
     assert.deepEqual(edit((a) => { a.rules['recursive-save-skip'] = 'not covered:   '; }), ['rules recursive-save-skip: not covered with no reason']);
     assert.deepEqual(edit((a) => { a.pairs['3-4'] = '   '; }), ['pairs 3-4: empty cell']);
     assert.deepEqual(edit((a) => { a.recursion['depth-past-16'] = ''; }), ['recursion depth-past-16: empty cell']);
-    assert.deepEqual(edit((a) => { a.recursion['three-object-cycle'] = ''; }), []);
+    assert.deepEqual(edit((a) => { a.recursion['three-object-cycle'] = ''; }), ['recursion three-object-cycle: empty cell']);
+    fs.writeFileSync(file, base);
 
     const keyFile = path.join(tmp, 'answer-key.json');
     const key = JSON.parse(fs.readFileSync(keyFile, 'utf8'));

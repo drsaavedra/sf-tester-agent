@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>66.0</apiVersion>
+    <formulas>
+        <name>TraceValue</name>
+        <dataType>String</dataType>
+        <expression>{!$Record.Trace__c} &amp; &quot;|ScanCase80_After_Flow&quot;</expression>
+    </formulas>
+    <interviewLabel>ScanCase80_After_Flow {!$Flow.CurrentDateTime}</interviewLabel>
+    <label>ScanCase80 After Flow</label>
+    <processMetadataValues>
+        <name>BuilderType</name>
+        <value>
+            <stringValue>LightningFlowBuilder</stringValue>
+        </value>
+    </processMetadataValues>
+    <processType>AutoLaunchedFlow</processType>
+    <recordUpdates>
+        <name>Write_Fields</name>
+        <label>Write Fields</label>
+        <locationX>176</locationX>
+        <locationY>252</locationY>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Id</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>$Record.Parent__c</elementReference>
+            </value>
+        </filters>
+        <inputAssignments>
+            <field>Last__c</field>
+            <value>
+                <stringValue>ScanCase80_After_Flow</stringValue>
+            </value>
+        </inputAssignments>
+        <inputAssignments>
+            <field>Trace__c</field>
+            <value>
+                <elementReference>TraceValue</elementReference>
+            </value>
+        </inputAssignments>
+        <object>ScanCase80__c</object>
+    </recordUpdates>
+    <start>
+        <locationX>50</locationX>
+        <locationY>0</locationY>
+        <connector>
+            <targetReference>Write_Fields</targetReference>
+        </connector>
+        <object>ScanCase80__c</object>
+        <recordTriggerType>CreateAndUpdate</recordTriggerType>
+        <triggerType>RecordAfterSave</triggerType>
+    </start>
+    <status>Active</status>
+</Flow>

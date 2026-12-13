@@ -3044,6 +3044,529 @@
           "Last__c": null
         }
       }
+    },
+    "79-three-object-cycle": {
+      "object": "ScanCase79__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase79After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase79__c",
+          "writes": "ScanCase79B__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase79BAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase79B__c",
+          "writes": "ScanCase79C__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase79CAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase79C__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase79__c with one ScanCase79B__c child and one ScanCase79C__c grandchild whose Root__c is that ScanCase79__c",
+        "path": [
+          "ApexTrigger:ScanCase79After",
+          "ApexTrigger:ScanCase79BAfter",
+          "ApexTrigger:ScanCase79CAfter",
+          "ApexTrigger:ScanCase79After"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase79CAfter",
+          "to": "ApexTrigger:ScanCase79After",
+          "by": "update of the root ScanCase79__c"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase79CAfter",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "on": "ScanCase79C__c",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "why": "Three after update triggers update the next object; the third updates the first again; nothing stops it."
+      },
+      "record": {
+        "ScanCase79__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase79B__c": {
+          "Parent__c": "the updated ScanCase79__c"
+        },
+        "ScanCase79C__c": {
+          "Parent__c": "that ScanCase79B__c",
+          "Root__c": "the updated ScanCase79__c"
+        }
+      }
+    },
+    "80-cycle-through-rollup": {
+      "object": "ScanCase80__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails, or the child Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase80_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "writes": "ScanCase80P__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase80PAfter",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase80P__c",
+          "writes": "ScanCase80__c.Amount__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase80__c under an existing ScanCase80P__c",
+        "path": [
+          "Flow:ScanCase80_After_Flow",
+          "Field:ScanCase80P__c.Total__c",
+          "ApexTrigger:ScanCase80PAfter",
+          "Flow:ScanCase80_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase80PAfter",
+          "to": "Flow:ScanCase80_After_Flow",
+          "by": "update of the children's Amount__c, which also changes the roll-up ScanCase80P__c.Total__c ([1:80])"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save. finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "candidates": [
+          "ApexTrigger:ScanCase80PAfter",
+          "Flow:ScanCase80_After_Flow"
+        ],
+        "structure": "The child flow updates the parent, and the roll-up re-saves it ([1:80]); the parent trigger raises each child's Amount__c, which changes the roll-up again. Whether the nested saves run the flow and the roll-up (a recursive save skips steps 9 to 17, [1:15]) the org run settles."
+      },
+      "record": {
+        "ScanCase80__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase80P__c"
+        }
+      }
+    },
+    "81-grandparent-rollup-chain": {
+      "object": "ScanCase81__c",
+      "event": "insert",
+      "field": "ScanCase81G__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The grandparent's Last__c is ScanCase81GBeforeUpdate or empty.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase81GBeforeUpdate",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase81G__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase81__c under a ScanCase81P__c under a ScanCase81G__c",
+        "path": [
+          "Field:ScanCase81P__c.Total__c",
+          "Field:ScanCase81G__c.Total__c",
+          "ApexTrigger:ScanCase81GBeforeUpdate"
+        ],
+        "closingEdge": "none: no cycle; a chain from the child to the grandparent through two roll-ups ([1:80], [1:82])"
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "ApexTrigger:ScanCase81GBeforeUpdate"
+        ],
+        "structure": "The insert changes ScanCase81P__c.Total__c (step 16), whose save changes ScanCase81G__c.Total__c (step 17, [1:82]); if the grandparent's triggers run in that save, ScanCase81GBeforeUpdate writes Last__c."
+      },
+      "record": {
+        "ScanCase81__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase81P__c"
+        },
+        "ScanCase81P__c": {
+          "Grand__c": "an existing ScanCase81G__c"
+        },
+        "ScanCase81G__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "82-cross-object-workflow-on-md-parent": {
+      "object": "ScanCase82__c",
+      "event": "insert",
+      "field": "ScanCase82P__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The parent's Last__c is ScanCase82PBeforeUpdate or ScanCase82__c.Set_Parent_Last.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase82__c.Set_Parent_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          },
+          "writes": "ScanCase82P__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase82PBeforeUpdate",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase82P__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase82__c under an existing ScanCase82P__c",
+        "path": [
+          "WorkflowRule:ScanCase82__c.Set_Parent_Last",
+          "ApexTrigger:ScanCase82PBeforeUpdate"
+        ],
+        "closingEdge": "none: no cycle; a cross-object field update saves the master-detail parent once ([1:80])"
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "ApexTrigger:ScanCase82PBeforeUpdate",
+          "WorkflowRule:ScanCase82__c.Set_Parent_Last"
+        ],
+        "structure": "The child's workflow rule sets the parent's Last__c through the master-detail field; the parent goes through save ([1:80], \"part of a cross-object workflow\"). If its before update trigger runs in that save, ScanCase82PBeforeUpdate is last; if not, the rule is."
+      },
+      "record": {
+        "ScanCase82__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase82P__c"
+        },
+        "ScanCase82P__c": {
+          "Last__c": null,
+          "Trace__c": null
+        }
+      }
+    },
+    "83-queueable-re-enqueue-self-update": {
+      "object": "ScanCase83__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c shows how many jobs ran before the chain stopped, or that it did not stop.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase83Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase83Enqueue"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase83__c",
+        "path": [
+          "ApexTrigger:ScanCase83Enqueue",
+          "ApexClass:ScanCase83Job",
+          "ApexTrigger:ScanCase83Enqueue",
+          "ApexClass:ScanCase83Job"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase83Job",
+          "to": "ApexTrigger:ScanCase83Enqueue",
+          "by": "update of the record that enqueued it, in a new transaction"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.",
+        "candidates": [
+          "ApexClass:ScanCase83Job"
+        ],
+        "structure": "Each job updates the record, whose after update trigger enqueues the next job; a static guard cannot stop it, since each job is a new transaction."
+      },
+      "record": {
+        "ScanCase83__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "84-platform-event-subscriber-update": {
+      "object": "ScanCase84__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c shows how many times the subscriber ran.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase84Subscriber",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "on": "ScanCase84E__e",
+          "publishedBy": "ApexTrigger:ScanCase84Publish"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase84__c",
+        "path": [
+          "ApexTrigger:ScanCase84Publish",
+          "ApexTrigger:ScanCase84Subscriber",
+          "ApexTrigger:ScanCase84Publish"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase84Subscriber",
+          "to": "ApexTrigger:ScanCase84Publish",
+          "by": "update of the publishing record, which publishes ScanCase84E__e again"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. Neither finding covers platform event delivery.",
+        "candidates": [
+          "ApexTrigger:ScanCase84Subscriber"
+        ],
+        "structure": "The trigger publishes an event after commit; the subscriber, in its own transaction, updates the record, whose trigger publishes again."
+      },
+      "record": {
+        "ScanCase84__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "85-two-trigger-queueable-ping-pong": {
+      "object": "ScanCase85__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c shows the jobs alternating, and whether the chain stopped.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase85AJob",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase85AEnqueue"
+        },
+        {
+          "component": "ApexClass:ScanCase85BJob",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase85BEnqueue"
+        }
+      ],
+      "recursion": {
+        "entry": "update of Status__c on one ScanCase85__c",
+        "path": [
+          "ApexTrigger:ScanCase85AEnqueue",
+          "ApexClass:ScanCase85AJob",
+          "ApexTrigger:ScanCase85BEnqueue",
+          "ApexClass:ScanCase85BJob"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase85BJob",
+          "to": "ApexTrigger:ScanCase85AEnqueue",
+          "by": "update of the record in a new transaction"
+        }
+      },
+      "expected": {
+        "ambiguous": [
+          "ApexClass:ScanCase85AJob",
+          "ApexClass:ScanCase85BJob"
+        ],
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. finding-2026-12-13-recursion-web-shapes.md row 6 (S6) reports it running forever.",
+        "candidates": [
+          "ApexClass:ScanCase85AJob",
+          "ApexClass:ScanCase85BJob"
+        ],
+        "structure": "Two after update triggers each enqueue a job that updates the record; each update enqueues two more. Both triggers on one event have no guaranteed order ([1:100])."
+      },
+      "record": {
+        "ScanCase85__c": {
+          "Status__c": "Old",
+          "Last__c": null,
+          "change": {
+            "Status__c": "New"
+          }
+        }
+      }
+    },
+    "86-nested-after-update-before-after-insert": {
+      "object": "ScanCase86__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c is |ScanCase86AfterUpdate|ScanCase86AfterInsert: the after update ran inside the after insert, before it finished.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase86AfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase86BAfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase86B__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase86AfterUpdate",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase86Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase86__c",
+        "path": [
+          "ApexTrigger:ScanCase86AfterInsert",
+          "ApexTrigger:ScanCase86BAfterInsert",
+          "ApexTrigger:ScanCase86AfterUpdate",
+          "ApexTrigger:ScanCase86AfterInsert"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase86BAfterInsert",
+          "to": "ApexTrigger:ScanCase86AfterUpdate",
+          "by": "update of the parent ScanCase86__c while its after insert trigger is still running"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase86AfterInsert",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase86Guard",
+        "why": "ScanCase86AfterInsert inserts the child before it writes; ScanCase86BAfterInsert updates the parent, which runs ScanCase86AfterUpdate (nested, guard set); then ScanCase86AfterInsert resumes and writes last. Its query reads Trace__c after the nested update."
+      },
+      "record": {
+        "ScanCase86__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "87-async-callout-into-own-org-loop": {
+      "object": "ScanCase87__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is the callout's value, and the debug logs show how many API updates ran.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase87Sync",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase87AfterUpdate",
+          "via": "callout"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase87__c",
+        "path": [
+          "ApexTrigger:ScanCase87AfterUpdate",
+          "ApexClass:ScanCase87Sync",
+          "ApexTrigger:ScanCase87AfterUpdate"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase87Sync",
+          "to": "ApexTrigger:ScanCase87AfterUpdate",
+          "by": "REST API PATCH of the same record, a new transaction in which System.isFuture() is false"
+        }
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase87Sync",
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. The scan cannot see where the callout's endpoint writes (case 07).",
+        "candidates": [
+          "ApexClass:ScanCase87Sync"
+        ],
+        "structure": "The future method's PATCH comes back as an API update; isFuture() is false there, so the trigger calls out again. Needs a named credential ScanCase87_Self that is not in the folder."
+      },
+      "record": {
+        "ScanCase87__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "88-same-object-hierarchy-cascade": {
+      "object": "ScanCase88__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The grandchild's Trace__c names the flow, or is empty.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase88_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase88__c with a child and a grandchild of the same object",
+        "path": [
+          "Flow:ScanCase88_After_Flow",
+          "Flow:ScanCase88_After_Flow",
+          "Flow:ScanCase88_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase88_After_Flow",
+          "to": "Flow:ScanCase88_After_Flow",
+          "by": "update of the child records, which run the same flow for the next level"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive. finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "candidates": [
+          "Flow:ScanCase88_After_Flow"
+        ],
+        "structure": "The flow updates the children ([1:74]: they go through save); if their save runs after-save flows (step 14, inside the 9 to 17 a recursive save skips), the grandchild is updated too."
+      },
+      "record": {
+        "ScanCase88__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "levels": 3
+        }
+      }
     }
   }
 }

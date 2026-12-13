@@ -76,3 +76,10 @@ cycle), or `none: <reason>` when the shape has no cycle. Two more key shapes:
 
 Records with `count`, `rows` or `change` in the key's record state are loaded that way by the org run
 (many rows in one DML, named rows with partial success, an update of the named fields).
+
+Cases 79 to 88 fill the rest of axis (d), goal step 2e: a three-object cycle, a cycle through a roll-up, a
+grandparent roll-up chain, a cross-object workflow field update on a master-detail parent (`targetObject`,
+shape unverified), a Queueable chain, a platform event subscriber, and web rows 6, 11 and 12 (two triggers'
+Queueables, a nested after update inside an after insert, a future callout into the same org, a same-object
+hierarchy cascade). Case 87 needs a named credential `ScanCase87_Self` that is not in its folder. The managed
+package and two-org shapes are `not covered`, with the reason in the cell.
