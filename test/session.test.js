@@ -11,7 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { session } = require('..');
-const { auth, env, skip, localPage } = require('./helpers');
+const { auth, env, skip, localPage, startSession } = require('./helpers');
 
 // A stub cookie jar: loginAs empties it before a Login As over another.
 const JAR = { clearCookies: async () => {} };
@@ -85,8 +85,7 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
   const admin = await auth(env.org);
   const adminId = await userId(admin);
   const targetId = await userId(await auth(env.user));
-  const s = await session.start(admin);
-  t.after(() => session.end(s));
+  const s = await startSession(t, admin);
 
   await t.test('start lands in Lightning as the token owner', async () => {
     assert.equal(await session.whoAmI(s), adminId);
@@ -139,7 +138,7 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
   await t.test('end returns within 10 s for a session left open 30 s, and holds none of its pipes', async () => {
     const pipes = () => process.getActiveResourcesInfo().filter((r) => r === 'PipeWrap').length;
     const before = pipes();
-    const idle = await session.start(admin);
+    const idle = await startSession(t, admin);
     await new Promise((r) => setTimeout(r, 30_000));
     const outcome = await Promise.race([session.end(idle).then(() => 'ended'), new Promise((r) => setTimeout(r, 10_000, 'hung'))]);
     await new Promise(setImmediate);
@@ -210,7 +209,7 @@ test('start logs in on a production org and keeps that it is one', { timeout: 60
       const body = url.endsWith('/userinfo') ? { organization_id: '00Dstub', user_id: '005stub' } : url.endsWith('/services/data/') ? [{ version: '60.0' }] : { records: [org] };
       return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
     });
-    const s = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x' });
+    const s = await startSession(t, { instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x' });
     await session.end(s);
     stub.mock.restore(); // a second mock on top of a live one is not undone with the test, and the next test would read this fetch
     assert.equal(s.production, production);
@@ -229,7 +228,7 @@ test("start keeps the alias user's View All Data, and a failed read of it is nul
       const body = url.endsWith('/userinfo') ? { organization_id: '00Dstub', user_id: '005stub' } : url.endsWith('/services/data/') ? [{ version: '60.0' }] : { records: [{ IsSandbox: true }] };
       return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
     });
-    const s = await session.start({ instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x', username: 'p@x' });
+    const s = await startSession(t, { instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x', username: 'p@x' });
     await session.end(s);
     stub.mock.restore();
     assert.equal(s.viewAllData, want, String(vad));

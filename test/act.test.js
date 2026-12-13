@@ -6,11 +6,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
-const { auth, env, skip, record, probe, account, stamp, localPage } = require('./helpers');
+const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const run = stamp();
   const rows = [`sf-ui row 1 ${run}`, `sf-ui row 10 ${run}`];
   for (const Name of rows) await probe(s, t, { Name });
@@ -574,8 +573,7 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
 // The repro on the component fixture: the second force:editRecord or force:createRecord panel on the Aura template
 // record page draws under an aria-hidden div.viewport, so getByRole('dialog') finds none (F-fixtures-26).
 test('modal.find reads and clicks in the Edit dialog an Aura template record page hides', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_Aura_Home').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_Aura_Home');
   const name = `BREAK fix 38 aura ${stamp()}`;
@@ -599,8 +597,7 @@ test('modal.find reads and clicks in the Edit dialog an Aura template record pag
 
 // The repro on the component fixture: LightningAlert and LightningConfirm on the Aura Calls tab, read and closed as modals.
 test('modal.open reads a LightningAlert and a LightningConfirm, and a click inside closes each', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   await nav.openTab(s, 'SfUiC_Aura_Calls');
@@ -1312,8 +1309,7 @@ test('a cell aimed by its own role with row and column is that cell, no org', { 
 
 // The repro on the component fixture: the Aura page's tree grid and datatable both have "SFUIC Amount".
 test('a column label shared by a tree grid and a datatable aims in the row\'s table', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   await nav.openTab(s, 'SfUiC_Aura_Nav');
@@ -1752,8 +1748,7 @@ test('fill leaves a Lightning date, time or number box and is VALUE_NOT_SET when
 });
 
 test('fill on a flow screen is VALUE_NOT_SET for a date or time the component drops', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const opened = await nav.openTab(s, 'SFUIC Screens').catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   if (!opened) return t.skip('the org has no test/fixture-components flow tab SFUIC Screens');
   const { main } = opened;
@@ -1770,8 +1765,7 @@ test('fill on a flow screen is VALUE_NOT_SET for a date or time the component dr
 // F-flow-3, F-fixtures-5: a select a Lightning component renders (flow picklist, multi-select, Aura lightning:select)
 // listed no options, so every value was VALUE_NOT_FOUND with options [].
 test('fill chooses an option in a native select that a Lightning component renders', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const tab = (label) => nav.openTab(s, label).catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   const flow = await tab('SFUIC Screens');
   if (!flow) return t.skip('the org has no test/fixture-components flow tab SFUIC Screens');
@@ -1958,8 +1952,7 @@ test('a click missed by a pattern name keeps the pattern in its evidence, no org
 // An LWC ShowToastEvent with messageData never reaches the window as force:showToast: Lightning renders the toast
 // itself, so the recorder reads it off the page. A plain one still comes once, from its force:showToast.
 test('toasts records an LWC toast that carries messageData', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const tab = await nav.openTab(s, 'SFUIC Panel').catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   if (!tab) return t.skip('the org has no test/fixture-components tab SFUIC Panel');
   const seen = async () => (await act.toasts(s.page, { timeout: 4_000 })).map(({ type, title, message }) => ({ type, title, message }));
@@ -1995,8 +1988,7 @@ test('toasts reads a rendered toast that no force:showToast announced, once, no 
 
 // F-cascade-34: the favorites star's toast is a template whose last entry has no label; it read "...  undefined".
 test('toasts records the favorites star toast as the page shows it', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const Name = `BREAK fix favorite ${stamp()}`;
   await nav.openRecord(s, await probe(s, t, { Name }));
   await act.click(s.page.locator('body'), { name: 'Add favorite' });
@@ -2025,8 +2017,7 @@ test('toasts fills a template entry with no label as nothing, no org', { timeout
 // A lightning/toast toast fires no force:showToast and no .forceToastMessage: it renders as a lightning-toast inside
 // lightning-toastContainer's shadow, so the recorder reads it there. A sticky one still on screen is not read again.
 test('toasts records a toast shown with the lightning/toast module', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const tab = await nav.openTab(s, 'SfUiC_Modules').catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   if (!tab) return t.skip('the org has no test/fixture-components tab SfUiC_Modules');
   const seen = async () => (await act.toasts(s.page, { timeout: 4_000 })).map(({ type, title, message }) => ({ type, title, message }));

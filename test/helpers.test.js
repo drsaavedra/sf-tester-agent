@@ -5,7 +5,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
-const { localPage } = require('./helpers');
+const { session } = require('..');
+const { localPage, startSession } = require('./helpers');
 
 // A test that times out while Chrome launches never registers a hook after that point, so Chrome would outlive the file.
 test('localPage registers the browser close before the launch resolves, no org', async (t) => {
@@ -33,4 +34,35 @@ test('localPage closes nothing when the launch fails, no org', async (t) => {
   await hooks[0](); // must not throw
   // A test that timed out never sees the rejection, so the hook is the only place the cause shows.
   assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['localPage launch failed: no chrome']]);
+});
+
+// A test that times out mid-start runs its hooks before the session exists, so the hook must wait for the start.
+test('startSession registers the end before the start resolves and ends the session it gets, no org', async (t) => {
+  let resolve;
+  t.mock.method(session, 'start', () => new Promise((r) => { resolve = r; }));
+  const ended = t.mock.method(session, 'end', async () => {});
+  const hooks = [];
+  let creds;
+  const started = startSession({ after: (fn) => hooks.push(fn) }, new Promise((r) => { creds = r; }), { headless: false });
+  assert.equal(hooks.length, 1, 'the end hook is registered before the creds, let alone the start, resolve');
+  const ending = hooks[0](); // a timed-out test runs its hooks while the start is still pending
+  creds({ accessToken: 'x' });
+  await new Promise(setImmediate);
+  assert.deepEqual(session.start.mock.calls[0].arguments, [{ accessToken: 'x' }, { headless: false }]);
+  const s = { page: 'page' };
+  resolve(s);
+  assert.equal(await started, s);
+  await ending;
+  assert.deepEqual(ended.mock.calls.map((c) => c.arguments[0]), [s]);
+});
+
+test('startSession ends nothing when the start fails, and logs why, no org', async (t) => {
+  t.mock.method(session, 'start', async () => { throw new Error('no org'); });
+  const ended = t.mock.method(session, 'end', async () => {});
+  const hooks = [];
+  await assert.rejects(startSession({ after: (fn) => hooks.push(fn) }, {}), /no org/);
+  const logged = t.mock.method(console, 'error', () => {});
+  await hooks[0](); // must not throw
+  assert.equal(ended.mock.callCount(), 0);
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['startSession start failed: no org']]);
 });

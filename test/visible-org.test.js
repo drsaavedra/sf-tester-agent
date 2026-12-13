@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { session, api } = require('..');
 const verify = require('../src/verify');
-const { auth, env, skip, record } = require('./helpers');
+const { auth, env, skip, record, startSession } = require('./helpers');
 
 const FIXTURE = path.join(__dirname, 'fixture');
 const NOTE = 'Note';
@@ -50,8 +50,7 @@ const PERSONAS = [
 ];
 
 test('visibility evaluator against the rendered gate page', { skip, timeout: 1_800_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const rest = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
   const users = { admin: (await rest(`SELECT Id FROM User WHERE Username = '${(await session.aliasUsername(env.org)).replace(/'/g, '')}'`))[0].Id, user: (await rest(`SELECT Id FROM User WHERE Username = '${env.user}'`))[0].Id };
   const sets = Object.fromEntries((await rest(`SELECT Id, Name FROM PermissionSet WHERE Name IN (${SETS.map((x) => `'${x}'`).join(',')})`)).map((r) => [r.Name, r.Id]));

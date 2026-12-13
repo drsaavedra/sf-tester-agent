@@ -6,13 +6,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, discover } = require('..');
-const { auth, env, skip, account } = require('./helpers');
+const { auth, env, skip, account, startSession } = require('./helpers');
 
 test('discover', { skip, timeout: 300_000 }, async (t) => {
   const target = await auth(env.user);
   const targetId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t);
   const field = (model, apiName) => model.fields.find((f) => f.apiName === apiName);
 

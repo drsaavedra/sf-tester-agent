@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const lib = require('..');
 const A = require('../src/anchors');
-const { auth, env, skip, account, probe, record: rec, stamp, localPage } = require('./helpers');
+const { auth, env, skip, account, probe, record: rec, stamp, localPage, startSession } = require('./helpers');
 
 // No org: a field the landing tab renders a moment after the record opens is read there, not looked for on Details.
 test('assert, no org: a field that renders late is waited for before Details is tried', { timeout: 15_000 }, async (t) => {
@@ -462,8 +462,7 @@ test('assert, no org: an off-layout lookup expected by its 15-char id matches th
 });
 
 test('assert', { skip, timeout: 480_000 }, async (t) => {
-  const s = await lib.session.start(await auth(env.org));
-  t.after(() => lib.session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t, { Rating: 'Warm' });
 
   await t.test('assert.fieldValue passes when API and page agree with the expected value', async () => {

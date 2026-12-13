@@ -8,11 +8,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, lwc, act, modal, layer, nav } = require('..');
 const { expectReading } = require('../src/checks');
-const { auth, env, skip, probe } = require('./helpers');
+const { auth, env, skip, probe, startSession } = require('./helpers');
 
 test('expect on layout readings', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   await session.resize(s, session.VIEWPORT); // the numbers hold run to run
   const id = await probe(s, t);
 

@@ -8,15 +8,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { session, lwc, files, api, act, modal, AT } = require('..');
-const { auth, env, skip, probe, localPage } = require('./helpers');
+const { lwc, files, api, act, modal, AT } = require('..');
+const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 const A = require('../src/anchors');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 test('files', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const query = async (q) => (await api.call(s, `/query?q=${encodeURIComponent(q)}`, { as: 'admin' })).records;
   const id = await probe(s, t);
   const pngFile = (title) => {

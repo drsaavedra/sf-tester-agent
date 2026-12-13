@@ -5,11 +5,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, nav, api } = require('..');
-const { auth, env, skip, account, probe, record: own, stamp, localPage } = require('./helpers');
+const { auth, env, skip, account, probe, record: own, stamp, localPage, startSession } = require('./helpers');
 
 test('nav', { skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t);
 
   await t.test('openRecord resolves the object from an id alone', async () => {

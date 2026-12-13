@@ -45,7 +45,17 @@ async function localPage(t, browser) {
   await act.recordToasts(context);
   return context.newPage();
 }
+// A session ended when t ends, the end registered before the start resolves (as localPage's close); creds may be a
+// promise. The hook waits for the start, up to START_MS + 5 s, and logs a failed one, which a timed-out test never reports.
+function startSession(t, creds, opts) {
+  const started = Promise.resolve(creds).then((c) => session.start(c, opts));
+  t.after(async () => {
+    const s = await started.catch((e) => console.error('startSession start failed: ' + e.message));
+    if (s) await session.end(s);
+  });
+  return started;
+}
 const account = (s, t, fields = {}) => record(s, t, 'Account', { Name: `sf-ui account ${stamp()}`, Rating: 'Warm', ...fields });
 const probe = (s, t, fields = {}) => record(s, t, 'SfUiProbe__c', { Name: `sf-ui probe ${stamp()}`, Tags__c: 'Alpha', ...fields });
 
-module.exports = { auth, env, skip, record, account, probe, stamp, localPage };
+module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession };

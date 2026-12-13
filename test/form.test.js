@@ -6,13 +6,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, form, api, nav, act, modal } = require('..');
-const { auth, env, skip, account, probe, stamp } = require('./helpers');
+const { auth, env, skip, account, probe, stamp, startSession } = require('./helpers');
 const { SfUiError } = require('../src/errors');
 const { AURA_REMOVE, auraLookup, auraRow } = require('./form-pages');
 
 test('form', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t);
   const rating = async () => (await api.call(s, `/ui-api/records/${record}?fields=Account.Rating`)).fields.Rating.value;
 
@@ -82,8 +81,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   // Two tabs of one user: the stale save opens Salesforce's own conflict dialog, which also has a Save button.
   await t.test('a save that another save overtook reports conflict instead of throwing', async () => {
     const id = await probe(s, t, { Count__c: 1 });
-    const other = await session.start(await auth(env.org));
-    t.after(() => session.end(other));
+    const other = await startSession(t, auth(env.org));
     const [mine, theirs] = [await form.editRecord(s, id), await form.editRecord(other, id)];
     await form.setFields(theirs, { Count__c: 8 });
     assert.equal((await form.save(theirs)).outcome, 'saved');
@@ -180,8 +178,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
 // A Task page is Aura: its header counts the overflow (Edit sits behind "Show 22 more actions") and its inline edit
 // and Subject (a ComboBox) differ from an Account's.
 test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const { record: own } = require('./helpers');
   const task = await own(s, t, 'Task', { Subject: `L11 form task ${stamp()}` });
   const subject = async () => (await api.call(s, `/sobjects/Task/${task}`, { as: 'admin' })).Subject;

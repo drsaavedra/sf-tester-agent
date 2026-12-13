@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, api } = require('..');
-const { auth, env, skip, record, stamp } = require('./helpers');
+const { auth, env, skip, record, stamp, startSession } = require('./helpers');
 
 // No org: an error page that is not JSON keeps its status and API_ERROR, with its text as the body.
 test('api, no org: a non-JSON error body is API_ERROR with its status', async (t) => {
@@ -129,8 +129,7 @@ test('api, org: query literals with % + & answer as written', { skip, timeout: 6
 test('api', { skip, timeout: 300_000 }, async (t) => {
   const target = await auth(env.user);
   const targetId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
 
   await t.test('reads UI API in the page as the admin', async () => {
     assert.equal((await api.call(s, '/ui-api/object-info/Opportunity')).apiName, 'Opportunity');

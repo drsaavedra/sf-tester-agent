@@ -7,11 +7,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, nav, discover, lwc, modal, act } = require('..');
-const { auth, env, skip, probe, account, localPage, record, stamp } = require('./helpers');
+const { auth, env, skip, probe, account, localPage, record, stamp, startSession } = require('./helpers');
 
 test('lwc', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
   await t.test('renderedPage names the FlexiPage the user got', async () => {
@@ -101,8 +100,7 @@ test('lwc', { skip, timeout: 300_000 }, async (t) => {
 
 // An Aura component renders no tag of its name, so locate says at once it cannot scope one, not "did not render" in 30 s.
 test('lwc.locate refuses an Aura component on a record page at once', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   const id = await record(s, t, 'SfUiC_Aura__c', { Name: `BREAK fix 41 aura ${stamp()}` });

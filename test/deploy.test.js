@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const lib = require('..');
-const { auth, env, skip, probe, localPage } = require('./helpers');
+const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 // No org: a marker is a whole word, case included, and an error that is not the wait running out stays itself.
 test('deploy, no org: verifyLive matches the marker as a whole word and lets a closed page fail as itself', { timeout: 60_000 }, async (t) => {
@@ -41,8 +41,7 @@ test('deploy, no org: verifyLive matches the marker as a whole word and lets a c
 });
 
 test('deploy', { skip, timeout: 300_000 }, async (t) => {
-  const s = await lib.session.start(await auth(env.org));
-  t.after(() => lib.session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
   await t.test('deploy.verifyLive finds a marker the deployed component renders', async () => {

@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { api, discover, session } = require('..');
-const { auth, env, skip } = require('./helpers');
+const { auth, env, skip, startSession } = require('./helpers');
 
 test('objectContext merges access across permission sets, lets a required field follow the object, and lists what runs on save', async (t) => {
   const [real, realAlias] = [api.call, session.aliasUsername];
@@ -212,8 +212,7 @@ test('userId takes a User Id, a username or an sf CLI alias, and refuses a user 
 });
 
 test('objectContext on the fixture: the read-only persona cannot edit Count, the admin can, and the validation rule is listed', { skip, timeout: 120_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const [persona] = (await api.call(s, `/query?q=${encodeURIComponent("SELECT Id FROM User WHERE FirstName = 'Probe' AND LastName = 'Platform' AND IsActive = true LIMIT 1")}`, { as: 'admin' })).records;
   const ctx = await discover.objectContext(s, 'SfUiProbe__c', { users: [persona.Id, s.tokenUserId], fields: ['Count__c', 'Name', 'CreatedDate'] });
   assert.deepEqual(ctx.access[persona.Id].fields.Count__c, { read: true, edit: false }, JSON.stringify(ctx.access[persona.Id]));

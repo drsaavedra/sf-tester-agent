@@ -8,11 +8,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, lwc, act, modal, layer } = require('..');
 const { expectReading } = require('../src/checks');
-const { auth, env, skip, probe, localPage } = require('./helpers');
+const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 test('layer', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
   const host = () => lwc.scope(s, id, 'sfUiProbe');
   const check = async (name) => layer.onTop(await host(), { name });
@@ -374,8 +373,7 @@ test('layer measure frame, no org', async (t) => {
 // The fixture's Visualforce tab: Lightning shows the page in a cross-origin iframe. The control for each number is
 // Playwright's own box for the same element, which it maps from the frame to the page itself.
 test('layer measure frame on a Visualforce tab', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const { nav } = require('..');
   const { main } = await nav.openTab(s, 'SfUi_Vf');
   const frame = 'iframe[name^="vfFrameId"]';

@@ -6,8 +6,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { watch, session, lwc, act } = require('..');
-const { localPage, auth, env, skip, probe } = require('./helpers');
+const { watch, lwc, act } = require('..');
+const { localPage, auth, env, skip, probe, startSession } = require('./helpers');
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -136,8 +136,7 @@ test('watch in an iframe, no org', async (t) => {
 
 // On the fixture org: a Ping writes a line into the probe and raises a toast event, which the watch must both see.
 test('watch on the org', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
   const host = await lwc.scope(s, id, 'sfUiProbe');
   await watch.start(host, { selector: 'p:last-of-type', events: ['lightning__showtoast'], everyMs: 100 });
