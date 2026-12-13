@@ -17,9 +17,9 @@ test('localPage registers the browser close before the launch resolves, no org',
   await new Promise(setImmediate);
   assert.equal(hooks.length, 1, 'the close hook is registered while the launch is still pending');
   let closed = 0;
-  const context = { newPage: async () => 'page', on: () => {}, exposeBinding: async () => {}, addInitScript: async () => {} };
+  const context = { newPage: async () => 'page', exposeFunction: async () => {}, addInitScript: async () => {} };
   resolve({ close: async () => { closed++; }, newContext: async () => context });
-  await page.catch(() => {}); // the fake context may not satisfy recordToasts; only the close matters here
+  assert.equal(await page, 'page');
   await hooks[0]();
   assert.equal(closed, 1);
 });
