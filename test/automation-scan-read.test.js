@@ -1,0 +1,139 @@
+'use strict';
+
+// automation-scan/read.js on small inline metadata: flows, rules, roll-ups, workflow, triggers and one-level handlers. No org.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const r = require('../automation-scan/read');
+
+const flow = (start, body = '', root = '<status>Active</status>') => `<?xml version="1.0"?><Flow>${body}<start>${start}</start>${root}</Flow>`;
+const edge = (g, kind, to) => g.edges.find((e) => e.kind === kind && e.to === to);
+const classes = (o) => new Map(Object.entries(o).map(([name, src]) => [name.toLowerCase(), { name, src, source: `classes/${name}.cls` }]));
+
+test('before-save flow: start, root trigger order, raw entry conditions, $Record writes in memory', () => {
+  const g = r.flowGraph('Gold', flow(
+    '<object>Acc__c</object><recordTriggerType>CreateAndUpdate</recordTriggerType><triggerType>RecordBeforeSave</triggerType><filterLogic>and</filterLogic><filters><field>Tier__c</field><operator>EqualTo</operator><value><stringValue>A &amp; B</stringValue></value></filters>',
+    '<assignments><assignmentItems><assignToReference>$Record.Status__c</assignToReference><operator>Assign</operator></assignmentItems><name>Set_Status</name></assignments>'
+    + '<recordUpdates><inputAssignments><field>Band__c</field></inputAssignments><inputReference>$Record</inputReference><name>Fast</name></recordUpdates>',
+    '<status>Active</status><triggerOrder>20</triggerOrder>'), 'flows/Gold.flow-meta.xml');
+  const n = g.nodes[0];
+  assert.deepEqual([n.id, n.object, n.timing, n.stage, n.order, n.events], ['Flow:Gold', 'Acc__c', 'before', 'before-save-flows', 20, ['insert', 'update']]);
+  assert.deepEqual(n.entry.filters, [{ field: 'Tier__c', operator: 'EqualTo', value: { stringValue: 'A & B' } }]);
+  assert.equal(edge(g, 'writes', 'Field:Acc__c.Status__c').via, 'record');
+  assert.equal(edge(g, 'writes', 'Field:Acc__c.Band__c').via, 'record');
+  assert.equal(g.edges.filter((e) => e.kind === 'dml').length, 0, 'a before-save $Record update is not a DML');
+  assert.ok(g.edges.every((e) => e.confidence === 'extracted'));
+});
+
+test('after-save flow: $Record update and another object update are DML writes; a draft flow is not read', () => {
+  const start = '<object>Item__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordAfterSave</triggerType>';
+  const g = r.flowGraph('After', flow(start,
+    '<recordUpdates><inputAssignments><field>Status__c</field></inputAssignments><inputReference>$Record</inputReference><name>Self</name></recordUpdates>'
+    + '<recordUpdates><filters><field>Id</field></filters><inputAssignments><field>Total__c</field></inputAssignments><name>Parent</name><object>Head__c</object></recordUpdates>'));
+  assert.equal(edge(g, 'writes', 'Field:Item__c.Status__c').via, 'dml');
+  assert.equal(edge(g, 'dml', 'CustomObject:Item__c').op, 'update');
+  assert.equal(edge(g, 'writes', 'Field:Head__c.Total__c').element, 'Parent');
+  assert.ok(edge(g, 'dml', 'CustomObject:Head__c'));
+  assert.equal(g.nodes[0].order, null);
+  assert.deepEqual(r.flowGraph('Draft', flow(start, '', '<status>Draft</status>')), { nodes: [], edges: [] });
+});
+
+test('validation rule: decoded formula, fields read, no function names, literals or $Permission as fields', () => {
+  const g = r.ruleGraph('Opp__c', 'Cap', '<ValidationRule><active>true</active><errorConditionFormula>AND(NOT($Permission.Bypass), Discount__c &gt; 10, ISPICKVAL(Stage__c, "Closed Won"), Owner__r.Name = "x")</errorConditionFormula></ValidationRule>');
+  const n = g.nodes[0];
+  assert.equal(n.id, 'ValidationRule:Opp__c.Cap');
+  assert.match(n.formula, /Discount__c > 10/);
+  assert.deepEqual(n.globals, ['$Permission.Bypass']);
+  assert.deepEqual(g.edges.map((e) => e.to), ['Field:Opp__c.Discount__c', 'Field:Opp__c.Owner__r.Name', 'Field:Opp__c.Stage__c']);
+  assert.deepEqual(r.ruleGraph('Opp__c', 'Off', '<ValidationRule><active>false</active></ValidationRule>').nodes, []);
+});
+
+test('roll-up summary field and workflow field update are extracted edges; inactive workflow rules are not read', () => {
+  const s = r.fieldGraph('Head__c', 'Total__c', '<CustomField><summaryForeignKey>Item__c.Head__c</summaryForeignKey><summaryOperation>sum</summaryOperation><summarizedField>Item__c.Amount__c</summarizedField><type>Summary</type></CustomField>');
+  assert.deepEqual(r.fieldGraph('Head__c', 'Plain__c', '<CustomField><summaryForeignKey>Item__c.Head__c</summaryForeignKey><type>Number</type></CustomField>').edges, []);
+  assert.deepEqual(s.edges.map((e) => [e.from, e.kind, e.to]), [['CustomObject:Item__c', 'rollup_summary', 'Field:Head__c.Total__c']]);
+  const w = r.workflowGraph('Acc__c', '<Workflow><fieldUpdates><fullName>Set_R</fullName><field>Reviewed__c</field></fieldUpdates>'
+    + '<rules><fullName>Mark</fullName><actions><name>Set_R</name><type>FieldUpdate</type></actions><active>true</active><formula>true</formula><triggerType>onAllChanges</triggerType></rules>'
+    + '<rules><fullName>Old</fullName><actions><name>Set_R</name><type>FieldUpdate</type></actions><active>false</active></rules></Workflow>');
+  assert.deepEqual(w.nodes.map((n) => [n.id, n.stage, n.events.join()]), [['WorkflowRule:Acc__c.Mark', 'workflow-rules', 'insert,update']]);
+  assert.deepEqual(w.edges.map((e) => [e.from, e.to, e.confidence]), [['WorkflowRule:Acc__c.Mark', 'Field:Acc__c.Reviewed__c', 'extracted']]);
+});
+
+test('trigger: before and after handlers split by if/else, inferred writes, no == or Id or comment writes', () => {
+  const g = r.triggerGraph('AccTrigger', `trigger AccTrigger on Acc__c (before insert, after insert) {
+    // r.Ghost__c = 'x';
+    if (Trigger.isBefore) { Before.run(Trigger.new); } else { After.run(Trigger.newMap.keySet()); }
+  }`, '<status>Active</status>', classes({
+    Before: `public class Before { public static void run(List<Acc__c> rs) { for (Acc__c r : rs) { // r.Ghost__c = 1;
+      if (r.Status__c == 'x' || r.Name != 'r.Fake__c = 1') { r.Status__c = 'trigger'; } } } }`,
+    After: `public class After { public static void run(Set<Id> ids) { List<Acc__c> rows = new List<Acc__c>(); for (Id i : ids) rows.add(new Acc__c(Id = i, Status__c = 'flow')); update rows; } }`,
+  }), 'triggers/AccTrigger.trigger');
+  assert.deepEqual(g.nodes[0].ops, ['before insert', 'after insert']);
+  assert.deepEqual(edge(g, 'calls', 'ApexClass:Before').ops, ['before insert']);
+  assert.deepEqual(edge(g, 'calls', 'ApexClass:After').ops, ['after insert']);
+  const writes = g.edges.filter((e) => e.kind === 'writes').map((e) => `${e.from} ${e.to} ${e.confidence}`);
+  assert.deepEqual(writes, ['ApexClass:Before Field:Acc__c.Status__c inferred', 'ApexClass:After Field:Acc__c.Status__c inferred']);
+  assert.equal(edge(g, 'dml', 'CustomObject:Acc__c').from, 'ApexClass:After');
+});
+
+test('trigger context: switch on operationType, else if chains, and a non-trigger condition keeps every op', () => {
+  const ops = ['before insert', 'before update', 'after update'];
+  const body = `{ switch on Trigger.operationType { when BEFORE_INSERT { mA; } when AFTER_UPDATE { mB; } }
+    if (Trigger.isInsert) { mC; } else if (Trigger.isBefore) { mD; } else { mE; }
+    if (x > 1) { mF; } else { mG; }
+    if (Trigger.isInsert || Trigger.isAfter) { mH; } }`;
+  const at = (s) => r.opsAt(body, body.indexOf(`m${s};`), ops);
+  assert.deepEqual([at('A'), at('B')], [['before insert'], ['after update']]);
+  assert.deepEqual([at('C'), at('D'), at('E')], [['before insert'], ['before update'], ['after update']]);
+  assert.deepEqual([at('F'), at('G')], [ops, ops]);
+  assert.deepEqual(at('H'), ['before insert', 'after update']);
+});
+
+test('a name with two declared types gives ambiguous writes', () => {
+  const g = r.triggerGraph('T', `trigger T on A__c (before insert) { for (A__c r : Trigger.new) { r.X__c = 1; } for (B__c r : bs) { r.X__c = 2; } }`, null, new Map());
+  assert.deepEqual(g.edges.filter((e) => e.kind === 'writes').map((e) => `${e.to} ${e.confidence}`).sort(), ['Field:A__c.X__c ambiguous', 'Field:A__c.X__c ambiguous', 'Field:B__c.X__c ambiguous', 'Field:B__c.X__c ambiguous']);
+});
+
+test('async calls, callouts as blind spots, one level only, and Type.forName as a limit', () => {
+  const cs = classes({
+    Job: 'public class Job implements Queueable, Database.AllowsCallouts { public void execute(QueueableContext c) { HttpRequest q = new HttpRequest(); Deep.go(); } }',
+    Fut: 'public class Fut { @future(callout=true) public static void fetch(Set<Id> ids) { new Http().send(null); } }',
+    Plain: 'public class Plain { public static void go() {} }',
+    Deep: 'public class Deep { public static void go() { } }',
+  });
+  const g = r.triggerGraph('T', `trigger T on A__c (after insert) {
+    System.enqueueJob(new Job()); Fut.fetch(Trigger.newMap.keySet()); Plain.go();
+    Step s = (Step) Type.forName(name).newInstance(); }`, null, cs);
+  assert.equal(edge(g, 'async_boundary', 'ApexClass:Job').async, 'queueable');
+  assert.equal(edge(g, 'async_boundary', 'ApexClass:Fut').async, 'future');
+  assert.equal(edge(g, 'calls', 'ApexClass:Plain').async, null);
+  const node = (id) => g.nodes.find((n) => n.id === id);
+  assert.deepEqual([node('ApexClass:Job').blindSpot, node('ApexClass:Fut').blindSpot, node('ApexClass:Plain').blindSpot], [true, true, undefined]);
+  assert.equal(node('ApexClass:Job').async, true);
+  assert.equal(node('ApexClass:Deep'), undefined, 'a class the handler calls is not read');
+  assert.match(node('ApexClass:Job').limits.join(), /Deep: not read \(one level\)/);
+  assert.match(node('ApexTrigger:T').limits.join(), /Type\.forName/);
+  assert.equal(node('ApexTrigger:T').blindSpot, undefined, 'dynamic dispatch is a limit, not a blind spot');
+});
+
+test('read walks a metadata dir into sorted nodes and edges, skipping node_modules and inactive triggers', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  const put = (p, s) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), s); };
+  const d = 'force-app/main/default/';
+  put(`${d}objects/A__c/validationRules/Cap.validationRule-meta.xml`, '<ValidationRule><active>true</active><errorConditionFormula>X__c &gt; 1</errorConditionFormula></ValidationRule>');
+  put(`${d}flows/F.flow-meta.xml`, flow('<object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordAfterSave</triggerType>'));
+  put(`${d}triggers/On.trigger`, 'trigger On on A__c (before insert) { H.run(Trigger.new); }');
+  put(`${d}triggers/Off.trigger`, 'trigger Off on A__c (before insert) { }');
+  put(`${d}triggers/Off.trigger-meta.xml`, '<ApexTrigger><status>Inactive</status></ApexTrigger>');
+  put(`${d}classes/H.cls`, 'public class H { public static void run(List<A__c> rs) { for (A__c a : rs) a.X__c = 2; } }');
+  put('node_modules/x/flows/G.flow-meta.xml', flow('<object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordAfterSave</triggerType>'));
+  try {
+    const g = r.read(dir);
+    assert.deepEqual(g.nodes.map((n) => n.id), ['ApexClass:H', 'ApexTrigger:On', 'Flow:F', 'ValidationRule:A__c.Cap']);
+    assert.equal(g.nodes.find((n) => n.id === 'Flow:F').source, `${d}flows/F.flow-meta.xml`);
+    assert.deepEqual(g.edges.map((e) => `${e.from} ${e.kind} ${e.to}`), ['ApexClass:H writes Field:A__c.X__c', 'ApexTrigger:On calls ApexClass:H', 'ValidationRule:A__c.Cap reads Field:A__c.X__c']);
+    assert.ok(g.edges.every((e) => ['extracted', 'inferred', 'ambiguous'].includes(e.confidence)));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
