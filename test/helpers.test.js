@@ -64,5 +64,5 @@ test('startSession ends nothing when the start fails, and logs why, no org', asy
   const logged = t.mock.method(console, 'error', () => {});
   await hooks[0](); // must not throw
   assert.equal(ended.mock.callCount(), 0);
-  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['startSession start failed: no org']]);
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['startSession creds or start failed: no org']]);
 });

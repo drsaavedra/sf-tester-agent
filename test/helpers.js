@@ -46,11 +46,12 @@ async function localPage(t, browser) {
   return context.newPage();
 }
 // A session ended when t ends, the end registered before the start resolves (as localPage's close); creds may be a
-// promise. The hook waits for the start, up to START_MS + 5 s, and logs a failed one, which a timed-out test never reports.
+// promise. The hook waits for the creds, then the start (its own START_MS deadline), then up to 10 s of end; it logs a
+// failed creds or start, which a timed-out test never reports.
 function startSession(t, creds, opts) {
   const started = Promise.resolve(creds).then((c) => session.start(c, opts));
   t.after(async () => {
-    const s = await started.catch((e) => console.error('startSession start failed: ' + e.message));
+    const s = await started.catch((e) => console.error('startSession creds or start failed: ' + e.message));
     if (s) await session.end(s);
   });
   return started;
