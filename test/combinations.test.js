@@ -57,8 +57,9 @@ test('fill puts the run\'s values into a route and refuses a missing one', () =>
 
 test('sf_combinations serves the catalogue with its placeholders and needs no session', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-combinations-tool', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
+  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   const r = await client.callTool({ name: 'sf_combinations', arguments: { container: 'sidebar' } });
   const body = JSON.parse(r.content[0].text);
   assert.equal(r.isError, undefined, r.content[0].text);
@@ -71,8 +72,8 @@ test('sf_combinations serves the catalogue with its placeholders and needs no se
 // each component once, with the containers its route is tested in, a legend for those, and the candidates apart.
 test('sf_combinations with no filter lists every tested id by component, and candidates apart', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-combinations-index', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   const r = await client.callTool({ name: 'sf_combinations', arguments: {} });
   const body = JSON.parse(r.content[0].text);
   const all = combinations.list();
@@ -96,8 +97,8 @@ test('sf_combinations with no filter lists every tested id by component, and can
 // A catalogue of the user's own org routes: read in place of the bundled one, fresh on every call; not there yet is empty.
 test('an empty SF_TESTER_COMBINATIONS reads the bundled catalogue', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-empty-combinations', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_COMBINATIONS: '' } }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_COMBINATIONS: '' } }));
   const r = await client.callTool({ name: 'sf_combinations', arguments: { container: 'sidebar' } });
   assert.deepEqual(JSON.parse(r.content[0].text).combinations.map((c) => c.id), combinations.list({ container: 'sidebar', file: combinations.BUNDLED }).map((c) => c.id));
 });
@@ -106,8 +107,8 @@ test('SF_TESTER_COMBINATIONS names a catalogue of your own that sf_combinations 
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'combinations.json');
   const own = { about: 'mine', placeholders: { caseId: 'a Case Id' }, combinations: [{ id: 'button@case-page', component: 'lightning-button', container: 'record page', interaction: 'press', task: 'Press Escalate on {{caseId}}', needs: ['caseId'], route: [{ tool: 'sf_click', args: { recordId: '{{caseId}}', role: 'button', name: 'Escalate' } }], status: 'tested' }] };
   const client = new Client({ name: 'sf-ui-own-combinations', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_COMBINATIONS: file } }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_COMBINATIONS: file } }));
   const read = async () => {
     const r = await client.callTool({ name: 'sf_combinations', arguments: {} });
     assert.equal(r.isError, undefined, r.content[0].text);
@@ -127,8 +128,8 @@ test('sf_save_route appends a checked route to your catalogue as a candidate, an
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'combinations.json');
   const connect = async (env) => {
     const client = new Client({ name: 'sf-ui-save-route', version: '0' });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env }));
     t.after(() => client.close());
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env }));
     return async (name, args) => {
       const r = await client.callTool({ name, arguments: args });
       const text = r.content[0].text; // a schema refusal is plain text
@@ -280,8 +281,8 @@ test('a remap of a live route whose id was retired before retires it again', () 
 
 test('sf_run_route passes a value one step returns into a later step, and refuses a missing one', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-route-refs', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   const route = async (second) => {
     const r = await client.callTool({ name: 'sf_run_route', arguments: { steps: [{ tool: 'sf_combinations', args: { container: 'sidebar' } }, { tool: 'sf_combinations', args: second }] } });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
@@ -304,8 +305,8 @@ test('sf_run_route passes a value one step returns into a later step, and refuse
 // A route has no other way to fail on a value only an API shows (the app the App Launcher switched to).
 test('sf_api expect passes on the value at path and fails VALUE_MISMATCH on another', { skip, timeout: 120_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-api-expect', version: '0' });
+  t.after(async () => { try { await client.callTool({ name: 'sf_end', arguments: {} }); } finally { await client.close(); } });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: process.env }));
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); });
   assert.equal((await client.callTool({ name: 'sf_start', arguments: { org: env.org } })).isError, undefined);
   const call = async (equals) => {
     const r = await client.callTool({ name: 'sf_api', arguments: { path: '/ui-api/object-info/SfUiProbe__c', as: 'user', expect: { path: 'fields.Count__c.dataType', equals } } });
@@ -331,8 +332,8 @@ test('sf_api expect passes on the value at path and fails VALUE_MISMATCH on anot
 // A plan-only tester asked for the New form by object name and waited 60 s for a record page that cannot exist.
 test('sf_form_model models a New form from objectApiName and refuses an object name as recordId', { skip, timeout: 120_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-form-model-create', version: '0' });
+  t.after(async () => { try { await client.callTool({ name: 'sf_end', arguments: {} }); } finally { await client.close(); } });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: process.env }));
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); });
   assert.equal((await client.callTool({ name: 'sf_start', arguments: { org: env.org } })).isError, undefined);
   const call = async (args) => {
     const r = await client.callTool({ name: 'sf_form_model', arguments: args });
@@ -381,8 +382,8 @@ test('sf_save_route promotes in auto mode, the default; sf_promote_route is how 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-'));
   const connect = async (env) => {
     const client = new Client({ name: 'sf-ui-promote', version: '0' });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env }));
     t.after(() => client.close());
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env }));
     return async (name, args) => {
       const r = await client.callTool({ name, arguments: args });
       return { error: r.isError, body: JSON.parse(r.content[0].text) };

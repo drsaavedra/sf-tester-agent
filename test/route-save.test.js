@@ -23,8 +23,9 @@ async function serve(t, { catalogue = true, broken = false, env: more, prefix = 
   if (catalogue) env.SF_TESTER_COMBINATIONS = file;
   if (broken) fs.mkdirSync(file); // a catalogue that cannot be read: EISDIR, no SfUiError
   const client = new Client({ name: 'sf-route-save', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')], env }));
+  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')], env }));
   const call = async (name, args = {}, timeout = 10_000) => {
     const r = await client.callTool({ name, arguments: args }, undefined, { timeout });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };

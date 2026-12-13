@@ -300,7 +300,8 @@ test('removeFilter waits for a filter that list-info shows late, then removes it
 });
 
 // A wait in which no list-info read answered is API_ERROR, never FILTER_NOT_FOUND, which a cleanup takes as clean.
-test('removeFilter reports a list-info read that hangs past its wait, not FILTER_NOT_FOUND', async (t) => {
+// A timeout of its own: with none, a regression waits on the hung read forever and Chrome never closes.
+test('removeFilter reports a list-info read that hangs past its wait, not FILTER_NOT_FOUND', { timeout: 30_000 }, async (t) => {
   const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button>Filters</button>
 <table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>`);
   let reads = 0;

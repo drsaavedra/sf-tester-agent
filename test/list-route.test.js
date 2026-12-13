@@ -11,8 +11,9 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
 
 test('sf_run_route refuses a bad sf_list step at plan time, before step 0, no org', async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_ORG: '', SF_TESTER_USER: '' } }));
+  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_ORG: '', SF_TESTER_USER: '' } }));
   const route = async (step) => {
     const r = await client.callTool({ name: 'sf_run_route', arguments: { steps: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'All' } }, { tool: 'sf_list', args: step }] } });
     return JSON.parse(r.content[0].text);
@@ -35,8 +36,8 @@ async function serveList(t) {
   fs.writeFileSync(pre, `require(${JSON.stringify(path.join(__dirname, '..', 'src', 'list'))}).run = async (s, action, args) => ({ action, ...args });\n`);
   const env = { ...process.env, SF_TESTER_COMBINATIONS: path.join(dir, 'c.json'), SF_TESTER_IMPROVEMENTS: path.join(dir, 'i.jsonl') };
   const client = new Client({ name: 'sf-list-route', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', pre, path.join(__dirname, '..', 'src', 'server.js')], env }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', pre, path.join(__dirname, '..', 'src', 'server.js')], env }));
   const raw = (name, args = {}) => client.callTool({ name, arguments: args });
   const call = async (name, args = {}) => JSON.parse((await raw(name, args)).content[0].text);
   await call('sf_start', { org: 'stub' });

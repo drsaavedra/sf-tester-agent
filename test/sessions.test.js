@@ -15,8 +15,9 @@ const { auth, env, skip } = require('./helpers');
 async function serve(t, extraEnv = {}, preload = []) {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
   const improvementsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'improvements.jsonl');
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [...preload, path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: improvementsFile, ...extraEnv } }));
+  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
   t.after(() => client.close()); // the server's browsers go with its process
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [...preload, path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: improvementsFile, ...extraEnv } }));
   return async (name, args = {}, timeout = 180_000) => {
     // Three browsers starting at once can pass the client's 60 s default on a busy machine.
     const r = await client.callTool({ name, arguments: args }, undefined, { timeout });
@@ -539,8 +540,8 @@ test('a raw timeout is LOCATOR_TIMEOUT and a coded TIMEOUT stays TIMEOUT, in a t
 // No org: sf_measure's frame is measure's own (look inside it, rects in page px), not the scope iframe of where.
 test('sf_measure describes its own frame to the client', async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   const measure = (await client.listTools()).tools.find((x) => x.name === 'sf_measure');
   assert.match(measure.inputSchema.properties.frame.description, /rects in page px/);
 });
@@ -953,8 +954,8 @@ test('a failed cleanup of a dead session is logged, no org', async (t) => {
   let logged = '';
   transport.stderr.on('data', (d) => { logged += d; });
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(transport);
   t.after(() => client.close());
+  await client.connect(transport);
   const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return { isError: !!r.isError, body: JSON.parse(r.content[0].text) }; };
   assert.equal((await call('sf_start', { org: 'noquit' })).isError, false);
   assert.equal((await call('sf_page_errors')).body.code, 'NO_SESSION');

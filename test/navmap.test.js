@@ -72,8 +72,9 @@ test('build tries a Tooling page once more after a blip', async (t) => {
 
 test('navmap on the fixture org', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-navmap', version: '0' });
+  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
+  t.after(async () => { try { await client.callTool({ name: 'sf_end', arguments: {} }); } finally { await client.close(); } });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: process.env }));
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); });
   const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return { isError: !!r.isError, body: JSON.parse(r.content[0].text) }; };
   const admin = await auth(env.org);
   const rest = async (p, init = {}) => (await fetch(`${admin.instanceUrl}/services/data/v60.0${p}`, { ...init, headers: { Authorization: `Bearer ${admin.accessToken}`, 'Content-Type': 'application/json' } })).json().catch(() => null);

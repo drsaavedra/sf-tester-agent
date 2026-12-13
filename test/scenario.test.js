@@ -10,8 +10,9 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
 
 test('sf_scenario takes a plan, a start and an end with its result, and refuses a mark that says nothing', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-scenario', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
+  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   const call = async (args) => {
     const r = await client.callTool({ name: 'sf_scenario', arguments: args });
     return { isError: r.isError, body: JSON.parse(r.content[0].text) };
@@ -88,8 +89,8 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
 // No org: stub-server.js makes sf_verify_live fail, so sf_verify_live records a failed STALE_BUILD check.
 test('a plan\'s kind reaches end: a positive scenario with a failed check is FAIL over a PASS', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-scenario-verdict', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
   t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
   const call = async (name, args) => {
     const r = await client.callTool({ name, arguments: args });
     return { isError: r.isError, body: JSON.parse(r.content[0].text) };
