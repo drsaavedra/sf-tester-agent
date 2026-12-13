@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { score, run, totals } = require('../automation-scan/score');
+const { score, observedKey, run, totals, table } = require('../automation-scan/score');
 
 const lw = (component, extra = {}) => ({ component, candidates: [component], stage: 'after-save-flows', at: [14], via: [], confidence: 'extracted', ...extra });
 const res = (lastWriter, extra = {}) => ({ chain: [], lastWriter, ambiguous: [], cycles: [], blindSpots: [], ...extra });
@@ -85,4 +85,63 @@ test('every case runs in both B arms, each cohort totals apart, and a refused ar
   assert.deepEqual(totals(rows).map((t) => `${t.arm} ${t.cohort} ${t.cases}`), ['B1 01-12 12', 'B2 01-12 12', `B1 after-scan ${ids.length - 12}`, `B2 after-scan ${ids.length - 12}`]);
   const undelete = rows.find((x) => x.case === '56-event-undelete');
   assert.match(undelete.error, /--event must be/);
+});
+
+// An org run entry as cases/run-org.js writes it: the verdict and the stamped values.
+const obs = (verdict, values = {}, why = '') => ({ result: { verdict, why }, event: { obs: { values } } });
+const OUT = { outcome: 'unverified until org', candidates: ['Flow:P_Rollup_Flow', 'ApexTrigger:G'] };
+
+test('the org oracle: confirmed is the key, a settled stamp names the writer, an empty field names none', () => {
+  const k = key({ component: 'Flow:A', stage: STAGE14 });
+  assert.equal(observedKey(k, obs('key confirmed')), k);
+  assert.match(observedKey(k, obs('not observable: one user')).na, /one user/);
+  assert.match(observedKey(k, undefined).na, /no org run/);
+  const settled = observedKey(key(OUT), obs('settled', { P_Rollup_Flow: 1 }));
+  assert.deepEqual(settled.expected, { component: 'Flow:P_Rollup_Flow' });
+  // Scored against the org, the settled writer is right and the other candidate is a wrong cause.
+  assert.deepEqual([score(settled, res(lw('Flow:P_Rollup_Flow'))).component, score(settled, res(lw('ApexTrigger:G'))).wrong], ['y', 'y']);
+  assert.equal(observedKey(key(OUT), obs('settled', { null: 1 })).expected, 'none');
+  assert.match(observedKey(key(OUT), obs('settled', { 2: 1 })).na, /no single writer/);
+  // A settled case of another shape keeps the key's rule.
+  const blind = key({ blindSpot: 'ApexTrigger:D', outcome: 'unverified until org', candidates: ['ApexTrigger:D'] });
+  assert.equal(observedKey(blind, obs('settled', { D: 1 })), blind);
+});
+
+test('the org oracle: a keyed cycle that saved on the org leaves the cycle unscored', () => {
+  const c04 = key({ component: 'ApexTrigger:A', cycle: ['ApexTrigger:A', 'Flow:B', 'ApexTrigger:A'], stage: { step: 8 } });
+  const o = observedKey(c04, obs('key wrong', { 2: 1 }, 'key: fails on trigger depth; org: saved ["2"]'));
+  // The save ended; nothing shows the loop never ran, so the cycle cells are n/a, not scored either way.
+  assert.match(o.cycleNa, /no trace/);
+  assert.deepEqual(o.expected.candidates, ['ApexTrigger:A', 'Flow:B']);
+  const cycle = res(null, { cycles: [{ entry: 'ApexTrigger:A', path: [], closingEdge: { from: 'Flow:B' } }] });
+  assert.equal(score(o, cycle).entry, '-');
+});
+
+test('--observed adds org columns and org totals, leaving out rows with no oracle', () => {
+  const rows = [
+    { case: 'c1', cohort: '01-12', arm: 'B1', ms: 1, shape: 'component', component: 'y', stage: 'y', wrong: 'n', entry: '-', closing: '-', org: { component: 'n', stage: 'n', wrong: 'y', entry: '-', closing: '-' } },
+    { case: 'c2', cohort: '01-12', arm: 'B1', ms: 1, shape: 'component', component: 'y', stage: 'y', wrong: 'n', entry: '-', closing: '-', org: { na: 'not observable: x' } },
+  ];
+  const t = table(rows);
+  assert.match(t, /org: component/);
+  assert.match(t, /\| B1 \| 01-12 \| 2 \| 2 of 2 \| 2 of 2 \| 0 \| 0 \|/);
+  assert.match(t, /Against the org[^\n]*\n\n[^\n]*\n[^\n]*\n\| B1 \| 01-12 \| 1 \| 0 of 1 \| 0 of 1 \| 1 \| 0 \|/);
+  assert.doesNotMatch(table(rows.map(({ org, ...x }) => x)), /org:/);
+});
+
+test('the command reads --observed: with an empty org run every org cell says why it has no oracle', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scan-obs-')), 'obs.json');
+  fs.writeFileSync(f, '{}');
+  const out = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '../automation-scan/score.js'), '--observed', f], { encoding: 'utf8' }).stdout;
+  assert.match(out, /\| 01-flow-overwrites-trigger \| 01-12 \| component \| B1 \|[^\n]*\| n\/a: not observable: no org run \|/);
+});
+
+test('a run with org results marks a saved cycle n/a in the org columns', () => {
+  const { rows } = run({ '04-cycle-two-objects': obs('key wrong', { 2: 1 }, 'key: fails on trigger depth; org: saved ["2"]') });
+  const r = rows.find((x) => x.case === '04-cycle-two-objects' && x.arm === 'B1');
+  assert.deepEqual([r.org.entry.slice(0, 4), r.org.closing], ['n/a:', 'n/a']);
+  assert.match(rows.find((x) => x.case === '01-flow-overwrites-trigger').org.na, /no org run/);
 });

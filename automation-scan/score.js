@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 
-// score: node automation-scan/score.js [--raw <file.json>]. Runs the scan on every case, arm B1 (no record) and B2 (the key's
-// record state), scores each against cases/answer-key.json and prints the coverage counts, the table and the totals.
+// score: node automation-scan/score.js [--raw <file.json>] [--observed <org run file.json>]. Runs the scan on every case, arm B1
+// (no record) and B2 (the key's record state), scores each against cases/answer-key.json, and with --observed also against what
+// the org did (cases/run-org.js output); prints the coverage counts, the table and the totals.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -77,6 +78,36 @@ function score(key, r) {
   return row;
 }
 
+// from cases/run-org.js: a stamp is `Name`, `|A|B`, `Name:<child>` or `A saw B`; the writer is the last name.
+const writersOf = (values) => Object.keys(values ?? {}).filter((v) => v !== 'null')
+  .map((v) => (v.split('|').filter(Boolean).pop() || '').replace(/:.*/, '').split(' ').pop()).filter((w) => /[A-Za-z]/.test(w));
+const same = (w, id) => w === String(id).replace(/^[A-Za-z]+:/, '').replace(/^.*\./, '') || w === String(id).replace(/^[A-Za-z]+:/, '');
+
+// The key entry to score against what the org did, or { na: <why> }. Confirmed: the key itself. A settled outcome that stamps
+// one candidate: that component. A settled empty field: no writer, so any named one is wrong. A saved cycle: no recursion.
+function observedKey(k, o) {
+  const v = o?.result?.verdict ?? 'not observable: no org run';
+  if (v === 'key confirmed') return k;
+  if (v.startsWith('not observable')) return { na: v };
+  const e = k.expected;
+  const values = (o.final ?? o.event?.obs)?.values ?? {};
+  const named = writersOf(values);
+  const ids = [e.component, ...(e.candidates ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? [])].filter(Boolean);
+  const hit = [...new Set(named.map((w) => ids.find((id) => same(w, id))).filter(Boolean))];
+  const empty = !Object.keys(values).some((x) => x !== 'null');
+  if (v === 'settled') {
+    if (shapeOf(e) !== 'outcome') return k;
+    if (empty) return { ...k, expected: 'none' };
+    if (hit.length === 1) return { ...k, expected: { component: hit[0] } };
+    return { na: `settled ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
+  }
+  // Key wrong: a keyed cycle that saved shows the save ended, not that the loop never ran, so its cycle cells are n/a.
+  const saved = /\borg: saved\b/.test(o.result.why ?? '');
+  const out = { ...k, ...(saved && (e.cycle || e.fails || k.recursion) ? { recursion: undefined, cycleNa: 'the org saved; no trace shows whether the loop ran' } : {}) };
+  if (hit.length === 1) return { ...out, expected: { component: hit[0] } };
+  return { ...out, expected: { outcome: 'unverified until org', candidates: [...new Set(ids)] } };
+}
+
 // One arm on one case, through the command itself; a refused argument is a row with its error, not a skipped case.
 function runArm(id, k, arm, tmp) {
   const args = [path.join(CASES, id), '--object', k.object, '--event', k.event, '--field', k.field, '--out', path.join(tmp, `${id}.${arm}.json`)];
@@ -114,15 +145,33 @@ function totals(rows) {
 }
 
 function table(rows) {
-  const lines = ['| case | cohort | shape | arm | right component | right stage | wrong cause | entry point | closing edge | ms |', '|---|---|---|---|---|---|---|---|---|---|'];
-  for (const x of rows) lines.push(`| ${x.case} | ${x.cohort} | ${x.shape} | ${x.arm} | ${x.component} | ${x.stage} | ${x.wrong} | ${x.entry} | ${x.closing} | ${x.ms.toFixed(1)} |`);
-  lines.push('', '| arm | cohort | cases | right component | right stage | wrong cause named | errors |', '|---|---|---|---|---|---|---|');
-  for (const t of totals(rows)) lines.push(`| ${t.arm} | ${t.cohort} | ${t.cases} | ${t.component} | ${t.stage} | ${t.wrong} | ${t.errors} |`);
+  const org = rows.some((x) => x.org);
+  const cells = (x) => [x.component, x.stage, x.wrong, x.entry, x.closing];
+  const orgCells = (x) => (x.org?.na ? [`n/a: ${x.org.na}`, '', '', '', ''] : cells(x.org ?? {}));
+  const head = ['case', 'cohort', 'shape', 'arm', 'right component', 'right stage', 'wrong cause', 'entry point', 'closing edge', ...(org ? ['org: component', 'org: stage', 'org: wrong cause', 'org: entry', 'org: closing'] : []), 'ms'];
+  const lines = [`| ${head.join(' | ')} |`, `|${'---|'.repeat(head.length)}`];
+  for (const x of rows) lines.push(`| ${[x.case, x.cohort, x.shape, x.arm, ...cells(x), ...(org ? orgCells(x) : []), x.ms.toFixed(1)].join(' | ')} |`);
+  const sum = (title, rs) => {
+    lines.push('', title, '', '| arm | cohort | cases | right component | right stage | wrong cause named | errors |', '|---|---|---|---|---|---|---|');
+    for (const t of totals(rs)) lines.push(`| ${t.arm} | ${t.cohort} | ${t.cases} | ${t.component} | ${t.stage} | ${t.wrong} | ${t.errors} |`);
+  };
+  sum('Against the key:', rows);
+  // Against the org: only rows with an observed oracle; a row the org could not observe is left out of the count.
+  if (org) sum('Against the org (rows with an observed oracle):', rows.filter((x) => x.org && !x.org.na).map((x) => ({ ...x, ...x.org })));
   return lines.join('\n');
 }
 
-// Every case in the key, both B arms; extra arms (the arm A control) add their own rows through score().
-function run() {
+// Every case in the key, both B arms; extra arms (the arm A control) add their own rows through score(). With an org run
+// file, each row also carries `org`: the same score against observedKey(), or the reason none exists.
+function withOrg(k, r, obs) {
+  if (!obs) return {};
+  const ok = observedKey(k, obs[k.id]);
+  if (ok.na) return { org: { na: ok.na } };
+  const org = score(ok, r);
+  return { org: ok.cycleNa ? { ...org, entry: `n/a: ${ok.cycleNa}`, closing: 'n/a' } : org };
+}
+
+function run(obs) {
   const key = JSON.parse(fs.readFileSync(path.join(CASES, 'answer-key.json'), 'utf8')).cases;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-score-'));
   const rows = [];
@@ -131,7 +180,7 @@ function run() {
     for (const arm of ['B1', 'B2']) {
       const { ms, r } = runArm(id, k, arm, tmp);
       raw[`${id} ${arm}`] = r;
-      rows.push({ case: id, cohort: k.keyed === 'after-scan' ? 'after-scan' : '01-12', arm, ms, ...score(k, r) });
+      rows.push({ case: id, cohort: k.keyed === 'after-scan' ? 'after-scan' : '01-12', arm, ms, ...score(k, r), ...withOrg({ ...k, id }, r, obs) });
     }
   }
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -140,11 +189,12 @@ function run() {
 
 if (require.main === module) {
   const i = process.argv.indexOf('--raw');
-  const { rows, raw } = run();
+  const j = process.argv.indexOf('--observed');
+  const { rows, raw } = run(j > 0 ? JSON.parse(fs.readFileSync(process.argv[j + 1], 'utf8')) : undefined);
   if (i > 0) fs.writeFileSync(process.argv[i + 1], `${JSON.stringify(raw, null, 2)}\n`);
   console.log(`${coverage().join('\n')}\n\n${table(rows)}`);
   // Case 06 naming any cause is a red.
   if (rows.some((x) => x.case.startsWith('06-') && x.wrong === 'y')) process.exitCode = 1;
 }
 
-module.exports = { score, shapeOf, run, runArm, table, totals, coverage };
+module.exports = { score, shapeOf, observedKey, run, runArm, table, totals, coverage };
