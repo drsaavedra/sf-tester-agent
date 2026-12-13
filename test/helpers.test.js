@@ -6,7 +6,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const { session } = require('..');
-const { localPage, startSession } = require('./helpers');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+const { localPage, startSession, connectClient } = require('./helpers');
 
 // A test that times out while Chrome launches never registers a hook after that point, so Chrome would outlive the file.
 test('localPage registers the browser close before the launch resolves, no org', async (t) => {
@@ -65,4 +67,30 @@ test('startSession ends nothing when the start fails, and logs why, no org', asy
   await hooks[0](); // must not throw
   assert.equal(ended.mock.callCount(), 0);
   assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['startSession creds or start failed: no org']]);
+});
+
+// A test that times out mid-connect never registers a hook after that point, so the server child would outlive the file.
+test('connectClient registers the sf_end and close before the connect resolves, no org', async () => {
+  let connected;
+  const calls = [];
+  const client = { connect: () => new Promise((r) => { connected = r; }), callTool: async ({ name }) => { calls.push(name); }, close: async () => { calls.push('close'); } };
+  const hooks = [];
+  const connecting = connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
+  assert.equal(hooks.length, 1, 'the hook is registered while the connect is still pending');
+  connected();
+  assert.equal(await connecting, client);
+  await hooks[0]();
+  assert.deepEqual(calls, ['sf_end', 'close']);
+});
+
+// A server that dies at startup fails the connect; the hook logs the sf_end that cannot run instead of a second failure.
+test('connectClient on a server that exits at once gives one failure, the connect, no org', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-test', version: '0' });
+  const hooks = [];
+  const transport = new StdioClientTransport({ command: process.execPath, args: ['-e', 'process.exit(0)'], stderr: 'ignore' });
+  await assert.rejects(connectClient({ after: (fn) => hooks.push(fn) }, client, transport, { end: true }));
+  const logged = t.mock.method(console, 'error', () => {});
+  await hooks[0](); // must not throw
+  assert.equal(logged.mock.callCount(), 1);
+  assert.match(logged.mock.calls[0].arguments[0], /^sf_end failed: /);
 });

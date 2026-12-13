@@ -8,13 +8,11 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { env, skip } = require('./helpers');
+const { env, skip, connectClient } = require('./helpers');
 
 test('app across Login As', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  // The close is registered before the connect: a test that times out mid-connect never runs a hook added after it.
-  t.after(async () => { try { await client.callTool({ name: 'sf_end', arguments: {} }); } finally { await client.close(); } });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }), { end: true });
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name, arguments: args }, undefined, { timeout: 180_000 });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };

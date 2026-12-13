@@ -56,7 +56,17 @@ function startSession(t, creds, opts) {
   });
   return started;
 }
+// Connects an MCP client with its close registered first, so a test that times out mid-connect still stops the server.
+// With end, the hook calls sf_end before the close and logs its failure (a failed connect has nothing to end).
+async function connectClient(t, client, transport, { end } = {}) {
+  t.after(async () => {
+    if (end) await client.callTool({ name: 'sf_end', arguments: {} }).catch((e) => console.error('sf_end failed: ' + e.message));
+    await client.close();
+  });
+  await client.connect(transport);
+  return client;
+}
 const account = (s, t, fields = {}) => record(s, t, 'Account', { Name: `sf-ui account ${stamp()}`, Rating: 'Warm', ...fields });
 const probe = (s, t, fields = {}) => record(s, t, 'SfUiProbe__c', { Name: `sf-ui probe ${stamp()}`, Tags__c: 'Alpha', ...fields });
 
-module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession };
+module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession, connectClient };
