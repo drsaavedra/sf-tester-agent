@@ -1,0 +1,124 @@
+'use strict';
+// The org runner's parse, plan, poll and verdict, on canned `sf apex run --json` envelopes: no org.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const run = require('../automation-scan/cases/run-org.js');
+
+const CASES = path.join(__dirname, '..', 'automation-scan', 'cases');
+const key = require('../automation-scan/cases/answer-key.json').cases;
+
+// Shaped like a real envelope from scan-cases: the log echoes the source line, then the USER_DEBUG line.
+const envelope = (debugJson, extra = {}) => JSON.stringify({
+  status: 0,
+  result: Object.assign({ success: true, compiled: true, compileProblem: '', exceptionMessage: '', exceptionStackTrace: '', line: -1, column: -1,
+    logs: "Execute Anonymous: System.debug('SCANOBS:' + JSON.serialize(o));\n07:15:45.21 (32308254)|USER_DEBUG|[1]|DEBUG|SCANOBS:" + debugJson + '\n' }, extra),
+});
+
+test('parse reads the USER_DEBUG line, not the echoed source, and decodes the escaped pipe', () => {
+  const r = run.parseApexRun(envelope('{"values":{"&#124;A&#124;B":1}}'));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.obs, { values: { '|A|B': 1 } });
+});
+
+test('parse reports a compile failure from the error envelope', () => {
+  const r = run.parseApexRun(JSON.stringify({ name: 'executeCompileFailure', message: 'Compilation failed', exitCode: 1,
+    data: { success: false, compiled: false, compileProblem: "No such column 'Last__c'", exceptionMessage: '', logs: '' } }));
+  assert.equal(r.obs, undefined);
+  assert.match(r.fault, /^compile: No such column/);
+});
+
+test('poll stops at its bound when reads never agree, and early when two agree', () => {
+  let n = 0;
+  const loose = run.poll(() => ++n, { tries: 4, delayMs: 0, wait: () => {} });
+  assert.deepEqual([loose.settled, loose.reads.length], [false, 4]);
+  const calm = run.poll(() => 'same', { tries: 4, delayMs: 0, wait: () => {} });
+  assert.deepEqual([calm.settled, calm.reads.length], [true, 2]);
+});
+
+test('plan creates a parent before the record that points at it, and defers a cycle', () => {
+  const id = '04-cycle-two-objects';
+  const p = run.plan(Object.assign({ id }, key[id]), run.caseMeta(path.join(CASES, id)), 't');
+  const order = p.creates.map((r) => r.v);
+  for (const r of p.creates) for (const v of Object.values(r.refs)) assert.ok(order.indexOf(v) < order.indexOf(r.v), JSON.stringify(p.creates));
+  assert.equal(p.deferred.length, 1);
+  assert.deepEqual(p.change, { Counter__c: 2 });
+});
+
+test('plan fills a master-detail parent the record state leaves out, and never writes a roll-up', () => {
+  const id = '19-pair-3-17';
+  const p = run.plan(Object.assign({ id }, key[id]), run.caseMeta(path.join(CASES, id)), 't');
+  const parent = p.creates.find((r) => r.type === 'ScanCase19P__c');
+  assert.equal(parent.refs.Grand__c, p.vars.ScanCase19G__c);
+  const id12 = '12-rollup-chain';
+  const p12 = run.plan(Object.assign({ id: id12 }, key[id12]), run.caseMeta(path.join(CASES, id12)), 't');
+  assert.equal(p12.creates.find((r) => r.type === 'ScanCase12__c').fields.Total__c, undefined);
+});
+
+const ran = (values, extra = {}) => Object.assign({ event: { obs: Object.assign({ values }, extra) } }, extra.run || {});
+
+test('verdict: the passing save is the control, and a named value counts as the writer', () => {
+  assert.equal(run.verdict('06', key['06-passing-save'], ran({ trigger: 1 })).verdict, 'key confirmed');
+  assert.equal(run.verdict('06', key['06-passing-save'], ran({ flow: 1 })).verdict, 'key wrong');
+  assert.equal(run.verdict('15', key['15-pair-3-11'], ran({ 'ScanCase15__c.Set_Last': 1 })).verdict, 'key confirmed');
+  assert.equal(run.verdict('73', key['73-bulk-interviews-last-wins-on-parent'], ran({ 'ScanCase73_After_Flow:obs-Child B': 1 })).verdict, 'key confirmed');
+});
+
+test('verdict: an observed writer outside the candidates is key wrong, never settled', () => {
+  const c = key['78-before-save-flow-rerun-in-after-save-resave'];
+  assert.equal(run.verdict('78', c, ran({ 'ScanCase78_3_After_Flow saw ScanCase78_1_After_Flow': 1 })).verdict, 'settled');
+  assert.equal(run.verdict('78', c, ran({ 'ScanCase78_3_After_Flow saw Somebody_Else': 1 })).verdict, 'key wrong');
+});
+
+test('verdict: a trace keyed "once" is red when the writer ran twice', () => {
+  const c = key['58-after-trigger-self-update-static-guard'];
+  const rows = (t) => ({ ScanCase58__c: [{ Last__c: 'ScanCase58AfterSelf', Trace__c: t }] });
+  assert.equal(run.verdict('58', c, ran({ ScanCase58AfterSelf: 1 }, rows('|ScanCase58AfterSelf'))).verdict, 'key confirmed');
+  assert.equal(run.verdict('58', c, ran({ ScanCase58AfterSelf: 1 }, rows('|ScanCase58AfterSelf|ScanCase58AfterSelf'))).verdict, 'key wrong');
+});
+
+test('verdict: a rule the key says blocks the save is confirmed by the validation error', () => {
+  const c = key['77-flow-update-reruns-validation-rules'];
+  const r = { event: { obs: { values: {}, error: 'System.DmlException: Insert failed. first error: FIELD_CUSTOM_VALIDATION_EXCEPTION, blocked' } } };
+  assert.equal(run.verdict('77', c, r).verdict, 'key confirmed');
+});
+
+test('verdict: a callout with no named credential is not observable, not a wrong key', () => {
+  const r = { event: { obs: { values: { null: 1 } } }, cleanup: { jobs: [{ ApexClass: { Name: 'ScanCase87Sync' }, Status: 'Failed', ExtendedStatus: 'the named credential "ScanCase87_Self" might not exist.' }] } };
+  assert.match(run.verdict('87', key['87-async-callout-into-own-org-loop'], r).verdict, /^not observable: no named credential/);
+});
+
+test('event: named rows keep the key names, since a rule may test Name', () => {
+  const id = '66-partial-success-refire-static-not-reset';
+  const meta = run.caseMeta(path.join(CASES, id));
+  const p = run.plan(Object.assign({ id }, key[id]), meta, 'tag');
+  const apex = run.eventApex(p, meta, key[id], {}, '2026-01-01T00:00:00Z');
+  assert.match(apex, /Name='FAIL'/);
+  assert.match(apex, /Database\.insert\(e, false\)/);
+});
+
+test('verdict: only the trigger depth error confirms a depth failure', () => {
+  const c = key['67-depth-past-16'];
+  const r = (error) => ({ event: { obs: { values: {}, error } } });
+  assert.equal(run.verdict('67', c, r('first error: CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY, X: maximum trigger depth exceeded')).verdict, 'key confirmed');
+  assert.equal(run.verdict('67', c, r('first error: CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY, X: recursive update not allowed')).verdict, 'key wrong');
+});
+
+test('verdict: an empty field on an unverified case is settled, also when the key lists tied writers', () => {
+  assert.equal(run.verdict('85', key['85-two-trigger-queueable-ping-pong'], ran({ null: 1 })).verdict, 'settled');
+  assert.equal(run.verdict('50', key['50-same-14-flows-no-order'], ran({ Somebody_Else: 1 })).verdict, 'key wrong');
+});
+
+test('verdict: a setup save that moved the key field leaves the case not observable', () => {
+  const c = key['11-workflow-refire'];
+  const setup = (n) => ({ obs: { ScanCase11__c: [{ Count__c: n }] } });
+  assert.match(run.verdict('11', c, Object.assign(ran({ '3.00': 1 }), { setup: setup(2) })).verdict, /^not observable: the setup save/);
+  assert.equal(run.verdict('11', c, Object.assign(ran({ '3.00': 1 }), { setup: setup(1) })).verdict, 'key confirmed');
+});
+
+test('verdict: the reject message in the check confirms a blocked save', () => {
+  const c = key['02-rule-blocks-cascade'];
+  const r = (error) => ({ event: { obs: { values: {}, error } } });
+  assert.equal(run.verdict('02', c, r('FIELD_CUSTOM_VALIDATION_EXCEPTION, Total cannot be more than 100.')).verdict, 'key confirmed');
+  assert.equal(run.verdict('02', c, r('FIELD_CUSTOM_VALIDATION_EXCEPTION, something else')).verdict, 'key wrong');
+});
