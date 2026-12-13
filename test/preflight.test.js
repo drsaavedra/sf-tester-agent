@@ -416,7 +416,7 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
   assert.match(rec.detail, /another user's access would answer/);
 });
 
-test('the arguments refuse an object or a record id that is not a plain name or an id', { timeout: 30_000 }, () => {
+test('the arguments refuse an object or a record id that is not a plain name or an id', () => {
   const args = z.object(ARGS).strict();
   const ok = { org: 'o', users: ['u'], app: 'A', objects: ['ns__Obj__c'], records: [REC, 'a04000000000001'], components: [COMP, { object: 'Probe__c', flexiPage: 'P', field: 'Name' }] };
   assert.equal(args.safeParse(ok).success, true, 'control');

@@ -31,13 +31,13 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   t.after(() => rest(`/sobjects/SfUiProbe__c/${probe}`, { method: 'DELETE' }));
   const call = await serve(t);
 
-  await t.test('no session input is the one default session, as before', { timeout: 300_000 }, async () => {
+  await t.test('no session input is the one default session, as before', async () => {
     const started = await call('sf_start', { org: env.org });
     assert.equal(started.body.session, 'default', JSON.stringify(started.body));
     assert.equal((await call('sf_whoami')).body.userId, started.body.userId);
   });
 
-  await t.test('a second session runs its own browser, and ending it leaves the default working', { timeout: 300_000 }, async () => {
+  await t.test('a second session runs its own browser, and ending it leaves the default working', async () => {
     const { body } = await call('sf_start', { org: env.org, session: 'new' });
     assert.notEqual(body.session, 'default', JSON.stringify(body));
     await call('sf_open_record', { recordId: probe, session: body.session });
@@ -50,7 +50,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // F-flow-11, F-cascade-16, F-fixtures-17: sf_list took session as one of its action's arguments (BAD_ARGS).
-  await t.test('sf_list runs in a minted session', { timeout: 300_000 }, async (st) => {
+  await t.test('sf_list runs in a minted session', async (st) => {
     const { body } = await call('sf_start', { org: env.org, session: 'new' });
     st.after(() => call('sf_end', { session: body.session }));
     assert.equal((await call('sf_open_list', { objectApiName: 'SfUiProbe__c', listView: 'All', session: body.session })).isError, false);
@@ -58,7 +58,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(sorted.isError, false, JSON.stringify(sorted.body));
   });
 
-  await t.test('an unknown session id is NO_SESSION naming it, on any tool', { timeout: 300_000 }, async () => {
+  await t.test('an unknown session id is NO_SESSION naming it, on any tool', async () => {
     for (const [name, args] of [['sf_whoami', {}], ['sf_end', {}], ['sf_start', { org: env.org }]]) {
       const r = await call(name, { ...args, session: 'nope' });
       assert.deepEqual([r.isError, r.body.code, r.body.evidence?.session], [true, 'NO_SESSION', 'nope'], `${name} ${JSON.stringify(r.body)}`);
@@ -67,7 +67,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
 
   // Siblings share one Salesforce session per alias and Login As rotates it, so their user after it is unknown;
   // sf_whoami reads the page's cached user and could not show it. Only the Login As session is asserted.
-  await t.test('three sessions read a component at once, and Login As in one moves that session to the persona', { timeout: 300_000 }, async (st) => {
+  await t.test('three sessions read a component at once, and Login As in one moves that session to the persona', async (st) => {
     const ids = (await Promise.all([0, 1, 2].map(() => call('sf_start', { org: env.org, session: 'new' })))).map((r) => r.body.session);
     st.after(() => Promise.all(ids.map((session) => call('sf_end', { session }))));
     const reads = await Promise.all(ids.map((session) => call('sf_lwc_read', { recordId: probe, lwcApiName: 'sfUiProbe', session })));
@@ -79,7 +79,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(who.isError ? who.body.code : who.body.userId.slice(0, 15), me.user_id.slice(0, 15));
   });
 
-  await t.test('over the cap sf_start throws TOO_MANY_SESSIONS naming the open sessions', { timeout: 300_000 }, async () => {
+  await t.test('over the cap sf_start throws TOO_MANY_SESSIONS naming the open sessions', async () => {
     const capped = await serve(t, { SF_TESTER_MAX_SESSIONS: '1' });
     assert.equal((await capped('sf_start', { org: env.org })).isError, false);
     const over = await capped('sf_start', { org: env.org, session: 'new' });
@@ -88,7 +88,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A launch takes seconds, so a 1 s client timeout cancels sf_start mid-launch, as an interrupt in Claude Code does.
-  await t.test('an sf_start the caller cancelled frees its slot once the launch ends', { timeout: 300_000 }, async () => {
+  await t.test('an sf_start the caller cancelled frees its slot once the launch ends', async () => {
     const capped = await serve(t, { SF_TESTER_MAX_SESSIONS: '1' });
     await assert.rejects(capped('sf_start', { org: env.org, session: 'new' }, 1000), /timed out/);
     let next;
@@ -100,7 +100,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Every call stamps its session as used, so a tester that keeps calling outlives the idle close.
-  await t.test('a call keeps its session open past the idle time, and an untouched one closes', { timeout: 300_000 }, async () => {
+  await t.test('a call keeps its session open past the idle time, and an untouched one closes', async () => {
     const idleMs = 6000;
     const quick = await serve(t, { SF_TESTER_IDLE_MS: String(idleMs) });
     const kept = (await quick('sf_start', { org: env.org, session: 'new' })).body.session;
@@ -112,7 +112,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([(await quick('sf_whoami', { session: kept })).isError, (await quick('sf_whoami', { session: left })).body.code], [false, 'NO_SESSION']);
   });
 
-  await t.test('a session left idle is closed at the next sf_start; the default one is not', { timeout: 300_000 }, async () => {
+  await t.test('a session left idle is closed at the next sf_start; the default one is not', async () => {
     const quick = await serve(t, { SF_TESTER_IDLE_MS: '1' });
     await quick('sf_start', { org: env.org });
     const first = (await quick('sf_start', { org: env.org, session: 'new' })).body.session;

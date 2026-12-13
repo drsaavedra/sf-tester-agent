@@ -32,13 +32,13 @@ test('formModel, no org: object-info waits alone only for a New form with no typ
 });
 
 // F-tz-2: save's read-back compares the whole instant, so a value stored a few seconds short is not "checked".
-test('stored, no org: a datetime compares to the millisecond', { timeout: 30_000 }, () => {
+test('stored, no org: a datetime compares to the millisecond', () => {
   assert.equal(form.stored('DateTime', '2027-12-31T23:59:59Z', { value: '2027-12-31T23:59:00.000+0000' }), false);
   assert.equal(form.stored('DateTime', '2027-12-31T23:59:00Z', { value: '2027-12-31T23:59:00.000+0000' }), true);
 });
 
 // F-tz-3: Date.parse rolls a day past a month's end (Feb 30 is Mar 2) and T24:00 to the next day; neither is typed.
-test('wallTime and isoDate, no org: a date not on the calendar is refused, not rolled', { timeout: 30_000 }, () => {
+test('wallTime and isoDate, no org: a date not on the calendar is refused, not rolled', () => {
   const field = { apiName: 'At__c' };
   for (const v of ['2027-02-30T10:00:00Z', '2027-04-31T10:00:00Z', '2027-01-01T24:00:00Z', '2027-02-29T08:00:00+08:00']) {
     assert.throws(() => form.wallTime(field, v, 'UTC'), { code: 'INVALID_VALUE' }, v);
@@ -50,7 +50,7 @@ test('wallTime and isoDate, no org: a date not on the calendar is refused, not r
   assert.deepEqual(form.isoDate(field, '2028-02-29'), { y: 2028, m: 2, d: 29 });
 });
 
-test('stored, no org: a datetime not on the calendar is not the instant it rolls to', { timeout: 30_000 }, () => {
+test('stored, no org: a datetime not on the calendar is not the instant it rolls to', () => {
   assert.equal(form.stored('DateTime', '2027-02-30T10:00:00Z', { value: '2027-03-02T10:00:00.000+0000' }), false);
   assert.equal(form.stored('DateTime', '2027-03-02T10:00:00Z', { value: '2027-03-02T10:00:00.000+0000' }), true); // control
 });
@@ -137,7 +137,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   };
 
   // The fixture layout orders Edit fourth, so the highlights panel puts it under "Show more actions".
-  await t.test('editRecord opens the form when Edit sits in the overflow menu', { timeout: 600_000 }, async () => {
+  await t.test('editRecord opens the form when Edit sits in the overflow menu', async () => {
     await nav.openRecord(s, id);
     await s.page.locator(A.highlights).getByRole('button', { name: 'Show more actions' }).waitFor();
     assert.equal(await s.page.locator(A.highlights).getByRole('button', { name: 'Edit', exact: true }).count(), 0, 'Edit is not a visible button');
@@ -146,13 +146,13 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     await form.cancel(f);
   });
 
-  await t.test('the edit form shows every editable field, the grouped controls included', { timeout: 600_000 }, async () => {
+  await t.test('the edit form shows every editable field, the grouped controls included', async () => {
     const f = await form.editRecord(s, id);
     assert.deepEqual(f.missing, []);
     await form.cancel(f);
   });
 
-  await t.test('a lookup is set by record name, replaced, and cleared', { timeout: 600_000 }, async () => {
+  await t.test('a lookup is set by record name, replaced, and cleared', async () => {
     for (const name of names) await indexed(name);
     for (const [i, name] of names.entries()) {
       await save({ Account__c: name });
@@ -162,32 +162,32 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     assert.deepEqual(await read(id, 'Account__c'), [null]);
   });
 
-  await t.test('a lookup with no matching record fails with the options it saw', { timeout: 600_000 }, async () => {
+  await t.test('a lookup with no matching record fails with the options it saw', async () => {
     const f = await form.editRecord(s, id);
     await assert.rejects(form.setFields(f, { Account__c: 'zz no such account zz' }), { code: 'VALUE_NOT_FOUND' });
     await form.cancel(f);
   });
 
   // Day 4 of month 3, so a day/month swap reads back as April 3.
-  await t.test('a date is given as ISO and typed in the user\'s date format', { timeout: 600_000 }, async () => {
+  await t.test('a date is given as ISO and typed in the user\'s date format', async () => {
     await save({ Due__c: '2026-03-04' });
     assert.deepEqual(await read(id, 'Due__c'), ['2026-03-04']);
   });
 
-  await t.test('an empty date clears the field', { timeout: 600_000 }, async () => {
+  await t.test('an empty date clears the field', async () => {
     await save({ Due__c: '2026-03-04' });
     await save({ Due__c: '' });
     assert.deepEqual(await read(id, 'Due__c'), [null]);
   });
 
-  await t.test('a date that is not ISO is refused before typing', { timeout: 600_000 }, async () => {
+  await t.test('a date that is not ISO is refused before typing', async () => {
     const f = await form.editRecord(s, id);
     await assert.rejects(form.setFields(f, { Due__c: '3/4/2026' }), { code: 'INVALID_VALUE' });
     await form.cancel(f);
   });
 
   // Only discriminating when the user's wall clock is not UTC at that instant, so that is checked first.
-  await t.test('a datetime is given as an ISO instant and typed as the user\'s wall time', { timeout: 600_000 }, async () => {
+  await t.test('a datetime is given as an ISO instant and typed as the user\'s wall time', async () => {
     const tz = await s.page.evaluate(() => $A.get('$Locale.timezone'));
     const wall = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: 'numeric' }).format(Date.parse('2026-11-02T06:37:00Z'));
     assert.notEqual(Number(wall), 6, `the user timezone ${tz} shows 06:37Z as 06:37, so this test could not go red`);
@@ -195,14 +195,14 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     assert.equal(new Date((await read(id, 'At__c'))[0]).toISOString(), '2026-11-02T06:37:00.000Z');
   });
 
-  await t.test('a datetime without a zone is refused before typing', { timeout: 600_000 }, async () => {
+  await t.test('a datetime without a zone is refused before typing', async () => {
     const f = await form.editRecord(s, id);
     await assert.rejects(form.setFields(f, { At__c: '2026-11-02T06:37' }), { code: 'INVALID_VALUE' });
     await form.cancel(f);
   });
 
   // F-cascade-27: the wall time of the hour a zone repeats names two instants, and the form saves the later one.
-  await t.test('a datetime in the first pass of a repeated hour is VALUE_NOT_SET before typing; its twin is typed', { timeout: 600_000 }, async (st) => {
+  await t.test('a datetime in the first pass of a repeated hour is VALUE_NOT_SET before typing; its twin is typed', async (st) => {
     const f = await form.editRecord(s, id);
     const tz = await s.page.evaluate(() => $A.get('$Locale.timezone'));
     const offset = (t) => {
@@ -221,7 +221,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // F-tz-2: the form keeps minutes, so seconds are refused rather than saved short, on an edit and on a create.
-  await t.test('a datetime with seconds is refused before typing, on an edit and on a create', { timeout: 600_000 }, async () => {
+  await t.test('a datetime with seconds is refused before typing, on an edit and on a create', async () => {
     for (const open of [() => form.editRecord(s, id), () => form.createRecord(s, 'SfUiProbe__c')]) {
       const f = await open();
       await assert.rejects(form.setFields(f, { At__c: '2027-12-31T23:59:59Z' }), { code: 'INVALID_VALUE' });
@@ -230,45 +230,45 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // A Time field is wall-clock time with no zone: 14:37 is typed as the user reads it and stored as 14:37.
-  await t.test('a time is given as HH:mm and typed in the user\'s time format', { timeout: 600_000 }, async () => {
+  await t.test('a time is given as HH:mm and typed in the user\'s time format', async () => {
     await save({ Start__c: '14:37' });
     assert.deepEqual(await read(id, 'Start__c'), ['14:37:00.000Z']);
   });
 
-  await t.test('a morning time is stored as given, and an empty time clears the field', { timeout: 600_000 }, async () => {
+  await t.test('a morning time is stored as given, and an empty time clears the field', async () => {
     await save({ Start__c: '09:05' });
     assert.deepEqual(await read(id, 'Start__c'), ['09:05:00.000Z']);
     await save({ Start__c: '' });
     assert.deepEqual(await read(id, 'Start__c'), [null]);
   });
 
-  await t.test('a time that is not HH:mm, or out of range, is refused before typing', { timeout: 600_000 }, async () => {
+  await t.test('a time that is not HH:mm, or out of range, is refused before typing', async () => {
     const f = await form.editRecord(s, id);
     for (const bad of ['2pm', '25:30', '14:37:59']) await assert.rejects(form.setFields(f, { Start__c: bad }), { code: 'INVALID_VALUE' }, bad);
     await form.cancel(f);
   });
 
   // Tags is required, so its group is named "requiredTags" and Chosen may never go empty.
-  await t.test('a multi-select picklist ends with exactly the values given', { timeout: 600_000 }, async () => {
+  await t.test('a multi-select picklist ends with exactly the values given', async () => {
     for (const [given, expected] of [['Beta;Gamma', ['Beta', 'Gamma']], ['Gamma', ['Gamma']]]) {
       await save({ Tags__c: given });
       assert.deepEqual((await read(id, 'Tags__c'))[0].split(';').sort(), expected);
     }
   });
 
-  await t.test('a multi-select value that is not offered fails with the options it saw', { timeout: 600_000 }, async () => {
+  await t.test('a multi-select value that is not offered fails with the options it saw', async () => {
     const f = await form.editRecord(s, id);
     await assert.rejects(form.setFields(f, { Tags__c: 'Beta;Omega' }), { code: 'VALUE_NOT_FOUND' });
     await form.cancel(f);
   });
 
   // Saw is not valid under the record's Fruit, so the dependent given first must still be set second.
-  await t.test('a dependent picklist is set after its controller whatever the order given', { timeout: 600_000 }, async () => {
+  await t.test('a dependent picklist is set after its controller whatever the order given', async () => {
     await save({ Detail__c: 'Saw', Kind__c: 'Tool' });
     assert.deepEqual(await read(id, 'Kind__c', 'Detail__c'), ['Tool', 'Saw']);
   });
 
-  await t.test('a dependent value its controller does not allow fails fast with the options it saw', { timeout: 600_000 }, async () => {
+  await t.test('a dependent value its controller does not allow fails fast with the options it saw', async () => {
     const f = await form.editRecord(s, id);
     const started = Date.now();
     await assert.rejects(form.setFields(f, { Kind__c: 'Fruit', Detail__c: 'Hammer' }),
@@ -278,7 +278,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // A field the model lists but the form does not show (a visibility rule, drift) is reported, not waited on.
-  await t.test('setFields on a modelled field the form does not show throws FIELD_NOT_SHOWN', { timeout: 600_000 }, async () => {
+  await t.test('setFields on a modelled field the form does not show throws FIELD_NOT_SHOWN', async () => {
     const f = await form.editRecord(s, id);
     await f.scope.getByRole('spinbutton', { name: 'Count', exact: true }).evaluate((el) => { el.closest('lightning-input, div').style.display = 'none'; });
     const started = Date.now();
@@ -287,13 +287,13 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     await form.cancel(f);
   });
 
-  await t.test('a checkbox and a number are set and read back', { timeout: 600_000 }, async () => {
+  await t.test('a checkbox and a number are set and read back', async () => {
     await save({ Done__c: true, Count__c: 7 });
     assert.deepEqual(await read(id, 'Done__c', 'Count__c'), [true, 7]);
   });
 
   // The MCP schema lets an agent send "false" as text, which Boolean() would read as true.
-  await t.test('a checkbox given "false" as text is unticked, and a value that is not a boolean is refused', { timeout: 600_000 }, async () => {
+  await t.test('a checkbox given "false" as text is unticked, and a value that is not a boolean is refused', async () => {
     await save({ Done__c: true });
     await save({ Done__c: 'false' });
     assert.deepEqual(await read(id, 'Done__c'), [false]);
@@ -303,7 +303,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // Inline edit: the pencil on a view field turns the detail panel into a form with a footer Save, no dialog.
-  await t.test('editInline opens the detail panel form from a field pencil, and save stores the values', { timeout: 600_000 }, async () => {
+  await t.test('editInline opens the detail panel form from a field pencil, and save stores the values', async () => {
     const f = await form.editInline(s, id, 'Due__c');
     assert.deepEqual(f.missing, []);
     await form.setFields(f, { Due__c: '2026-05-06', Count__c: 11 });
@@ -313,7 +313,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     assert.equal(await s.page.getByRole('button', { name: 'Save', exact: true }).count(), 0, 'the panel left edit mode');
   });
 
-  await t.test('a blocked inline save reports the field, and cancel leaves edit mode', { timeout: 600_000 }, async () => {
+  await t.test('a blocked inline save reports the field, and cancel leaves edit mode', async () => {
     const f = await form.editInline(s, id, 'Name');
     await form.setFields(f, { Name: '' });
     const r = await form.save(f);
@@ -324,7 +324,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // New opens the same kind of dialog as Edit, from the Create layout; a saved create reports the new record's id.
-  await t.test('createRecord opens the New dialog, and save stores the record and returns its id', { timeout: 600_000 }, async () => {
+  await t.test('createRecord opens the New dialog, and save stores the record and returns its id', async () => {
     const name = `sfui created ${stamp()}`;
     const f = await form.createRecord(s, 'SfUiProbe__c');
     assert.deepEqual(f.missing, []);
@@ -336,7 +336,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // SF UI Typed has two record types: New asks which first. Grade C is a value only Beta Type offers.
-  await t.test('createRecord picks the record type it is given, and refuses to guess one', { timeout: 600_000 }, async () => {
+  await t.test('createRecord picks the record type it is given, and refuses to guess one', async () => {
     await assert.rejects(form.createRecord(s, 'SfUiTyped__c'), (e) => e.code === 'RECORD_TYPE_REQUIRED' && e.evidence.recordTypes.join() === 'Alpha Type,Beta Type');
     const alpha = await form.createRecord(s, 'SfUiTyped__c', { recordType: 'Alpha Type' });
     await assert.rejects(form.setFields(alpha, { Grade__c: 'C' }), { code: 'VALUE_NOT_FOUND' }); // the control
@@ -353,7 +353,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // The persona, given SfUi_Typed_One, sees Alpha Type only; its profile gives Alpha its own layout.
-  await t.test('createRecord with one record type skips the picker and models that type\'s layout', { timeout: 600_000 }, async (st) => {
+  await t.test('createRecord with one record type skips the picker and models that type\'s layout', async (st) => {
     const persona = await auth(env.user);
     const userId = (await (await fetch(`${persona.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${persona.accessToken}` } })).json()).user_id;
     const [ps] = (await api.call(s, `/query?q=${encodeURIComponent("SELECT Id FROM PermissionSet WHERE Name = 'SfUi_Typed_One'")}`, { as: 'admin' })).records;
@@ -372,7 +372,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     assert.deepEqual([m.recordTypeId, [...new Set(m.fields.map((x) => x.section))]], [types[0].recordTypeId, ['Alpha Information']]);
   });
 
-  await t.test('a blocked create reports the missing required field', { timeout: 600_000 }, async () => {
+  await t.test('a blocked create reports the missing required field', async () => {
     const f = await form.createRecord(s, 'SfUiProbe__c');
     await form.setFields(f, { Tags__c: 'Beta' });
     const r = await form.save(f);
@@ -382,7 +382,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // A multi-select's error has no aria-describedby, and a rule's error carries a hidden copy of the label.
-  await t.test('a blocked save reads each field error as the page shows it', { timeout: 600_000 }, async () => {
+  await t.test('a blocked save reads each field error as the page shows it', async () => {
     for (const [values, apiName, message] of [[{ Name: `sf-ui err ${stamp()}` }, 'Tags__c', 'An option must be selected'],
       [{ Name: `sf-ui err ${stamp()}`, Tags__c: 'Alpha', Count__c: -1 }, 'Count__c', 'Count cannot be negative']]) {
       const f = await form.createRecord(s, 'SfUiProbe__c');
@@ -395,7 +395,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
   });
 
   // F-cascade-3: the layout's Rich Text Area has no textbox until a click mounts its editor, on New and on Edit.
-  await t.test('setFields types into a Rich Text Area on the New and the Edit form', { timeout: 600_000 }, async (st) => {
+  await t.test('setFields types into a Rich Text Area on the New and the Edit form', async (st) => {
     const info = await api.call(s, '/ui-api/object-info/SfUiC_Field__c').catch((e) => { if ([400, 404].includes(e.evidence?.status)) return null; throw e; });
     if (!info) return st.skip('the org has no test/fixture-components object SfUiC_Field__c');
     const f = await form.createRecord(s, 'SfUiC_Field__c');
@@ -413,7 +413,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     assert.match(await rich(), /BREAK rich text/);
   });
 
-  await t.test('setFields types a Geolocation\'s Latitude and Longitude on the New and the Edit form', { timeout: 600_000 }, async (st) => {
+  await t.test('setFields types a Geolocation\'s Latitude and Longitude on the New and the Edit form', async (st) => {
     const info = await api.call(s, '/ui-api/object-info/SfUiC_Shape__c').catch((e) => { if ([400, 404].includes(e.evidence?.status)) return null; throw e; });
     if (!info) return st.skip('the org has no test/fixture-components object SfUiC_Shape__c');
     const parts = ['Spot__Latitude__s', 'Spot__Longitude__s'];

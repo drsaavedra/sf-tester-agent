@@ -12,7 +12,7 @@ test('apex', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
-  await t.test('apex.record logs the Apex call a component button makes', { timeout: 300_000 }, async () => {
+  await t.test('apex.record logs the Apex call a component button makes', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     const rec = apex.record(s);
     try {

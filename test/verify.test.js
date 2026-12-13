@@ -42,7 +42,7 @@ async function run(argv, more = {}) {
   return { code, out };
 }
 
-test('an item key is the path inside its package directory, less main/default and the meta suffix', { timeout: 30_000 }, () => {
+test('an item key is the path inside its package directory, less main/default and the meta suffix', () => {
   const proj = { dirs: ['force-app', 'other/pkg'] };
   assert.equal(verify.itemOf(`${D}${RULE}.validationRule-meta.xml`, proj).key, RULE);
   assert.equal(verify.itemOf(`${D}${LAYOUT}.layout-meta.xml`, proj).key, LAYOUT);
@@ -53,7 +53,7 @@ test('an item key is the path inside its package directory, less main/default an
   assert.equal(verify.itemOf(`${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, proj).type, 'objects');
 });
 
-test('verify --since maps a changed file under a package directory of . or ./ to its item', { timeout: 30_000 }, () => {
+test('verify --since maps a changed file under a package directory of . or ./ to its item', () => {
   for (const d of ['.', './']) {
     const proj = { dirs: [verify.pkgDir(d)] };
     assert.equal(verify.itemOf(`${D}${RULE}.validationRule-meta.xml`, proj)?.key, RULE, d);
@@ -63,7 +63,7 @@ test('verify --since maps a changed file under a package directory of . or ./ to
   assert.equal(verify.itemOf('other/pkg/layouts/A-B.layout-meta.xml', both).key, 'layouts/A-B', 'the longer package directory wins');
 });
 
-test('verify --since matches a package directory in any case, main/default in lower case only', { timeout: 30_000 }, () => {
+test('verify --since matches a package directory in any case, main/default in lower case only', () => {
   const proj = { dirs: ['force-app'] };
   assert.equal(verify.itemOf('Force-App/main/default/classes/Foo.cls', proj)?.key, 'classes/Foo');
   assert.equal(verify.itemOf('Force-App/Main/Default/classes/Foo.cls', proj)?.key, 'Main/Default/classes/Foo.cls', 'no supported type');
@@ -124,7 +124,7 @@ test('sf_verify_checks\' project loads its package directories as the disk spell
   for (const a of [{ checks: file }, { checks: [rec('count-rule', [RULE])], project: dir }]) assert.ok((await plan(a)).includes('would carry: Foo'), JSON.stringify(a));
 });
 
-test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', { timeout: 30_000 }, () => {
+test('a trigger is one item for its source and meta file, nested or not, keyed as the cascade keys it, no org', () => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
 });
@@ -231,12 +231,12 @@ test('BAD_CHECK names the check and the reason, exit 2, for each rule', { timeou
   assert.match(r.out[0], /^BAD_CHECK a: /);
 });
 
-test('BAD_CHECK for a check id verify keeps for its own rows', { timeout: 30_000 }, () => {
+test('BAD_CHECK for a check id verify keeps for its own rows', () => {
   for (const id of ['carried', 'cascade']) assert.deepEqual(verify.badChecks({ checks: [rec(id, [RULE])] }), [`${id}: the id ${id} is reserved for verify's own rows`], id);
   assert.deepEqual(verify.badChecks({ checks: [rec('Carried-rule', [RULE])] }), [], 'control: another id');
 });
 
-test('BAD_CHECK for a cover key of a type the kind cannot test', { timeout: 30_000 }, () => {
+test('BAD_CHECK for a cover key of a type the kind cannot test', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.match(bad(rec('a', [RULE, 'permissionsets/X'])), /^a: a record check cannot cover permissionsets\/X; it covers fields, validationRules$/);
   assert.match(bad(page('p', [LAYOUT, 'classes/C'])), /^p: a pageRequired check cannot cover classes\/C/);
@@ -245,7 +245,7 @@ test('BAD_CHECK for a cover key of a type the kind cannot test', { timeout: 30_0
   assert.deepEqual(verify.badChecks({ checks: [rec('a', [RULE, F_X]), page('p', [LAYOUT, 'flexipages/F', F_X, 'permissionsets/S']), klass('k', { covers: ['classes/C', 'permissionsets/S', 'lwc/b'] })] }), [], 'each allowed type passes');
 });
 
-test('BAD_CHECK for a cover key with no name, of every type, no org', { timeout: 30_000 }, () => {
+test('BAD_CHECK for a cover key with no name, of every type, no org', () => {
   const flow = (covers) => ({ id: 'f', kind: 'flow', requirement: 'req f', covers, persona: { profile: 'Standard Platform User', permissionSets: [] }, flow: 'F' });
   const cases = [
     [page('p', ['layouts/']), 'layouts/'], [page('p', ['flexipages/']), 'flexipages/'], [page('p', ['permissionsets/']), 'permissionsets/'],
@@ -438,7 +438,7 @@ const THREE = rec('count-rule', [RULE], { cases: [
 const REPORT = JSON.stringify(sample('validate-report.json')).replace('ruleRejectsNegative', 'c0_0').replace('ruleAcceptsZero', 'c0_1').replace('controlMustGoRed', 'c0_2').replace(/VerifyProbeE1Test/g, 'SfTesterVerifyTest');
 const OK_ENVELOPE = JSON.stringify({ status: 0, result: { id: '0Af9H000009Y79xSAC' } });
 
-test('the generator emits a method per case with the persona, the put, the insert as it and the asserts', { timeout: 30_000 }, () => {
+test('the generator emits a method per case with the persona, the put, the insert as it and the asserts', () => {
   const { apex, methods } = verify.generate([{ ...THREE, persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] } }]);
   assert.deepEqual([...methods.keys()], ['c0_0', 'c0_1', 'c0_2']);
   assert.deepEqual(methods.get('c0_1'), { check: 'count-rule', name: 'accepts zero' });
@@ -460,7 +460,7 @@ test('the generator emits a method per case with the persona, the put, the inser
   assert.match(apex, /System\.runAs\(new User\(Id = UserInfo\.getUserId\(\)\)\) \{\n            try \{ insert as system usr; \} catch \(DmlException e\) \{ System\.assert\(false, 'SETUP: '/);
 });
 
-test('persona() setup runs every query and insert in system mode, as the class deploys at the org\'s version', { timeout: 30_000 }, () => {
+test('persona() setup runs every query and insert in system mode, as the class deploys at the org\'s version', () => {
   const { apex } = verify.generate([rec('g', [F_K], { persona: { profile: 'P', permissionSets: ['Plain'] } })]);
   const setup = apex.slice(apex.indexOf('static User persona('), apex.indexOf('return usr;'));
   const inline = setup.match(/\[SELECT[^\]]*\]/g) || [];
@@ -472,7 +472,7 @@ test('persona() setup runs every query and insert in system mode, as the class d
   assert.ok(dml.every((d) => d.startsWith('insert as system ')), dml.join('\n'));
 });
 
-test('the generator escapes a quote and a newline, and types a date, a datetime, a boolean and a null', { timeout: 30_000 }, () => {
+test('the generator escapes a quote and a newline, and types a date, a datetime, a boolean and a null', () => {
   const c = rec('x', [F_K], { cases: [{ name: 'q', fields: { Name: "it's\nhere\\", Due__c: { date: '2026-01-31' }, At__c: { datetime: '2026-01-31T10:00:00Z' }, Done__c: true, Detail__c: null }, expect: { saves: true } },
     { name: 'r', fields: {}, expect: { saves: false, error: 'No' } }], persona: { profile: "O'Brien", permissionSets: [] } });
   const { apex } = verify.generate([c]);
@@ -484,7 +484,7 @@ test('the generator escapes a quote and a newline, and types a date, a datetime,
   assert.match(apex, /persona\('O\\'Brien', new List<String>\{\}\)/);
 });
 
-test('a permission set name is a set first, else a group, else a named failure; a group assigns by PermissionSetGroupId', { timeout: 30_000 }, () => {
+test('a permission set name is a set first, else a group, else a named failure; a group assigns by PermissionSetGroupId', () => {
   const { apex } = verify.generate([rec('g', [F_K], { persona: { profile: 'P', permissionSets: ['ns__Grp', 'Plain'] } })]);
   // A null prefix for an unprefixed name, or null or the project's own, the unprefixed row first, as the JS lookups do.
   assert.ok(apex.includes("String projNs = null;"));
@@ -595,7 +595,7 @@ const read = (f) => fs.readFileSync(path.join(__dirname, 'fixture/force-app/main
 const LAYOUT_XML = (behavior) => `<Layout><layoutSections><layoutColumns><layoutItems><behavior>Required</behavior><field>Name</field></layoutItems><layoutItems><behavior>${behavior}</behavior><field>Size__c</field></layoutItems></layoutColumns></layoutSections></Layout>`;
 const FLEXI_XML = (v) => `<FlexiPage><flexiPageRegions><itemInstances><fieldInstance><fieldInstanceProperties><name>uiBehavior</name><value>${v}</value></fieldInstanceProperties><fieldItem>Record.Size__c</fieldItem></fieldInstance></itemInstances><itemInstances><componentInstance><componentName>x</componentName></componentInstance></itemInstances><itemInstances><fieldInstance><fieldItem>Record.Name</fieldItem></fieldInstance></itemInstances></flexiPageRegions></FlexiPage>`;
 
-test('layout and FlexiPage XML read to field maps, entities decoded; the fixture layouts say what the checks expect', { timeout: 30_000 }, () => {
+test('layout and FlexiPage XML read to field maps, entities decoded; the fixture layouts say what the checks expect', () => {
   assert.deepEqual(verify.layoutXml(LAYOUT_XML('Edit').replace('Size__c', 'A&amp;B__c')), { Name: 'Required', 'A&B__c': 'Edit' });
   assert.deepEqual(verify.pageXml(FLEXI_XML('required')), { Size__c: 'required', Name: 'none' });
   assert.equal(verify.layoutXml(read('layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml')).Size__c, 'Required');
@@ -886,7 +886,7 @@ test('pageRequired on a flexiPage is an ERROR naming the persona and the app whe
   assert.equal(o.asked.filter((q) => /SetupEntityType = 'TabSet'/.test(q)).length, 0, o.asked.join('\n'));
 });
 
-test('the fixture check file is valid and every item it covers is a file in the fixture', { timeout: 30_000 }, () => {
+test('the fixture check file is valid and every item it covers is a file in the fixture', () => {
   const file = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture/verify-checks.json'), 'utf8'));
   // With its project, as main reads it: a screen-flow check there gives no cases.
   assert.deepEqual(verify.badChecks(file, verify.loadProject(path.join(__dirname, 'fixture/verify-checks.json'))), []);
@@ -898,7 +898,7 @@ test('the fixture check file is valid and every item it covers is a file in the 
 });
 
 // The fixture org's profiles hold no SfUi_App TabSet row (System Administrator measured 2026-12-03), so a branch set must give it.
-test('every fixture componentVisible persona holds a branch set that makes its app visible', { timeout: 30_000 }, () => {
+test('every fixture componentVisible persona holds a branch set that makes its app visible', () => {
   const sets = path.join(__dirname, 'fixture/force-app/main/default/permissionsets');
   const gives = (set, app) => { const f = path.join(sets, `${set}.permissionset-meta.xml`); return fs.existsSync(f) && new RegExp(`<application>${app}</application><visible>true</visible>`).test(fs.readFileSync(f, 'utf8')); };
   const vis = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture/verify-checks.json'), 'utf8')).checks.filter((c) => c.kind === 'componentVisible');
@@ -1266,13 +1266,13 @@ test('a branch field file of type MasterDetail counts as required on the form', 
   assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/);
 });
 
-test('a JSON integer is an Integer literal, a larger safe one a Long, anything else a Decimal', { timeout: 30_000 }, () => {
+test('a JSON integer is an Integer literal, a larger safe one a Long, anything else a Decimal', () => {
   const c = rec('n', [F_K], { cases: [{ name: 'a', fields: { A__c: 5, B__c: 2147483647, C__c: 2147483648, D__c: -3000000000, E__c: 1.5, F__c: 5.0, G__c: -2147483648, H__c: -2147483649 }, expect: { saves: true } }, { name: 'b', fields: {}, expect: { saves: false, error: 'x' } }] });
   const { apex } = verify.generate([c]);
   for (const want of ["'A__c', 5)", "'B__c', 2147483647)", "'C__c', 2147483648L)", "'D__c', -3000000000L)", "'E__c', Decimal.valueOf('1.5'))", "'F__c', 5)", "'G__c', Integer.valueOf('-2147483648'))", "'H__c', -2147483649L)"]) assert.ok(apex.includes(`rec.put(${want}`), want);
 });
 
-test('BAD_CHECK for a date that does not round-trip, a datetime on one, and an integer past the safe range', { timeout: 30_000 }, () => {
+test('BAD_CHECK for a date that does not round-trip, a datetime on one, and an integer past the safe range', () => {
   const bad = (v) => verify.badChecks({ checks: [rec('a', [F_X], { cases: [...rec('a', [F_X]).cases, { name: 'd', fields: { F__c: v }, expect: { saves: true } }] })] })[0];
   assert.match(bad({ date: '2026-13-45' }), /^a: case "d": bad field F__c/);
   assert.match(bad({ date: '2026-02-30' }), /bad field/);
@@ -1302,7 +1302,7 @@ test('a malformed sfdx-project.json is bad usage, exit 2, not a crash', { timeou
   assert.match(r.out[0], /sfdx-project\.json is not JSON/);
 });
 
-test('BAD_CHECK for two cases with one name, and for a recordType or flexiPage that is not a plain API name', { timeout: 30_000 }, () => {
+test('BAD_CHECK for two cases with one name, and for a recordType or flexiPage that is not a plain API name', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   const same = rec('a', [F_X]);
   same.cases[1].name = same.cases[0].name;
@@ -1364,7 +1364,7 @@ test('a FlexiPage check does not look up the custom object, which only a layout 
   assert.ok(!o.asked.some((q) => /FROM CustomObject/.test(q)), o.asked.join('\n'));
 });
 
-test('BAD_CHECK for an expect.error that is not a string, on a case that saves or not', { timeout: 30_000 }, () => {
+test('BAD_CHECK for an expect.error that is not a string, on a case that saves or not', () => {
   const bad = (i, error) => { const c = rec('a', [F_X]); c.cases[i].expect.error = error; return verify.badChecks({ checks: [c] })[0]; };
   assert.match(bad(0, 5), /^a: case "rejects": expect.error must be a string/);
   assert.match(bad(1, ['x']), /^a: case "accepts": expect.error must be a string/);
@@ -2007,7 +2007,7 @@ test('grants: a persona\'s profile is read once per run, however many checks and
   assert.equal(n, 2, 'the failed read is not kept: the next check asks again');
 });
 
-test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets, fields and custom permissions', { timeout: 30_000 }, () => {
+test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, each true or false; it covers permission sets, fields and custom permissions', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(grants('a', { read: true, delete: false })), undefined, 'control: a good check');
   assert.match(bad(grants('a', {})), /^a: expect needs one or more of read, create, edit, delete/);
@@ -2275,7 +2275,7 @@ const fgrants = (id, expect, extra = {}) => grants(id, expect, { field: 'Size__c
 const FLD_SET = (readable, editable) => `<PermissionSet><fieldPermissions><editable>${editable}</editable><field>SfUiProbe__c.Size__c</field><readable>${readable}</readable></fieldPermissions></PermissionSet>`;
 const SIZE_F = { name: 'Size__c', permissionable: true };
 
-test('grants on a field BAD_CHECK: field is a plain API name, and expect asks read or edit only', { timeout: 30_000 }, () => {
+test('grants on a field BAD_CHECK: field is a plain API name, and expect asks read or edit only', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(fgrants('a', { read: true, edit: false })), undefined, 'control: a good field check');
   assert.match(bad(fgrants('a', { create: true })), /^a: expect.create: a grants check on a field asks read or edit/);
@@ -2494,7 +2494,7 @@ const porg = ({ cps = ['SfUi_Gate_Perm'], cols = ['ViewSetup', 'ModifyAllData'],
 };
 const USER_SET = (name, enabled = true) => `<PermissionSet><userPermissions><enabled>${enabled}</enabled><name>${name}</name></userPermissions></PermissionSet>`;
 
-test('grants on a permission BAD_CHECK: no object, a plain permission name, expect.held alone', { timeout: 30_000 }, () => {
+test('grants on a permission BAD_CHECK: no object, a plain permission name, expect.held alone', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(pgrants('a', 'SfUi_Gate_Perm', true)), undefined, 'control: a good check names no object');
   assert.match(bad(pgrants('a', "X' OR", true)), /^a: permission must be a plain API name/);
@@ -2904,7 +2904,7 @@ test('grants Tier 1a: a failed persona control sends a declared PASS to the page
   assert.match((await go1a(p, controlOrg({ down: new TypeError('boom') }))).out[0], /^ERROR g .*boom/);
 });
 
-test('grants controls BAD_CHECK: a field check only, deny and allow as plain API names', { timeout: 30_000 }, () => {
+test('grants controls BAD_CHECK: a field check only, deny and allow as plain API names', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(fgrants('a', { read: true }, CONTROLS)), undefined, 'control: a good check');
   for (const controls of [{}, [], 'Hidden__c', { deny: "X' OR" }, { other: 'Hidden__c' }, { deny: 3 }]) assert.match(bad(fgrants('a', { read: true }, { controls })), /^a: controls is \{ deny\?, allow\? \} on a field check/, JSON.stringify(controls));
@@ -3168,7 +3168,7 @@ const ACT = "return SfUiProbeController.ping((Id) input.get('recordId'));";
 const apex = (id, extra = {}) => ({ id, kind: 'apex', requirement: `req ${id}`, covers: ['classes/SfUiProbeController'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, act: ACT,
   cases: [{ name: 'returns pong', expect: { returns: 'pong null' } }, { name: 'a bad id throws', input: { recordId: 'not-an-id' }, expect: { throws: 'Invalid id' } }], ...extra });
 
-test('apex BAD_CHECK: no act, an assert or Test call, no return, no pass-and-fail pair, a bad expect or input; no object needed', { timeout: 30_000 }, () => {
+test('apex BAD_CHECK: no act, an assert or Test call, no return, no pass-and-fail pair, a bad expect or input; no object needed', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.deepEqual(verify.badChecks({ checks: [apex('a')] }), [], 'a valid apex check, no object');
   assert.match(bad(apex('a', { act: '  ' })), /^a: no act/);
@@ -3205,7 +3205,7 @@ test('apex BAD_CHECK: no act, an assert or Test call, no return, no pass-and-fai
   assert.deepEqual(verify.badChecks({ checks: [apex('a', { cases: [{ name: 'ok', expect: { returns: [9007199254740991, 1.5, 'x'] } }, fail] })] }), [], 'a safe integer and a decimal pass');
 });
 
-test('the apex generator emits act_c<i>, the runAs call, the try/catch and both assert shapes, act as code and expect as literals', { timeout: 30_000 }, () => {
+test('the apex generator emits act_c<i>, the runAs call, the try/catch and both assert shapes, act as code and expect as literals', () => {
   const act = "String s = 'it\\'s';\n// a \"note\"\nreturn s + (String) input.get('k');";
   const c = apex('ap', { act, cases: [{ name: 'q', input: { k: "a'b\nc", n: 5, d: { date: '2026-01-31' } }, expect: { returns: { say: "it's\n\"x\"" } } }, { name: 'r', expect: { throws: "can't\nfind" } }] });
   const { apex: src, methods } = verify.generate([rec('r0', ['k']), c]);
@@ -3526,7 +3526,7 @@ test('generated classAccess checks are STOPPED and skipped in JUnit after a stop
   assert.ok(plan.out.includes('would carry: SfUiProbeController'), plan.out.join('\n'));
 });
 
-test('one runner per kind, for every kind a check can have, drives the run loop', { timeout: 30_000 }, () => {
+test('one runner per kind, for every kind a check can have, drives the run loop', () => {
   assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'flowAccess', 'grants', 'pageRequired', 'record', 'recordAccess']);
   assert.equal(verify.validates('flowAccess'), false, 'a flowAccess check reads, with no validate');
   assert.equal(verify.RUNNERS.apex, verify.RUNNERS.record, 'apex rides in the record validate');
@@ -3539,7 +3539,7 @@ const ra = (id, expect, extra = {}) => ({ id, kind: 'recordAccess', requirement:
 const URA = (read, edit = false) => ({ RecordId: 'a0T000000000000', HasReadAccess: read, HasEditAccess: edit, HasDeleteAccess: false, HasTransferAccess: false, HasAllAccess: false });
 const gora = (p, o, more = {}) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a recordAccess check runs no sf'), ...more });
 
-test('recordAccess BAD_CHECK: match of plain fields and values, expect of read, edit, delete, transfer, share, timeoutMs to 120000, covers its object\'s sharing', { timeout: 30_000 }, () => {
+test('recordAccess BAD_CHECK: match of plain fields and values, expect of read, edit, delete, transfer, share, timeoutMs to 120000, covers its object\'s sharing', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(ra('a', { read: true, share: false }, { covers: [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'], timeoutMs: 120000 })), undefined, 'control: a good check');
   assert.match(bad(ra('a', { read: true }, { match: {} })), /^a: match must be an object of one or more plain field names/);
@@ -3947,7 +3947,7 @@ test('two compile errors in one act, or one with only a (line:col) in its text, 
   assert.ok(text.out.some((l) => /^ERROR fine returns pong .*did not compile because of check broken/.test(l)), text.out.join('\n'));
 });
 
-test('an act line range is recorded while the class is built, even when an act holds a line that looks like another act header', { timeout: 30_000 }, () => {
+test('an act line range is recorded while the class is built, even when an act holds a line that looks like another act header', () => {
   const header = '    static Object act_c1(Map<String,Object> input) {';
   const { apex: src, acts } = verify.generate([apex('a', { act: `${header}\nreturn 1;` }), apex('b', { act: 'Integer x = 1;\nreturn x;' })]);
   const lines = src.split('\n');
@@ -3977,14 +3977,14 @@ test('the classAccess dedupe compares class names in any case', { timeout: 30_00
   assert.equal(plan.out.at(-1), 'would run: probe-ping, mine', plan.out.join('\n'));
 });
 
-test('a slash in any check id, or in a record or apex case name, is BAD_CHECK', { timeout: 30_000 }, () => {
+test('a slash in any check id, or in a record or apex case name, is BAD_CHECK', () => {
   for (const c of [rec('a/classAccess', [F_X]), page('a/classes', [F_Y]), apex('a/classAccess'), klass('a/b')]) assert.match(verify.badChecks({ checks: [c] })[0], /: an id cannot hold a slash/, c.kind);
   const r = rec('r', [F_X]);
   r.cases[0].name = 'y/z';
   assert.match(verify.badChecks({ checks: [r] })[0], /^r: case "y\/z": a case name cannot hold a slash/);
 });
 
-test('a classes/ cover key must end in a plain API name, so no pattern text reaches a RegExp', { timeout: 30_000 }, () => {
+test('a classes/ cover key must end in a plain API name, so no pattern text reaches a RegExp', () => {
   for (const key of ['classes/Foo(Bar', 'classes/Foo.Bar', 'classes/']) assert.match(verify.badChecks({ checks: [apex('a', { covers: [key] })] })[0], /^a: .*plain API name/, key);
   assert.match(verify.badChecks({ checks: [klass('k', { covers: ['classes/Foo*'] })] })[0], /plain API name/);
   assert.deepEqual(verify.badChecks({ checks: [apex('a', { covers: ['classes/sub/ns__Foo_1'] })] }), []);
@@ -4066,7 +4066,7 @@ test('a compile failure names the generated class by a namespaced fullName or by
   assert.ok(!other.out.some((l) => /did not compile because of check/.test(l)), 'a class that only ends in the name is another class');
 });
 
-test('an apex case name with a slash is BAD_CHECK, so a result id cannot match a generated or deleted-item id', { timeout: 30_000 }, () => {
+test('an apex case name with a slash is BAD_CHECK, so a result id cannot match a generated or deleted-item id', () => {
   const [pass, fail] = apex('a').cases;
   assert.match(verify.badChecks({ checks: [apex('a', { cases: [{ ...pass, name: 'classAccess/SfUiProbeController' }, fail] })] })[0], /^a: case "classAccess\/SfUiProbeController": a case name cannot hold a slash/);
   assert.deepEqual(verify.badChecks({ checks: [apex('a')] }), []);
@@ -4105,7 +4105,7 @@ const govApi = (o) => {
 };
 const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), soap: o.soap, sf: async () => assert.fail('a visibility check runs no sf'), ...more });
 
-test('componentVisible: BAD_CHECK without a shown case, a plain page name, a boolean expectation', { timeout: 30_000 }, () => {
+test('componentVisible: BAD_CHECK without a shown case, a plain page name, a boolean expectation', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   const [shown, hidden] = vis('a').cases;
   assert.deepEqual(verify.badChecks({ checks: [vis('a')] }), []);
@@ -4693,7 +4693,7 @@ test('componentVisible: a field check reads the exact name over a namespaced one
   }
 });
 
-test('componentVisible: BAD_CHECK for a field with a component or action, or a bad field name', { timeout: 30_000 }, () => {
+test('componentVisible: BAD_CHECK for a field with a component or action, or a bad field name', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.deepEqual(verify.badChecks({ checks: [gateCheck('a')] }), []);
   assert.deepEqual(verify.badChecks({ checks: [gateCheck('a', { component: undefined, action: undefined, field: 'Note__c' })] }), []);
@@ -5079,7 +5079,7 @@ test('componentVisible: an object whose record types are all inactive needs no r
   assert.match(r.out[0], /^PASS p high/, r.out.join('\n'));
 });
 
-test('componentVisible: app and recordType must be plain API names', { timeout: 30_000 }, () => {
+test('componentVisible: app and recordType must be plain API names', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.deepEqual(verify.badChecks({ checks: [landing({ recordType: 'Beta_Type' })] }), []);
   assert.match(bad(landing({ app: '../x' })), /^p: app must be a plain API name/);
@@ -5087,7 +5087,7 @@ test('componentVisible: app and recordType must be plain API names', { timeout: 
   assert.match(bad(landing({ recordType: "A' OR" })), /^p: recordType must be a plain API name/);
 });
 
-test('componentVisible: handoff is text on a component check, a field check and a single case', { timeout: 30_000 }, () => {
+test('componentVisible: handoff is text on a component check, a field check and a single case', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   const field = (extra) => gateCheck('h', { component: undefined, action: undefined, field: 'Note__c', ...extra });
   assert.deepEqual(verify.badChecks({ checks: [field({ handoff: 'route note-card' })] }), []);
@@ -5449,7 +5449,7 @@ test('a classless classAccess check and a record check still cover by type', { t
   assert.ok(typed.includes(`${foreign} r`), typed.join('\n'));
 });
 
-test('sameName: a missing name matches nothing, no org', { timeout: 30_000 }, () => {
+test('sameName: a missing name matches nothing, no org', () => {
   for (const [a, b] of [[undefined, undefined], [null, null], [undefined, 'Size__c'], ['Size__c', null]]) assert.equal(verify.sameName('ns', a, b), false, `${a} and ${b}`);
   assert.equal(verify.sameName('ns', 'ns__Size__c', 'size__c'), true, 'control: the namespace stripped and the case ignored');
 });
@@ -5530,7 +5530,7 @@ const RUN_NOTE = 'a grant read: it proves the grant, not that a run succeeds';
 const NO_DATA = 'data not read: the persona cannot run the flow';
 const FA_DATA = `PASS f ${FA} data (every object and field its Get, Create, Update and Delete elements name is granted, filters and sorts included; a Get Records still leaves out records the persona cannot see (restriction rules included, measured)) [predicted]`;
 
-test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are required; it covers flows, permission sets and fields, and needs no object', { timeout: 30_000 }, () => {
+test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are required; it covers flows, permission sets and fields, and needs no object', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.equal(bad(fa('a')), undefined, 'control: a good check, with no object');
   assert.equal(bad(fa('a', { covers: [`flows/${FA}`, 'objects/SfUiProbe__c/fields/Kind__c'] })), undefined, 'a field is a cover');
@@ -6029,7 +6029,7 @@ const TAG_TESTED = {
   recordAccess: 'recordAccess reads the one matched record for the persona\'s user: pass, fail, and an ERROR for 0 or 2 records or no user, no org',
   flowAccess: 'flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified',
 };
-test('evidence: every RUNNERS kind has a test that pins its tag', { timeout: 30_000 }, () => {
+test('evidence: every RUNNERS kind has a test that pins its tag', () => {
   assert.deepEqual(Object.keys(verify.RUNNERS).sort(), Object.keys(TAG_TESTED).sort());
   const src = ['verify.test.js', 'verify-flow.test.js'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
   for (const [kind, title] of Object.entries(TAG_TESTED)) assert.ok(src.includes(`test('${title.replace(/'/g, "\\'")}',`), `${kind}: no test titled ${title}`);

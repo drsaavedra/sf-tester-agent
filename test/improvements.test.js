@@ -14,13 +14,13 @@ test('improvements', { timeout: 30_000 }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'improvements.jsonl');
   const entry = { area: 'lookup', kind: 'broken', what: 'Lookup search shows no results for a name with an apostrophe', tried: 'sf_set_fields', evidence: 'VALUE_NOT_FOUND options []' };
 
-  await t.test('record keeps an entry that list returns', { timeout: 30_000 }, () => {
+  await t.test('record keeps an entry that list returns', () => {
     const saved = improvements.record(entry, { file });
     assert.equal(saved.seen, 1);
     assert.deepEqual(improvements.list({ file }).map((e) => e.what), [entry.what]);
   });
 
-  await t.test('the same area and what counts up instead of adding a second entry', { timeout: 30_000 }, () => {
+  await t.test('the same area and what counts up instead of adding a second entry', () => {
     const saved = improvements.record({ ...entry, what: entry.what.toUpperCase(), evidence: 'seen again' }, { file });
     assert.equal(saved.seen, 2);
     const all = improvements.list({ file });
@@ -28,7 +28,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.equal(all[0].evidence, 'seen again', 'the latest evidence is kept');
   });
 
-  await t.test('a reworded repeat counts up when sameAs names the listed entry, and an unknown sameAs is refused', { timeout: 30_000 }, () => {
+  await t.test('a reworded repeat counts up when sameAs names the listed entry, and an unknown sameAs is refused', () => {
     const saved = improvements.record({ area: 'lookup', kind: 'broken', what: 'Apostrophe names find nothing in a lookup (again)', sameAs: entry.what }, { file });
     assert.equal(saved.seen, 3);
     assert.equal(saved.what, entry.what, 'the first wording is kept');
@@ -37,19 +37,19 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.equal(improvements.list({ file, area: 'lookup' }).length, 1, 'a refused sameAs adds nothing');
   });
 
-  await t.test('list filters by area and puts the most seen first', { timeout: 30_000 }, () => {
+  await t.test('list filters by area and puts the most seen first', () => {
     improvements.record({ area: 'navigation', kind: 'missing', what: 'No tool opens an app from the App Launcher' }, { file });
     assert.deepEqual(improvements.list({ file, area: 'navigation' }).map((e) => e.area), ['navigation']);
     assert.equal(improvements.list({ file })[0].area, 'lookup');
   });
 
-  await t.test('an entry without an area, a known kind or what happened is refused', { timeout: 30_000 }, () => {
+  await t.test('an entry without an area, a known kind or what happened is refused', () => {
     assert.throws(() => improvements.record({ kind: 'broken', what: 'x' }, { file }), { code: 'BAD_ARGS' });
     assert.throws(() => improvements.record({ area: 'x', kind: 'nice-to-have', what: 'x' }, { file }), { code: 'BAD_ARGS' });
     assert.throws(() => improvements.record({ area: 'x', kind: 'broken' }, { file }), { code: 'BAD_ARGS' });
   });
 
-  await t.test('a fixed entry leaves the default list, stays in all, and reopens when recorded again', { timeout: 30_000 }, () => {
+  await t.test('a fixed entry leaves the default list, stays in all, and reopens when recorded again', () => {
     const nav = { area: 'navigation', what: 'No tool opens an app from the App Launcher' };
     const fixed = improvements.fix({ ...nav, fixedBy: 'abc1234' }, { file });
     assert.equal(fixed.fixed.by, 'abc1234');
@@ -61,12 +61,12 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.equal(improvements.list({ file, area: 'navigation' }).length, 1);
   });
 
-  await t.test('fixing an entry that is not in the log, or without a commit, is refused', { timeout: 30_000 }, () => {
+  await t.test('fixing an entry that is not in the log, or without a commit, is refused', () => {
     assert.throws(() => improvements.fix({ area: 'lookup', what: 'nothing like this', fixedBy: 'abc1234' }, { file }), { code: 'NOT_FOUND' });
     assert.throws(() => improvements.fix({ area: 'lookup', what: entry.what }, { file }), { code: 'BAD_ARGS' });
   });
 
-  await t.test('an area matches in any case or spacing, in list and in the known and open lists of a refusal', { timeout: 30_000 }, () => {
+  await t.test('an area matches in any case or spacing, in list and in the known and open lists of a refusal', () => {
     const f = path.join(path.dirname(file), 'case.jsonl');
     improvements.record({ area: 'Form', kind: 'broken', what: 'a' }, { file: f });
     assert.deepEqual(improvements.list({ file: f, area: ' form ' }).map((e) => e.what), ['a']);
@@ -75,7 +75,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.throws(() => improvements.fix({ area: 'form', what: 'x', fixedBy: 'abc1234' }, { file: f }), (e) => e.code === 'NOT_FOUND' && e.evidence.open.join() === 'a');
   });
 
-  await t.test('a line that does not parse is skipped and counted, and a write keeps it', { timeout: 30_000 }, () => {
+  await t.test('a line that does not parse is skipped and counted, and a write keeps it', () => {
     const bad = path.join(path.dirname(file), 'bad.jsonl');
     const cut = '{"area":"form","kind":"bro';
     fs.writeFileSync(bad, `${JSON.stringify({ area: 'form', kind: 'broken', what: 'a', seen: 1 })}\n${cut}\nnull\n`);
@@ -88,7 +88,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.deepEqual(improvements.list({ file: bad, all: true }).map((e) => e.what).sort(), ['a', 'b']);
   });
 
-  await t.test('list on a log that does not exist yet is empty', { timeout: 30_000 }, () => {
+  await t.test('list on a log that does not exist yet is empty', () => {
     assert.deepEqual(improvements.list({ file: path.join(path.dirname(file), 'none.jsonl') }), []);
   });
 });

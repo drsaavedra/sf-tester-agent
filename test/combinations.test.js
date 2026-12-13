@@ -15,7 +15,7 @@ const { replay } = require('../src/replay');
 const { PROFILE } = require('../src/validity');
 const { auth, env, skip, connectClient } = require('./helpers');
 
-test('combinations list filters by component and container, any case', { timeout: 30_000 }, () => {
+test('combinations list filters by component and container, any case', () => {
   const all = combinations.list();
   assert.ok(all.length >= 16, `${all.length} entries`);
   assert.deepEqual(combinations.list({ component: 'COMBOBOX', container: 'modal' }).map((c) => c.id), ['combobox@lightning-modal']);
@@ -28,7 +28,7 @@ test('combinations list filters by component and container, any case', { timeout
 
 // The fixture replays on a scratch org and on CI's Developer Edition org. A standard app and a standard object's form differ
 // between those (26 of 26 routes on CI), so a baseline of them would mark every route on one org as changed.
-test('a fixture baseline holds only what the fixture ships', { timeout: 30_000 }, () => {
+test('a fixture baseline holds only what the fixture ships', () => {
   const held = combinations.list({ file: combinations.BUNDLED }).filter((c) => c.validity);
   assert.ok(held.length >= 200, `${held.length} baselines`);
   for (const { id, validity } of held) {
@@ -46,7 +46,7 @@ test('a fixture baseline holds only what the fixture ships', { timeout: 30_000 }
   }
 });
 
-test('fill puts the run\'s values into a route and refuses a missing one', { timeout: 30_000 }, () => {
+test('fill puts the run\'s values into a route and refuses a missing one', () => {
   const entry = combinations.list({ component: 'record-picker', container: 'sidebar' })[0];
   const route = combinations.fill(entry.route, { dynId: 'a01X', accountName: 'Acme' });
   assert.equal(route[0].args.recordId, 'a01X');
@@ -174,14 +174,14 @@ test('sf_save_route appends a checked route to your catalogue as a candidate, an
 
 // Two replays on one org, or two workers as one user, would make two Tasks with one fixed Subject in one save window,
 // which a Task create cannot tell apart (CREATE_UNCONFIRMED): every create route stamps the Subject it types.
-test('every bundled create route stamps the Subject it types per route', { timeout: 30_000 }, () => {
+test('every bundled create route stamps the Subject it types per route', () => {
   const routes = combinations.catalogue({ file: path.join(__dirname, '..', 'src', 'combinations.json') }).combinations.filter((c) => c.route.some((x) => x.tool === 'sf_create_record'));
   const subjects = routes.flatMap((c) => c.route.filter((x) => x.tool === 'sf_set_fields' && x.args.values.Subject != null).map((x) => [c.id, x.args.values.Subject]));
   assert.ok(subjects.some(([id]) => id === 'new-task@task-new-dialog'), `checked ${subjects.length}: ${subjects.map(([id]) => id).join()}`);
   assert.deepEqual(subjects.filter(([, v]) => !/\{\{stamp\}\}n\{\{routeIndex\}\}/.test(v)), []);
 });
 
-test('promoting a remap keeps the cleanup and sideEffects of the route it retires, unless it names its own', { timeout: 30_000 }, () => {
+test('promoting a remap keeps the cleanup and sideEffects of the route it retires, unless it names its own', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-remap-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
   const cleanup = [{ tool: 'sf_list', args: { action: 'removeFilter' } }];
@@ -193,7 +193,7 @@ test('promoting a remap keeps the cleanup and sideEffects of the route it retire
   assert.equal(combinations.promote('mine@s', { file }).promoted.sideEffects, 'new text', 'a remap that names its own keeps it');
 });
 
-test('a hand-edited null task or requirement does not break a lookup', { timeout: 30_000 }, () => {
+test('a hand-edited null task or requirement does not break a lookup', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-null-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
   fs.writeFileSync(file, JSON.stringify({ placeholders: {}, combinations: [{ id: 'a@x', task: null, requirement: null, route, status: 'tested' }, { id: 'b@x', task: 'Press Go', requirement: null, route, status: 'tested' }], candidates: [] }));
@@ -201,7 +201,7 @@ test('a hand-edited null task or requirement does not break a lookup', { timeout
   assert.deepEqual(combinations.list({ component: 'a@x', file }).map((c) => c.id), ['a@x'], 'control: the id still finds its entry');
 });
 
-test('promoting a remap retires the stale route it names, and keeps it under replaced', { timeout: 30_000 }, () => {
+test('promoting a remap retires the stale route it names, and keeps it under replaced', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-remap-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
   fs.writeFileSync(file, JSON.stringify({ placeholders: {}, combinations: [{ id: 'old@x', route, status: 'tested' }, { id: 'other@x', route, status: 'tested' }], candidates: [{ id: 'new@scenario', route, replaces: 'old@x' }, { id: 'plain@scenario', route }] }));
@@ -214,7 +214,7 @@ test('promoting a remap retires the stale route it names, and keeps it under rep
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).combinations.length, 3);
 });
 
-test('promote refuses a literal record Id (plain or %27-encoded) and a created record\'s Name the end save found', { timeout: 30_000 }, () => {
+test('promote refuses a literal record Id (plain or %27-encoded) and a created record\'s Name the end save found', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-literal-')), 'c.json');
   const open = { tool: 'sf_open_tab', args: { tab: 'X' } };
   const name = { step: 1, tool: 'sf_api', arg: 'path', value: 'SQ00000001', kind: 'name' };
@@ -232,12 +232,12 @@ test('promote refuses a literal record Id (plain or %27-encoded) and a created r
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).candidates.map((c) => c.id), ['id@s', 'name@s'], 'a refused candidate stays');
 });
 
-test('holdsName reads a Name URL-encoded, past a stray %, and with a multi-byte character', { timeout: 30_000 }, () => {
+test('holdsName reads a Name URL-encoded, past a stray %, and with a multi-byte character', () => {
   const cases = [['q=Name%3D%27SQ1%27+AND+Pct__c=50%', 'SQ1', true], ['Name%3D%27Caf%C3%A9+42%27', 'Café 42', true], ['Name%3D%27Caf%C3%A9%27%FF', 'Café', true], ['%E2%82%AC5+off', '€5 off', true], ['/x/SQ10', 'SQ1', false], ['/x/SQ1', 'SQ1', true]];
   assert.deepEqual(cases.map(([text, name]) => combinations.holdsName(text, name)), cases.map((c) => c[2]), `checked ${cases.length}`);
 });
 
-test('no bundled route holds a record literal; the ids of a run\'s route are each found', { timeout: 30_000 }, () => {
+test('no bundled route holds a record literal; the ids of a run\'s route are each found', () => {
   const all = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'combinations.json'), 'utf8'));
   const routes = [...all.combinations, ...all.candidates];
   assert.ok(routes.length > 300, `checked ${routes.length}`);
@@ -246,7 +246,7 @@ test('no bundled route holds a record literal; the ids of a run\'s route are eac
   assert.deepEqual(combinations.literalIds(run).map((h) => [h.step, h.arg, h.value]), [[0, 'path', 'a0X5g000001AbCdEAF'], [1, 'expect.equals', 'a0Y5g00000t0a2DEAQ'], [2, 'recordId', '0015g00000AbCdE']]);
 });
 
-test('a second remap of one stale route cannot be promoted once the first retired it', { timeout: 30_000 }, () => {
+test('a second remap of one stale route cannot be promoted once the first retired it', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-remap-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
   fs.writeFileSync(file, JSON.stringify({ placeholders: {}, combinations: [{ id: 'old@x', route, status: 'tested' }], candidates: [{ id: 'a@scenario', route, replaces: 'old@x' }, { id: 'b@scenario', route, replaces: 'old@x' }] }));
@@ -256,7 +256,7 @@ test('a second remap of one stale route cannot be promoted once the first retire
   assert.deepEqual([all.combinations.map((c) => c.id), all.candidates.map((c) => c.id)], [['a@scenario'], ['b@scenario']], 'the refused draft stays a candidate, and nothing else moved');
 });
 
-test('a remap of a live route whose id was retired before retires it again', { timeout: 30_000 }, () => {
+test('a remap of a live route whose id was retired before retires it again', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-remap-')), 'c.json');
   const route = [{ tool: 'sf_open_tab', args: { tab: 'X' } }];
   fs.writeFileSync(file, JSON.stringify({ placeholders: {}, combinations: [{ id: 'X@s', route, status: 'tested' }], candidates: [{ id: 'A@s', route, replaces: 'X@s' }] }));
@@ -343,7 +343,7 @@ test('sf_form_model models a New form from objectApiName and refuses an object n
 // for it, so a page change cannot merge green.
 const subtest = (r) => ({ skip: r ? !r.remap && r.reason : 'not in SF_TESTER_REPLAY_ONLY', message: r?.remap ? r.reason : `step ${r?.step}: ${r?.error}` });
 
-test('a stale route is a red subtest; a sideEffects route and an unplanned one are skipped', { timeout: 30_000 }, () => {
+test('a stale route is a red subtest; a sideEffects route and an unplanned one are skipped', () => {
   const stale = subtest({ status: 'skip', remap: true, reason: 'stale (x): remap it with the tester' });
   assert.ok(!stale.skip, 'stale is run, not skipped');
   assert.equal(stale.message, 'stale (x): remap it with the tester');
@@ -362,7 +362,7 @@ test('every tested route replays on the fixture org', { skip, timeout: 2_400_000
     const r = byId.get(entry.id);
     if (r?.stale) t.diagnostic(`${entry.id} changed since saved: ${r.stale.join('; ')}`);
     const { skip: why, message } = subtest(r);
-    await t.test(entry.id, { skip: why, timeout: 2_400_000 }, () => assert.equal(r.status, 'pass', message));
+    await t.test(entry.id, { skip: why }, () => assert.equal(r.status, 'pass', message));
   }
   assert.deepEqual(cleanup, [], 'every record the replay made is deleted');
 });

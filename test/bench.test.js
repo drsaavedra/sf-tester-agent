@@ -25,7 +25,7 @@ const { combinations } = require('..');
 const entry = combinations.list({ component: 'record-picker', container: 'sidebar' })[0];
 const values = { dynId: 'a01X', accountName: 'Acme' };
 
-test('the A brief gives the task only; B lists the route; C gives it as sf_run_route steps', { timeout: 30_000 }, () => {
+test('the A brief gives the task only; B lists the route; C gives it as sf_run_route steps', () => {
   const [a, b, c] = ['A', 'B', 'C'].map((arm) => bench.brief({ cell: `x-${arm}-1`, entry, arm, values, org: 'fx' }));
   for (const [arm, text] of [['A', a], ['B', b], ['C', c]]) {
     assert.match(text, /Company chosen|company/i, arm);
@@ -43,7 +43,7 @@ test('the A brief gives the task only; B lists the route; C gives it as sf_run_r
   assert.deepEqual(JSON.parse(c.match(/^\[.*\]$/m)[0]).map((s) => s.tool), entry.route.map((s) => s.tool));
 });
 
-test('a target\'s persona: every arm starts as the alias owner and becomes that user by Login As', { timeout: 30_000 }, () => {
+test('a target\'s persona: every arm starts as the alias owner and becomes that user by Login As', () => {
   const p = { ...entry, persona: { name: 'Val Viewer', username: 'val@x.test' } };
   const [a, c, d] = ['A', 'C', 'D'].map((arm) => bench.brief({ cell: `x-${arm}-1`, entry: p, arm, values, org: 'fx', instanceUrl: 'https://fx.test' }));
   for (const t of [a, c]) {
@@ -54,7 +54,7 @@ test('a target\'s persona: every arm starts as the alias owner and becomes that 
   assert.match(bench.brief({ cell: 'x', entry, arm: 'A', values, org: 'fx' }), /Persona: the alias owner \(no sf_login_as\)/, 'no persona: the owner, as before');
 });
 
-test('metrics counts turns, sf calls and cache reads per run, and finds the verdict in the hand-back', { timeout: 30_000 }, () => {
+test('metrics counts turns, sf calls and cache reads per run, and finds the verdict in the hand-back', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const line = (o) => JSON.stringify(o);
   const turn = (id, t, content, usage) => line({ type: 'assistant', timestamp: t, message: { id, content, usage } });
@@ -77,7 +77,7 @@ test('metrics counts turns, sf calls and cache reads per run, and finds the verd
   assert.equal(bench.run({ cell: 'x-C-1', file: path.join(dir, 'missing.jsonl') }), null);
 });
 
-test('D and E give the record URL and a signed-in browser, never sf-ui; E adds the checked route as a guide', { timeout: 30_000 }, () => {
+test('D and E give the record URL and a signed-in browser, never sf-ui; E adds the checked route as a guide', () => {
   const [d, e] = ['D', 'E'].map((arm) => bench.brief({ cell: `x-${arm}-1`, entry, arm, values, org: 'fx', instanceUrl: 'https://fx.my.salesforce.com' }));
   for (const [arm, text] of [['D', d], ['E', e]]) {
     assert.match(text, /^Timed benchmark run x-.-1 of the sf-tester\./, arm);
@@ -92,7 +92,7 @@ test('D and E give the record URL and a signed-in browser, never sf-ui; E adds t
   assert.deepEqual(JSON.parse(e.match(/^\[.*\]$/m)[0]).map((s) => s.tool), entry.route.map((s) => s.tool));
 });
 
-test('G is D with read-only sf CLI reads on the brief\'s org: the same signed-in browser, no route, no sf-tester tool', { timeout: 30_000 }, () => {
+test('G is D with read-only sf CLI reads on the brief\'s org: the same signed-in browser, no route, no sf-tester tool', () => {
   const g = bench.brief({ cell: 'x-G-1', entry, arm: 'G', values, org: 'fx', instanceUrl: 'https://fx.test' });
   assert.match(g, /^Timed benchmark run x-G-1 of the sf-tester\./);
   assert.match(g, /The browser is already signed in as the alias owner\./);
@@ -103,7 +103,7 @@ test('G is D with read-only sf CLI reads on the brief\'s org: the same signed-in
 });
 
 // A ToolSearch call only loads a schema, so it stays out of calls and tools.
-test('metrics also counts every tool call but ToolSearch, screenshots and the starting context, for any tool set', { timeout: 30_000 }, () => {
+test('metrics also counts every tool call but ToolSearch, screenshots and the starting context, for any tool set', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const line = (o) => JSON.stringify(o);
   fs.writeFileSync(path.join(dir, 'agent-pw.jsonl'), [
@@ -134,7 +134,7 @@ const chk = (oracle, pass) => ({ tool: 'sf_wait', oracle, expected: 'x', actual:
 // The alias owner's username, without the sf CLI: CI runners have none.
 const username = async (org) => org;
 
-test('run scores a defect cell: caught, missed, pass, refused, false-fail, unfinished, and no score without a defect', { timeout: 30_000 }, () => {
+test('run scores a defect cell: caught, missed, pass, refused, false-fail, unfinished, and no score without a defect', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const f = (name, report) => transcript(dir, name, [{ name: sf('sf_start'), result: { ok: true } }], report);
   const outcome = (expected, report) => bench.run({ cell: 'x/A1', file: f('o.jsonl', report), defect: 'd', expected }).outcome;
@@ -169,7 +169,7 @@ test('run scores a defect cell: caught, missed, pass, refused, false-fail, unfin
   assert.equal(viaTool('PASS', 'RESULT x/A1: FAIL', { name: 'mcp__playwright__browser_click', error: true, result: { code: 'UNSUPPORTED_LANGUAGE' } }), 'false-fail', 'D and E results are not read');
 });
 
-test('run names what caught the defect: the first failed check\'s oracle, else the first sf tool error, else none, blank without sf tools', { timeout: 30_000 }, () => {
+test('run names what caught the defect: the first failed check\'s oracle, else the first sf tool error, else none, blank without sf tools', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const by = (calls, report = 'RESULT x/A1: FAIL') => bench.run({ cell: 'x/A1', file: transcript(dir, 'c.jsonl', calls, report), defect: 'd', expected: 'FAIL' }).caughtBy;
   const start = { name: sf('sf_start'), result: { ok: true } };
@@ -215,7 +215,7 @@ test('run names what caught the defect: the first failed check\'s oracle, else t
   assert.equal(seen, 1, 'one parse for the refusal scan and the catch together');
 });
 
-test('seed --defect tags each cell and limits the targets to the defect\'s own; none is the control', { timeout: 30_000 }, () => {
+test('seed --defect tags each cell and limits the targets to the defect\'s own; none is the control', () => {
   const defects = [{ id: 'd', target: 't@x', expected: 'FAIL' }];
   assert.deepEqual(bench.scope('d', undefined, defects), { only: ['t@x'], tag: { defect: 'd', expected: 'FAIL' } });
   assert.deepEqual(bench.scope('d', ['y@z'], defects).only, ['y@z'], '--only wins over the target');
@@ -291,7 +291,7 @@ test('seed with no applied list reads the checkout: a defect that is not applied
   await bench.seed({ org: 'sandboxA', run: 'dflt4', n: 1, arms: ['A'], defect: 'non-english-user', call, instanceUrl: 'https://x.test' });
 });
 
-test('appliedIds names the patch defects that reverse cleanly and every defect with a state file', { timeout: 30_000 }, () => {
+test('appliedIds names the patch defects that reverse cleanly and every defect with a state file', () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const { root, git, patch } = fixtureRepo();
   const f = patch('p.patch', 'two');
@@ -309,7 +309,7 @@ test('appliedIds names the patch defects that reverse cleanly and every defect w
   assert.throws(() => bench.appliedIds([{ id: 'x', kind: 'patch', patch: path.join(root, 'missing.patch') }], root), (e) => e.status > 1);
 });
 
-test('metrics flags a cell that reached an org other than its own: sf_start for sf-tester, -o or --target-org for Bash', { timeout: 30_000 }, () => {
+test('metrics flags a cell that reached an org other than its own: sf_start for sf-tester, -o or --target-org for Bash', () => {
   const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   process.env.SF_TESTER_BENCH = bd;
   const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
@@ -348,7 +348,7 @@ test('metrics reads an org named by its username as the alias it is', { timeout:
   assert.equal(bench.metrics({ run: 'r', transcripts: tr }).otherOrg, '0 of 1');
 });
 
-test('metrics writes the defect columns and counts each outcome by defect and arm', { timeout: 30_000 }, () => {
+test('metrics writes the defect columns and counts each outcome by defect and arm', () => {
   const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   process.env.SF_TESTER_BENCH = bd;
   const run = path.join(bd, 'r');
@@ -378,7 +378,7 @@ test('metrics writes the defect columns and counts each outcome by defect and ar
   assert.deepEqual([...sum['v/A'].slice(3, 23), ...sum['v/A'].slice(28)], [...Array(20).fill('0'), '1'], 'a group with no finished cell shows n 0 and zero stats, not NaN');
 });
 
-test('metrics prints the median and the maximum beside each mean, over finished cells, for odd and even n', { timeout: 30_000 }, () => {
+test('metrics prints the median and the maximum beside each mean, over finished cells, for odd and even n', () => {
   const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   process.env.SF_TESTER_BENCH = bd;
   const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
@@ -430,7 +430,7 @@ test('seed --no-access refuses a routed arm whose route holds its own sf_verify_
   assert.equal((await seeded(['C'], true, [verify[1]])).cells, 1, 'a route with no verify step has nothing to contradict');
 });
 
-test('a target with a check file names it in the sf-tester brief, and not in a no-access or a Playwright brief', { timeout: 30_000 }, () => {
+test('a target with a check file names it in the sf-tester brief, and not in a no-access or a Playwright brief', () => {
   const entry = { id: 't', task: 'x', checksFile: '/repo/test/fixture/t-checks.json' };
   const of = (arm, extra) => bench.brief({ cell: `t/${arm}1`, entry: { ...entry, ...extra }, arm, values: {}, org: 'o', instanceUrl: 'https://x.test', ...extra });
   const line = /call sf_verify_checks with checksFile \/repo\/test\/fixture\/t-checks\.json/;
@@ -459,7 +459,7 @@ test('seed --no-access leaves the Playwright arms D, E and G briefs without the 
   assert.ok(briefs.every((b) => /browser_close/.test(b)), 'control: each is a generic Playwright brief');
 });
 
-test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls column', { timeout: 30_000 }, () => {
+test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls column', () => {
   const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   process.env.SF_TESTER_BENCH = bd;
   const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
@@ -500,7 +500,7 @@ test('metrics counts the sf_verify_checks calls of each cell in a verifyCalls co
   assert.equal(bench.run({ cell: 'e/A0', file: path.join(tr, 'agent-v0.jsonl') }).verifyS, 2, 'the control: two 1 s calls of the real tool');
 });
 
-test('metrics splits wall time into tool, model and verify seconds by pairing each call with its result', { timeout: 30_000 }, () => {
+test('metrics splits wall time into tool, model and verify seconds by pairing each call with its result', () => {
   const bd = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   process.env.SF_TESTER_BENCH = bd;
   const tr = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
@@ -672,7 +672,7 @@ function corpusFixture() {
   return { app, file, corpusFile, dir };
 }
 
-test('a corpus file gives the app root, its defects with patch paths beside it and its targets; outside the bench folder it is refused', { timeout: 30_000 }, () => {
+test('a corpus file gives the app root, its defects with patch paths beside it and its targets; outside the bench folder it is refused', () => {
   const { app, corpusFile, dir } = corpusFixture();
   const c = bench.loadCorpus(corpusFile);
   assert.equal(c.root, app);
@@ -695,7 +695,7 @@ test('a corpus file gives the app root, its defects with patch paths beside it a
   }
 });
 
-test('cliOk reads a --corpus it is given: a user defect there needs --org', { timeout: 30_000 }, () => {
+test('cliOk reads a --corpus it is given: a user defect there needs --org', () => {
   const { corpusFile, dir } = corpusFixture();
   const body = JSON.parse(fs.readFileSync(corpusFile, 'utf8'));
   const f = path.join(dir, 'user.json');
@@ -705,7 +705,7 @@ test('cliOk reads a --corpus it is given: a user defect there needs --org', { ti
   assert.equal(ok('--id', 'u1', '--apply', '--corpus', f, '--org', 'x'), true);
 });
 
-test('the command line lets a revert load a corpus whose patch sits outside the bench folder, and refuses an apply', { timeout: 30_000 }, () => {
+test('the command line lets a revert load a corpus whose patch sits outside the bench folder, and refuses an apply', () => {
   const { app, file, corpusFile, dir } = corpusFixture();
   const body = JSON.parse(fs.readFileSync(corpusFile, 'utf8'));
   const outside = path.resolve(dir, '../../h01.patch'); // beside the bench folder, outside the guard
@@ -844,7 +844,7 @@ test('defect on a user keeps the old value, restores it on revert and refuses a 
   assert.equal(calls.length, n);
 });
 
-test('every shipped patch defect still applies to the fixture', { skip: realDirty, timeout: 30_000 }, () => {
+test('every shipped patch defect still applies to the fixture', { skip: realDirty }, () => {
   const root = path.join(__dirname, '..');
   const patches = bench.corpus().filter((d) => d.kind === 'patch');
   assert.ok(patches.length, 'the corpus has patch defects to check');
@@ -854,7 +854,7 @@ test('every shipped patch defect still applies to the fixture', { skip: realDirt
   }
 });
 
-test('the command line needs exactly one of --apply and --revert for a defect, and --org for a user defect', { timeout: 30_000 }, () => {
+test('the command line needs exactly one of --apply and --revert for a defect, and --org for a user defect', () => {
   const ok = (cmd, ...a) => bench.cliOk(cmd, bench.parseArgs(a));
   assert.equal(ok('defect', '--id', 'visibility-rule', '--apply'), true);
   assert.equal(ok('defect', '--id', 'visibility-rule', '--revert'), true);
@@ -878,7 +878,7 @@ test('the command line needs exactly one of --apply and --revert for a defect, a
   assert.deepEqual(bench.parseArgs(['--n', '3', '--run', 'r']), { n: '3', run: 'r' });
 });
 
-test('the command line rejects an unknown option, a missing or empty value, and a bad --n, with a message and exit 2', { timeout: 30_000 }, () => {
+test('the command line rejects an unknown option, a missing or empty value, and a bad --n, with a message and exit 2', () => {
   const bad = (args, re) => assert.throws(() => bench.parseArgs(args), re, args.join(' '));
   bad(['--aply'], /Unknown option/);
   bad(['--id', 'x', '--aply', '--org', 'y'], /Unknown option/);

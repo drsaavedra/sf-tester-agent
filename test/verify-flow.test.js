@@ -48,7 +48,7 @@ function validating(answers) {
 }
 const ENVELOPE = JSON.stringify({ status: 0, result: { id: '0Af9H000009Y79xSAC' } });
 
-test('flow BAD_CHECK: the flow name, a cover of its own flow, two cases that differ, and the shape of input and returns', { timeout: 30_000 }, () => {
+test('flow BAD_CHECK: the flow name, a cover of its own flow, two cases that differ, and the shape of input and returns', () => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.deepEqual(verify.badChecks({ checks: [auto('a'), rec('r')] }), [], 'two valid flow checks, no object needed');
   assert.match(bad(auto('a', { flow: "F'; x" })), /^a: flow must be a plain API name/);
@@ -87,7 +87,7 @@ test('flow BAD_CHECK: the flow name, a cover of its own flow, two cases that dif
   assert.deepEqual(verify.badChecks({ checks: [auto('a', { covers: ['flows/F_Auto', 'classes/S4Fix_Action'] })] }), [], 'a flow check covers the flow and an invocable it calls');
 });
 
-test('flowPlan reads the kind from the flow file: autolaunched, record-triggered on create, or a hand-off with its reason', { timeout: 30_000 }, () => {
+test('flowPlan reads the kind from the flow file: autolaunched, record-triggered on create, or a hand-off with its reason', () => {
   assert.deepEqual(verify.flowPlan(FLOW('')), { status: 'Active', shape: 'auto' });
   assert.deepEqual(verify.flowPlan(FLOW('', { start: RECORD_START('Create') })), { status: 'Active', shape: 'record', object: 'SfUiDyn__c' });
   assert.deepEqual(verify.flowPlan(FLOW('', { start: RECORD_START('CreateAndUpdate', 'RecordAfterSave'), status: 'Draft' })), { status: 'Draft', shape: 'record', object: 'SfUiDyn__c' });
@@ -267,7 +267,7 @@ test('a check on a flow verify hands off needs no cases; a runnable flow, or one
   assert.match(verify.badChecks({ checks: [none('a', 'F_Screen')] })[0], /^a: needs two or more cases/, 'no project, no hand-off known');
 });
 
-test('sf_verify_checks names every flow kind verify hands off, and that the flow file must be in the project', { timeout: 30_000 }, () => {
+test('sf_verify_checks names every flow kind verify hands off, and that the flow file must be in the project', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8').match(/tool\('sf_verify_checks', '([^\n]*)',/)[1];
   const flow = text.match(/; flow \{.*?; componentVisible \{/)[0];
   for (const words of ['whose file is in the project', 'a screen flow', 'a later path or a Wait', 'triggered only on update or delete', 'another process type']) assert.ok(flow.includes(words), `${words}: ${flow}`);

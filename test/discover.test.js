@@ -15,7 +15,7 @@ test('discover', { skip, timeout: 300_000 }, async (t) => {
   const record = await account(s, t);
   const field = (model, apiName) => model.fields.find((f) => f.apiName === apiName);
 
-  await t.test('formModel as admin: ManagerId is on the form and editable', { timeout: 300_000 }, async () => {
+  await t.test('formModel as admin: ManagerId is on the form and editable', async () => {
     const model = await discover.formModel(s, targetId);
     assert.equal(model.objectApiName, 'User');
     assert.equal(field(model, 'ManagerId').editable, true);
@@ -23,14 +23,14 @@ test('discover', { skip, timeout: 300_000 }, async (t) => {
     assert.ok(field(model, 'ManagerId').dataType);
   });
 
-  await t.test('formModel labels match what the form shows, compound fields by part', { timeout: 300_000 }, async () => {
+  await t.test('formModel labels match what the form shows, compound fields by part', async () => {
     const model = await discover.formModel(s, record);
     assert.equal(field(model, 'Rating').label, 'Rating');
     assert.equal(field(model, 'BillingStreet').label, 'Billing Street');
   });
 
   // sf_open_record names the page on every open, so a page with no record FlexiPage must answer null, not stall.
-  await t.test('renderedPage answers null at once on a page that is not a record FlexiPage', { timeout: 300_000 }, async () => {
+  await t.test('renderedPage answers null at once on a page that is not a record FlexiPage', async () => {
     await s.page.goto(`${s.origin}/lightning/page/home`);
     await s.page.getByRole('main').waitFor();
     const started = Date.now();
@@ -38,7 +38,7 @@ test('discover', { skip, timeout: 300_000 }, async (t) => {
     assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
   });
 
-  await t.test('formModel as the platform user: ManagerId on the form but read-only', { timeout: 300_000 }, async () => {
+  await t.test('formModel as the platform user: ManagerId on the form but read-only', async () => {
     await session.loginAs(s, targetId);
     const model = await discover.formModel(s, targetId);
     assert.equal(field(model, 'ManagerId').editable, false);

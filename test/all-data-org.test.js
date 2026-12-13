@@ -23,7 +23,7 @@ test('all-data permissions as the org stores them', { skip, timeout: 120_000 }, 
   assert.equal(admin[0].PermissionsModifyAllData, true);
   assert.equal(admin[0].PermissionsViewAllData, true);
 
-  await t.test('Modify All Data: a row per fixture object, Id starting 000, every flag true, no field rows', { timeout: 120_000 }, async () => {
+  await t.test('Modify All Data: a row per fixture object, Id starting 000, every flag true, no field rows', async () => {
     const rows = await rest(`SELECT Id, SobjectType, ${FLAGS.join(', ')} FROM ObjectPermissions WHERE ParentId = '${admin[0].Id}' AND SobjectType IN (${inList(OBJECTS)})`);
     console.log(`checked ${OBJECTS.length} objects, rows ${rows.length}`);
     assert.deepEqual(rows.map((r) => r.SobjectType).sort(), [...OBJECTS].sort());
@@ -35,7 +35,7 @@ test('all-data permissions as the org stores them', { skip, timeout: 120_000 }, 
     assert.deepEqual(fields.map((r) => r.Field), []);
   });
 
-  await t.test('View All Fields: the set holds a read row for each permissionable field, a compound part on its compound', { timeout: 120_000 }, async (tt) => {
+  await t.test('View All Fields: the set holds a read row for each permissionable field, a compound part on its compound', async (tt) => {
     const vaf = await rest('SELECT ParentId, Parent.Name, SobjectType FROM ObjectPermissions WHERE PermissionsViewAllFields = true AND Parent.IsOwnedByProfile = false');
     if (!vaf.length) return tt.skip('no permission set on this org holds View All Fields');
     let checked = 0;

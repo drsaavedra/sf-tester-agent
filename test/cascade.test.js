@@ -65,7 +65,7 @@ test('red proof: cutting the DML removes the object and the items behind it, and
   assert.deepEqual((await plan(dir2, [`${D}lwc/s4MapPanel/s4MapPanel.js`])).cascade, CHAIN.filter((l) => !l.includes('triggers/')).map((l) => l.replace('3 reachable, 3 gaps', '2 reachable, 2 gaps')));
 });
 
-test('scan reads DML on typed variables, new, collections, Database calls and a SOQL delete, and ignores comments and strings', { timeout: 30_000 }, () => {
+test('scan reads DML on typed variables, new, collections, Database calls and a SOQL delete, and ignores comments and strings', () => {
   const r = scan(`public class A {
     // insert new Ghost__c();
     void f(List<B__c> bs, Map<Id, C__c> cs, D__c[] ds) {
@@ -81,7 +81,7 @@ test('scan reads DML on typed variables, new, collections, Database calls and a 
   assert.deepEqual(r.limits, []);
 });
 
-test('scan names what it cannot type or follow as a limit', { timeout: 30_000 }, () => {
+test('scan names what it cannot type or follow as a limit', () => {
   const r = scan('public class A { void f(SObject o, Object p) { insert o; update p; Database.query(\'x\'); } }');
   assert.equal(r.writes.size, 0);
   assert.deepEqual(r.limits, ['insert on SObject', 'update on Object', 'dynamic Apex']);
@@ -214,37 +214,37 @@ test('a changed class in a subfolder is an edge under its class name, not its fo
   assert.deepEqual(m.edges, [['ApexClass', 'Foo', 'CustomObject', 'Bar']]);
 });
 
-test('scan reads the type through an access mode: insert as user a is a write to a\'s type, not to User', { timeout: 30_000 }, () => {
+test('scan reads the type through an access mode: insert as user a is a write to a\'s type, not to User', () => {
   const r = scan('public class A { void f() { Account a = new Account(); insert as user a; update as system a; } }');
   assert.deepEqual([...r.writes], ['Account']);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan counts a DML on a name as a write to every type that name has in the class', { timeout: 30_000 }, () => {
+test('scan counts a DML on a name as a write to every type that name has in the class', () => {
   const r = scan('public class A { void f() { Account rec = new Account(); insert rec; } void g() { Contact rec = new Contact(); insert rec; } }');
   assert.deepEqual([...r.writes].sort(), ['Account', 'Contact']);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan drops a primitive or system type a reused name also had, and keeps every SObject type', { timeout: 30_000 }, () => {
+test('scan drops a primitive or system type a reused name also had, and keeps every SObject type', () => {
   const r = scan('public class A { void f() { List<Account> recs = new List<Account>(); update recs; } void g() { List<String> recs = new List<String>(); Set<Id> ids; Date recs2; } void h() { Contact recs = new Contact(); } void i() { Decimal recs = 1; Datetime recs = null; Blob recs; Boolean recs; } }');
   assert.deepEqual([...r.writes], ['Account', 'Contact']);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan treats DML on a member access as a target it cannot type, not as the wrapper class', { timeout: 30_000 }, () => {
+test('scan treats DML on a member access as a target it cannot type, not as the wrapper class', () => {
   const r = scan('public class A { void f(Req req) { insert req.items; Database.update(req.rows, false); } }');
   assert.equal(r.writes.size, 0);
   assert.deepEqual(r.limits, ['insert on a variable the reader cannot type', 'Database.update on a variable the reader cannot type']);
 });
 
-test('scan types a method call on a collection variable as its element type, in any case, and leaves a method on anything else untyped', { timeout: 30_000 }, () => {
+test('scan types a method call on a collection variable as its element type, in any case, and leaves a method on anything else untyped', () => {
   const r = scan('public class A { void f(Map<Id, Account> m, List<Contact> cs, Opportunity[] os, LIST<Lead> ls, Req req, Id id) { update m.get(id); update cs.deepClone(); update m.Values(); insert os.clone(); delete ls.Clone(); update req.getItems(); } }');
   assert.deepEqual([...r.writes].sort(), ['Account', 'Contact', 'Lead', 'Opportunity']);
   assert.deepEqual(r.limits, ['update on a variable the reader cannot type']);
 });
 
-test('scan takes the outer FROM of inline SOQL, for a delete and for a read, past a semi-join or a child subquery', { timeout: 30_000 }, () => {
+test('scan takes the outer FROM of inline SOQL, for a delete and for a read, past a semi-join or a child subquery', () => {
   const r = scan(`public class A { void f() {
     delete [SELECT Id FROM G__c WHERE Id IN (SELECT Parent__c FROM Y__c)];
     List<H__c> hs = [SELECT Id, (SELECT Id FROM Kids__r) FROM H__c WHERE Id NOT IN (SELECT Ref__c FROM Z__c)];
@@ -253,13 +253,13 @@ test('scan takes the outer FROM of inline SOQL, for a delete and for a read, pas
   assert.deepEqual([...r.reads].sort(), ['G__c', 'H__c']);
 });
 
-test('scan does not read FOR UPDATE in a query as an update', { timeout: 30_000 }, () => {
+test('scan does not read FOR UPDATE in a query as an update', () => {
   const r = scan('public class A { void f() { List<Account> a = [SELECT Id FROM Account FOR UPDATE\n]; List<Contact> c = [SELECT Id FROM Contact FOR  UPDATE ]; } }');
   assert.equal(r.writes.size, 0);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan does not read UPDATE TRACKING or UPDATE VIEWSTAT as an update, no org', { timeout: 30_000 }, () => {
+test('scan does not read UPDATE TRACKING or UPDATE VIEWSTAT as an update, no org', () => {
   const r = scan('public class A { void f() { List<Account> a = [SELECT Id FROM Account UPDATE TRACKING]; List<Contact> c = [SELECT Id FROM Contact update  viewstat ]; List<Lead> l = [SELECT Id FROM Lead UPDATE VIEWSTAT, TRACKING]; Account tracking = new Account(); update tracking; } }');
   assert.deepEqual([...r.writes], ['Account']);
   assert.deepEqual(r.limits, []);

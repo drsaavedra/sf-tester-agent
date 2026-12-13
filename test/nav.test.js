@@ -11,19 +11,19 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const record = await account(s, t);
 
-  await t.test('openRecord resolves the object from an id alone', { timeout: 600_000 }, async () => {
+  await t.test('openRecord resolves the object from an id alone', async () => {
     const r = await nav.openRecord(s, record);
     assert.equal(r.objectApiName, 'Account');
     assert.equal(r.recordId, record);
   });
 
-  await t.test('openRecord takes a 15-character id', { timeout: 600_000 }, async () => {
+  await t.test('openRecord takes a 15-character id', async () => {
     const r = await nav.openRecord(s, record.slice(0, 15), { timeout: 20_000 });
     assert.equal(r.objectApiName, 'Account');
   });
 
   // A Task or Event page draws the Aura highlights panel, not records-highlights2.
-  await t.test('openRecord opens a Task page and an Event page', { timeout: 600_000 }, async () => {
+  await t.test('openRecord opens a Task page and an Event page', async () => {
     const task = await own(s, t, 'Task', { Subject: `L11 nav task ${stamp()}` });
     const event = await own(s, t, 'Event', { Subject: `L11 nav event ${stamp()}`, StartDateTime: new Date(Date.now() + 86_400_000).toISOString(), DurationInMinutes: 30 });
     assert.equal((await nav.openRecord(s, task)).objectApiName, 'Task');
@@ -31,7 +31,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
   });
 
   // F-fixtures-25: SfUiC_Tpl_1__c's View override (test/fixture-components, every app) is a template with no Highlights Panel.
-  await t.test('openRecord opens a record page with no Highlights Panel', { timeout: 600_000 }, async (st) => {
+  await t.test('openRecord opens a record page with no Highlights Panel', async (st) => {
     if (await api.call(s, '/sobjects/SfUiC_Tpl_1__c/describe', { as: 'admin' }).then(() => false, () => true)) return st.skip('the org has no test/fixture-components object SfUiC_Tpl_1__c');
     const id = await own(s, t, 'SfUiC_Tpl_1__c', { Name: `BREAK fix tpl1 ${stamp()}` });
     const started = Date.now();
@@ -40,26 +40,26 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
     assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`);
   });
 
-  await t.test('openRecord throws RECORD_UNAVAILABLE for an id that does not exist', { timeout: 600_000 }, async () => {
+  await t.test('openRecord throws RECORD_UNAVAILABLE for an id that does not exist', async () => {
     const missing = record.slice(0, 12) + 'ZZZAA0';
     await assert.rejects(nav.openRecord(s, missing, { objectApiName: 'Account' }), { code: 'RECORD_UNAVAILABLE' });
   });
 
-  await t.test('openList opens a list view by API name and returns its main area', { timeout: 600_000 }, async () => {
+  await t.test('openList opens a list view by API name and returns its main area', async () => {
     const name = `sfui list ${stamp()}`;
     await probe(s, t, { Name: name });
     const main = await nav.openList(s, 'SfUiProbe__c', 'All');
     await main.getByRole('link', { name, exact: true }).waitFor({ timeout: 15_000 });
   });
 
-  await t.test('openList without a list view opens the object home', { timeout: 600_000 }, async () => {
+  await t.test('openList without a list view opens the object home', async () => {
     const main = await nav.openList(s, 'SfUiProbe__c');
     assert.match(s.page.url(), /\/lightning\/o\/SfUiProbe__c\/home/);
     assert.equal(await main.getByRole('grid', { name: 'Recently Viewed', exact: true }).count(), 1);
   });
 
   // SfUiHome__c's Tab override (test/fixture, Aura sfUiHomeTab) draws a custom page with no list.
-  await t.test('openList without a list view on a custom home returns the page with a warning', { timeout: 600_000 }, async (st) => {
+  await t.test('openList without a list view on a custom home returns the page with a warning', async (st) => {
     if (await api.call(s, '/sobjects/SfUiHome__c/describe', { as: 'admin' }).then(() => false, () => true)) return st.skip('the org has no test/fixture object SfUiHome__c');
     const main = await nav.openList(s, 'SfUiHome__c', undefined, { timeout: 30_000 });
     assert.match(main.warning || '', /custom page/);
@@ -67,18 +67,18 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
   });
 
   // An empty list shows "Nothing to see here" and no grid; SF UI Typed has no record that is not deleted.
-  await t.test('openList opens a list with no rows instead of waiting for a grid', { timeout: 600_000 }, async () => {
+  await t.test('openList opens a list with no rows instead of waiting for a grid', async () => {
     const started = Date.now();
     const main = await nav.openList(s, 'SfUiTyped__c', undefined, { timeout: 20_000 });
     assert.equal(await main.getByRole('heading', { name: 'Nothing to see here' }).count(), 1);
     assert.ok(Date.now() - started < 15_000, `${Date.now() - started} ms`);
   });
 
-  await t.test('openList refuses a list view that does not exist', { timeout: 600_000 }, async () => {
+  await t.test('openList refuses a list view that does not exist', async () => {
     await assert.rejects(nav.openList(s, 'SfUiProbe__c', 'NoSuchListView'), { code: 'LIST_UNAVAILABLE' });
   });
 
-  await t.test('openRelatedList opens a record\'s related list, and refuses one that does not exist', { timeout: 600_000 }, async () => {
+  await t.test('openRelatedList opens a record\'s related list, and refuses one that does not exist', async () => {
     const lastName = `sfuicontact${stamp()}`;
     await own(s, t, 'Contact', { LastName: lastName, AccountId: record });
     const main = await nav.openRelatedList(s, record, 'Contacts');
@@ -87,7 +87,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
   });
 
   // Global search reads the index, which takes a while to see a new record; SOSL reserves "-", so no hyphens.
-  await t.test('search finds a record by name through the header search box', { timeout: 600_000 }, async () => {
+  await t.test('search finds a record by name through the header search box', async () => {
     const name = `sfui search ${stamp()}`;
     await account(s, t, { Name: name });
     const q = `FIND {"${name}"} IN NAME FIELDS RETURNING Account(Id)`;
@@ -104,7 +104,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
     assert.ok(await main.getByRole('link', { name, exact: true }).count(), await main.ariaSnapshot());
   });
 
-  await t.test('search with no match returns the settled no-results page', { timeout: 600_000 }, async () => {
+  await t.test('search with no match returns the settled no-results page', async () => {
     const name = `sfuinomatch${stamp()}${stamp()}`;
     await nav.openList(s, 'SfUiProbe__c');
     const main = await nav.search(s, name);
@@ -112,7 +112,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
   });
 
   // F-flow-20: on a results page the header button is "Search: <last term>", and a search redraws that page in place.
-  await t.test('search again from a results page opens the new results page', { timeout: 600_000 }, async () => {
+  await t.test('search again from a results page opens the new results page', async () => {
     const [first, second] = [`sfuinomatch${stamp()}a`, `sfuinomatch${stamp()}b`];
     await nav.openList(s, 'SfUiProbe__c');
     await nav.search(s, first);
@@ -123,7 +123,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
 
   // Step 67: a natural-language term ("my accounts", the admin owns this file's account) gets a results page with
   // no "We searched for" line; searched from a results page it must still return that page.
-  await t.test('search again for a natural-language term opens its results page', { timeout: 600_000 }, async () => {
+  await t.test('search again for a natural-language term opens its results page', async () => {
     await nav.openList(s, 'SfUiProbe__c');
     await nav.search(s, `sfuinomatch${stamp()}c`);
     const main = await nav.search(s, 'my accounts', { timeout: 30_000 });
@@ -133,7 +133,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
 
   // Step 68: a natural-language term with no rows ("created last year": this file's account is new) draws only a
   // heading "No matching records"; the search returns that page, and a search from it returns the next results.
-  await t.test('search a natural-language term with no rows returns its empty results page', { timeout: 600_000 }, async () => {
+  await t.test('search a natural-language term with no rows returns its empty results page', async () => {
     await nav.openList(s, 'SfUiProbe__c');
     const main = await nav.search(s, 'accounts created last year', { timeout: 30_000 });
     assert.equal(await main.getByRole('heading', { name: 'No matching records' }).count(), 1, await main.ariaSnapshot());
@@ -748,7 +748,7 @@ test('a search from an unmarked results page names why on its SEARCH_FAILED, no 
 const items = require('./nav-items.json').navItems;
 const pages = { first: [items[2], items[3], items[4]], second: [items[0], items[1]] };
 
-test('pickTab matches a name or a label in any case, standard pages too, leaves out sObject tabs, and lists the custom tabs', { timeout: 30_000 }, () => {
+test('pickTab matches a name or a label in any case, standard pages too, leaves out sObject tabs, and lists the custom tabs', () => {
   assert.deepEqual(nav.pickTab(items, 'sf ui inputs app'), { name: 'SfUi_Inputs_App', label: 'SF UI Inputs App' });
   // A name in any case is the tab, and it wins over another tab labelled with those letters.
   assert.deepEqual(nav.pickTab(items, 'sfui_vf'), { name: 'SfUi_Vf', label: 'SF UI VF' });
@@ -989,7 +989,7 @@ test('openTab resolves a label from a second read after the first timed out, no 
 });
 
 // No org: the id shape setLookup and sf_form_model share: 15 or 18 letters and digits, nothing else.
-test('isId takes 15 or 18 letters and digits only, no org', { timeout: 30_000 }, () => {
+test('isId takes 15 or 18 letters and digits only, no org', () => {
   assert.deepEqual(['001C100000XZ8PW', '001C100000XZ8PWIA1', '001C100000XZ8P', '001C100000XZ8PWI', '001C100000XZ8PW-'].map(nav.isId), [true, true, false, false, false]);
 });
 

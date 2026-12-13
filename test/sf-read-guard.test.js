@@ -19,7 +19,7 @@ fs.writeFileSync(path.join(home, '.sfdx', 'p@x.test.json'), JSON.stringify({ use
 
 const guard = (command) => spawnSync('node', [GUARD], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, HOME: home } });
 
-test('the reads sf-tester makes pass: a query, a tooling query, a describe, a REST GET under a read root, on a scratch org', { timeout: 30_000 }, () => {
+test('the reads sf-tester makes pass: a query, a tooling query, a describe, a REST GET under a read root, on a scratch org', () => {
   const ok = [
     `sf data query -q "SELECT Id FROM Account" -o scr`,
     `sf data query --query 'SELECT COUNT() FROM Property__c WHERE Status__c = '"'"'Available'"'"'' --target-org=scr --json`,
@@ -34,7 +34,7 @@ test('the reads sf-tester makes pass: a query, a tooling query, a describe, a RE
   assert.equal(ok.length, 8, 'checked 8 allowed reads');
 });
 
-test('anything else is refused: Apex on a GET, a write, another org, a file, shell syntax, another command', { timeout: 30_000 }, () => {
+test('anything else is refused: Apex on a GET, a write, another org, a file, shell syntax, another command', () => {
   const bad = [
     `sf api request rest /services/data/v60.0/tooling/executeAnonymous?anonymousBody=System.debug(1) -o scr`,
     `sf api request rest '/services/data/v60.0/tooling/executeAnonymous?anonymousBody=x' -o scr`,

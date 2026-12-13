@@ -19,7 +19,7 @@ test.before(async () => {
 test.after(() => client.close()); // registered at load, so it closes a connect that timed out too
 const answer = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
 
-test('sf_api refuses a path that is not a read, however it is spelled', { timeout: 30_000 }, () => {
+test('sf_api refuses a path that is not a read, however it is spelled', () => {
   for (const p of ['/tooling/executeAnonymous?anonymousBody=x', '/tooling/runTestsAsynchronous', '/Tooling/executeAnonymous', '/actions/custom',
     '/ui-api/../tooling/executeAnonymous?anonymousBody=x', '/sobjects/..%2ftooling/x', '/ui-api/%2e%2e/tooling/executeAnonymous', '/ui-api\\..\\tooling\\executeAnonymous',
     '/query/../tooling/executeAnonymous', '/../../apexrest/x', '/../x/query', '/../v/query', '/../../v/sobjects/x', '/ui-api/..;/tooling/executeAnonymous',
@@ -29,7 +29,7 @@ test('sf_api refuses a path that is not a read, however it is spelled', { timeou
   }
 });
 
-test('every sf_api path the catalogue and the agent use stays open', { timeout: 30_000 }, () => {
+test('every sf_api path the catalogue and the agent use stays open', () => {
   const used = combinations.flatMap((c) => (c.route || []).filter((s) => s.tool === 'sf_api').map((s) => s.args.path.replace(/\{\{[^}]*\}\}/g, 'a01'))); // a route fills its placeholders before the step runs
   assert.ok(used.length >= 23, `the catalogue's sf_api steps: ${used.length}`);
   for (const p of [...used, '/query?q=SELECT+Id+FROM+Account', '/tooling/query?q=SELECT+Id+FROM+Flow', '/recent', '/ui-api/object-info/Account', '/sobjects/Account/quickActions',
@@ -88,13 +88,13 @@ const server = fs.readFileSync(path.join(REPO, 'src', 'server.js'), 'utf8');
 const tools = [...server.matchAll(/^tool\('(sf_\w+)'/gm)].map((m) => m[1]);
 const testerTools = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^tools:(.*)$/m)[1].split(',').map((t) => t.trim().replace('mcp__sf-tester__', ''));
 
-test('every tool has exactly one class: a new tool is classed in src/tool-limits.js, per docs/tool-guidelines.md', { timeout: 30_000 }, () => {
+test('every tool has exactly one class: a new tool is classed in src/tool-limits.js, per docs/tool-guidelines.md', () => {
   assert.ok(tools.length >= 49, `tools found: ${tools.length}`);
   const classed = Object.values(CLASSES).flat();
   assert.deepEqual([...classed].sort(), [...tools].sort());
 });
 
-test('a route step cannot reach a tool outside the tester\'s tools line, nor a tool that records the run', { timeout: 30_000 }, () => {
+test('a route step cannot reach a tool outside the tester\'s tools line, nor a tool that records the run', () => {
   assert.deepEqual(tools.filter((t) => !testerTools.includes(t) && !NOT_A_STEP.includes(t)), []);
   assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
@@ -141,7 +141,7 @@ test('a tool that takes file paths runs behind the guard', { timeout: 30_000 }, 
 });
 
 // A ticket's routes live in its task folder: the caller briefs a Catalogue: line and the tester starts with it.
-test('the agent passes a brief\'s Catalogue line to sf_start', { timeout: 30_000 }, () => {
+test('the agent passes a brief\'s Catalogue line to sf_start', () => {
   const text = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
   assert.match(text.match(/^description:(.*)$/m)[1], /add the line `Catalogue: <absolute path>`.*passes it to `sf_start`/);
   const agent = text.replace(/\s+/g, ' ');
@@ -150,7 +150,7 @@ test('the agent passes a brief\'s Catalogue line to sf_start', { timeout: 30_000
 });
 
 // A PASS with no typed check saves no route (NO_CHECK), so the agent text asks for one and a redo on weak: true.
-test('the agent asks a PASS for one typed check', { timeout: 30_000 }, () => {
+test('the agent asks a PASS for one typed check', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`/);
   assert.match(agent, /`sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check/);
@@ -159,7 +159,7 @@ test('the agent asks a PASS for one typed check', { timeout: 30_000 }, () => {
 });
 
 // sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
-test('the agent ends a scenario before sf_start or sf_login_as', { timeout: 30_000 }, () => {
+test('the agent ends a scenario before sf_start or sf_login_as', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
 });
@@ -227,7 +227,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
 });
 
 // The agent reads each named user's readiness before the browser, and a gap ends the run with a setup list, not BLOCKED.
-test('the agent runs sf_preflight before sf_start and stops on a missing item with the setup list', { timeout: 30_000 }, () => {
+test('the agent runs sf_preflight before sf_start and stops on a missing item with the setup list', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   const step0 = agent.slice(agent.indexOf('0. Access first'), agent.indexOf('1. `sf_improvements` first'));
   assert.ok(step0.indexOf('call `sf_preflight` before `sf_start`') > -1 && step0.indexOf('`sf_preflight`') < step0.indexOf('Then `sf_start` (step 1)'), step0.slice(0, 300));
@@ -245,7 +245,7 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
 });
 
 // 0 access steps in 82 client runs: testers skipped with "no check file or project path" while the brief gave a repo path.
-test('agent step 0 takes the brief repo path as the project and skips only on production or when told', { timeout: 30_000 }, () => {
+test('agent step 0 takes the brief repo path as the project and skips only on production or when told', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
   // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
@@ -276,7 +276,7 @@ test('agent step 0 takes the brief repo path as the project and skips only on pr
 });
 
 // The label lookup reads the project step 0 picks: a brief's or BLOCKED answer's repo path only, never the start folder's fixture.
-test('agent looks a quoted label up in step 0 repo only', { timeout: 30_000 }, () => {
+test('agent looks a quoted label up in step 0 repo only', () => {
   const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
   const agent = raw.replace(/\s+/g, ' ');
   const description = raw.match(/^description: .*$/m)[0];
@@ -322,14 +322,14 @@ test('sf_screenshot refuses a path where a file exists, as a call and as a route
   assert.equal((await answer('sf_screenshot', { path: `${file}.png` })).code, 'NO_SESSION', 'control: a new path reaches the session check');
 });
 
-test('a look is a tool classed read or apiRead, and none of the state steps a route never drops', { timeout: 30_000 }, () => {
+test('a look is a tool classed read or apiRead, and none of the state steps a route never drops', () => {
   for (const tool of LOOKS) assert.ok([...CLASSES.read, ...CLASSES.apiRead].includes(tool), tool);
   for (const tool of ['sf_apex', 'sf_viewport', 'sf_modal', 'sf_cancel', 'sf_set_fields']) assert.equal(LOOKS.includes(tool), false, tool);
 });
 
 // Dave, 2026-12-03: a debug log only as the last step, offered for the developer to run, never set by the tester.
 // Third and fourth rulings: a BUDGET_SPENT stop carries no offer; on production the offer names a sandbox or scratch org.
-test('agent offers verify --cascade only as the last step, in two cases', { timeout: 30_000 }, () => {
+test('agent offers verify --cascade only as the last step, in two cases', () => {
   const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
   const agent = raw.replace(/\s+/g, ' ');
   assert.match(agent, /You never set, start or read a debug log yourself, and no tool of yours does\. Only after every rule above is used, offer one, in two cases only\./);

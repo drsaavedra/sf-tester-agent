@@ -15,7 +15,7 @@ const { env, skip, record, stamp } = require('./helpers');
 const SRC = path.join(__dirname, 'fixture', 'force-app', 'main', 'default');
 const read = (f) => fs.readFileSync(path.join(SRC, f), 'utf8');
 
-test('the fixture source holds a Private object and its criteria sharing rule', { timeout: 30_000 }, () => {
+test('the fixture source holds a Private object and its criteria sharing rule', () => {
   const object = read('objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml');
   assert.match(object, /<sharingModel>Private<\/sharingModel>/);
   assert.match(object, /<externalSharingModel>Private<\/externalSharingModel>/);
@@ -26,7 +26,7 @@ test('the fixture source holds a Private object and its criteria sharing rule', 
 });
 
 // The screen-flow access fixture: a restricted user-context flow that reads Kind__c and writes Count__c, and the one set that enables it.
-test('the fixture source holds a restricted screen flow and the set that enables it', { timeout: 30_000 }, () => {
+test('the fixture source holds a restricted screen flow and the set that enables it', () => {
   const flow = read('flows/SfUi_Access_Flow.flow-meta.xml');
   assert.match(flow, /<isAdditionalPermissionRequiredToRun>true<\/isAdditionalPermissionRequiredToRun>/);
   assert.match(flow, /<runInMode>DefaultMode<\/runInMode>/);

@@ -20,7 +20,7 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     return s.page.getByRole('grid');
   };
 
-  await t.test('click in a list row opens that row\'s menu, and a click in the modal closes it', { timeout: 300_000 }, async () => {
+  await t.test('click in a list row opens that row\'s menu, and a click in the modal closes it', async () => {
     await act.click(await list(), { name: 'Show Actions', row: rows[1] });
     await act.click(s.page.locator('body'), { role: 'menuitem', name: 'Edit' });
     const m = await modal.find(s);
@@ -29,31 +29,31 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     await m.waitFor({ state: 'hidden' });
   });
 
-  await t.test('row text in more than one row is refused with the rows it matched', { timeout: 300_000 }, async () => {
+  await t.test('row text in more than one row is refused with the rows it matched', async () => {
     await assert.rejects(act.click(await list(), { name: 'Show Actions', row: 'sf-ui row 1' }),
       (e) => e.code === 'AMBIGUOUS_ROW' && e.evidence.rows.length > 1);
   });
 
-  await t.test('a name that is not there fails with a snapshot of what is', { timeout: 300_000 }, async () => {
+  await t.test('a name that is not there fails with a snapshot of what is', async () => {
     await assert.rejects(act.click(await list(), { name: 'No Such Button', row: rows[1] }),
       (e) => e.code === 'NOT_FOUND' && /Show Actions/.test(e.evidence.snapshot));
   });
 
   // A Page has no ariaSnapshot, so a miss on the whole page must still come back NOT_FOUND with a snapshot.
-  await t.test('a miss with the whole page as scope is NOT_FOUND, not a crash', { timeout: 300_000 }, async () => {
+  await t.test('a miss with the whole page as scope is NOT_FOUND, not a crash', async () => {
     await list();
     await assert.rejects(act.click(s.page, { name: 'No Such Button', timeout: 2_000 }),
       (e) => e.code === 'NOT_FOUND' && /Show Actions/.test(e.evidence.snapshot));
   });
 
-  await t.test('click in a component\'s table row reaches that row\'s button', { timeout: 300_000 }, async () => {
+  await t.test('click in a component\'s table row reaches that row\'s button', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Pick', row: 'row two' });
     await host.getByText('Picked row two').waitFor({ timeout: 15_000 });
   });
 
   // Each row holds two unnamed icon buttons; only the column header says which is the pencil.
-  await t.test('column picks one of two unnamed icon buttons in a row by the header above it', { timeout: 300_000 }, async () => {
+  await t.test('column picks one of two unnamed icon buttons in a row by the header above it', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await assert.rejects(act.click(host, { name: '', row: 'row two', timeout: 2_000 }), (e) => e.code === 'AMBIGUOUS' && e.evidence.count === 2);
     await act.click(host, { name: '', row: 'row two', column: 'Edit' });
@@ -66,7 +66,7 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
       (e) => e.code === 'NOT_FOUND' && e.evidence.role === 'columnheader' && /columnheader "Edit"/.test(e.evidence.snapshot));
   });
 
-  await t.test('click inside a LightningModal reaches its footer button', { timeout: 300_000 }, async () => {
+  await t.test('click inside a LightningModal reaches its footer button', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Open dialog' });
     const m = await modal.find(s);
@@ -75,7 +75,7 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // An open modal hides the page behind it from assistive tech, so the snapshot shows the modal, as a screen reader would.
-  await t.test('a page snapshot shows the main area, and an open modal when there is one', { timeout: 300_000 }, async () => {
+  await t.test('a page snapshot shows the main area, and an open modal when there is one', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     const page = await act.snapshot(s.page, 6000);
     assert.match(page, /Ping/);
@@ -92,7 +92,7 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The modal hands the typed note back to the component, so the line only appears if the fill reached it.
-  await t.test('fill types into a textbox in a modal and the component receives it', { timeout: 300_000 }, async () => {
+  await t.test('fill types into a textbox in a modal and the component receives it', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Open dialog' });
     const m = await modal.find(s);
@@ -101,19 +101,19 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     await host.getByText(`Note: typed ${run}`).waitFor({ timeout: 15_000 });
   });
 
-  await t.test('fill refuses a textbox that is not there, with a snapshot', { timeout: 300_000 }, async () => {
+  await t.test('fill refuses a textbox that is not there, with a snapshot', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await assert.rejects(act.fill(host, { name: 'No Such Box', value: 'x' }), (e) => e.code === 'NOT_FOUND' && /Ping/.test(e.evidence.snapshot));
   });
 
-  await t.test('waitFor sees an async server result arrive', { timeout: 300_000 }, async () => {
+  await t.test('waitFor sees an async server result arrive', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Ping' });
     await act.waitFor(host, { text: `pong ${id}` });
     assert.equal(await host.getByText(`pong ${id}`).isVisible(), true);
   });
 
-  await t.test('waitFor sees text leave the page', { timeout: 300_000 }, async () => {
+  await t.test('waitFor sees text leave the page', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Open dialog' });
     const m = await modal.find(s);
@@ -123,7 +123,7 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(await s.page.getByText('SF UI Probe Dialog').locator('visible=true').count(), 0);
   });
 
-  await t.test('a click records the toasts it raises, and toasts reads them back', { timeout: 300_000 }, async () => {
+  await t.test('a click records the toasts it raises, and toasts reads them back', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Ping' });
     const seen = await act.toasts(s.page);
@@ -131,14 +131,14 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Lightning's own force:showToast with no click before it, on a document opened after the last arm.
-  await t.test('a toast raised with no click before it is recorded', { timeout: 300_000 }, async () => {
+  await t.test('a toast raised with no click before it is recorded', async () => {
     await nav.openRecord(s, id);
     await s.page.evaluate(() => $A.get('e.force:showToast').setParams({ type: 'info', title: 'Unprompted' }).fire());
     assert.ok((await act.toasts(s.page)).some((x) => x.title === 'Unprompted'), JSON.stringify(s.toasts));
   });
 
   // Two copies of a text, the first hidden: "gone" must wait for the visible one, not settle on the hidden first.
-  await t.test('waitFor gone keeps waiting while any visible copy of the text remains', { timeout: 300_000 }, async () => {
+  await t.test('waitFor gone keeps waiting while any visible copy of the text remains', async () => {
     await lwc.scope(s, id, 'sfUiProbe');
     await s.page.evaluate(() => {
       for (const hidden of [true, false]) {
@@ -156,13 +156,13 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('waitFor throws TIMEOUT with a snapshot when the text never comes', { timeout: 300_000 }, async () => {
+  await t.test('waitFor throws TIMEOUT with a snapshot when the text never comes', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await assert.rejects(act.waitFor(host, { text: 'text that never renders', timeout: 2_000 }), (e) => e.code === 'TIMEOUT' && /Ping/.test(e.evidence.snapshot));
   });
 
   // The page scope reaches a row button inside the probe (synthetic shadow); a near miss names the button and the probe.
-  await t.test('a page-level click reaches a component\'s row, and a miss names the component holding a near match', { timeout: 300_000 }, async () => {
+  await t.test('a page-level click reaches a component\'s row, and a miss names the component holding a near match', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(s.page, { name: 'Pick', row: 'row one' });
     await host.getByText('Picked row one').waitFor({ timeout: 15_000 });
@@ -172,7 +172,7 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A record picker lists its matches only once the box was pressed; typing alone opened no list.
-  await t.test('fill on a record picker opens its option list', { timeout: 300_000 }, async () => {
+  await t.test('fill on a record picker opens its option list', async () => {
     const name = `sf-ui picker ${stamp()}`;
     await account(s, t, { Name: name });
     await act.fill(await lwc.scope(s, id, 'sfUiInputs'), { role: 'combobox', name: 'Company', value: name });
@@ -1170,7 +1170,7 @@ test('act hover, no org', { timeout: 30_000 }, async (t) => {
     return [r['background-color'], r['outline-style'], (await layer.measure(body, { selector: '.tip' })).rendered];
   };
 
-  await t.test('hover applies the hover style and shows the tooltip, without focus', { timeout: 30_000 }, async () => {
+  await t.test('hover applies the hover style and shows the tooltip, without focus', async () => {
     const before = await read();
     assert.notEqual(before[0], 'rgb(255, 0, 0)');
     assert.equal(before[2], 0);
@@ -1179,7 +1179,7 @@ test('act hover, no org', { timeout: 30_000 }, async (t) => {
     assert.deepEqual(await read(), ['rgb(255, 0, 0)', before[1], 1]);
   });
 
-  await t.test('focus adds the focus outline, and the hover moves with the next hover', { timeout: 30_000 }, async () => {
+  await t.test('focus adds the focus outline, and the hover moves with the next hover', async () => {
     await act.hover(body, { name: 'Go', focus: true });
     assert.equal((await read())[1], 'solid');
     await act.hover(body, { name: 'Other' });
@@ -1188,14 +1188,14 @@ test('act hover, no org', { timeout: 30_000 }, async (t) => {
   });
 
   // After a mouse click Chrome draws no :focus-visible ring on a programmatic focus; the keyboard press restores it.
-  await t.test('a focus-visible ring shows after an earlier click', { timeout: 30_000 }, async () => {
+  await t.test('a focus-visible ring shows after an earlier click', async () => {
     await act.click(body, { name: 'Other' });
     await act.hover(body, { name: 'Visible ring', role: 'link', focus: true });
     const ring = (await layer.measure(body, { selector: 'a.v', styles: ['outline-style'] })).elements[0].styles['outline-style'];
     assert.equal(ring, 'dashed');
   });
 
-  await t.test('the keypress reaches the focused target, not what held focus before', { timeout: 30_000 }, async () => {
+  await t.test('the keypress reaches the focused target, not what held focus before', async () => {
     await page.evaluate(() => {
       const i = document.createElement('input'); i.setAttribute('aria-label', 'Earlier box'); document.body.append(i);
       window.keysOnEarlier = 0; i.addEventListener('keydown', () => { window.keysOnEarlier += 1; });
@@ -1205,7 +1205,7 @@ test('act hover, no org', { timeout: 30_000 }, async (t) => {
     assert.equal(await page.evaluate(() => window.keysOnEarlier), 0);
   });
 
-  await t.test('focus on an element that cannot hold it throws NOT_FOCUSABLE', { timeout: 30_000 }, async () => {
+  await t.test('focus on an element that cannot hold it throws NOT_FOCUSABLE', async () => {
     await act.click(body, { name: 'Earlier box', role: 'textbox' });
     const keys = await page.evaluate(() => window.keysOnEarlier);
     await assert.rejects(act.hover(body, { text: 'Info', focus: true }), (e) => e.code === 'NOT_FOCUSABLE' && /focus is on input/.test(e.message));

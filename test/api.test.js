@@ -131,16 +131,16 @@ test('api', { skip, timeout: 300_000 }, async (t) => {
   const targetId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
   const s = await startSession(t, auth(env.org));
 
-  await t.test('reads UI API in the page as the admin', { timeout: 300_000 }, async () => {
+  await t.test('reads UI API in the page as the admin', async () => {
     assert.equal((await api.call(s, '/ui-api/object-info/Opportunity')).apiName, 'Opportunity');
   });
 
-  await t.test('the page session reaches UI API only; as admin, the token runs queries', { timeout: 300_000 }, async () => {
+  await t.test('the page session reaches UI API only; as admin, the token runs queries', async () => {
     await assert.rejects(api.call(s, '/query?q=SELECT Id FROM Account LIMIT 1'), (e) => e.code === 'API_ERROR' && e.evidence.status === 401);
     assert.equal((await api.call(s, '/query?q=SELECT Id FROM Account LIMIT 1', { as: 'admin' })).records.length, 1);
   });
 
-  await t.test('throws API_ERROR 403 for the same read as the platform user', { timeout: 300_000 }, async () => {
+  await t.test('throws API_ERROR 403 for the same read as the platform user', async () => {
     await session.loginAs(s, targetId);
     await assert.rejects(api.call(s, '/ui-api/object-info/Opportunity'), (e) => e.code === 'API_ERROR' && e.evidence.status === 403);
   });

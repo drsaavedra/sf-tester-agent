@@ -24,7 +24,7 @@ test('files', { skip, timeout: 300_000 }, async (t) => {
     return file;
   };
 
-  await t.test('upload goes through the component, links the file to the record and closes the dialog', { timeout: 300_000 }, async () => {
+  await t.test('upload goes through the component, links the file to the record and closes the dialog', async () => {
     const title = `sf-ui-files-${Date.now()}`;
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), `${title}.png`);
     fs.writeFileSync(file, PNG);
@@ -44,7 +44,7 @@ test('files', { skip, timeout: 300_000 }, async (t) => {
     assert.ok(links.some((l) => l.LinkedEntityId.slice(0, 15) === id.slice(0, 15)), JSON.stringify(links));
   });
 
-  await t.test('an empty file the dialog refuses is UPLOAD_FAILED with its alert, and the dialog is closed', { timeout: 300_000 }, async () => {
+  await t.test('an empty file the dialog refuses is UPLOAD_FAILED with its alert, and the dialog is closed', async () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'sf-ui-empty.png');
     fs.writeFileSync(file, '');
     const e = await files.upload(s, await lwc.scope(s, id, 'sfUiProbe'), file).then(() => null, (x) => x);
@@ -57,11 +57,11 @@ test('files', { skip, timeout: 300_000 }, async (t) => {
     assert.ok(await s.page.getByRole('tab').count() > 0, 'a role query finds the tabs');
   });
 
-  await t.test('upload refuses a scope without exactly one file control', { timeout: 300_000 }, async () => {
+  await t.test('upload refuses a scope without exactly one file control', async () => {
     await assert.rejects(files.upload(s, s.page.locator(A.highlights), __filename), (e) => e.code === 'NO_SINGLE_FILE_INPUT' && e.evidence.count === 0);
   });
 
-  await t.test('upload into a plain file box returns without a dialog and the component gets the file', { timeout: 300_000 }, async () => {
+  await t.test('upload into a plain file box returns without a dialog and the component gets the file', async () => {
     const host = await lwc.scope(s, id, 'sfUiProbe');
     await act.click(host, { name: 'Open dialog' });
     const m = await modal.find(s);
@@ -74,7 +74,7 @@ test('files', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('upload into a file input with no label sets it directly', { timeout: 300_000 }, async () => {
+  await t.test('upload into a file input with no label sets it directly', async () => {
     const host = await lwc.scope(s, id, 'sfUiTabbed');
     await files.upload(s, host, pngFile('sf-ui-bare'));
     await host.getByText('Got file sf-ui-bare.png').waitFor({ timeout: 15_000 });

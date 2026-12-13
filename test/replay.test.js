@@ -30,18 +30,18 @@ const PH = {
   caseId: 'a Case Id',
 };
 
-test('order puts each placeholder after the ones its templates use, and brings in what it is made with', { timeout: 30_000 }, () => {
+test('order puts each placeholder after the ones its templates use, and brings in what it is made with', () => {
   assert.deepEqual(replay.order(PH, ['accountName']), ['accountName', 'accountId']);
   assert.deepEqual(replay.order(PH, ['contactName']), ['contactName', 'accountName', 'accountId', 'contactId']);
   assert.deepEqual(replay.order(PH, ['accountId', 'uploadFile']), ['accountName', 'accountId', 'uploadName', 'uploadFile']);
 });
 
-test('order refuses a cycle, naming it', { timeout: 30_000 }, () => {
+test('order refuses a cycle, naming it', () => {
   const cyclic = { a: { value: '{{b}}' }, b: { create: { sobject: 'X', fields: { Name: '{{a}}' } } } };
   assert.throws(() => replay.order(cyclic, ['a']), { code: 'BAD_ARGS', message: /cycle: a -> b -> a/ });
 });
 
-test('a description-only placeholder with no value is refused by name; --values supplies it', { timeout: 30_000 }, () => {
+test('a description-only placeholder with no value is refused by name; --values supplies it', () => {
   assert.throws(() => replay.order(PH, ['caseId', 'accountId']), { code: 'BAD_ARGS', message: /no value for caseId \(a Case Id\)/ });
   assert.deepEqual(replay.order(PH, ['caseId', 'accountId'], { caseId: '500X' }), ['accountName', 'accountId']);
 });
@@ -56,7 +56,7 @@ test('a placeholder given in --values is not made, nor anything only it would ha
   assert.equal(values.accountId, '001GIVEN');
 });
 
-test('a record given in --values without the name made with it is refused, naming both', { timeout: 30_000 }, () => {
+test('a record given in --values without the name made with it is refused, naming both', () => {
   assert.throws(() => replay.order(PH, ['accountName'], { accountId: '001GIVEN' }), { code: 'BAD_ARGS', message: /--values gives accountId but not accountName, which is made with it: give both/ });
   assert.deepEqual(replay.order(PH, ['accountId'], { accountName: 'Given Co' }), ['accountId'], 'control: a given name with its record made is fine');
 });
@@ -75,12 +75,12 @@ test('make fills templates, keeps non-string fields, writes a temp file, and rec
   assert.equal(path.basename(values.uploadFile), 'f-42.txt');
 });
 
-test('perRoute covers a marked placeholder, one using routeIndex, and one using either', { timeout: 30_000 }, () => {
+test('perRoute covers a marked placeholder, one using routeIndex, and one using either', () => {
   const names = replay.order(PH, ['probeName', 'accountName', 'dynId']);
   assert.deepEqual([...replay.perRoute(PH, names)].sort(), ['dynId', 'probeId', 'probeName']);
 });
 
-test('the bundled catalogue says how to make every placeholder its tested routes need, a probe, a pair, a child, a level and a task per route', { timeout: 30_000 }, () => {
+test('the bundled catalogue says how to make every placeholder its tested routes need, a probe, a pair, a child, a level and a task per route', () => {
   const { placeholders } = combinations.catalogue({ file: combinations.BUNDLED });
   const all = replay.order(placeholders, combinations.list({ file: combinations.BUNDLED }).filter((c) => c.status === 'tested').flatMap((c) => c.needs));
   assert.deepEqual([...all].sort(), Object.keys(placeholders).sort(), 'every placeholder is reached, none is missing');
@@ -88,18 +88,18 @@ test('the bundled catalogue says how to make every placeholder its tested routes
 });
 
 // "User User" is only a scratch org admin's default name: a route that types it is red on the CI org (gate M1).
-test('no tested route types the scratch org admin\'s default name', { timeout: 30_000 }, () => {
+test('no tested route types the scratch org admin\'s default name', () => {
   const typed = combinations.list({ file: combinations.BUNDLED }).filter((c) => c.status === 'tested' && JSON.stringify(c.route).includes('User User')).map((c) => c.id);
   assert.deepEqual(typed, []);
 });
 
-test('fill lists the placeholders of the catalogue in use when a value is missing', { timeout: 30_000 }, () => {
+test('fill lists the placeholders of the catalogue in use when a value is missing', () => {
   const own = { caseId: 'a Case Id', accountId: { about: 'an Account Id', value: 'x' } };
   assert.throws(() => combinations.fill([{ args: { recordId: '{{caseId}}' } }], {}, own), (e) => e.code === 'BAD_ARGS' && JSON.stringify(e.evidence.placeholders) === JSON.stringify({ caseId: 'a Case Id', accountId: 'an Account Id' }));
   assert.throws(() => combinations.fill([{ args: { recordId: '{{caseId}}' } }], {}), (e) => 'probeId' in e.evidence.placeholders, 'control: the default catalogue without one');
 });
 
-test('sf_combinations shows an object placeholder as its about, so the agent view does not change', { timeout: 30_000 }, () => {
+test('sf_combinations shows an object placeholder as its about, so the agent view does not change', () => {
   assert.deepEqual(combinations.describe({ a: 'text', b: { about: 'b text', value: 'x' } }), { a: 'text', b: 'b text' });
 });
 
@@ -348,7 +348,7 @@ test('a delete that fails on the network is tried once more; any other failure i
   assert.deepEqual(cleanup.map((c) => c.id), ['Contact#2']);
 });
 
-test('junit gives one testcase per route, the failing step and error as the failure, escaped', { timeout: 30_000 }, () => {
+test('junit gives one testcase per route, the failing step and error as the failure, escaped', () => {
   const xml = replay.junit([
     { id: 'a@x', status: 'pass', ms: 1200 },
     { id: 'c&<x>', status: 'fail', ms: 10, step: 2, error: 'sf_wait: no "x" in \u001b10 s', requirement: 'Size is "Large"' },
@@ -360,7 +360,7 @@ test('junit gives one testcase per route, the failing step and error as the fail
   assert.equal((xml.match(/<testcase /g) || []).length, 3);
 });
 
-test('junit writes a test setup error as an error, not a failure', { timeout: 30_000 }, () => {
+test('junit writes a test setup error as an error, not a failure', () => {
   const xml = replay.junit([{ id: 'p@x', status: 'error', ms: 5, error: 'NO_PERSONA_USER: no active user' }], ['sf_end: gone']);
   assert.match(xml, /tests="2" failures="0" errors="2" skipped="0"/);
   assert.match(xml, /name="p@x" time="0.005"><error message="NO_PERSONA_USER: no active user"\/><\/testcase>/);
@@ -368,7 +368,7 @@ test('junit writes a test setup error as an error, not a failure', { timeout: 30
 });
 
 // A route stale to remap did not run, but the CLI exits 1 for it, so the report counts it a failure, not a skip.
-test('junit writes a route stale to remap as a failure; a sideEffects skip stays skipped', { timeout: 30_000 }, () => {
+test('junit writes a route stale to remap as a failure; a sideEffects skip stays skipped', () => {
   const xml = replay.junit([
     { id: 's@x', status: 'skip', ms: 0, remap: true, reason: 'stale (FlexiPage P): remap it with the tester' },
     { id: 'd@x', status: 'skip', ms: 0, reason: 'sideEffects: mail' }]);
@@ -499,7 +499,7 @@ test('a route the pre-run check finds stale is skipped with its reason, and --ba
   assert.deepEqual([again.checked, again.saved()], [[], { page: { formHash: 'new' } }], 'a stale route is read anew, unchecked');
 });
 
-test('a step value a changed page emptied is STALE too', { timeout: 30_000 }, () => {
+test('a step value a changed page emptied is STALE too', () => {
   const body = { code: 'BAD_ARGS', message: 'BAD_ARGS: step 1 sf_click: step 0 returned no value', evidence: { step: 1, stale: ['form of X'] } };
   assert.deepEqual(replay.failure(JSON.stringify(body)), { status: 'fail', step: 1, error: body.message, stale: ['form of X'] });
 });
@@ -842,7 +842,7 @@ test('a red route runs once more: a flake passes and says so, and a red twice st
   assert.ok(twice.results[0].ms >= 50, `the delete between the tries is in the route's time: ${twice.results[0].ms} ms`);
 });
 
-test('a rerun\'s first try prints what it has: a step with no message, a message with no step, or nothing', { timeout: 30_000 }, () => {
+test('a rerun\'s first try prints what it has: a step with no message, a message with no step, or nothing', () => {
   const pass = (retried) => cli.line({ id: 'a@x', status: 'pass', ms: 1, retried });
   assert.equal(pass({ step: 1 }), 'PASS a@x 1ms (passed on rerun; first try: step 1)');
   assert.equal(pass({ error: 'NOT_FOUND: x\nlog' }), 'PASS a@x 1ms (passed on rerun; first try: NOT_FOUND: x)');
@@ -1670,7 +1670,7 @@ test('admin gives up on an org that never answers at the start budget, no org', 
   await assert.rejects(replay.admin('x', () => new Promise((_, no) => setTimeout(() => no(new Error('late')), 1000)), 200), ends);
 });
 
-test('--baseline keeps a route\'s persona', { timeout: 30_000 }, () => {
+test('--baseline keeps a route\'s persona', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   const file = path.join(dir, 'c.json');
   fs.writeFileSync(file, JSON.stringify({ combinations: [{ id: 'a@x', validity: { persona: READER, page: { formHash: 'old' } } }] }));
@@ -1679,7 +1679,7 @@ test('--baseline keeps a route\'s persona', { timeout: 30_000 }, () => {
   fs.rmSync(dir, { recursive: true });
 });
 
-test('--baseline keeps the saved set hashes when the read could not hash them, and takes new ones when it can', { timeout: 30_000 }, () => {
+test('--baseline keeps the saved set hashes when the read could not hash them, and takes new ones when it can', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   const file = path.join(dir, 'c.json');
   const hashed = (h) => ({ persona: { ...READER, permissionSetHashes: { Probe_Read: h } } });
@@ -1692,7 +1692,7 @@ test('--baseline keeps the saved set hashes when the read could not hash them, a
   fs.rmSync(dir, { recursive: true });
 });
 
-test('--baseline keeps the user a route was saved as, whoever the replay ran as', { timeout: 30_000 }, () => {
+test('--baseline keeps the user a route was saved as, whoever the replay ran as', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   const file = path.join(dir, 'c.json');
   const as = (userId, h) => ({ persona: { ...READER, permissionSetHashes: { Probe_Read: h }, ...(userId && { userId }) } });
@@ -1704,7 +1704,7 @@ test('--baseline keeps the user a route was saved as, whoever the replay ran as'
   fs.rmSync(dir, { recursive: true });
 });
 
-test('--baseline keeps the saved hash of a set the read left out, and drops a hash of a set the persona no longer holds', { timeout: 30_000 }, () => {
+test('--baseline keeps the saved hash of a set the read left out, and drops a hash of a set the persona no longer holds', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   const file = path.join(dir, 'c.json');
   const persona = (sets, hashes) => ({ persona: { profile: 'Read Only', permissionSets: sets, permissionSetHashes: hashes } });
@@ -1736,7 +1736,7 @@ test('a route the check finds stale costs no login and no record: it is checked 
 });
 
 // replay loads cascade-log, which once loaded replay back and read unxml and esc off its unfinished exports.
-test('loading replay first leaves no module half loaded', { timeout: 30_000 }, () => {
+test('loading replay first leaves no module half loaded', () => {
   const r = require('node:child_process').spawnSync(process.execPath, ['-e', "require('./src/replay')"], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
   assert.equal(r.stderr, '');
 });

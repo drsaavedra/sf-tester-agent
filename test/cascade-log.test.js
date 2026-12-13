@@ -10,7 +10,7 @@ const { parseLog } = require('../src/cascade-log');
 
 const sample = (n) => fs.readFileSync(path.join(__dirname, 'cascade-samples', n), 'utf8');
 
-test('a log that fires a flow, a trigger and two rules lists each, per test method', { timeout: 30_000 }, () => {
+test('a log that fires a flow, a trigger and two rules lists each, per test method', () => {
   const { truncated, tests } = parseLog(sample('trigger-rule-flow.log'), 'S4Cas_ProbeTest');
   assert.equal(truncated, false);
   assert.deepEqual(Object.keys(tests), ['S4Cas_ProbeTest.fires']);
@@ -22,33 +22,33 @@ test('a log that fires a flow, a trigger and two rules lists each, per test meth
   assert.deepEqual(t.classes, ['S4Cas_Tally']);
 });
 
-test('the control: a test that fires no trigger shows no trigger, flow or rule line', { timeout: 30_000 }, () => {
+test('the control: a test that fires no trigger shows no trigger, flow or rule line', () => {
   const { tests } = parseLog(sample('control.log'), 'S4Cas_ProbeTest');
   assert.deepEqual(tests['S4Cas_ProbeTest.control'], { triggers: [], flows: [], rules: [], classes: [], partial: false });
 });
 
-test('a queueable run inside a test is not a test of its own: what it fires stays with the test method', { timeout: 30_000 }, () => {
+test('a queueable run inside a test is not a test of its own: what it fires stays with the test method', () => {
   const log = sample('trigger-rule-flow.log').replace('|CODE_UNIT_STARTED|[EXTERNAL]|Flow:', '|CODE_UNIT_STARTED|[EXTERNAL]|01pQL00001QUEUE|S4Cas_Queue.execute()\n07:33:22.6 (154078808)|CODE_UNIT_STARTED|[EXTERNAL]|Flow:');
   const { tests } = parseLog(log, 'S4Cas_ProbeTest');
   assert.deepEqual(Object.keys(tests), ['S4Cas_ProbeTest.fires']);
   assert.deepEqual(tests['S4Cas_ProbeTest.fires'].flows, ['S4Cas Probe Flow']);
 });
 
-test('in a namespaced org a test method keys without its namespace, and the test class is still left out', { timeout: 30_000 }, () => {
+test('in a namespaced org a test method keys without its namespace, and the test class is still left out', () => {
   const log = sample('trigger-rule-flow.log').replaceAll('|S4Cas_ProbeTest.', '|ns.S4Cas_ProbeTest.');
   const t = parseLog(log, 'S4Cas_ProbeTest', 'ns').tests['S4Cas_ProbeTest.fires'];
   assert.deepEqual(t?.flows, ['S4Cas Probe Flow']);
   assert.deepEqual(t.classes, ['S4Cas_Tally']);
 });
 
-test('a class of another namespace named like the test class still counts as ran, no org', { timeout: 30_000 }, () => {
+test('a class of another namespace named like the test class still counts as ran, no org', () => {
   const log = sample('trigger-rule-flow.log').replace('|S4Cas_Tally.count(', '|other.S4Cas_ProbeTest.count(');
   // The project's own namespace is ns: other.S4Cas_ProbeTest is someone else's class, the bare one is still self.
   assert.deepEqual(parseLog(log, 'S4Cas_ProbeTest', 'ns').tests['S4Cas_ProbeTest.fires'].classes, ['S4Cas_Tally', 'other.S4Cas_ProbeTest']);
   assert.deepEqual(parseLog(log, 'S4Cas_ProbeTest').tests['S4Cas_ProbeTest.fires'].classes, ['S4Cas_Tally', 'other.S4Cas_ProbeTest']);
 });
 
-test('a flow, trigger or rule that fires on two DMLs is listed once', { timeout: 30_000 }, () => {
+test('a flow, trigger or rule that fires on two DMLs is listed once', () => {
   const log = sample('trigger-rule-flow.log');
   const lines = log.split('\n');
   const twice = [...lines.slice(0, 6), ...lines.slice(6, 62), ...lines.slice(6)].join('\n');
@@ -56,7 +56,7 @@ test('a flow, trigger or rule that fires on two DMLs is listed once', { timeout:
   assert.deepEqual([t.flows.length, t.triggers.length, t.rules.length, t.classes.length], [1, 1, 2, 1]);
 });
 
-test('a log cut short, or marked by the platform, is partial and never complete', { timeout: 30_000 }, () => {
+test('a log cut short, or marked by the platform, is partial and never complete', () => {
   const log = sample('trigger-rule-flow.log');
   const cut = log.slice(0, log.indexOf('Validation:SfUiProbe:new'));
   assert.equal(parseLog(cut, 'S4Cas_ProbeTest').tests['S4Cas_ProbeTest.fires'].partial, true, 'no EXECUTION_FINISHED');
@@ -68,7 +68,7 @@ test('a log cut short, or marked by the platform, is partial and never complete'
 const FAILLOG = sample('validate-fail.log');
 const P = 'SfTesterDbgProbeTest';
 
-test('one returned log holds every method, a failing one and a runAs one included, each complete', { timeout: 30_000 }, () => {
+test('one returned log holds every method, a failing one and a runAs one included, each complete', () => {
   const got = parseLog(FAILLOG, P);
   assert.deepEqual(Object.keys(got.tests).sort(), [`${P}.asPersona`, `${P}.probe`, `${P}.second`]);
   const flow = ['S4Map Item Flow'];
@@ -80,30 +80,30 @@ test('one returned log holds every method, a failing one and a runAs one include
   assert.equal(got.truncated, false);
 });
 
-test('a log with CRLF line ends reads the same as one with LF', { timeout: 30_000 }, () => {
+test('a log with CRLF line ends reads the same as one with LF', () => {
   assert.deepEqual(parseLog(FAILLOG.replaceAll('\n', '\r\n'), P).tests, parseLog(FAILLOG, P).tests);
 });
 
-test('a log that stops inside a method marks that method partial, keeps the one before, and the one after is missing', { timeout: 30_000 }, () => {
+test('a log that stops inside a method marks that method partial, keeps the one before, and the one after is missing', () => {
   const cut = FAILLOG.slice(0, FAILLOG.indexOf('VALIDATION_FAIL'));
   const got = parseLog(cut, P);
   assert.deepEqual([got.tests[`${P}.asPersona`].partial, got.tests[`${P}.probe`].partial, got.truncated, got.tests[`${P}.second`]], [false, true, true, undefined]);
 });
 
-test('a skipped-detail mark marks only the method it is in, and the methods after it are read', { timeout: 30_000 }, () => {
+test('a skipped-detail mark marks only the method it is in, and the methods after it are read', () => {
   const at = FAILLOG.indexOf('\n', FAILLOG.indexOf(`${P}.probe()`));
   const got = parseLog(`${FAILLOG.slice(0, at)}\n*** Skipped 5997715 bytes of detailed log\n${FAILLOG.slice(at + 1)}`, P);
   assert.deepEqual([got.tests[`${P}.asPersona`].partial, got.tests[`${P}.probe`].partial, got.tests[`${P}.second`].partial, got.truncated], [false, true, false, true]);
 });
 
-test('a cut that drops one method\'s end and keeps the next one\'s start leaves the next method complete', { timeout: 30_000 }, () => {
+test('a cut that drops one method\'s end and keeps the next one\'s start leaves the next method complete', () => {
   const lines = FAILLOG.split('\n');
   const end = lines.findIndex((l) => l.endsWith(`|CODE_UNIT_FINISHED|${P}.probe()`));
   const got = parseLog([...lines.slice(0, end), '*** Skipped 812 bytes of detailed log', ...lines.slice(end + 2)].join('\n'), P);
   assert.deepEqual([got.tests[`${P}.probe`].partial, got.tests[`${P}.second`].partial], [true, false]);
 });
 
-test('events after a skipped-detail mark are nobody\'s: a skip over one method\'s end and the next one\'s start gives the first nothing of the second', { timeout: 30_000 }, () => {
+test('events after a skipped-detail mark are nobody\'s: a skip over one method\'s end and the next one\'s start gives the first nothing of the second', () => {
   const lines = FAILLOG.split('\n');
   const trig = lines.findIndex((l) => l.includes('|CODE_UNIT_FINISHED|S4Map_ItemTrigger'));
   const next = lines.findIndex((l) => l.endsWith(`|CODE_UNIT_STARTED|[EXTERNAL]|01pdh00000SgVYh|${P}.probe()`));
@@ -112,7 +112,7 @@ test('events after a skipped-detail mark are nobody\'s: a skip over one method\'
   assert.deepEqual([got.tests[`${P}.asPersona`].partial, got.tests[`${P}.probe`], got.tests[`${P}.second`].partial], [true, undefined, false]);
 });
 
-test('a log at the 1 MiB the validate returns is truncated even when its last method ended', { timeout: 30_000 }, () => {
+test('a log at the 1 MiB the validate returns is truncated even when its last method ended', () => {
   const full = `${FAILLOG}${' '.repeat(1048576 - Buffer.byteLength(FAILLOG))}`;
   assert.deepEqual([parseLog(full, P).truncated, parseLog(full.slice(0, -1), P).truncated], [true, false]);
 });
@@ -221,7 +221,7 @@ test('an error the zip writer raises inside end() itself is heard too', { timeou
   await assert.rejects(ranlog.zip({ a: Buffer.from('x') }), { message: 'zip broke at once' });
 });
 
-test('SOAP XML reads as objects: a repeated element is an array, a nil one is null, an empty one is empty text, entities are decoded', { timeout: 30_000 }, () => {
+test('SOAP XML reads as objects: a repeated element is an array, a nil one is null, an empty one is empty text, entities are decoded', () => {
   const o = ranlog.xmlObj('<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="x"><soapenv:Body><r><a>1</a><a>2</a><n xsi:nil="true"/><e></e><t>&lt;b&gt; &amp; c</t></r></soapenv:Body></soapenv:Envelope>');
   assert.deepEqual(o.Envelope.Body.r, { a: ['1', '2'], n: null, e: '', t: '<b> & c' });
   // An element named like an Object property is a plain value, not an array.
@@ -230,7 +230,7 @@ test('SOAP XML reads as objects: a repeated element is an array, a nil one is nu
   assert.equal(Number(o.Envelope.Body.r.n ?? '40'), 40);
 });
 
-test('a real checkDeployStatus answer reads into the fields the verdicts use, named as in sf\'s report', { timeout: 30_000 }, () => {
+test('a real checkDeployStatus answer reads into the fields the verdicts use, named as in sf\'s report', () => {
   // Saved off sfui-s4-cascade on 2026-11-11: a check-only validate of three passing test methods.
   const r = ranlog.xmlObj(sample('check-deploy-status.xml')).Envelope.Body.checkDeployStatusResponse.result;
   assert.deepEqual([r.status, r.done, r.checkOnly, r.id], ['Succeeded', 'true', 'true', '0AfQL00000trsfJ0AQ']);
@@ -655,24 +655,24 @@ test('replay refuses --cascade, which only verify takes', { timeout: 30_000 }, a
 const { diff } = require('../src/cascade-log');
 const T = (x) => ({ triggers: [], flows: [], rules: [], classes: [], ...x });
 
-test('the diff names what the map said could run and did not, and what ran that the map never named', { timeout: 30_000 }, () => {
+test('the diff names what the map said could run and did not, and what ran that the map never named', () => {
   const mapped = ['objects/S4Map_Item__c/validationRules/S4Map_Qty_Not_Negative', 'triggers/S4Map_ItemTrigger', 'flows/S4Map_Item_Flow', 'triggers/S4Map_Other'];
   const ran = [T({ flows: ['S4Map Item Flow'], triggers: [{ name: 'S4Map_ItemTrigger', object: 'X', event: 'BeforeInsert' }], rules: [{ name: 'S4Map_Qty_Not_Negative', result: 'PASS' }, { name: 'SfUi_Count_Not_Negative', result: 'PASS' }] })];
   assert.deepEqual(diff(mapped, ran), { didNot: ['triggers/S4Map_Other'], ambiguous: [], unmapped: ['rule SfUi_Count_Not_Negative'] });
 });
 
-test('the diff reads across cases: a flow that ran in either case counts, and nothing mapped and nothing ran is empty', { timeout: 30_000 }, () => {
+test('the diff reads across cases: a flow that ran in either case counts, and nothing mapped and nothing ran is empty', () => {
   assert.deepEqual(diff(['flows/A_Flow'], [T(), T({ flows: ['A Flow'] })]), { didNot: [], ambiguous: [], unmapped: [] });
   assert.deepEqual(diff([], [T()]), { didNot: [], ambiguous: [], unmapped: [] });
   assert.deepEqual(diff(['flows/A_Flow'], [T()]).didNot, ['flows/A_Flow']);
 });
 
-test('two mapped flows that share a label are each named when neither ran', { timeout: 30_000 }, () => {
+test('two mapped flows that share a label are each named when neither ran', () => {
   const labels = new Map([['flows/Acct_Update_A', 'Account Update'], ['flows/Acct_Update_B', 'Account Update']]);
   assert.deepEqual(diff(['flows/Acct_Update_A', 'flows/Acct_Update_B'], [T()], labels).didNot, ['flows/Acct_Update_A', 'flows/Acct_Update_B']);
 });
 
-test('two mapped flows that share a label are not both counted as ran when one ran, no org', { timeout: 30_000 }, () => {
+test('two mapped flows that share a label are not both counted as ran when one ran, no org', () => {
   const labels = new Map([['flows/Acct_Update_A', 'Account Update'], ['flows/Acct_Update_B', 'account_update'], ['flows/Other', 'Other Flow']]);
   const mapped = ['triggers/T', 'flows/Acct_Update_A', 'flows/Other', 'flows/Acct_Update_B', 'flows/Acct_Update_A'];
   assert.deepEqual(diff(mapped, [T({ flows: ['Account Update', 'Other Flow'] })], labels),

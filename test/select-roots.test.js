@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { rootOf, select } = require('../src/select');
 
-test('rootOf takes <package>/<folder>/main/default/ as a root, and a tab there selects the route that opens it', { timeout: 30_000 }, () => {
+test('rootOf takes <package>/<folder>/main/default/ as a root, and a tab there selects the route that opens it', () => {
   assert.equal(rootOf('force-app/sales/main/default/tabs/X__c.tab-meta.xml', ['force-app']), 'force-app/sales/main/default/');
   assert.equal(rootOf('force-app/main/default/tabs/X__c.tab-meta.xml', ['force-app']), 'force-app/main/default/', 'control: main/default first');
   assert.equal(rootOf('other/sales/main/default/tabs/X__c.tab-meta.xml', ['force-app']), undefined, 'outside every package');

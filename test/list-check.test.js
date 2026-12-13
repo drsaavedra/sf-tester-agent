@@ -10,7 +10,7 @@ const checks = require('../src/checks');
 const fail = (code, evidence) => Object.assign(new Error(code), { code, evidence });
 const sort = { action: 'sort', column: 'Kind', direction: 'ascending' };
 
-test('a confirmed sf_list action is a check that passes, and its signal failing is a check that fails', { timeout: 30_000 }, () => {
+test('a confirmed sf_list action is a check that passes, and its signal failing is a check that fails', () => {
   const ok = checks.map('sf_list', sort, { action: 'sort', column: 'Kind', field: 'Kind__c', direction: 'ascending', rows: 3 });
   assert.deepEqual([ok.tool, ok.oracle, ok.expected, ok.pass, ok.target], ['sf_list', 'server', 'sort', true, { action: 'sort', column: 'Kind', direction: 'ascending' }]);
   const bad = checks.map('sf_list', sort, null, fail('LIST_MISMATCH', { seen: { grid: ['a'], server: ['b'] } }));
@@ -21,7 +21,7 @@ test('a confirmed sf_list action is a check that passes, and its signal failing 
   assert.deepEqual(why.actual, { seen: { value: null }, errors: ['Fix the errors and try saving again'] }, 'the page\'s reason stays in the ledger');
 });
 
-test('select and open are rendered checks, confirmed from the page; the others are server checks', { timeout: 30_000 }, () => {
+test('select and open are rendered checks, confirmed from the page; the others are server checks', () => {
   assert.equal(checks.map('sf_list', { action: 'select', rows: ['a'] }, { selected: 1 }).oracle, 'rendered');
   assert.equal(checks.map('sf_list', { action: 'open', row: 'a' }, { recordId: 'x' }).oracle, 'rendered');
   assert.equal(checks.map('sf_list', { action: 'delete', row: 'a' }, { deleted: 'x' }).oracle, 'server');
@@ -33,12 +33,12 @@ test('select and open are rendered checks, confirmed from the page; the others a
   assert.deepEqual(mass.actual, { seen: null, recordId: 'x', gone: true, records: [{ recordId: 'x', confirmed: false, gone: true }] });
 });
 
-test('display and mass are no check', { timeout: 30_000 }, () => {
+test('display and mass are no check', () => {
   assert.equal(checks.map('sf_list', { action: 'display', display: 'Table' }, { action: 'display', display: 'Table' }), null);
   assert.equal(checks.map('sf_list', { action: 'mass', rows: ['a'], button: 'Change Owner' }, { selected: 1 }), null);
 });
 
-test('a scenario whose only check is an sf_list action is not weak, so its route saves; its failure makes it FAIL', { timeout: 30_000 }, () => {
+test('a scenario whose only check is an sf_list action is not weak, so its route saves; its failure makes it FAIL', () => {
   const led = checks.ledger(new Map(), 'x');
   checks.begin(led, 's');
   checks.record(led.checks, checks.map('sf_list', sort, { rows: 3 }));

@@ -11,7 +11,7 @@ const { auraLookup, auraRow, switcherLookup } = require('./form-pages');
 
 // No org: the org's own rewrite of an accepted value is the same value (measured on sfui-s4-flow): a number's grouping
 // comma dropped, text trimmed at both ends, an email lowercased. Another value still differs.
-test('stored compares a value in the form the org stores it, no org', { timeout: 30_000 }, () => {
+test('stored compares a value in the form the org stores it, no org', () => {
   const ok = (kind, typed, value) => form.stored(kind, typed, { value });
   assert.equal(ok('Int', '1,000', 1000), true);
   assert.equal(ok('Currency', '1,500', 1500), true);
@@ -25,7 +25,7 @@ test('stored compares a value in the form the org stores it, no org', { timeout:
 
 // No org: a number typed past its field's scale is stored rounded (Probability 35.5 as 36) or truncated
 // (NumberOfEmployees 2000.5 as 2000) on sfui-s4-flow, so either neighbour at that scale matches; nothing further away.
-test('stored compares a number typed past its scale at that scale, no org', { timeout: 30_000 }, () => {
+test('stored compares a number typed past its scale at that scale, no org', () => {
   const ok = (kind, typed, value, scale) => form.stored(kind, typed, { value }, undefined, scale);
   assert.equal(ok('Percent', '35.5', 36, 0), true);
   assert.equal(ok('Int', '2000.5', 2000, 0), true);
@@ -38,14 +38,14 @@ test('stored compares a number typed past its scale at that scale, no org', { ti
 });
 
 // No org: the UI API names a combobox field's type ComboBox (Task.Subject on sfui-s4-flow); it compares as text.
-test('stored compares a ComboBox field as text, no org', { timeout: 30_000 }, () => {
+test('stored compares a ComboBox field as text, no org', () => {
   assert.equal(form.stored('ComboBox', 'Call', { value: 'Call' }), true);
   assert.equal(form.stored('ComboBox', 'Call', { value: 'Email' }), false);
 });
 
 // No org: setMulti picks a multi-select's labels, so labels that differ from the API values compare by the display
 // value, as a picklist does (no such field on sfui-s4-flow, so a stub).
-test('stored compares a multi-select by its labels, no org', { timeout: 30_000 }, () => {
+test('stored compares a multi-select by its labels, no org', () => {
   assert.equal(form.stored('MultiPicklist', 'Gold Tier;Silver Tier', { value: 'Gold;Silver', displayValue: 'Gold Tier;Silver Tier' }), true);
   assert.equal(form.stored('MultiPicklist', 'Gold;Silver', { value: 'Gold;Silver', displayValue: 'Gold Tier;Silver Tier' }), true);
   assert.equal(form.stored('MultiPicklist', 'Gold Tier', { value: 'Gold;Silver', displayValue: 'Gold Tier;Silver Tier' }), false);
@@ -53,7 +53,7 @@ test('stored compares a multi-select by its labels, no org', { timeout: 30_000 }
 
 // No org: the value check's edges. A cleared field holds nothing (not 0, not a time), a CRLF text equals its LF form,
 // and a field the read missed or a kind not compared is named in notChecked, never mismatched or passed.
-test('the value check names what it cannot compare and compares a clear and a CRLF text, no org', { timeout: 30_000 }, () => {
+test('the value check names what it cannot compare and compares a clear and a CRLF text, no org', () => {
   assert.equal(form.stored('Double', '', { value: null }), true);
   assert.equal(form.stored('Double', '', { value: 0 }), false);
   assert.equal(form.stored('DateTime', '', { value: null }), true);

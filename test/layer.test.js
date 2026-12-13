@@ -16,7 +16,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
   const host = () => lwc.scope(s, id, 'sfUiProbe');
   const check = async (name) => layer.onTop(await host(), { name });
 
-  await t.test('with no modal open both layers are on top, every point hitting the button itself', { timeout: 300_000 }, async () => {
+  await t.test('with no modal open both layers are on top, every point hitting the button itself', async () => {
     for (const name of ['High layer', 'Low layer']) {
       const r = await check(name);
       assert.equal(r.modalOpen, false);
@@ -25,7 +25,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('the component\'s own dialog covers the plain button, and the z-index 9999 one draws over it', { timeout: 300_000 }, async () => {
+  await t.test('the component\'s own dialog covers the plain button, and the z-index 9999 one draws over it', async () => {
     await act.click(await host(), { name: 'Open inline dialog' });
     try {
       const high = await check('High layer');
@@ -44,7 +44,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
 
   // The page behind a LightningModal is aria-hidden, and its stacking context is below the modal at any z-index.
   // The icon's "Info" is 1px assistive text; measuring that span would miss the 16px icon a user sees.
-  await t.test('an icon with no role is found by its text, measured as the icon, and covered by the dialog', { timeout: 300_000 }, async () => {
+  await t.test('an icon with no role is found by its text, measured as the icon, and covered by the dialog', async () => {
     const help = await lwc.scope(s, id, 'sfUiProbeHelp');
     await assert.rejects(layer.onTop(help, { name: 'Info', role: 'img', timeout: 2_000 }), { code: 'NOT_FOUND' });
     const open = await layer.onTop(help, { text: 'Info' });
@@ -60,7 +60,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('a LightningModal covers even the z-index 9999 button, which its page context traps', { timeout: 300_000 }, async () => {
+  await t.test('a LightningModal covers even the z-index 9999 button, which its page context traps', async () => {
     await act.click(await host(), { name: 'Open dialog' });
     const m = await modal.find(s);
     try {
@@ -74,7 +74,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('a button twice as wide as its overflow-hidden parent shows half, and names the parent', { timeout: 300_000 }, async () => {
+  await t.test('a button twice as wide as its overflow-hidden parent shows half, and names the parent', async () => {
     const r = await check('Half clipped');
     assert.equal(r.visible, 0.5);
     assert.deepEqual([r.clippedBy.tag, r.clippedBy.hosts[0]], ['div', 'c-sf-ui-probe']);
@@ -82,20 +82,20 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([at.topLeft, at.topRight], [true, false], 'the cut-off side hits what is behind it');
   });
 
-  await t.test('an unclipped button shows whole', { timeout: 300_000 }, async () => {
+  await t.test('an unclipped button shows whole', async () => {
     const r = await check('Not clipped');
     assert.deepEqual([r.visible, r.clippedBy], [1, null]);
   });
 
   // An empty name is the unnamed icon button under that column, not "measure the whole component".
-  await t.test('an unnamed icon button is measured by row and column', { timeout: 300_000 }, async () => {
+  await t.test('an unnamed icon button is measured by row and column', async () => {
     const r = await layer.onTop(await host(), { name: '', row: 'row two', column: 'Inline' });
     assert.deepEqual([r.onTop, r.box.width, r.box.height], [true, 32, 32], JSON.stringify(r.box));
   });
 
   // The same clip read by measure agrees with onTop, and a selector inside a synthetic-shadow component counts
   // what getByRole counts there.
-  await t.test('measure reads the half-clipped button and sweeps the component\'s buttons', { timeout: 300_000 }, async () => {
+  await t.test('measure reads the half-clipped button and sweeps the component\'s buttons', async () => {
     const r = await layer.measure(await host(), { name: 'Half clipped' });
     assert.deepEqual([r.elements[0].visible, r.elements[0].clippedBy.hosts[0], r.viewport.width], [0.5, 'c-sf-ui-probe', session.VIEWPORT.width]);
     const all = await layer.measure(await host(), { selector: 'button' });
@@ -107,7 +107,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The control is the same component before the resize; the probe's flexible width must follow the window.
-  await t.test('a resize reflows the page, and measure reads the new viewport', { timeout: 300_000 }, async () => {
+  await t.test('a resize reflows the page, and measure reads the new viewport', async () => {
     const before = (await layer.measure(await host())).elements[0].rect.width;
     try {
       assert.deepEqual(await session.resize(s, { width: 900 }), { width: 900, height: session.VIEWPORT.height });
@@ -120,7 +120,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A Lightning tooltip opens on hover; the control is the same text not showing before it.
-  await t.test('hovering the helptext opens its tooltip', { timeout: 300_000 }, async () => {
+  await t.test('hovering the helptext opens its tooltip', async () => {
     const help = await lwc.scope(s, id, 'sfUiProbeHelp');
     const tip = s.page.getByText('Help from a nested component').locator('visible=true');
     assert.equal(await tip.count(), 0);
@@ -135,7 +135,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('the whole page is no target', { timeout: 300_000 }, async () => {
+  await t.test('the whole page is no target', async () => {
     await assert.rejects(layer.onTop(s.page), { code: 'BAD_ARGS' });
   });
 });
@@ -167,40 +167,40 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
   });
   const body = page.locator('body');
 
-  await t.test('a selector crosses the shadow root and counts every match, rendered or not', { timeout: 30_000 }, async () => {
+  await t.test('a selector crosses the shadow root and counts every match, rendered or not', async () => {
     const r = await layer.measure(body, { selector: '.icon' });
     assert.deepEqual([r.count, r.rendered, r.inView, r.elements.length], [2, 1, 1, 2]);
     assert.deepEqual(r.elements[0].hosts, ['x-card']);
     assert.deepEqual(r.viewport, { width: 1000, height: 600 });
   });
 
-  await t.test('named computed styles come back, kebab or camel case', { timeout: 30_000 }, async () => {
+  await t.test('named computed styles come back, kebab or camel case', async () => {
     const r = await layer.measure(body, { selector: '.grid', styles: ['grid-template-columns', 'gridTemplateColumns', 'display'] });
     assert.deepEqual(r.elements[0].styles, { 'grid-template-columns': '200px 100px', gridTemplateColumns: '200px 100px', display: 'grid' });
     assert.equal(r.elements[0].rect.width, 300);
   });
 
-  await t.test('overflow on the clipping parent, visible share and clippedBy on the wide child', { timeout: 30_000 }, async () => {
+  await t.test('overflow on the clipping parent, visible share and clippedBy on the wide child', async () => {
     const parent = (await layer.measure(body, { selector: '.clip' })).elements[0];
     assert.deepEqual(parent.overflow, { x: 150, y: 0 });
     const child = (await layer.measure(body, { selector: '.wide' })).elements[0];
     assert.deepEqual([child.rect.width, child.rect.right - child.rect.x, child.visible, child.clippedBy.tag], [250, 250, 0.4, 'div']);
   });
 
-  await t.test('one element by role and name, and a miss is a count of 0, not an error', { timeout: 30_000 }, async () => {
+  await t.test('one element by role and name, and a miss is a count of 0, not an error', async () => {
     const r = await layer.measure(body, { name: 'Go' });
     assert.deepEqual([r.count, r.elements[0].tag, r.elements[0].rect.width], [1, 'button', 80]);
     assert.equal((await layer.measure(body, { selector: '.none', timeout: 100 })).count, 0);
   });
 
-  await t.test('expect holds a measured px within its tolerance, and a count exactly', { timeout: 30_000 }, async () => {
+  await t.test('expect holds a measured px within its tolerance, and a count exactly', async () => {
     const r = await layer.measure(body, { selector: '.wide' }); // 250 px wide
     assert.equal(expectReading(r, { path: 'elements.0.rect.width', value: 252, tolerance: 2 }), r);
     assert.throws(() => expectReading(r, { path: 'elements.0.rect.width', value: 253, tolerance: 2 }), { code: 'MEASURE_MISMATCH' });
     assert.throws(() => expectReading(r, { path: 'count', value: 2, tolerance: 1 }), { code: 'MEASURE_MISMATCH' });
   });
 
-  await t.test('a name and a selector together are refused', { timeout: 30_000 }, async () => {
+  await t.test('a name and a selector together are refused', async () => {
     await assert.rejects(layer.measure(body, { name: 'Go', selector: 'button' }), { code: 'BAD_ARGS' });
     await assert.rejects(layer.measure(page), { code: 'BAD_ARGS' });
   });
@@ -224,7 +224,7 @@ test('layer measure textBox, no org', { timeout: 30_000 }, async (t) => {
   const body = page.locator('body');
   const lines = async (selector) => (await layer.measure(body, { selector, textBox: true })).elements[0];
 
-  await t.test('the last line ends where the last word does, inside a wider block', { timeout: 30_000 }, async () => {
+  await t.test('the last line ends where the last word does, inside a wider block', async () => {
     const a = await lines('.a');
     const word = (await layer.measure(body, { selector: '.b span' })).elements[0].rect;
     assert.equal(a.textLines.length, 1);
@@ -235,51 +235,51 @@ test('layer measure textBox, no org', { timeout: 30_000 }, async (t) => {
     assert.ok(Math.abs(a.textLines[0].x - first.x) < 0.5 && first.x > a.rect.x, 'edge spaces are trimmed, though pre-wrap draws them');
   });
 
-  await t.test('wrapped text gives a box per line, top to bottom', { timeout: 30_000 }, async () => {
+  await t.test('wrapped text gives a box per line, top to bottom', async () => {
     const w = await lines('.wrap');
     assert.equal(w.textLines.length, 2);
     assert.ok(w.textLines[1].y > w.textLines[0].y);
   });
 
   // The control is .a: the same words with nothing hidden end at the same x.
-  await t.test('assistive and hidden text are left out of the line', { timeout: 30_000 }, async () => {
+  await t.test('assistive and hidden text are left out of the line', async () => {
     const [assist, a] = [await lines('.assist'), await lines('.a')];
     assert.equal(assist.textLines.length, 1);
     assert.ok(Math.abs(assist.textLines[0].right - (a.textLines[0].right - (a.textLines[0].x - a.rect.x))) < 0.5, JSON.stringify([assist.textLines, a.textLines]));
   });
 
-  await t.test('truncated text ends at its clipping box and says clipped', { timeout: 30_000 }, async () => {
+  await t.test('truncated text ends at its clipping box and says clipped', async () => {
     const tr = await lines('.trunc');
     assert.deepEqual([tr.textLines.length, tr.textLines[0].right <= tr.rect.right, tr.textLines[0].clipped], [1, true, true], JSON.stringify(tr));
     assert.equal((await lines('.wrap')).textLines[0].clipped, undefined);
   });
 
   // A <slot> is display:contents in Chrome, so slotted text and slot fallback text have a parent with no box.
-  await t.test('slotted, fallback and display:contents text are read', { timeout: 30_000 }, async () => {
+  await t.test('slotted, fallback and display:contents text are read', async () => {
     assert.equal((await lines('x-slotted')).textLines.length, 2, 'the slotted words and the fallback words');
     assert.equal((await lines('.contents')).textLines.length, 1);
   });
 
-  await t.test('a glyph box cut only at top and bottom is not clipped', { timeout: 30_000 }, async () => {
+  await t.test('a glyph box cut only at top and bottom is not clipped', async () => {
     assert.equal((await lines('.short')).textLines[0].clipped, undefined);
   });
 
-  await t.test('two columns at one height are two lines, left to right as drawn, not in DOM order', { timeout: 30_000 }, async () => {
+  await t.test('two columns at one height are two lines, left to right as drawn, not in DOM order', async () => {
     const cols = await lines('.cols');
     const right = (await layer.measure(body, { selector: '.cols span:first-child' })).elements[0].rect;
     assert.equal(cols.textLines.length, 2);
     assert.ok(Math.abs(cols.textLines[1].x - right.x) < 0.5 && cols.textLines[0].x < cols.textLines[1].x, JSON.stringify(cols.textLines));
   });
 
-  await t.test('fallback text of a slot directly in a shadow root is read from the host box', { timeout: 30_000 }, async () => {
+  await t.test('fallback text of a slot directly in a shadow root is read from the host box', async () => {
     assert.equal((await lines('x-rootslot')).textLines.length, 1);
   });
 
-  await t.test('aria-hidden text still draws, so it is a line', { timeout: 30_000 }, async () => {
+  await t.test('aria-hidden text still draws, so it is a line', async () => {
     assert.equal((await lines('.aria')).textLines.length, 1);
   });
 
-  await t.test('text inside a shadow root is found from its host, and no textBox means no textLines', { timeout: 30_000 }, async () => {
+  await t.test('text inside a shadow root is found from its host, and no textBox means no textLines', async () => {
     assert.equal((await lines('x-label')).textLines.length, 1);
     assert.equal((await layer.measure(body, { selector: '.a' })).elements[0].textLines, undefined);
   });
@@ -287,7 +287,7 @@ test('layer measure textBox, no org', { timeout: 30_000 }, async (t) => {
 
 test('layer read covered, no org', { timeout: 30_000 }, async (t) => {
   // Pins the walk's current document order (a host's light children before its shadow content) for the shared walk, not composed order.
-  await t.test('covered texts come in document order', { timeout: 30_000 }, async () => {
+  await t.test('covered texts come in document order', async () => {
     const pg = await localPage(t);
     await pg.setContent('<p style="position:relative"><b>First</b> <x-h>Second</x-h> <i>Third</i><span style="position:absolute;inset:0;background:#fff"></span></p>');
     await pg.evaluate(() => { document.querySelector('x-h').attachShadow({ mode: 'open' }).innerHTML = '<u>Shadow</u><slot></slot>'; });
@@ -320,7 +320,7 @@ test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
   const frameAt = await page.locator('iframe[title="Legacy page"]').boundingBox();
   await page.frameLocator('iframe[title="Legacy page"]').locator('.box').waitFor();
 
-  await t.test('a selector inside the frame is measured in page px, which plain selectors cannot reach', { timeout: 30_000 }, async () => {
+  await t.test('a selector inside the frame is measured in page px, which plain selectors cannot reach', async () => {
     assert.equal((await layer.measure(body, { selector: '.box', timeout: 200 })).count, 0);
     const r = await layer.measure(body, { frame: 'iframe[title="Legacy page"]', selector: '.box', textBox: true });
     const box = r.elements[0];
@@ -330,14 +330,14 @@ test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
     assert.equal(box.visible, 1);
   });
 
-  await t.test('a named aim works inside the frame, and a missing frame is NOT_FOUND', { timeout: 30_000 }, async () => {
+  await t.test('a named aim works inside the frame, and a missing frame is NOT_FOUND', async () => {
     const r = await layer.measure(body, { frame: 'iframe[title="Legacy page"]', name: 'Inside' });
     assert.equal(r.elements[0].tag, 'button');
     await assert.rejects(layer.measure(body, { frame: 'iframe.none', name: 'Inside', timeout: 200 }), { code: 'NOT_FOUND' });
   });
 
   // The hidden iframe comes first in the DOM, as an old tab's Visualforce page would.
-  await t.test('only visible iframes count, and two visible are AMBIGUOUS', { timeout: 30_000 }, async () => {
+  await t.test('only visible iframes count, and two visible are AMBIGUOUS', async () => {
     await assert.rejects(layer.measure(body, { frame: 'iframe', selector: '.box', timeout: 200 }), (e) => e.code === 'AMBIGUOUS' && e.evidence.matches.some((m) => m.title === 'Below'));
     // The scoped tools (sf_click, sf_fill... with frame) find their iframe the same way, matches included.
     await assert.rejects(layer.oneFrame(body, 'iframe', 200), (e) => e.code === 'AMBIGUOUS' && e.evidence.matches.some((m) => m.title === 'Below'));
@@ -346,13 +346,13 @@ test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
   });
 
   // The frame shows page y -60..-10 (off-screen); the page shows frame y 60..200, where the box is already cut away.
-  await t.test('what shows inside the frame and what the page shows of the frame must overlap', { timeout: 30_000 }, async () => {
+  await t.test('what shows inside the frame and what the page shows of the frame must overlap', async () => {
     const r = await layer.measure(body, { frame: 'iframe[title="Above"]', selector: '.box' });
     assert.deepEqual([r.elements[0].visible, r.inView, r.elements[0].shown], [0, 0, undefined], JSON.stringify(r.elements[0]));
   });
 
   // The frame's own viewport does not cut the text (its div is 300 px wide); the iframe's 60 px box must.
-  await t.test('text past the iframe edge is cut to it and marked clipped', { timeout: 30_000 }, async () => {
+  await t.test('text past the iframe edge is cut to it and marked clipped', async () => {
     const r = await layer.measure(body, { frame: 'iframe[title="Narrow"]', selector: '.wide', textBox: true });
     const at = await page.locator('iframe[title="Narrow"]').boundingBox();
     const line = r.elements[0].textLines[0];
@@ -361,7 +361,7 @@ test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
     assert.equal(legacy.elements[0].textLines[0].clipped, undefined, 'a line inside the iframe is not marked');
   });
 
-  await t.test('an iframe below the fold shows nothing on screen, and a scaled iframe scales its rects', { timeout: 30_000 }, async () => {
+  await t.test('an iframe below the fold shows nothing on screen, and a scaled iframe scales its rects', async () => {
     const below = await layer.measure(body, { frame: 'iframe[title="Below"]', selector: '.box' });
     assert.deepEqual([below.elements[0].visible, below.inView, below.elements[0].clippedBy.tag], [0, 0, 'iframe']);
     const scaled = await layer.measure(body, { frame: 'iframe[title="Scaled"]', selector: '.box' });
@@ -380,7 +380,7 @@ test('layer measure frame on a Visualforce tab', { skip, timeout: 300_000 }, asy
   const box = s.page.frameLocator(frame).locator('.box');
   await box.waitFor({ timeout: 30_000 });
 
-  await t.test('a selector inside the Visualforce page is measured in page px', { timeout: 300_000 }, async () => {
+  await t.test('a selector inside the Visualforce page is measured in page px', async () => {
     assert.equal((await layer.measure(main, { selector: '.box', timeout: 500 })).count, 0, 'plain selectors stop at the iframe');
     const r = await layer.measure(main, { frame, selector: '.box', textBox: true });
     const want = await box.boundingBox();
@@ -389,12 +389,12 @@ test('layer measure frame on a Visualforce tab', { skip, timeout: 300_000 }, asy
     assert.deepEqual([got.visible, r.inView, got.textLines.length], [1, 1, 1]);
   });
 
-  await t.test('a button in the page is aimed by name', { timeout: 300_000 }, async () => {
+  await t.test('a button in the page is aimed by name', async () => {
     const r = await layer.measure(main, { frame, name: 'VF button' });
     assert.equal(r.elements[0].tag, 'button');
   });
 
-  await t.test('a tab that does not exist is TAB_UNAVAILABLE', { timeout: 300_000 }, async () => {
+  await t.test('a tab that does not exist is TAB_UNAVAILABLE', async () => {
     await assert.rejects(nav.openTab(s, 'No_Such_Tab', { timeout: 30_000 }), { code: 'TAB_UNAVAILABLE' });
   });
 });

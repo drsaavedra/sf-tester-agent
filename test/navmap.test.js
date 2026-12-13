@@ -14,7 +14,7 @@ const { env, skip, auth, connectClient } = require('./helpers');
 
 const lwc = (name, ext) => fs.readFileSync(path.join(__dirname, 'fixture', 'force-app', 'main', 'default', 'lwc', name, `${name}.${ext}`), 'utf8');
 
-test('read finds a component\'s children and the dialogs its buttons open', { timeout: 30_000 }, () => {
+test('read finds a component\'s children and the dialogs its buttons open', () => {
   const probe = navmap.read(lwc('sfUiProbe', 'html'), lwc('sfUiProbe', 'js'));
   assert.deepEqual(probe.children, ['sfUiProbeHelp']);
   // Close inline dialog shares the toggle but sits inside the dialog, so it is no way in.
@@ -27,7 +27,7 @@ test('read finds a component\'s children and the dialogs its buttons open', { ti
   assert.ok(['sfUiStates', 'sfUiWidgets', 'sfUiExtra'].every((c) => more.children.includes(c)), JSON.stringify(more.children));
 });
 
-test('route goes through the placed parent, its tabs and the button to a dialog, and names what it cannot reach', { timeout: 30_000 }, () => {
+test('route goes through the placed parent, its tabs and the button to a dialog, and names what it cannot reach', () => {
   const map = {
     pages: { Page: [{ component: 'parent', tabs: ['More'], tabsets: ['ts'] }] },
     components: {

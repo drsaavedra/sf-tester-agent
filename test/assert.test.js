@@ -274,7 +274,7 @@ test('assert, no org: a multi-select matches as a set, in any order, via api, ui
 });
 
 // No org: a multi-select value given twice is the same set as the value once.
-test('multiSet counts a value twice as once, no org', { timeout: 30_000 }, () => {
+test('multiSet counts a value twice as once, no org', () => {
   assert.equal(lib.assert.multiSet('a;a'), lib.assert.multiSet('a'));
   assert.equal(lib.assert.multiSet('b; a;b'), 'a;b');
   assert.notEqual(lib.assert.multiSet('a;b'), lib.assert.multiSet('a')); // control
@@ -465,18 +465,18 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const record = await account(s, t, { Rating: 'Warm' });
 
-  await t.test('assert.fieldValue passes when API and page agree with the expected value', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue passes when API and page agree with the expected value', async () => {
     const r = await lib.assert.fieldValue(s, record, 'Rating', 'Warm');
     assert.equal(r.api, 'Warm');
     assert.equal(r.ui, 'Warm');
   });
 
-  await t.test('assert.fieldValue throws FIELD_VALUE_MISMATCH on a wrong value, page side included', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue throws FIELD_VALUE_MISMATCH on a wrong value, page side included', async () => {
     await assert.rejects(lib.assert.fieldValue(s, record, 'Rating', 'Not A Rating', { via: 'ui' }), (e) => e.code === 'FIELD_VALUE_MISMATCH' && e.evidence.ui !== undefined);
   });
 
   // The page shows a date as the user reads it (3/4/2026), the API as stored; both agree through the display value.
-  await t.test('assert.fieldValue accepts the page showing the API display value', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue accepts the page showing the API display value', async () => {
     const id = await probe(s, t, { Due__c: '2026-03-04' });
     const r = await lib.assert.fieldValue(s, id, 'Due__c', '2026-03-04');
     assert.equal(r.api, '2026-03-04');
@@ -485,7 +485,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // A checkbox is true in the API and "True" on the page, with no display value to bridge them.
-  await t.test('assert.fieldValue matches a checkbox through both, and still fails a wrong one', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue matches a checkbox through both, and still fails a wrong one', async () => {
     const id = await probe(s, t, { Done__c: true });
     const r = await lib.assert.fieldValue(s, id, 'Done__c', true);
     assert.deepEqual([r.api, r.ui], [true, 'True']);
@@ -493,7 +493,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-cascade-21: a checkbox expected as the text the page shows ("False") passes, via ui and both.
-  await t.test('assert.fieldValue passes a checkbox expected as the page text, False or True, via ui and both', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue passes a checkbox expected as the page text, False or True, via ui and both', async () => {
     const id = await probe(s, t, { Done__c: false });
     for (const via of ['ui', 'both']) {
       const r = await lib.assert.fieldValue(s, id, 'Done__c', 'False', { via });
@@ -503,7 +503,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // The API stores ...00.000Z; a datetime or time typed without milliseconds is the same value, page side included.
-  await t.test('assert.fieldValue matches a datetime and a time typed without milliseconds', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue matches a datetime and a time typed without milliseconds', async () => {
     const id = await probe(s, t, { Name: `SWB at ${stamp()}`, At__c: '2026-12-31T17:30:00Z', Start__c: '14:30:00Z' });
     const at = await lib.assert.fieldValue(s, id, 'At__c', '2026-12-31T17:30:00Z');
     assert.equal(at.api, '2026-12-31T17:30:00.000Z');
@@ -512,7 +512,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-tz-6: an all-day Event's page shows Start and End as the day; via both is green on the value it holds.
-  await t.test('assert.fieldValue via both passes an all-day Event\'s Start and End, with a timed Event as the control', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue via both passes an all-day Event\'s Start and End, with a timed Event as the control', async () => {
     const event = (f) => rec(s, t, 'Event', { Subject: `BREAK fix allday ${stamp()}`, ...f });
     const day = await event({ IsAllDayEvent: true, ActivityDate: '2027-06-01', DurationInMinutes: 1440 });
     const { fields } = await lib.api.call(s, `/ui-api/records/${day}?fields=Event.StartDateTime,Event.EndDateTime`);
@@ -527,7 +527,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-tz-1: via ui, a date, datetime or time given as its ISO value is green, as via both is, and a wrong one is red.
-  await t.test('assert.fieldValue via ui passes a Date, DateTime and Time given as the ISO value', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue via ui passes a Date, DateTime and Time given as the ISO value', async () => {
     const id = await probe(s, t, { Name: `BREAK fix tz1 ${stamp()}`, Due__c: '2027-06-01', At__c: '2027-06-01T03:00:00Z', Start__c: '14:30:00Z' });
     for (const [f, want, wrong] of [['Due__c', '2027-06-01', '2027-06-02'], ['At__c', '2027-06-01T03:00:00Z', '2027-06-01T04:00:00Z'], ['Start__c', '14:30', '14:31']]) {
       const r = await lib.assert.fieldValue(s, id, f, want, { via: 'ui' });
@@ -537,7 +537,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // A lookup shows the record's name with a visually hidden "Preview" control the page reads as a second line.
-  await t.test('assert.fieldValue reads a lookup on the page as the record name alone', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue reads a lookup on the page as the record name alone', async () => {
     const id = await probe(s, t, { Account__c: record });
     const { fields } = await lib.api.call(s, `/ui-api/records/${record}?fields=Account.Name`);
     const r = await lib.assert.fieldValue(s, id, 'Account__c', fields.Name.value, { via: 'ui' });
@@ -545,7 +545,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // A route sets a lookup by record name, so the API side must accept that name, not only the stored Id.
-  await t.test('assert.fieldValue accepts a lookup by record name through the API', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue accepts a lookup by record name through the API', async () => {
     const id = await probe(s, t, { Account__c: record });
     const { fields } = await lib.api.call(s, `/ui-api/records/${record}?fields=Account.Name`);
     const r = await lib.assert.fieldValue(s, id, 'Account__c', fields.Name.value, { via: 'api' });
@@ -554,14 +554,14 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // A Dynamic Forms page has no layout items; each field sits in an element named by its API name.
-  await t.test('assert.fieldValue reads a field on a Dynamic Forms page', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue reads a field on a Dynamic Forms page', async () => {
     const id = await rec(s, t, 'SfUiDyn__c', { Name: `sf-ui dyn ${stamp()}`, Note__c: 'dyn note' });
     const r = await lib.assert.fieldValue(s, id, 'Note__c', 'dyn note', { via: 'ui' });
     assert.equal(r.ui, 'dyn note');
   });
 
   // Probe__c is on the Dynamic Forms page and not on the page layout, so the View model lacks it.
-  await t.test('assert.fieldValue reads a Dynamic Forms field the page layout lacks', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue reads a Dynamic Forms field the page layout lacks', async () => {
     const name = `SWB probe ${stamp()}`;
     const target = await probe(s, t, { Name: name });
     const id = await rec(s, t, 'SfUiDyn__c', { Name: `SWB dyn ${stamp()}`, Probe__c: target });
@@ -571,7 +571,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-cascade-32: the first load after the user collapses a section shows it open, then closes it a moment later.
-  await t.test('assert.fieldValue via ui is FIELD_NOT_SHOWN on the first load after the user collapses the section', { timeout: 480_000 }, async (st) => {
+  await t.test('assert.fieldValue via ui is FIELD_NOT_SHOWN on the first load after the user collapses the section', async (st) => {
     const id = await rec(s, t, 'SfUiC_Field__c', { Name: `BREAK fix collapse ${stamp()}`, Memo__c: 'BREAK fix memo' })
       .catch((e) => { if (e.evidence?.status === 404) return null; throw e; });
     if (!id) return st.skip('the org has no test/fixture-components object SfUiC_Field__c');
@@ -607,7 +607,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-cascade-5, F-flow-15: the page shows 12,345 and 25%; the API holds 12345 and 25 with no display value.
-  await t.test('assert.fieldValue passes a Number of 1,000 or more and a Percent as the number, via api, ui and both', { timeout: 480_000 }, async (st) => {
+  await t.test('assert.fieldValue passes a Number of 1,000 or more and a Percent as the number, via api, ui and both', async (st) => {
     const id = await probe(s, t, { Name: `BREAK fix number ${stamp()}`, Count__c: 12345 });
     for (const via of ['api', 'ui', 'both']) {
       for (const v of [12345, '12,345']) await lib.assert.fieldValue(s, id, 'Count__c', v, { via });
@@ -624,7 +624,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-cascade-2: a UI save stores a Text Area with CRLF line ends; the page shows its blank line and a tab as a space.
-  await t.test('assert.fieldValue passes a Text Area of several lines as typed, via api, ui and both', { timeout: 480_000 }, async (st) => {
+  await t.test('assert.fieldValue passes a Text Area of several lines as typed, via api, ui and both', async (st) => {
     const id = await rec(s, t, 'SfUiC_Field__c', { Name: `BREAK fix lines ${stamp()}`, Memo__c: 'line one\r\n\r\nline three', Long__c: 'lead\ttab\r\nsecond' })
       .catch((e) => { if (e.evidence?.status === 404) return null; throw e; });
     if (!id) return st.skip('the org has no test/fixture-components object SfUiC_Field__c');
@@ -638,7 +638,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // F-cascade-6: a field with help text shows a "Help <label>" button; the page side read it as part of the value.
-  await t.test('assert.fieldValue reads a field with help text without its help button, via ui and both', { timeout: 480_000 }, async (st) => {
+  await t.test('assert.fieldValue reads a field with help text without its help button, via ui and both', async (st) => {
     const email = `break.fix.${stamp()}@sfuic.example`.toLowerCase();
     const id = await rec(s, t, 'SfUiC_Field__c', { Name: `BREAK fix help ${stamp()}`, Email__c: email, Flagged__c: true, Tone__c: 'Calm' })
       .catch((e) => { if (e.evidence?.status === 404) return null; throw e; });
@@ -656,7 +656,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
 
   // F-cascade-7: the Owner item also holds Change Owner, the Created By item a date; a custom object's Owner is
   // polymorphic and had no API display value. The Account is the standard-object shape of the same finding.
-  await t.test('assert.fieldValue reads Owner and Created By as the user\'s name, by name and by id, via ui and both', { timeout: 480_000 }, async (st) => {
+  await t.test('assert.fieldValue reads Owner and Created By as the user\'s name, by name and by id, via ui and both', async (st) => {
     const custom = await rec(s, t, 'SfUiC_Field__c', { Name: `BREAK fix owner ${stamp()}` })
       .catch((e) => { if (e.evidence?.status === 404) return null; throw e; });
     if (!custom) return st.skip('the org has no test/fixture-components object SfUiC_Field__c');
@@ -674,7 +674,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
   });
 
   // R2: CreatedDate and LastModifiedDate share their item with the user's link; the page side is the date.
-  await t.test('assert.fieldValue reads CreatedDate and LastModifiedDate as the date, via ui and both', { timeout: 480_000 }, async () => {
+  await t.test('assert.fieldValue reads CreatedDate and LastModifiedDate as the date, via ui and both', async () => {
     const { fields } = await lib.api.call(s, `/ui-api/records/${record}?fields=Account.CreatedDate,Account.LastModifiedDate`);
     for (const f of ['CreatedDate', 'LastModifiedDate']) {
       for (const via of ['ui', 'both']) {
@@ -688,7 +688,7 @@ test('assert', { skip, timeout: 480_000 }, async (t) => {
 
   // F-cascade-11: a part of the standard Billing Address, and of the custom Address Site__c that SfUiC_App's Dynamic
   // Forms page places, is read inside the one Address item the page shows. Last: it leaves SfUiC_App open.
-  await t.test('assert.fieldValue reads a part of a standard and a custom Address, via ui and both', { timeout: 480_000 }, async (st) => {
+  await t.test('assert.fieldValue reads a part of a standard and a custom Address, via ui and both', async (st) => {
     const acct = await account(s, t, { Name: `BREAK fix address ${stamp()}`, BillingStreet: '2 Break St\nSuite 9', BillingCity: 'Oakland', BillingState: 'CA', BillingPostalCode: '94607' });
     const app = await lib.session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
     const place = app && await rec(s, t, 'SfUiC_Place__c', { Name: `BREAK fix place ${stamp()}`, Site__Street__s: '2 Break Street', Site__City__s: 'Oakland' });

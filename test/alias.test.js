@@ -27,12 +27,12 @@ test('fromAlias', { skip: noSf, timeout: 30_000 }, async (t) => {
     fs.rmSync(home, { recursive: true, force: true });
   });
 
-  await t.test('an unknown alias is NO_AUTH', { timeout: 30_000 }, async () => {
+  await t.test('an unknown alias is NO_AUTH', async () => {
     await assert.rejects(session.fromAlias('nobody'), (e) => e.code === 'NO_AUTH' && /nobody/.test(e.message));
   });
 
   // The server lives longer than any one alias: one set after its first fromAlias must still resolve.
-  await t.test('an alias set after the first call resolves to its username', { timeout: 30_000 }, async () => {
+  await t.test('an alias set after the first call resolves to its username', async () => {
     aliases({ late: 'late@example.com' });
     await assert.rejects(session.fromAlias('late'), (e) => {
       assert.equal(e.code, 'NO_AUTH');
@@ -41,7 +41,7 @@ test('fromAlias', { skip: noSf, timeout: 30_000 }, async (t) => {
     });
   });
 
-  await t.test('an auth file core cannot read is AUTH_UNREADABLE, not NO_AUTH', { timeout: 30_000 }, async () => {
+  await t.test('an auth file core cannot read is AUTH_UNREADABLE, not NO_AUTH', async () => {
     const file = path.join(sfdx, 'locked@example.com.json');
     fs.writeFileSync(file, '{}');
     fs.chmodSync(file, 0o000);
@@ -49,13 +49,13 @@ test('fromAlias', { skip: noSf, timeout: 30_000 }, async (t) => {
     await assert.rejects(session.fromAlias('locked'), (e) => e.code === 'AUTH_UNREADABLE' && e.evidence.username === 'locked@example.com');
   });
 
-  await t.test('core kept its key in the temp HOME, not the macOS keychain', { timeout: 30_000 }, () => {
+  await t.test('core kept its key in the temp HOME, not the macOS keychain', () => {
     assert.ok(fs.existsSync(path.join(sfdx, 'key.json')));
   });
 });
 
 // The CLI's own core is found by walking PATH, with no shell, through the npm bin link to its package.
-test('sfCore finds the sf CLI\'s own core on PATH without a shell, and says what to install when there is none', { timeout: 30_000 }, () => {
+test('sfCore finds the sf CLI\'s own core on PATH without a shell, and says what to install when there is none', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-cli-'));
   const pkg = path.join(root, 'cli');
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
@@ -96,7 +96,7 @@ test('sfCore turns a core that throws at load into a coded error naming the runn
 
 // An installed @salesforce/core (the fallback, found through NODE_PATH here) that throws at load is that load
 // failure, not NO_SF_CLI's "install it"; run in a child so NODE_PATH is read at its start.
-test('sfCore keeps a fallback core that throws at load as SF_CORE_LOAD_FAILED, not NO_SF_CLI', { timeout: 30_000 }, () => {
+test('sfCore keeps a fallback core that throws at load as SF_CORE_LOAD_FAILED, not NO_SF_CLI', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-core-'));
   fs.mkdirSync(path.join(root, '@salesforce', 'core'), { recursive: true });
   fs.writeFileSync(path.join(root, '@salesforce', 'core', 'index.js'), "throw new Error('broken core');");
@@ -107,7 +107,7 @@ test('sfCore keeps a fallback core that throws at load as SF_CORE_LOAD_FAILED, n
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('SF_TESTER_BROWSER picks the Playwright channel: Chrome by default, its own Chromium, or another installed browser', { timeout: 30_000 }, () => {
+test('SF_TESTER_BROWSER picks the Playwright channel: Chrome by default, its own Chromium, or another installed browser', () => {
   assert.equal(session.browserChannel({}), 'chrome');
   assert.equal(session.browserChannel({ SF_TESTER_BROWSER: 'chromium' }), undefined);
   assert.equal(session.browserChannel({ SF_TESTER_BROWSER: 'msedge' }), 'msedge');

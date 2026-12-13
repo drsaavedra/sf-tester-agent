@@ -110,7 +110,7 @@ test('a failed read leaves no error for sf_page_errors; a read that worked leave
 const SAVED = { app: { name: 'A', hash: 'a1' }, page: { object: 'Probe__c', flexiPage: 'P', flexiPageHash: 'p1', formHash: 'f1' } };
 const withPage = (part) => ({ ...SAVED, page: { ...SAVED.page, ...part } });
 
-test('changed names each part that differs', { timeout: 30_000 }, () => {
+test('changed names each part that differs', () => {
   assert.deepEqual(validity.changed(SAVED, { ...SAVED }), [], 'control: nothing changed');
   assert.deepEqual(validity.changed(SAVED, { ...SAVED, app: { name: 'A', hash: 'a2' } }), ['app A']);
   assert.deepEqual(validity.changed(SAVED, withPage({ flexiPageHash: 'p2' })), ['FlexiPage P']);
@@ -121,7 +121,7 @@ test('changed names each part that differs', { timeout: 30_000 }, () => {
   assert.deepEqual(validity.changed({ ...SAVED, page: none }, SAVED), ['FlexiPage none is now P', 'form of Probe__c'], 'a page added');
 });
 
-test('changed compares like with like: another app, another object or no read says nothing', { timeout: 30_000 }, () => {
+test('changed compares like with like: another app, another object or no read says nothing', () => {
   assert.deepEqual(validity.changed(SAVED, { app: { name: 'B', hash: 'b1' }, page: { ...SAVED.page, flexiPage: 'Q', formHash: 'x' } }), [], 'another app, which can assign its own page');
   assert.deepEqual(validity.changed(SAVED, { page: { ...SAVED.page, formHash: 'f2' } }), ['form of Probe__c'], 'a session with no app still compares its page');
   assert.deepEqual(validity.changed(SAVED, withPage({ object: 'Other__c', flexiPage: 'Q', formHash: 'x' })), [], 'a red before the saved page');
@@ -132,7 +132,7 @@ test('changed compares like with like: another app, another object or no read sa
 
 const PERSONA = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe_Read', 'ns__Extra'] };
 
-test('changed compares a page only between reads of one persona, and an app across them', { timeout: 30_000 }, () => {
+test('changed compares a page only between reads of one persona, and an app across them', () => {
   const as = (persona, form) => ({ app: SAVED.app, ...(persona && { persona }), page: { ...SAVED.page, formHash: form } });
   assert.deepEqual(validity.changed(as(null, 'f1'), as(PERSONA, 'f2')), [], 'an alias-user baseline read as a persona');
   assert.deepEqual(validity.changed(as(PERSONA, 'f1'), as(null, 'f2')), [], 'a read that could not name its user is not another persona');
@@ -308,7 +308,7 @@ test('renaming one flow changes only the sets that grant it', { timeout: 30_000 
   assert.equal(renamed.Other, was.Other, 'the set that does not grant it is untouched');
 });
 
-test('a set that grants something else under its old name reads as changed; no saved hash says nothing', { timeout: 30_000 }, () => {
+test('a set that grants something else under its old name reads as changed; no saved hash says nothing', () => {
   const as = (hashes) => ({ persona: { ...PERSONA, ...(hashes && { permissionSetHashes: hashes }) } });
   const was = { SfUi_Probe_Read: 'a1', ns__Extra: 'b1' };
   assert.deepEqual(validity.changed(as(was), as(was)), [], 'control: the same grants');
@@ -736,7 +736,7 @@ test('userFor matches a persona\'s sets exactly by default, as replay needs, and
 });
 
 // One rule for a token's refusal (verify's rule read and discover's persona parts): a coded 400 INVALID_TYPE only.
-test('refused is a coded 400 INVALID_TYPE only: not another 400, a 5xx, a network fault or an uncoded error', { timeout: 30_000 }, () => {
+test('refused is a coded 400 INVALID_TYPE only: not another 400, a 5xx, a network fault or an uncoded error', () => {
   assert.equal(validity.refused(new SfUiError('API_ERROR', 'INVALID_TYPE', { status: 400, errorCode: 'INVALID_TYPE' })), true);
   assert.equal(validity.refused(new SfUiError('API_ERROR', 'MALFORMED_QUERY', { status: 400, errorCode: 'MALFORMED_QUERY' })), false, 'a query fault is no refusal');
   assert.equal(validity.refused(new SfUiError('NOT_FOUND', 'x', { status: 400, errorCode: 'INVALID_TYPE' })), false, 'only an API_ERROR');

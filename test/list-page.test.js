@@ -915,7 +915,7 @@ test('massEdit fails NOT_SAVED when "Update N selected items" will not tick, bef
   assert.deepEqual([await s.page.evaluate(() => window.applied), await s.page.locator('#ed').isVisible()], [undefined, false], 'not applied, editor closed');
 });
 
-test('changeOwner takes notify; the other actions refuse it', { timeout: 30_000 }, () => {
+test('changeOwner takes notify; the other actions refuse it', () => {
   assert.doesNotThrow(() => list.check({ action: 'changeOwner', rows: ['a'], owner: 'Probe Platform', notify: true }));
   assert.throws(() => list.check({ action: 'mass', rows: ['a'], button: 'Change Owner', notify: true }), { code: 'BAD_ARGS' });
 });
