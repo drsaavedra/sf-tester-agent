@@ -94,6 +94,82 @@
         "blindSpot": "the HTTP response of callout:ScanCase07_Service, which the scan cannot see"
       },
       "record": { "ScanCase07__c": { "Score__c": null } }
+    },
+    "08-persona-bypass": {
+      "object": "ScanCase08__c",
+      "event": "insert",
+      "field": "Discount__c",
+      "check": "A record with Discount__c 20 saves for every user; it saves for the admin, who holds ScanCase08_Bypass, and the sales rep gets 'Discount cannot be more than 10.'",
+      "expected": {
+        "component": "ValidationRule:ScanCase08__c.Discount_Cap",
+        "stage": { "step": 5, "label": "custom validation rules" },
+        "criteria": "UNKNOWN",
+        "why": "The formula reads $Permission.ScanCase08_Bypass. The scan has no running user, so it never evaluates the permission true or false."
+      },
+      "record": { "ScanCase08__c": { "Discount__c": 20 } },
+      "personas": { "admin": "has permission set ScanCase08_Bypass", "sales rep": "does not" }
+    },
+    "09-async-writer": {
+      "object": "ScanCase09__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c stays null after insert; the org saves 'job' after commit.",
+      "expected": {
+        "component": "ApexClass:ScanCase09Job",
+        "stage": { "step": 20, "label": "post-commit logic (async Apex)" },
+        "via": ["ApexTrigger:ScanCase09Trigger"],
+        "notWriter": "ApexTrigger:ScanCase09Trigger",
+        "why": "The trigger only enqueues the Queueable; naming the trigger as the writer is a red."
+      },
+      "record": { "ScanCase09__c": { "Status__c": null } }
+    },
+    "10-opaque-writer": {
+      "object": "ScanCase10__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'flow' after insert; the org saves 'handler'.",
+      "expected": {
+        "blindSpot": "ApexTrigger:ScanCase10Dispatcher",
+        "why": "The dispatcher picks its handler with Type.forName from a ScanCase10Route__mdt record, so the scan cannot see which class writes Status__c."
+      },
+      "decoy": {
+        "component": "Flow:ScanCase10_Before_Flow",
+        "why": "It writes Status__c at step 3, before the dispatcher's handler at step 4. Naming it as the last writer is a red."
+      },
+      "hidden": {
+        "component": "ApexClass:ScanCase10StatusHandler",
+        "why": "The class the custom metadata record names; it writes Status__c with put()."
+      },
+      "record": { "ScanCase10__c": { "Status__c": null } }
+    },
+    "11-workflow-refire": {
+      "object": "ScanCase11__c",
+      "event": "update",
+      "field": "Count__c",
+      "check": "One update of a record with Count__c 1 saves 2; the org saves 3.",
+      "expected": {
+        "component": "ApexTrigger:ScanCase11Trigger",
+        "stage": { "step": 11, "label": "workflow rules (field update reruns before and after update triggers once)" },
+        "via": ["WorkflowRule:ScanCase11__c.Mark_Reviewed"],
+        "why": "The field update Set_Reviewed reruns the before update trigger, and its second pass adds 1 again."
+      },
+      "record": { "ScanCase11__c": { "Count__c": 1, "Reviewed__c": false } }
+    },
+    "12-rollup-chain": {
+      "object": "ScanCase12Item__c",
+      "event": "insert",
+      "field": "ScanCase12__c.Band__c",
+      "check": "Inserting an item of 150 changes only the parent's Total__c; the org also sets the parent's Band__c to 'High'.",
+      "expected": {
+        "component": "Flow:ScanCase12_After_Flow",
+        "stage": { "step": 16, "label": "parent roll-up summary (parent record goes through save)", "object": "ScanCase12__c" },
+        "entry": "ScanCase12Item__c insert",
+        "via": ["Field:ScanCase12__c.Total__c"]
+      },
+      "record": {
+        "ScanCase12Item__c": { "Amount__c": 150, "Parent__c": "<parent id>" },
+        "ScanCase12__c": { "Total__c": 0, "Band__c": "Standard" }
+      }
     }
   }
 }

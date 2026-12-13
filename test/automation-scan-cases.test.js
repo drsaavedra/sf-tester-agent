@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const CASES = path.join(__dirname, '..', 'automation-scan', 'cases');
-const ID = /^(Flow|ApexTrigger|ApexClass|ValidationRule|WorkflowRule):(.+)$/;
+const ID = /^(Flow|ApexTrigger|ApexClass|ValidationRule|WorkflowRule|Field):(.+)$/;
 
 function componentFile(id) {
   const [, type, name] = id.match(ID);
@@ -20,6 +20,7 @@ function componentFile(id) {
     ApexClass: `classes/${name}.cls`,
     ValidationRule: `objects/${obj}/validationRules/${member}.validationRule-meta.xml`,
     WorkflowRule: `workflows/${obj}.workflow-meta.xml`,
+    Field: `objects/${obj}/fields/${member}.field-meta.xml`,
   }[type];
 }
 
@@ -37,9 +38,13 @@ function problems(dir) {
   for (const [name, entry] of Object.entries(key)) {
     const src = path.join(dir, name, 'force-app', 'main', 'default');
     if (!folders.includes(name)) { out.push(`${name}: key entry has no folder`); continue; }
+    const e = entry.expected;
+    if (e !== 'none' && !(e && (e.component || e.blindSpot))) out.push(`${name}: expected names no component or blind spot`);
+    // A field on another object than the entry DML is written <Object>.<Field> (case 12).
+    const [fObj, fName] = entry.field.includes('.') ? entry.field.split('.') : [entry.object, entry.field];
     const need = [
       `objects/${entry.object}/${entry.object}.object-meta.xml`,
-      `objects/${entry.object}/fields/${entry.field}.field-meta.xml`,
+      `objects/${fObj}/fields/${fName}.field-meta.xml`,
       ...[...ids(entry)].map(componentFile),
     ];
     for (const rel of need) if (!fs.existsSync(path.join(src, rel))) out.push(`${name}: missing ${rel}`);
@@ -47,10 +52,13 @@ function problems(dir) {
   return out;
 }
 
-test('every case folder has a key entry and every key entry its files', () => {
+test('every case folder has a key entry and every key entry its files', (t) => {
   const key = JSON.parse(fs.readFileSync(path.join(CASES, 'answer-key.json'), 'utf8')).cases;
-  assert.equal(Object.keys(key).length, 7);
+  t.diagnostic(`cases: ${Object.keys(key).length}`);
+  assert.equal(Object.keys(key).length, 12);
   assert.equal(key['06-passing-save'].expected, 'none');
+  assert.equal(key['08-persona-bypass'].expected.criteria, 'UNKNOWN');
+  assert.equal(key['10-opaque-writer'].expected.blindSpot, 'ApexTrigger:ScanCase10Dispatcher');
   assert.deepEqual(problems(CASES), []);
 });
 
@@ -69,6 +77,19 @@ test('a removed component file, folder or key entry is caught', () => {
     delete key.cases['05-handler-overwrites-trigger'];
     fs.writeFileSync(keyFile, JSON.stringify(key));
     assert.ok(problems(tmp).includes('05-handler-overwrites-trigger: folder has no key entry'));
+
+    const c10 = '10-opaque-writer/force-app/main/default';
+    fs.rmSync(path.join(tmp, c10, 'triggers/ScanCase10Dispatcher.trigger'));
+    assert.ok(problems(tmp).includes('10-opaque-writer: missing triggers/ScanCase10Dispatcher.trigger'));
+    fs.rmSync(path.join(tmp, '12-rollup-chain/force-app/main/default/objects/ScanCase12__c/fields/Band__c.field-meta.xml'));
+    assert.ok(problems(tmp).includes('12-rollup-chain: missing objects/ScanCase12__c/fields/Band__c.field-meta.xml'));
+    fs.rmSync(path.join(tmp, '12-rollup-chain/force-app/main/default/objects/ScanCase12__c/fields/Total__c.field-meta.xml'));
+    assert.ok(problems(tmp).includes('12-rollup-chain: missing objects/ScanCase12__c/fields/Total__c.field-meta.xml'));
+
+    const key2 = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+    key2.cases['09-async-writer'].expected = { stage: { step: 20 } };
+    fs.writeFileSync(keyFile, JSON.stringify(key2));
+    assert.ok(problems(tmp).includes('09-async-writer: expected names no component or blind spot'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
