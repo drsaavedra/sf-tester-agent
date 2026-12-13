@@ -45,28 +45,31 @@ async function localPage(t, browser) {
   await act.recordToasts(context);
   return context.newPage();
 }
-// A session ended when t ends, the end registered before the start resolves (as localPage's close); creds may be a
-// promise. The hook waits for the creds, then the start (its own START_MS deadline), then up to 10 s of end; it logs a
-// failed creds or start, which a timed-out test never reports.
+// Ends the session a start promise resolves to, if any; resolves to that session.
+const endIfStarted = (p) => p.then((s) => s && session.end(s).then(() => s));
+// Ends the session when t ends, registered before the start resolves; creds may be a promise.
+// A failed creds or start is logged, since a timed-out test never reports it.
 function startSession(t, creds, opts) {
   const started = Promise.resolve(creds).then((c) => session.start(c, opts));
-  t.after(async () => {
-    const s = await started.catch((e) => console.error('startSession creds or start failed: ' + e.message));
-    if (s) await session.end(s);
-  });
+  t.after(() => endIfStarted(started.catch((e) => console.error('startSession creds or start failed: ' + e.message))));
   return started;
 }
 // Connects an MCP client with its close registered first, so a test that times out mid-connect still stops the server.
-// With end, the hook calls sf_end before the close and logs its failure (a failed connect has nothing to end).
+// With end, the hook calls sf_end only after a connect resolved, and a failed sf_end fails the test after the close.
 async function connectClient(t, client, transport, { end } = {}) {
+  let connected = false;
   t.after(async () => {
-    if (end) await client.callTool({ name: 'sf_end', arguments: {} }).catch((e) => console.error('sf_end failed: ' + e.message));
-    await client.close();
+    try {
+      if (end && connected) await client.callTool({ name: 'sf_end', arguments: {} });
+    } finally {
+      await client.close();
+    }
   });
   await client.connect(transport);
+  connected = true;
   return client;
 }
 const account = (s, t, fields = {}) => record(s, t, 'Account', { Name: `sf-ui account ${stamp()}`, Rating: 'Warm', ...fields });
 const probe = (s, t, fields = {}) => record(s, t, 'SfUiProbe__c', { Name: `sf-ui probe ${stamp()}`, Tags__c: 'Alpha', ...fields });
 
-module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession, connectClient };
+module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession, endIfStarted, connectClient };

@@ -83,14 +83,32 @@ test('connectClient registers the sf_end and close before the connect resolves, 
   assert.deepEqual(calls, ['sf_end', 'close']);
 });
 
-// A server that dies at startup fails the connect; the hook logs the sf_end that cannot run instead of a second failure.
+// A server that dies at startup fails the connect; the hook has nothing to end and only closes.
 test('connectClient on a server that exits at once gives one failure, the connect, no org', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
   const hooks = [];
   const transport = new StdioClientTransport({ command: process.execPath, args: ['-e', 'process.exit(0)'], stderr: 'ignore' });
   await assert.rejects(connectClient({ after: (fn) => hooks.push(fn) }, client, transport, { end: true }));
-  const logged = t.mock.method(console, 'error', () => {});
+  const called = t.mock.method(client, 'callTool');
   await hooks[0](); // must not throw
-  assert.equal(logged.mock.callCount(), 1);
-  assert.match(logged.mock.calls[0].arguments[0], /^sf_end failed: /);
+  assert.equal(called.mock.callCount(), 0);
+});
+
+// A test that times out mid-connect runs its hook first: an sf_end there would wait out the SDK's request timeout.
+test('connectClient sends no sf_end while the connect is pending, and still closes, no org', { timeout: 30_000 }, async () => {
+  const calls = [];
+  const client = { connect: () => new Promise(() => {}), callTool: async ({ name }) => { calls.push(name); }, close: async () => { calls.push('close'); } };
+  const hooks = [];
+  connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
+  await hooks[0]();
+  assert.deepEqual(calls, ['close']);
+});
+
+test('connectClient fails the hook on a failed sf_end after a good connect, and still closes, no org', { timeout: 30_000 }, async () => {
+  const calls = [];
+  const client = { connect: async () => {}, callTool: async () => { throw new Error('end hung'); }, close: async () => { calls.push('close'); } };
+  const hooks = [];
+  await connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
+  await assert.rejects(hooks[0](), /end hung/);
+  assert.deepEqual(calls, ['close']);
 });
