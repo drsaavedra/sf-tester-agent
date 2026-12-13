@@ -137,10 +137,10 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
 
   // Measured 2026-10-15: a close 30 s after start never resolved once Chrome had woken its updater.
   // The updater it wakes holds Chrome's stdout and stderr; end lets them go, or this file's process waits minutes.
-  await t.test('end returns within 10 s for a session left open 30 s, and holds none of its pipes', async () => {
+  await t.test('end returns within 10 s for a session left open 30 s, and holds none of its pipes', async (st) => {
     const pipes = () => process.getActiveResourcesInfo().filter((r) => r === 'PipeWrap').length;
     const before = pipes();
-    const idle = await startSession(t, admin);
+    const idle = await startSession(st, admin); // the explicit end below is what this test measures; the hook backs it up
     await new Promise((r) => setTimeout(r, 30_000));
     const outcome = await Promise.race([session.end(idle).then(() => 'ended'), new Promise((r) => setTimeout(r, 10_000, 'hung'))]);
     await new Promise(setImmediate);
@@ -212,7 +212,7 @@ test('start logs in on a production org and keeps that it is one', { timeout: 60
       return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
     });
     const s = await startSession(t, { instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x' });
-    await session.end(s);
+    await session.end(s); // ended in the loop so each pass starts clean; startSession's hook backs it up
     stub.mock.restore(); // a second mock on top of a live one is not undone with the test, and the next test would read this fetch
     assert.equal(s.production, production);
   }
@@ -231,7 +231,7 @@ test("start keeps the alias user's View All Data, and a failed read of it is nul
       return new Response(JSON.stringify(body), { headers: { date: new Date().toUTCString() } });
     });
     const s = await startSession(t, { instanceUrl: `http://127.0.0.1:${page.address().port}`, accessToken: 'x', username: 'p@x' });
-    await session.end(s);
+    await session.end(s); // ended in the loop so each pass starts clean; startSession's hook backs it up
     stub.mock.restore();
     assert.equal(s.viewAllData, want, String(vad));
     assert.equal(Boolean(session.readAs(s)?.startsWith("p@x's own access")), want === false, String(vad));
