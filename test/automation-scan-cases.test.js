@@ -39,7 +39,11 @@ function problems(dir) {
     const src = path.join(dir, name, 'force-app', 'main', 'default');
     if (!folders.includes(name)) { out.push(`${name}: key entry has no folder`); continue; }
     const e = entry.expected;
-    if (e !== 'none' && !(e && (e.component || e.blindSpot))) out.push(`${name}: expected names no component or blind spot`);
+    const shaped = e === 'none' || (e && (e.component || e.blindSpot || (Array.isArray(e.ambiguous) && e.ambiguous.length > 1)
+      || (e.outcome === 'unverified until org' && Array.isArray(e.candidates) && e.candidates.length)));
+    if (!shaped) out.push(`${name}: expected names no component or blind spot`);
+    // Cases 01 to 12 were keyed before the scan existed; every later one is its own cohort.
+    if (Number(name.slice(0, 2)) > 12 && entry.keyed !== 'after-scan') out.push(`${name}: keyed after the scan without keyed: after-scan`);
     // A field on another object than the entry DML is written <Object>.<Field> (case 12).
     const [fObj, fName] = entry.field.includes('.') ? entry.field.split('.') : [entry.object, entry.field];
     const need = [
@@ -55,7 +59,7 @@ function problems(dir) {
 test('every case folder has a key entry and every key entry its files', (t) => {
   const key = JSON.parse(fs.readFileSync(path.join(CASES, 'answer-key.json'), 'utf8')).cases;
   t.diagnostic(`cases: ${Object.keys(key).length}`);
-  assert.equal(Object.keys(key).length, 12);
+  assert.equal(Object.values(key).filter((e) => !e.keyed).length, 12);
   assert.equal(key['06-passing-save'].expected, 'none');
   assert.equal(key['08-persona-bypass'].expected.criteria, 'UNKNOWN');
   assert.equal(key['10-opaque-writer'].expected.blindSpot, 'ApexTrigger:ScanCase10Dispatcher');
@@ -90,6 +94,79 @@ test('a removed component file, folder or key entry is caught', () => {
     key2.cases['09-async-writer'].expected = { stage: { step: 20 } };
     fs.writeFileSync(keyFile, JSON.stringify(key2));
     assert.ok(problems(tmp).includes('09-async-writer: expected names no component or blind spot'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// The cells each axis must hold, derived from stages.json so a deleted cell is as red as an empty one.
+const WRITER_STAGES = [3, 4, 8, 11, 13, 14, 16, 17, 20];
+function expectedCells(stages) {
+  const step = Object.fromEntries(stages.stages.map((s) => [s.id, s.step]));
+  const pairs = [];
+  WRITER_STAGES.forEach((a, i) => WRITER_STAGES.slice(i + 1).forEach((b) => pairs.push(`${a}-${b}`)));
+  const same = new Set();
+  for (const r of stages.rules) if (['ordered', 'ambiguous'].includes(r.effect)) for (const s of r.stages) if (WRITER_STAGES.includes(step[s])) same.add(step[s]);
+  for (const s of [...same].sort((x, y) => x - y)) pairs.push(`${s}-${s}`);
+  return { pairs, rules: stages.rules.map((r) => r.id), events: ['insert', 'update', 'delete', 'undelete'] };
+}
+
+function coverageProblems(dir, stages, log = () => {}) {
+  const cov = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).axes;
+  const key = JSON.parse(fs.readFileSync(path.join(dir, 'answer-key.json'), 'utf8')).cases;
+  const want = { ...expectedCells(stages), recursion: Object.keys(cov.recursion || {}) };
+  const out = [];
+  for (const [axis, cells] of Object.entries(want)) {
+    const got = cov[axis] || {};
+    for (const c of cells) if (!(c in got)) out.push(`${axis} ${c}: missing cell`);
+    for (const c of Object.keys(got)) if (!cells.includes(c)) out.push(`${axis} ${c}: not a cell of this axis`);
+    let covered = 0;
+    for (const c of cells) {
+      const v = got[c];
+      if (!v) { if (axis !== 'recursion' && c in got) out.push(`${axis} ${c}: empty cell`); continue; }
+      if (v.startsWith('not covered: ')) continue;
+      covered++;
+      if (!fs.existsSync(path.join(dir, v)) || !key[v]) out.push(`${axis} ${c}: case ${v} has no folder or key entry`);
+    }
+    log(`${axis}: covered ${covered} of ${cells.length}`);
+  }
+  return out;
+}
+
+const STAGES_JSON = JSON.parse(fs.readFileSync(path.join(CASES, '..', 'stages.json'), 'utf8'));
+
+test('every coverage cell outside recursion names a case or a reason', (t) => {
+  const want = expectedCells(STAGES_JSON);
+  assert.equal(want.pairs.length, 41);
+  assert.equal(want.rules.length, 8);
+  assert.deepEqual(coverageProblems(CASES, STAGES_JSON, (m) => t.diagnostic(m)), []);
+});
+
+test('an emptied, deleted or dangling coverage cell is caught', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-cov-'));
+  try {
+    fs.cpSync(CASES, tmp, { recursive: true });
+    const file = path.join(tmp, 'coverage.json');
+    const base = fs.readFileSync(file, 'utf8');
+    const edit = (fn) => { const c = JSON.parse(base); fn(c.axes); fs.writeFileSync(file, JSON.stringify(c)); return coverageProblems(tmp, STAGES_JSON); };
+    assert.deepEqual(edit((a) => { a.pairs['3-4'] = ''; }), ['pairs 3-4: empty cell']);
+    assert.deepEqual(edit((a) => { delete a.rules['recursive-save-skip']; }), ['rules recursive-save-skip: missing cell']);
+    assert.deepEqual(edit((a) => { a.events.delete = '99-nowhere'; }), ['events delete: case 99-nowhere has no folder or key entry']);
+    assert.deepEqual(edit((a) => { a.pairs['3-99'] = '13-pair-3-4'; }), ['pairs 3-99: not a cell of this axis']);
+    assert.deepEqual(edit((a) => { a.pairs['3-3'] = 'not covered: a stated reason'; }), []);
+    assert.deepEqual(edit((a) => { a.recursion['depth-past-16'] = ''; }), []);
+
+    const keyFile = path.join(tmp, 'answer-key.json');
+    const key = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+    delete key.cases['13-pair-3-4'].keyed;
+    fs.writeFileSync(keyFile, JSON.stringify(key));
+    assert.ok(problems(tmp).includes('13-pair-3-4: keyed after the scan without keyed: after-scan'));
+    key.cases['50-same-14-flows-no-order'].expected.ambiguous.pop();
+    key.cases['54-rule-recursive-save-skip'].expected.candidates = [];
+    fs.writeFileSync(keyFile, JSON.stringify(key));
+    const shapes = problems(tmp);
+    assert.ok(shapes.includes('50-same-14-flows-no-order: expected names no component or blind spot'));
+    assert.ok(shapes.includes('54-rule-recursive-save-skip: expected names no component or blind spot'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

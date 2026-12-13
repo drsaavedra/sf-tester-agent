@@ -5,7 +5,9 @@ Each folder is one seeded automation bug in sfdx source format, on its own custo
 field the check is about, the record state, and the expected cause: the component and its
 stage, by step number on the Salesforce Order of Execution page. Case 06 expects `none`.
 
-The key was written before any scan existed, so the scan is measured against it, not fitted to it.
+Cases 01 to 12 were keyed before any scan existed, so the scan is measured against them, not fitted
+to them. Cases 13 and up were keyed after the scan existed, by an author who did not read the scan
+code; each carries `keyed: "after-scan"` and is scored as its own cohort.
 
 Cases 08 to 12 are complex cases, so a yes is not proven on single-mechanism cases only. They add
 these shapes to the key:
@@ -26,3 +28,28 @@ Not validated on an org. These files have not been deployed or run. Case 07 need
 credential `ScanCase07_Service` that is not in its folder. Case 11 deploys a new workflow rule,
 which the org may refuse (unverified). Deploy each case on a scratch org
 before you trust its `check` line.
+
+## Coverage matrix (cases 13 and up)
+
+`coverage.json` maps every cell of the save order to a case folder, or to `not covered: <reason>`:
+(a) writer-stage pairs over stages 3, 4, 8, 11, 13, 14, 16, 17 and 20, plus the same-stage pairs a
+rule in `../stages.json` orders or ties; (b) each rule in `../stages.json`; (c) the events insert,
+update, delete and undelete; (d) recursion shapes, which goal steps 2d and 2e fill. The cases test
+derives (a) to (c) from `stages.json` and prints covered n of N per axis.
+
+`generate.js` writes cases 13 to 56, their key entries and their cells (`node automation-scan/cases/generate.js`).
+It keeps every other key entry and the recursion axis. Every writer writes its own name into
+`Last__c`, so the org run reads the last writer. Every writer in a pair case runs on insert only,
+so the nested update save of a later DML writer reruns none of them.
+
+Two more key shapes:
+
+- `expected.ambiguous`: the docs give no order among these writers. Naming one as the cause is a red.
+- `expected.outcome: "unverified until org"` with `candidates`, `silent` and `structure`: the docs
+  are silent on the runtime outcome (roll-up saves at steps 16 and 17, which saves are recursive,
+  the delete and undelete order). The key states the structure only; the org run settles it.
+
+Cases 16, 23, 28, 33, 38 to 41 and 53 use a Process Builder process (`_Process` flows); new
+processes may not deploy on a current org (unverified). Case 15 and the other workflow cases add
+workflow rules, as case 11 does. Roll-up cases 19, 25, 31, 36, 40, 43, 45 and 47 sum a roll-up field
+into a grandparent; that may not deploy (unverified).
