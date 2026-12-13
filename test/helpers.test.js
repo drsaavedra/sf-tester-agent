@@ -29,5 +29,8 @@ test('localPage closes nothing when the launch fails, no org', async (t) => {
   t.mock.method(chromium, 'launch', async () => { throw new Error('no chrome'); });
   const hooks = [];
   await assert.rejects(localPage({ after: (fn) => hooks.push(fn) }), /no chrome/);
+  const logged = t.mock.method(console, 'error', () => {});
   await hooks[0](); // must not throw
+  // A test that timed out never sees the rejection, so the hook is the only place the cause shows.
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['localPage launch failed: no chrome']]);
 });
