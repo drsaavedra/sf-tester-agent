@@ -20,7 +20,7 @@ const hang = (signal, ms = 6000) => new Promise((resolve, reject) => {
 });
 
 // polls 1 is a 2 s limit: a status call that never answers is stopped there, not at undici's 300 s, and cancelled.
-test('a status call that never answers is stopped at the time limit and the validate is cancelled', async () => {
+test('a status call that never answers is stopped at the time limit and the validate is cancelled', { timeout: 30_000 }, async () => {
   const ops = [];
   const post = async (s, body, o = {}) => {
     ops.push(op(body));
@@ -32,14 +32,14 @@ test('a status call that never answers is stopped at the time limit and the vali
   assert.deepEqual(ops, ['deploy', 'checkDeployStatus', 'cancelDeploy']);
 });
 
-test('a deploy call that never answers is stopped at the time limit, and says a validate may still run', async () => {
+test('a deploy call that never answers is stopped at the time limit, and says a validate may still run', { timeout: 30_000 }, async () => {
   const post = async (s, body, o = {}) => hang(o.signal);
   await assert.rejects(run(post, { polls: 1 }), { message: 'the deploy call did not answer in 2 s; a validate the org took may still run there' });
 });
 
 const DONE = envelope('<checkDeployStatusResponse><result><done>true</done><id>0AfCASCADE</id><success>true</success></result></checkDeployStatusResponse>');
 // polls 1 is a 2 s limit: the poll sees done at 1.9 s, and the details read takes 0.5 s, past the limit.
-test('the details read after done has its own allowance past the time limit', async () => {
+test('the details read after done has its own allowance past the time limit', { timeout: 30_000 }, async () => {
   const post = async (s, body, o = {}) => {
     if (op(body) === 'deploy') return DEPLOYED;
     if (/<met:includeDetails>false/.test(body)) { await new Promise((ok) => { setTimeout(ok, 1900); }); return DONE; }
@@ -50,7 +50,7 @@ test('the details read after done has its own allowance past the time limit', as
   assert.deepEqual([r.done, r.success], ['true', 'true']);
 });
 
-test('a cancel the org refuses as already completed reads the result, unless the run was stopped', async () => {
+test('a cancel the org refuses as already completed reads the result, unless the run was stopped', { timeout: 30_000 }, async () => {
   const ops = [];
   const post = async (s, body) => {
     ops.push(op(body));
@@ -80,14 +80,14 @@ const deployAfterStop = (ac, ops, { answers = true } = {}) => async (s, body, o 
   });
 };
 
-test('Ctrl-C during the deploy call still gets the id, and the validate the org took is cancelled', async () => {
+test('Ctrl-C during the deploy call still gets the id, and the validate the org took is cancelled', { timeout: 30_000 }, async () => {
   const ac = new AbortController();
   const ops = [];
   await assert.rejects(run(deployAfterStop(ac, ops), { signal: ac.signal }), { message: 'This operation was aborted; validate 0AfCASCADE cancelled' });
   assert.deepEqual(ops, ['deploy', 'cancelDeploy']);
 });
 
-test('a deploy call that gives no id within 15 s of Ctrl-C is given up, and the error says nothing was cancelled', async (t) => {
+test('a deploy call that gives no id within 15 s of Ctrl-C is given up, and the error says nothing was cancelled', { timeout: 30_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const ac = new AbortController();
   const ops = [];
@@ -99,14 +99,14 @@ test('a deploy call that gives no id within 15 s of Ctrl-C is given up, and the 
   assert.deepEqual(ops, ['deploy']);
 });
 
-test('a run stopped before the deploy call sends nothing', async () => {
+test('a run stopped before the deploy call sends nothing', { timeout: 30_000 }, async () => {
   const ops = [];
   await assert.rejects(run(deployAfterStop(new AbortController(), ops), { signal: AbortSignal.abort() }), { name: 'AbortError' });
   assert.deepEqual(ops, []);
 });
 
 // The cancel's fault is the org's own answer for a finished deploy, measured on a scratch org 2026-11-12.
-test('a fault after the org finished says the validate had finished, not that a cancel failed', async () => {
+test('a fault after the org finished says the validate had finished, not that a cancel failed', { timeout: 30_000 }, async () => {
   const ops = [];
   const post = async (s, body) => {
     ops.push(op(body));

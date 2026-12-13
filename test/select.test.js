@@ -22,7 +22,7 @@ const run = (files, before = NOW, after = NOW) => select(files, before, after);
 const by = (out) => Object.fromEntries(out.reasons.map((r) => [r.reason, r.ids]));
 const fx = (p) => FIXTURE + p;
 
-test('names reads the component a fixture file defines from its path', () => {
+test('names reads the component a fixture file defines from its path', { timeout: 30_000 }, () => {
   assert.deepEqual(names(fx('lwc/sfUiInputs/sfUiInputs.js')), ['sfUiInputs']);
   assert.deepEqual(names(fx('flows/SfUi_Inputs_Flow.flow-meta.xml')), ['SfUi_Inputs_Flow']);
   assert.deepEqual(names(fx('objects/SfUiProbe__c/fields/Count__c.field-meta.xml')), ['Count__c', 'SfUiProbe__c']);
@@ -34,7 +34,7 @@ test('names reads the component a fixture file defines from its path', () => {
   assert.deepEqual(names(fx('classes/SfUiProbeController.cls-meta.xml')), ['SfUiProbeController']);
 });
 
-test('the catalogue rule selects a tested entry that is new or changed, never a removed or unchanged one', () => {
+test('the catalogue rule selects a tested entry that is new or changed, never a removed or unchanged one', { timeout: 30_000 }, () => {
   const before = { combinations: [NOW.combinations[0], { ...NOW.combinations[1], task: 'old' }, entry('gone@x', 'x', 'removed')], candidates: [] };
   const out = run([], before);
   assert.deepEqual(by(out).catalogue, ['b@rec', 'c@list', 'd@app'], 'b changed, c and d new; a same, gone removed, e a candidate');
@@ -43,13 +43,13 @@ test('the catalogue rule selects a tested entry that is new or changed, never a 
   assert.deepEqual(by(run([], { ...promoted, combinations: [...promoted.combinations, NOW.combinations[2], NOW.combinations[3]] })).catalogue, ['b@rec'], 'a candidate marked tested is changed');
 });
 
-test('a changed persona selects its route: it changes who runs it', () => {
+test('a changed persona selects its route: it changes who runs it', { timeout: 30_000 }, () => {
   const as = (profile) => ({ ...NOW, combinations: NOW.combinations.map((e, i) => (i ? e : { ...e, validity: { persona: { profile, permissionSets: [] } } })) });
   assert.deepEqual(run([], as('A'), as('B')).ids, [NOW.combinations[0].id]);
   assert.deepEqual(run([], as('A'), as('A')).ids, [], 'control: the same persona selects nothing');
 });
 
-test('a refreshed baseline selects nothing: it changes what a replay reports, not what a route does', () => {
+test('a refreshed baseline selects nothing: it changes what a replay reports, not what a route does', { timeout: 30_000 }, () => {
   const baselined = { ...NOW, combinations: NOW.combinations.map((e) => ({ ...e, validity: { formHash: 'x' } })) };
   assert.deepEqual(run([], NOW, baselined).ids, []);
   const again = { ...NOW, combinations: NOW.combinations.map((e) => ({ ...e, validity: { formHash: 'y' } })) };
@@ -58,7 +58,7 @@ test('a refreshed baseline selects nothing: it changes what a replay reports, no
   assert.deepEqual(run([], baselined, edited).ids, [NOW.combinations[0].id], 'control: an edit beside it still selects');
 });
 
-test('a changed placeholder selects the routes whose needs reach it, directly or through a template or with', () => {
+test('a changed placeholder selects the routes whose needs reach it, directly or through a template or with', { timeout: 30_000 }, () => {
   const PH = {
     probeId: { create: { sobject: 'SfUiProbe__c', fields: { Name: '{{probeName}}', Count__c: 1 } } },
     probeName: { value: 'p{{stamp}}', with: ['probeId'] },
@@ -76,25 +76,25 @@ test('a changed placeholder selects the routes whose needs reach it, directly or
   assert.deepEqual(run(['src/combinations.json'], cat(PH), cat(PH)).ids, [], 'control: the same placeholders select nothing');
 });
 
-test('an LWC file selects the routes that name its bundle', () => {
+test('an LWC file selects the routes that name its bundle', { timeout: 30_000 }, () => {
   const out = run([fx('lwc/sfUiInputs/sfUiInputs.html'), fx('lwc/sfUiInputs/format.js')]);
   assert.deepEqual(by(out), { catalogue: [], fixture: ['a@rec'], smoke: [], tools: [] });
   assert.deepEqual(out.reasons[1].from, ['sfUiInputs']);
 });
 
-test('a quick action selects the routes that name it unqualified when none names it qualified', () => {
+test('a quick action selects the routes that name it unqualified when none names it qualified', { timeout: 30_000 }, () => {
   const ACT = { combinations: [...NOW.combinations, entry('q@rec', 'quick action', 'Run the "Bump Flow" action'), entry('r@rec', 'quick action', 'Run SfUi_Bump_Flow')], candidates: [] };
   assert.deepEqual(run([fx('quickActions/SfUiProbe__c.Bump.quickAction-meta.xml')], ACT, ACT).ids, ['q@rec']);
 });
 
-test('a flow selects the routes that name it, and one no route names takes the smoke slice', () => {
+test('a flow selects the routes that name it, and one no route names takes the smoke slice', { timeout: 30_000 }, () => {
   assert.deepEqual(run([fx('flows/SfUi_Inputs_Flow.flow-meta.xml')]).ids, ['b@rec']);
   const none = run([fx('flows/SfUi_Page_Flow.flow-meta.xml')]);
   assert.deepEqual(by(none), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'], tools: [] });
   assert.match(none.reasons[2].from[0], /SfUi_Page_Flow.flow-meta.xml \(no route names SfUi_Page_Flow\)$/);
 });
 
-test('a list view selects the routes that name it, else its object; a data-shape child adds the smoke slice', () => {
+test('a list view selects the routes that name it, else its object; a data-shape child adds the smoke slice', { timeout: 30_000 }, () => {
   const MORE = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Open a probe', [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c' } }])], candidates: [] };
   const SMOKE = ['a@rec', 'c@list', 'd@app'];
   assert.deepEqual(run([fx('objects/SfUiProbe__c/listViews/Kanban_Probes.listView-meta.xml')], MORE, MORE).ids, ['c@list'], 'the child wins over the object');
@@ -110,7 +110,7 @@ test('a list view selects the routes that name it, else its object; a data-shape
 });
 
 // Routes open a tab by the label the requirement quotes, so a tab file selects them by its label, old or new.
-test('a tab file selects the routes that open it by its label', () => {
+test('a tab file selects the routes that open it by its label', { timeout: 30_000 }, () => {
   const tab = fx('tabs/SfUi_Inputs_App.tab-meta.xml');
   const opening = real.combinations.filter((e) => e.status === 'tested' && e.route.some((s) => s.tool === 'sf_open_tab' && s.args.tab === 'SF UI Inputs App')).map((e) => e.id);
   assert.ok(opening.length > 40, `${opening.length} routes open the tab by label`);
@@ -122,7 +122,7 @@ test('a tab file selects the routes that open it by its label', () => {
 });
 
 // Every route runs in some app, so an app file takes the smoke slice too, plus each route that opens or names it.
-test('an app file selects the routes that open or name it by label, and the smoke slice', () => {
+test('an app file selects the routes that open or name it by label, and the smoke slice', { timeout: 30_000 }, () => {
   const app = fx('applications/SfUi_App.app-meta.xml');
   // x@app opens it in another case; w@app types it in another case; v@app clicks a label with a quote, escaped in the route JSON.
   const more = { ...real, combinations: [...real.combinations, { ...entry('x@app', 'app page', 'Open it'), app: 'sf ui app' },
@@ -133,14 +133,14 @@ test('an app file selects the routes that open or name it by label, and the smok
   assert.deepEqual(out.smoke, smoke(more.combinations.filter((e) => e.status === 'tested')));
 });
 
-test('a permission set or profile takes the smoke slice, even one a route names', () => {
+test('a permission set or profile takes the smoke slice, even one a route names', { timeout: 30_000 }, () => {
   const NAMED = { combinations: [...NOW.combinations, entry('f@app', 'app page', 'As SfUi_Probe')], candidates: [] };
   const out = run([fx('permissionsets/SfUi_Probe.permissionset-meta.xml')], NAMED, NAMED);
   assert.deepEqual(by(out), { catalogue: [], fixture: [], smoke: ['a@rec', 'c@list', 'd@app'], tools: [] });
   assert.deepEqual(run([fx('profiles/StandardAul.profile-meta.xml')]).ids, ['a@rec', 'c@list', 'd@app']);
 });
 
-test('tool code takes the smoke slice: the first tested route of each container, in catalogue order', () => {
+test('tool code takes the smoke slice: the first tested route of each container, in catalogue order', { timeout: 30_000 }, () => {
   for (const f of ['src/cli.js', 'package.json', 'package-lock.json', '.github/workflows/validation.yml', 'test/fixture/sfdx-project.json', 'test/fixture/config/project-scratch-def.json']) assert.deepEqual(by(run([f])).smoke, ['a@rec', 'c@list', 'd@app'], f);
   assert.deepEqual(run(['src/combinations.json']).ids, [], 'the catalogue is its own rule');
   const tested = real.combinations.filter((e) => e.status === 'tested');
@@ -151,7 +151,7 @@ test('tool code takes the smoke slice: the first tested route of each container,
   assert.deepEqual(new Set(slice.map((id) => tested.find((e) => e.id === id).container)).size, slice.length, 'one per container');
 });
 
-test('a tool module also selects the routes with a step it runs, and every src file is mapped or wide', () => {
+test('a tool module also selects the routes with a step it runs, and every src file is mapped or wide', { timeout: 30_000 }, () => {
   const out = run(['src/nav.js']);
   assert.deepEqual(by(out).tools, ['c@list'], 'the route with an sf_open_list step');
   assert.deepEqual(by(out).smoke, ['a@rec', 'c@list', 'd@app'], 'beside the smoke slice');
@@ -175,13 +175,13 @@ test('a tool module also selects the routes with a step it runs, and every src f
   assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads');
 });
 
-test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {
+test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', { timeout: 30_000 }, () => {
   const SIDE = { combinations: [{ ...entry('m@rec', 'record page', 'mail'), sideEffects: 'sends an email' }, ...NOW.combinations, { ...entry('n@new', 'new page', 'mail'), sideEffects: 'mail' }], candidates: [] };
   assert.deepEqual(by(run(['src/cli.js'], SIDE, SIDE)).smoke, ['a@rec', 'c@list', 'd@app', 'n@new']);
 });
 
 // A user's repo: a metadata file under a package directory that no rule maps replays the smoke slice, not nothing.
-test('a changed file under a package directory takes the smoke slice; one outside every package selects nothing', () => {
+test('a changed file under a package directory takes the smoke slice; one outside every package selects nothing', { timeout: 30_000 }, () => {
   const pkgs = ['force-app', 'pkgs/core'];
   for (const f of ['force-app/main/default/lwc/myCard/myCard.js', 'pkgs/core/objects/Acct__c/fields/Tier__c.field-meta.xml']) {
     assert.deepEqual(by(select([f], NOW, NOW, {}, pkgs)).smoke, ['a@rec', 'c@list', 'd@app'], f);
@@ -195,7 +195,7 @@ test('a changed file under a package directory takes the smoke slice; one outsid
 
 // The fixture's name rules run under each package's main/default/ too, so a route naming the component is selected;
 // a user's named file takes the smoke slice as well, and the same fixture file does not.
-test('a user\'s metadata under main/default selects the routes that name it, as a fixture file does, and the smoke slice', () => {
+test('a user\'s metadata under main/default selects the routes that name it, as a fixture file does, and the smoke slice', { timeout: 30_000 }, () => {
   const pkgs = ['force-app'];
   const user = (p) => by(select([`force-app/main/default/${p}`], NOW, NOW, {}, pkgs));
   for (const p of ['lwc/sfUiInputs/sfUiInputs.html', 'flows/SfUi_Inputs_Flow.flow-meta.xml', 'objects/SfUiProbe__c/listViews/Kanban_Probes.listView-meta.xml', 'tabs/sfUiInputs.tab-meta.xml']) {
@@ -208,27 +208,27 @@ test('a user\'s metadata under main/default selects the routes that name it, as 
 });
 
 // A project's sfdx-project.json or .forceignore changes what deploys, a removed package directory included.
-test('a changed sfdx-project.json or .forceignore at a project root takes the smoke slice', () => {
+test('a changed sfdx-project.json or .forceignore at a project root takes the smoke slice', { timeout: 30_000 }, () => {
   for (const f of ['sfdx-project.json', '.forceignore', 'sub/sfdx-project.json', 'sub/.forceignore']) {
     assert.deepEqual(by(run([f])).smoke, ['a@rec', 'c@list', 'd@app'], f);
   }
   assert.deepEqual(run(['config/project-scratch-def.json', 'sfdx-project.json.bak', 'my.forceignore']).ids, [], 'control: not a project file');
 });
 
-test('docs, tests, the bench and the agents select nothing; the union is in catalogue order', () => {
+test('docs, tests, the bench and the agents select nothing; the union is in catalogue order', { timeout: 30_000 }, () => {
   assert.deepEqual(run(['README.md', 'docs/a.md', 'test/replay.test.js', 'bench/x.js', 'agents/sf-tester.md', '.github/dependabot.yml']).ids, []);
   const before = { combinations: NOW.combinations.filter((e) => e.id !== 'd@app'), candidates: [] };
   assert.deepEqual(run([fx('lwc/sfUiInputs/sfUiInputs.js'), 'README.md'], before).ids, ['a@rec', 'd@app']);
 });
 
-test('a metadata type folder in another case takes the same rule as its usual case', () => {
+test('a metadata type folder in another case takes the same rule as its usual case', { timeout: 30_000 }, () => {
   assert.deepEqual(run([fx('PermissionSets/SfUi_Probe.permissionset-meta.xml')]).ids, ['a@rec', 'c@list', 'd@app'], 'access: the smoke slice');
   assert.deepEqual(names(fx('LWC/sfUiInputs/helper.js')), ['sfUiInputs'], 'an LWC/ file is named by its bundle, not its file');
   assert.deepEqual(by(run([fx('LWC/sfUiInputs/helper.js')])).fixture, ['a@rec'], 'its bundle');
   assert.deepEqual(by(run([fx('Objects/SfUiProbe__c/Fields/Count__c.field-meta.xml')])).smoke, ['a@rec', 'c@list', 'd@app'], 'a field is data shape');
 });
 
-test('a .gitkeep in tabs or applications names no route: the smoke slice, not every route', () => {
+test('a .gitkeep in tabs or applications names no route: the smoke slice, not every route', { timeout: 30_000 }, () => {
   for (const f of [fx('tabs/.gitkeep'), fx('applications/.gitkeep')]) {
     const out = by(select([f], real, real));
     assert.deepEqual(out.fixture, [], f);

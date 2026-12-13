@@ -147,7 +147,7 @@ test('press counts only strict clicks in a row as AMBIGUOUS, no org', { timeout:
 });
 
 // No browser: a new document has no flag, so the URL decides between a click that navigated and a reload that was not ours.
-test('arrived reads a missing flag by whether the URL moved', async () => {
+test('arrived reads a missing flag by whether the URL moved', { timeout: 30_000 }, async () => {
   const page = (said, url) => ({ evaluate: async () => said, url: () => url });
   assert.equal(await action.arrived(page(undefined, 'https://b'), 'https://a'), true);
   assert.equal(await action.arrived(page(undefined, 'https://a'), 'https://a'), false);
@@ -186,12 +186,12 @@ test('action', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
-  await t.test('discover.actions lists the record page actions with API name, label and type', async () => {
+  await t.test('discover.actions lists the record page actions with API name, label and type', { timeout: 300_000 }, async () => {
     const actions = await discover.actions(s, id);
     assert.deepEqual(actions.find((a) => a.apiName === 'SfUiProbe__c.Bump'), { apiName: 'SfUiProbe__c.Bump', label: 'Bump', type: 'QuickAction' });
   });
 
-  await t.test('action.launch opens a quick action from the overflow menu, and its dialog saves', async () => {
+  await t.test('action.launch opens a quick action from the overflow menu, and its dialog saves', { timeout: 300_000 }, async () => {
     const d = await action.launch(s, id, 'SfUiProbe__c.Bump');
     // Read at once, with no wait of its own: launch returns the dialog with its body drawn, not its bare frame.
     assert.equal(await d.getByLabel('Count').count(), 1, 'Count is drawn when launch returns');
@@ -202,21 +202,21 @@ test('action', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A standard action's dialog is not named by its label ("Edit" opens "Edit <record name>").
-  await t.test('action.launch opens a standard action\'s dialog too', async () => {
+  await t.test('action.launch opens a standard action\'s dialog too', { timeout: 300_000 }, async () => {
     const d = await action.launch(s, id, 'Edit');
     await d.getByRole('button', { name: 'Save', exact: true }).waitFor({ timeout: 15_000 });
     await act.click(d, { name: 'Cancel' });
     await d.waitFor({ state: 'hidden', timeout: 15_000 });
   });
 
-  await t.test('action.launch returns null for an action that opens a page instead of a dialog', async () => {
+  await t.test('action.launch returns null for an action that opens a page instead of a dialog', { timeout: 300_000 }, async () => {
     const pages = s.context.pages().length;
     assert.equal(await action.launch(s, id, 'PrintableView', { timeout: 5_000 }), null);
     for (const p of s.context.pages().slice(pages)) await p.close();
   });
 
   // A screen flow behind a quick action needs no flow-specific code: the same launch, fill and click drive it.
-  await t.test('a screen flow launched from a quick action is driven with the generic tools', async () => {
+  await t.test('a screen flow launched from a quick action is driven with the generic tools', { timeout: 300_000 }, async () => {
     const d = await action.launch(s, id, 'SfUiProbe__c.Bump_Flow');
     await act.fill(d, { name: 'New count', role: 'spinbutton', value: '77' });
     await act.click(d, { name: 'Next' });
@@ -226,7 +226,7 @@ test('action', { skip, timeout: 300_000 }, async (t) => {
     }
   });
 
-  await t.test('action.launch refuses an action the record does not offer', async () => {
+  await t.test('action.launch refuses an action the record does not offer', { timeout: 300_000 }, async () => {
     await assert.rejects(action.launch(s, id, 'SfUiProbe__c.NoSuchAction'), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.actions.includes('SfUiProbe__c.Bump'));
   });
 });
@@ -242,7 +242,7 @@ test('discover.actions lists a Dynamic Actions page\'s actions, as its ribbon sh
     if (await more.count()) { await more.click(); menu = await s.page.getByRole('menuitem').allInnerTexts(); await s.page.keyboard.press('Escape'); }
     return [...await bar.locator('runtime_platform_actions-actions-ribbon').getByRole('button').allInnerTexts(), ...menu].filter((l) => !action.MORE.test(l));
   };
-  await t.test('a visibility rule hides Delete and Clone on the gate page', async (st) => {
+  await t.test('a visibility rule hides Delete and Clone on the gate page', { timeout: 300_000 }, async (st) => {
     await session.openApp(s, 'SfUi_App');
     const id = await record(s, t, 'SfUiGate__c', { Name: `BREAK fix actions ${stamp()}`, Level__c: '3', Note__c: 'BREAK fix' })
       .catch((e) => { if (e.evidence?.errorCode === 'INVALID_FIELD') return null; throw e; });
@@ -251,7 +251,7 @@ test('discover.actions lists a Dynamic Actions page\'s actions, as its ribbon sh
     assert.deepEqual(got.map((a) => a.apiName), ['Edit']);
     assert.deepEqual(got.map((a) => a.label), await ribbon());
   });
-  await t.test('a quick action placed only on the page is listed and launches', async (st) => {
+  await t.test('a quick action placed only on the page is listed and launches', { timeout: 300_000 }, async (st) => {
     const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
     if (!app) return st.skip('the org has no test/fixture-components app SfUiC_App');
     const id = await account(s, t);

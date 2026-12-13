@@ -11,7 +11,7 @@ const { localPage, auth, env, skip, probe, startSession } = require('./helpers')
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('watch, no org', async (t) => {
+test('watch, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<x-outer></x-outer><x-card class="top"></x-card>');
   await page.evaluate(() => {
@@ -21,7 +21,7 @@ test('watch, no org', async (t) => {
   });
   const body = page.locator('body');
 
-  await t.test('samples keep each change of a bar inside shadow roots, from absent to gone', async () => {
+  await t.test('samples keep each change of a bar inside shadow roots, from absent to gone', { timeout: 30_000 }, async () => {
     await watch.start(body, { selector: '.bar', attrs: ['aria-valuenow'], everyMs: 50 });
     await page.evaluate(async () => {
       const root = document.querySelector('x-outer').shadowRoot.querySelector('x-card').shadowRoot;
@@ -42,7 +42,7 @@ test('watch, no org', async (t) => {
     assert.equal(w.events.length, 0, 'no events were asked for');
   });
 
-  await t.test('a non-bubbling event in a shadow root is heard on its host, and one heard twice is kept once', async () => {
+  await t.test('a non-bubbling event in a shadow root is heard on its host, and one heard twice is kept once', { timeout: 30_000 }, async () => {
     await watch.start(body, { selector: 'x-card', events: ['ocrresult'], everyMs: 50 });
     await pause(150); // a tick finds both hosts and listens on them
     await page.evaluate(() => {
@@ -65,7 +65,7 @@ test('watch, no org', async (t) => {
 
   // The ticket's case: sample one thing, hear a non-composed event from another component inside a shadow root.
   // The control is the same start without on, which only window hears, and window hears only composed events.
-  await t.test('on listens to another host, and window hears only a composed event', async () => {
+  await t.test('on listens to another host, and window hears only a composed event', { timeout: 30_000 }, async () => {
     const fire = () => page.evaluate(() => {
       const inner = document.querySelector('x-outer').shadowRoot.querySelector('x-card');
       inner.dispatchEvent(new CustomEvent('ocrresult', { detail: { by: 'inner' } }));
@@ -83,7 +83,7 @@ test('watch, no org', async (t) => {
   });
 
   // The inner host sits in a shadow root, so window cannot hear its non-composed event: only the host's own listener.
-  await t.test('the scope host matches itself, and an unreadable detail keeps its keys', async () => {
+  await t.test('the scope host matches itself, and an unreadable detail keeps its keys', { timeout: 30_000 }, async () => {
     await watch.start(page.locator('x-card.inner'), { selector: 'x-card', events: ['ocrresult'], everyMs: 50 });
     await page.evaluate(() => {
       const d = { a: 1 }; d.self = d;
@@ -94,7 +94,7 @@ test('watch, no org', async (t) => {
     assert.deepEqual(JSON.parse(w.events[0].detail), { unreadable: true, keys: ['a', 'self'] });
   });
 
-  await t.test('a bad selector is BAD_ARGS and leaves the running watch alone', async () => {
+  await t.test('a bad selector is BAD_ARGS and leaves the running watch alone', { timeout: 30_000 }, async () => {
     await watch.start(body, { selector: 'x-card', everyMs: 50 });
     await assert.rejects(watch.start(body, { selector: 'x-card[', everyMs: 50 }), { code: 'BAD_ARGS' });
     await assert.rejects(watch.start(body, { selector: 'x-card', on: '::nope(', events: ['x'] }), { code: 'BAD_ARGS' });
@@ -104,7 +104,7 @@ test('watch, no org', async (t) => {
   });
 
   // The control is the same element named alone, which the page can match.
-  await t.test('a selector across a shadow boundary is BAD_ARGS, and the element named alone is watched', async () => {
+  await t.test('a selector across a shadow boundary is BAD_ARGS, and the element named alone is watched', { timeout: 30_000 }, async () => {
     await assert.rejects(watch.start(body, { selector: 'x-outer x-card', everyMs: 50 }), (e) => e.code === 'BAD_ARGS' && /crosses a shadow root/.test(e.message));
     await assert.rejects(watch.read(page), { code: 'NOT_WATCHING' }, 'the refused watch was stopped');
     await assert.rejects(watch.start(body, { selector: 'x-card', on: 'x-outer x-card', events: ['x'], everyMs: 50 }), { code: 'BAD_ARGS' });
@@ -112,7 +112,7 @@ test('watch, no org', async (t) => {
     assert.equal((await watch.read(page, { stop: true })).samples[0].present, true);
   });
 
-  await t.test('stop ends the watch, a page load ends it too, and nothing to watch is refused', async () => {
+  await t.test('stop ends the watch, a page load ends it too, and nothing to watch is refused', { timeout: 30_000 }, async () => {
     await assert.rejects(watch.read(page), { code: 'NOT_WATCHING' });
     await watch.start(body, { selector: 'x-card', everyMs: 50 });
     await page.reload();
@@ -122,7 +122,7 @@ test('watch, no org', async (t) => {
 });
 
 // No org: a watch started inside an iframe is read and stopped there, through the page as any watch is.
-test('watch in an iframe, no org', async (t) => {
+test('watch in an iframe, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<iframe srcdoc="<div class=bar>1</div>"></iframe>');
   const body = page.locator('iframe').contentFrame().locator('body');

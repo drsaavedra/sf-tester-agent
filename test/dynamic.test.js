@@ -13,7 +13,7 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const id = await record(s, t, 'SfUiDyn__c', { Name: `sfui dyn ${stamp()}` });
 
-  await t.test('editRecord on a Dynamic Forms page models the page\'s fields, not the layout\'s', async () => {
+  await t.test('editRecord on a Dynamic Forms page models the page\'s fields, not the layout\'s', { timeout: 300_000 }, async () => {
     const f = await form.editRecord(s, id);
     assert.equal(f.model.source, 'dynamicForms');
     assert.deepEqual(f.model.fields.map((x) => x.apiName), ['Name', 'Note__c', 'Level__c', 'Loc__Latitude__s', 'Loc__Longitude__s', 'Probe__c']);
@@ -22,7 +22,7 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The New dialog follows the page too: it shows Probe and no Hidden (F-cascade-25, F-flow-23).
-  await t.test('createRecord on a Dynamic Forms object models the page\'s fields, not the Create layout\'s', async () => {
+  await t.test('createRecord on a Dynamic Forms object models the page\'s fields, not the Create layout\'s', { timeout: 300_000 }, async () => {
     const name = (await api.call(s, `/sobjects/SfUiProbe__c/${await probe(s, t)}`, { as: 'admin' })).Name;
     const f = await form.createRecord(s, 'SfUiDyn__c');
     try {
@@ -34,7 +34,7 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
     } finally { await form.cancel(f); }
   });
 
-  await t.test('setFields and save work on the Dynamic Forms dialog', async () => {
+  await t.test('setFields and save work on the Dynamic Forms dialog', { timeout: 300_000 }, async () => {
     const f = await form.editRecord(s, id);
     await form.setFields(f, { Note__c: 'from the page', Level__c: 'High' });
     assert.equal((await form.save(f)).outcome, 'saved');
@@ -42,14 +42,14 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([fields.Note__c.value, fields.Level__c.value], ['from the page', 'High']);
   });
 
-  await t.test('a field only on the layout is not on the Dynamic Forms form', async () => {
+  await t.test('a field only on the layout is not on the Dynamic Forms form', { timeout: 300_000 }, async () => {
     const f = await form.editRecord(s, id);
     await assert.rejects(form.setFields(f, { Hidden__c: 'x' }), { code: 'FIELD_NOT_ON_FORM' });
     await form.cancel(f);
   });
 
   // A compound field instance (a location, an address) is edited through its parts, as on a layout.
-  await t.test('setFields reaches the parts of a compound field on a Dynamic Forms page', async () => {
+  await t.test('setFields reaches the parts of a compound field on a Dynamic Forms page', { timeout: 300_000 }, async () => {
     const f = await form.editRecord(s, id);
     await form.setFields(f, { Loc__Latitude__s: '12.5', Loc__Longitude__s: '-3.25' });
     assert.equal((await form.save(f)).outcome, 'saved');
@@ -58,7 +58,7 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A route that names the form model it was checked on goes red when an admin upgrades the page, not green.
-  await t.test('editRecord and editInline refuse a form model the caller did not expect', async () => {
+  await t.test('editRecord and editInline refuse a form model the caller did not expect', { timeout: 300_000 }, async () => {
     await assert.rejects(form.editRecord(s, id, { source: 'pageLayout' }), (e) => e.code === 'SOURCE_MISMATCH' && e.evidence.source === 'dynamicForms');
     await assert.rejects(form.editInline(s, id, 'Note__c', { source: 'pageLayout' }), (e) => e.code === 'SOURCE_MISMATCH');
     const f = await form.editRecord(s, id, { source: 'dynamicForms' });
@@ -66,7 +66,7 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A Dynamic Forms page has no detail panel: inline edit turns the page's field sections into the form.
-  await t.test('editInline works on a Dynamic Forms page', async () => {
+  await t.test('editInline works on a Dynamic Forms page', { timeout: 300_000 }, async () => {
     const f = await form.editInline(s, id, 'Note__c');
     await form.setFields(f, { Note__c: 'inline on the page' });
     assert.equal((await form.save(f)).outcome, 'saved');

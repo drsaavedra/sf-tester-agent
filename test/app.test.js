@@ -26,14 +26,14 @@ test('app', { skip, timeout: 300_000 }, async (t) => {
   const admin = await auth(env.org);
   const lastUsed = (await (await fetch(`${admin.instanceUrl}/services/data/v60.0/ui-api/apps/selected?formFactor=Large`, { headers: { Authorization: `Bearer ${admin.accessToken}` } })).json()).developerName;
 
-  await t.test('with no app the page is in the user\'s last-used app', async () => {
+  await t.test('with no app the page is in the user\'s last-used app', { timeout: 300_000 }, async () => {
     const { body } = await call('sf_start', { org: env.org });
     assert.equal(body.app.developerName, lastUsed, JSON.stringify(body));
   });
 
   // At least one of the two is not the last-used app, so a start that ignored app fails it.
   for (const [asked, want, console] of [['sf ui console', 'SfUi_Console', true], ['SFUI_APP', 'SfUi_App', false]]) {
-    await t.test(`app ${asked} opens ${want}, sf_whoami reports it, and a later page load stays in it`, async () => {
+    await t.test(`app ${asked} opens ${want}, sf_whoami reports it, and a later page load stays in it`, { timeout: 300_000 }, async () => {
       const { body } = await call('sf_start', { org: env.org, app: asked });
       assert.equal(body.app?.developerName, want, JSON.stringify(body));
       const me = (await call('sf_whoami')).body;
@@ -46,13 +46,13 @@ test('app', { skip, timeout: 300_000 }, async (t) => {
     });
   }
 
-  await t.test('an app the user cannot open is APP_UNAVAILABLE with the apps it can', async () => {
+  await t.test('an app the user cannot open is APP_UNAVAILABLE with the apps it can', { timeout: 300_000 }, async () => {
     const { isError, body } = await call('sf_start', { org: env.org, app: 'No Such App' });
     assert.deepEqual([isError, body.code], [true, 'APP_UNAVAILABLE'], JSON.stringify(body));
     assert.ok(body.evidence.apps.some((a) => a.developerName === 'SfUi_App'), JSON.stringify(body.evidence));
   });
 
-  await t.test('opening an app by URL leaves the user\'s last-used app as it was', async () => {
+  await t.test('opening an app by URL leaves the user\'s last-used app as it was', { timeout: 300_000 }, async () => {
     const now = (await (await fetch(`${admin.instanceUrl}/services/data/v60.0/ui-api/apps/selected?formFactor=Large`, { headers: { Authorization: `Bearer ${admin.accessToken}` } })).json()).developerName;
     assert.equal(now, lastUsed);
   });

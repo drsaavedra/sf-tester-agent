@@ -36,13 +36,13 @@ const VIA = 'cascade lwc/s4MapPanel > classes/S4Map_Controller > S4Map_Item__c';
 const CHAIN = [VIA, `${VIA} > flows/S4Map_Item_Flow: GAP`, `${VIA} > ${RULE}: GAP`, `${VIA} > triggers/S4Map_ItemTrigger: GAP`,
   'cascade: 3 reachable, 3 gaps (a gap is a note, not a verdict)'];
 
-test('--plan --since on the fixture prints the chain from the LWC to the rule, trigger and flow behind its Apex', async (t) => {
+test('--plan --since on the fixture prints the chain from the LWC to the rule, trigger and flow behind its Apex', { timeout: 30_000 }, async (t) => {
   const r = await plan(copy(t), [`${D}lwc/s4MapPanel/s4MapPanel.js`]);
   assert.equal(r.code, 0);
   assert.deepEqual(r.cascade, CHAIN);
 });
 
-test('a changed class starts at the class, and a check covering the rule turns its line from GAP to covered', async (t) => {
+test('a changed class starts at the class, and a check covering the rule turns its line from GAP to covered', { timeout: 30_000 }, async (t) => {
   const checks = [{ id: 'qty', kind: 'record', requirement: 'r', covers: [RULE], persona: { profile: 'P', permissionSets: [] }, object: 'S4Map_Item__c',
     cases: [{ name: 'a', fields: { Name: 'v', Qty__c: -1 }, expect: { saves: false, error: 'e' } }, { name: 'b', fields: { Name: 'v' }, expect: { saves: true } }] }];
   const r = await plan(copy(t, checks), [`${D}classes/S4Map_Controller.cls`]);
@@ -50,13 +50,13 @@ test('a changed class starts at the class, and a check covering the rule turns i
   assert.equal(r.cascade.at(-1), 'cascade: 3 reachable, 2 gaps (a gap is a note, not a verdict)');
 });
 
-test('red proof: cutting the import removes every line behind it', async (t) => {
+test('red proof: cutting the import removes every line behind it', { timeout: 30_000 }, async (t) => {
   const dir = copy(t);
   edit(dir, 'lwc/s4MapPanel/s4MapPanel.js', "import saveItem from '@salesforce/apex/S4Map_Controller.saveItem';", 'const saveItem = () => 1;');
   assert.deepEqual((await plan(dir, [`${D}lwc/s4MapPanel/s4MapPanel.js`])).cascade, []);
 });
 
-test('red proof: cutting the DML removes the object and the items behind it, and an item file removes only itself', async (t) => {
+test('red proof: cutting the DML removes the object and the items behind it, and an item file removes only itself', { timeout: 30_000 }, async (t) => {
   const dir = copy(t);
   edit(dir, 'classes/S4Map_Controller.cls', 'insert item;', 'item.Name = name;');
   assert.deepEqual((await plan(dir, [`${D}lwc/s4MapPanel/s4MapPanel.js`])).cascade, []);
@@ -65,7 +65,7 @@ test('red proof: cutting the DML removes the object and the items behind it, and
   assert.deepEqual((await plan(dir2, [`${D}lwc/s4MapPanel/s4MapPanel.js`])).cascade, CHAIN.filter((l) => !l.includes('triggers/')).map((l) => l.replace('3 reachable, 3 gaps', '2 reachable, 2 gaps')));
 });
 
-test('scan reads DML on typed variables, new, collections, Database calls and a SOQL delete, and ignores comments and strings', () => {
+test('scan reads DML on typed variables, new, collections, Database calls and a SOQL delete, and ignores comments and strings', { timeout: 30_000 }, () => {
   const r = scan(`public class A {
     // insert new Ghost__c();
     void f(List<B__c> bs, Map<Id, C__c> cs, D__c[] ds) {
@@ -81,13 +81,13 @@ test('scan reads DML on typed variables, new, collections, Database calls and a 
   assert.deepEqual(r.limits, []);
 });
 
-test('scan names what it cannot type or follow as a limit', () => {
+test('scan names what it cannot type or follow as a limit', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f(SObject o, Object p) { insert o; update p; Database.query(\'x\'); } }');
   assert.equal(r.writes.size, 0);
   assert.deepEqual(r.limits, ['insert on SObject', 'update on Object', 'dynamic Apex']);
 });
 
-test('onSave lists active rules, triggers and record-triggered flows of that object only', (t) => {
+test('onSave lists active rules, triggers and record-triggered flows of that object only', { timeout: 30_000 }, (t) => {
   const dir = copy(t);
   const proj = { root: dir, dirs: ['force-app'] };
   assert.deepEqual(onSave(proj, 'S4Map_Item__c', resolveCI), ['flows/S4Map_Item_Flow', RULE, 'triggers/S4Map_ItemTrigger']);
@@ -98,14 +98,14 @@ test('onSave lists active rules, triggers and record-triggered flows of that obj
   assert.deepEqual(onSave(proj, 'S4Map_Item__c', resolveCI), []);
 });
 
-test('onSave reads the rules of every layout a package directory has, main/default and plain, each in its own case', (t) => {
+test('onSave reads the rules of every layout a package directory has, main/default and plain, each in its own case', { timeout: 30_000 }, (t) => {
   const proj = mini(t, { 'objects/Foo__c/validationRules/A.validationRule-meta.xml': RULE_ON });
   fs.mkdirSync(path.join(proj.root, 'force-app/objects/foo__c/validationRules'), { recursive: true });
   fs.writeFileSync(path.join(proj.root, 'force-app/objects/foo__c/validationRules/B.validationRule-meta.xml'), RULE_ON);
   assert.deepEqual(onSave(proj, 'Foo__c', resolveCI), ['objects/Foo__c/validationRules/A', 'objects/foo__c/validationRules/B']);
 });
 
-test('a class called one level deep adds its writes, its own calls are not followed but named as a limit, and a managed class or object is a limit', async (t) => {
+test('a class called one level deep adds its writes, its own calls are not followed but named as a limit, and a managed class or object is a limit', { timeout: 30_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-ns-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const put = (rel, body) => { fs.mkdirSync(path.dirname(path.join(dir, D, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, D, rel), body); };
@@ -136,7 +136,7 @@ const MCD = [['ApexClass', 'S4Map_Controller', 'CustomObject', 'S4Map_Item'], ['
   ['ValidationRule', 'S4Map_Qty_Not_Negative', 'CustomField', 'Qty']].map(([a, b, c, d]) => ({ MetadataComponentType: a, MetadataComponentName: b, RefMetadataComponentType: c, RefMetadataComponentName: d }));
 const CROSS = ['NOTE cascade MetadataComponentDependency: 5 of 5 links agree'];
 
-test('the dependency cross-check counts a rule as agreeing through its field (the table ties a rule to a CustomField, not its object) and names the link it lacks', async (t) => {
+test('the dependency cross-check counts a rule as agreeing through its field (the table ties a rule to a CustomField, not its object) and names the link it lacks', { timeout: 30_000 }, async (t) => {
   const { cascade, crossCheck } = require('../src/cascade');
   const dir = copy(t);
   const proj = { root: dir, dirs: ['force-app'] };
@@ -167,23 +167,23 @@ async function withOrg(t, rows) {
   return { notes: out.filter((l) => l.startsWith('NOTE cascade MetadataComponentDependency')), asked };
 }
 
-test('a run with an org prints the cross-check after the chain, and a failed read is a note', async (t) => {
+test('a run with an org prints the cross-check after the chain, and a failed read is a note', { timeout: 30_000 }, async (t) => {
   assert.deepEqual((await withOrg(t, MCD)).notes, CROSS);
   assert.deepEqual((await withOrg(t, new Error('boom'))).notes, ['NOTE cascade MetadataComponentDependency could not be read: boom']);
 });
 
-test('the dependency query asks only for the components in the map, by id, because the table is cut at 2,000 rows', async (t) => {
+test('the dependency query asks only for the components in the map, by id, because the table is cut at 2,000 rows', { timeout: 30_000 }, async (t) => {
   const { asked } = await withOrg(t, MCD);
   assert.equal(asked.at(-1), `${SELECT} WHERE MetadataComponentId IN ('01pC', '01qT', '301F', '03dR', '0RbL')`);
   assert.ok(asked.slice(0, -1).every((q) => /^SELECT Id FROM \w+ WHERE /.test(q)), asked.join('\n'));
 });
 
-test('a table cut at 2,000 rows prints no per-link "has no" line, since the row may be the cut one', async (t) => {
+test('a table cut at 2,000 rows prints no per-link "has no" line, since the row may be the cut one', { timeout: 30_000 }, async (t) => {
   const filler = Array.from({ length: 2000 }, (_, i) => ({ MetadataComponentType: 'ApexPage', MetadataComponentName: `P${i}`, RefMetadataComponentType: 'ApexClass', RefMetadataComponentName: 'X' }));
   assert.deepEqual((await withOrg(t, filler)).notes, ['NOTE cascade MetadataComponentDependency: 0 of 5 links agree (2,000 rows is its limit, so it may be cut)']);
 });
 
-test('mcdRows reports a cut only when one query hit 2,000 rows, and the cross-check follows that, not the summed row count', async (t) => {
+test('mcdRows reports a cut only when one query hit 2,000 rows, and the cross-check follows that, not the summed row count', { timeout: 30_000 }, async (t) => {
   const { mcdRows, crossCheck } = require('../src/cascade');
   const edges = Array.from({ length: 150 }, (_, i) => ['ApexClass', `C${i}`, 'CustomObject', 'X']);
   const filler = (n) => Array.from({ length: n }, (_, i) => ({ MetadataComponentType: 'ApexPage', MetadataComponentName: `P${i}`, RefMetadataComponentType: 'ApexClass', RefMetadataComponentName: 'X' }));
@@ -207,44 +207,44 @@ function mini(t, files, namespace) {
 }
 const mapOf = (proj, starts) => { const v = require('../src/verify'); return require('../src/cascade').cascade(proj, starts, { apexImports: v.apexImports, classFile: v.classFile, resolveCI: v.resolveCI }, () => []); };
 
-test('a changed class in a subfolder is an edge under its class name, not its folder path', (t) => {
+test('a changed class in a subfolder is an edge under its class name, not its folder path', { timeout: 30_000 }, (t) => {
   const proj = mini(t, { 'classes/svc/Foo.cls': 'public class Foo { void f() { insert new Bar__c(); } }' });
   const m = mapOf(proj, ['classes/svc/Foo']);
   assert.deepEqual(m.lines.slice(0, 1), ['cascade classes/svc/Foo > Bar__c']);
   assert.deepEqual(m.edges, [['ApexClass', 'Foo', 'CustomObject', 'Bar']]);
 });
 
-test('scan reads the type through an access mode: insert as user a is a write to a\'s type, not to User', () => {
+test('scan reads the type through an access mode: insert as user a is a write to a\'s type, not to User', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f() { Account a = new Account(); insert as user a; update as system a; } }');
   assert.deepEqual([...r.writes], ['Account']);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan counts a DML on a name as a write to every type that name has in the class', () => {
+test('scan counts a DML on a name as a write to every type that name has in the class', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f() { Account rec = new Account(); insert rec; } void g() { Contact rec = new Contact(); insert rec; } }');
   assert.deepEqual([...r.writes].sort(), ['Account', 'Contact']);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan drops a primitive or system type a reused name also had, and keeps every SObject type', () => {
+test('scan drops a primitive or system type a reused name also had, and keeps every SObject type', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f() { List<Account> recs = new List<Account>(); update recs; } void g() { List<String> recs = new List<String>(); Set<Id> ids; Date recs2; } void h() { Contact recs = new Contact(); } void i() { Decimal recs = 1; Datetime recs = null; Blob recs; Boolean recs; } }');
   assert.deepEqual([...r.writes], ['Account', 'Contact']);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan treats DML on a member access as a target it cannot type, not as the wrapper class', () => {
+test('scan treats DML on a member access as a target it cannot type, not as the wrapper class', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f(Req req) { insert req.items; Database.update(req.rows, false); } }');
   assert.equal(r.writes.size, 0);
   assert.deepEqual(r.limits, ['insert on a variable the reader cannot type', 'Database.update on a variable the reader cannot type']);
 });
 
-test('scan types a method call on a collection variable as its element type, in any case, and leaves a method on anything else untyped', () => {
+test('scan types a method call on a collection variable as its element type, in any case, and leaves a method on anything else untyped', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f(Map<Id, Account> m, List<Contact> cs, Opportunity[] os, LIST<Lead> ls, Req req, Id id) { update m.get(id); update cs.deepClone(); update m.Values(); insert os.clone(); delete ls.Clone(); update req.getItems(); } }');
   assert.deepEqual([...r.writes].sort(), ['Account', 'Contact', 'Lead', 'Opportunity']);
   assert.deepEqual(r.limits, ['update on a variable the reader cannot type']);
 });
 
-test('scan takes the outer FROM of inline SOQL, for a delete and for a read, past a semi-join or a child subquery', () => {
+test('scan takes the outer FROM of inline SOQL, for a delete and for a read, past a semi-join or a child subquery', { timeout: 30_000 }, () => {
   const r = scan(`public class A { void f() {
     delete [SELECT Id FROM G__c WHERE Id IN (SELECT Parent__c FROM Y__c)];
     List<H__c> hs = [SELECT Id, (SELECT Id FROM Kids__r) FROM H__c WHERE Id NOT IN (SELECT Ref__c FROM Z__c)];
@@ -253,26 +253,26 @@ test('scan takes the outer FROM of inline SOQL, for a delete and for a read, pas
   assert.deepEqual([...r.reads].sort(), ['G__c', 'H__c']);
 });
 
-test('scan does not read FOR UPDATE in a query as an update', () => {
+test('scan does not read FOR UPDATE in a query as an update', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f() { List<Account> a = [SELECT Id FROM Account FOR UPDATE\n]; List<Contact> c = [SELECT Id FROM Contact FOR  UPDATE ]; } }');
   assert.equal(r.writes.size, 0);
   assert.deepEqual(r.limits, []);
 });
 
-test('scan does not read UPDATE TRACKING or UPDATE VIEWSTAT as an update, no org', () => {
+test('scan does not read UPDATE TRACKING or UPDATE VIEWSTAT as an update, no org', { timeout: 30_000 }, () => {
   const r = scan('public class A { void f() { List<Account> a = [SELECT Id FROM Account UPDATE TRACKING]; List<Contact> c = [SELECT Id FROM Contact update  viewstat ]; List<Lead> l = [SELECT Id FROM Lead UPDATE VIEWSTAT, TRACKING]; Account tracking = new Account(); update tracking; } }');
   assert.deepEqual([...r.writes], ['Account']);
   assert.deepEqual(r.limits, []);
 });
 
-test('a changed @IsTest class is not a start: its test-data writes are not what a change sets off', async (t) => {
+test('a changed @IsTest class is not a start: its test-data writes are not what a change sets off', { timeout: 30_000 }, async (t) => {
   const r = await plan(copy(t), [`${D}classes/SfUiProbeControllerTest.cls`]);
   assert.deepEqual(r.cascade, []);
   const proj = mini(t, { 'classes/FooTest.cls': '@IsTest private class FooTest { @IsTest static void t() { insert new Baz__c(); } }' });
   assert.deepEqual(mapOf(proj, ['classes/FooTest']).lines, []);
 });
 
-test('a namespaced class that calls its own static method is not its own callee, in any case', (t) => {
+test('a namespaced class that calls its own static method is not its own callee, in any case', { timeout: 30_000 }, (t) => {
   const proj = mini(t, {
     'lwc/p/p.js': "import a from '@salesforce/apex/ns.Foo.a';",
     'classes/Foo.cls': 'public class Foo { public static void a() { Foo.b(); FOO.c(); } static void b() { insert new Bar__c(); } }',
@@ -285,17 +285,17 @@ test('a namespaced class that calls its own static method is not its own callee,
 const RULE_ON = '<active>true</active>';
 const FLOW_ON = (o) => `<Flow><status>Active</status><start><object>${o}</object><triggerType>RecordAfterSave</triggerType></start></Flow>`;
 
-test('Apex names an object in any case: its rule and flow are found, keyed by the folder\'s own name', (t) => {
+test('Apex names an object in any case: its rule and flow are found, keyed by the folder\'s own name', { timeout: 30_000 }, (t) => {
   const proj = mini(t, { 'classes/A.cls': 'public class A { void f() { foo__c x = new foo__c(); insert x; } }', 'objects/Foo__c/validationRules/R.validationRule-meta.xml': RULE_ON, 'flows/F.flow-meta.xml': FLOW_ON('Foo__c') });
   assert.deepEqual(mapOf(proj, ['classes/A']).lines, ['cascade classes/A > foo__c', 'cascade classes/A > foo__c > flows/F: GAP', 'cascade classes/A > foo__c > objects/Foo__c/validationRules/R: GAP', 'cascade: 2 reachable, 2 gaps (a gap is a note, not a verdict)']);
 });
 
-test('the project namespace is matched in any case: NS__Bar__c is the own object Bar__c, not a managed one', (t) => {
+test('the project namespace is matched in any case: NS__Bar__c is the own object Bar__c, not a managed one', { timeout: 30_000 }, (t) => {
   const proj = mini(t, { 'classes/A.cls': 'public class A { void f() { insert new NS__Bar__c(); } }', 'objects/Bar__c/validationRules/R.validationRule-meta.xml': RULE_ON }, 'ns');
   assert.deepEqual(mapOf(proj, ['classes/A']).lines, ['cascade classes/A > NS__Bar__c', 'cascade classes/A > NS__Bar__c > objects/Bar__c/validationRules/R: GAP', 'cascade: 1 reachable, 1 gaps (a gap is a note, not a verdict)']);
 });
 
-test('a flow is named in the cross-check by its label, as the dependency table names it, and looked up by its API name', async (t) => {
+test('a flow is named in the cross-check by its label, as the dependency table names it, and looked up by its API name', { timeout: 30_000 }, async (t) => {
   const flow = '<Flow>\n    <assignments>\n        <label>Set it</label>\n    </assignments>\n    <label>Opportunity - After Save</label>\n    <status>Active</status>\n    <start><object>Opp__c</object><triggerType>RecordAfterSave</triggerType></start>\n</Flow>';
   const proj = mini(t, { 'classes/A.cls': 'public class A { void f() { insert new Opp__c(); } }', 'flows/Opp_After_Save.flow-meta.xml': flow });
   const m = mapOf(proj, ['classes/A']);
@@ -308,7 +308,7 @@ test('a flow is named in the cross-check by its label, as the dependency table n
   assert.ok(asked.includes("SELECT Id FROM Flow WHERE Definition.DeveloperName IN ('Opp_After_Save') AND Status = 'Active'"), asked.join('\n'));
 });
 
-test('a flow\'s label is the root-level one at whatever indent the file uses, not a nested element\'s', (t) => {
+test('a flow\'s label is the root-level one at whatever indent the file uses, not a nested element\'s', { timeout: 30_000 }, (t) => {
   const flow = (i, label) => ['<Flow>', `${i}<assignments>`, `${i}${i}<label>Set it</label>`, `${i}</assignments>`, `${i}<label>${label}</label>`, `${i}<status>Active</status>`, `${i}<start><object>Opp__c</object><triggerType>RecordAfterSave</triggerType></start>`, '</Flow>'].join('\n');
   const proj = mini(t, { 'flows/Two.flow-meta.xml': flow('  ', 'Two Space'), 'flows/Tab.flow-meta.xml': flow('\t', 'Tab Flow'), 'flows/Four.flow-meta.xml': flow('    ', 'Four Space') });
   const labels = new Map();
@@ -316,7 +316,7 @@ test('a flow\'s label is the root-level one at whatever indent the file uses, no
   assert.deepEqual([...labels].sort(), [['flows/Four', 'Four Space'], ['flows/Tab', 'Tab Flow'], ['flows/Two', 'Two Space']]);
 });
 
-test('a flow label with a numeric entity is decoded, so an apostrophe matches the table\'s name', (t) => {
+test('a flow label with a numeric entity is decoded, so an apostrophe matches the table\'s name', { timeout: 30_000 }, (t) => {
   const flow = (label) => `<Flow>\n    <label>${label}</label>\n    <status>Active</status>\n    <start><object>Opp__c</object><triggerType>RecordAfterSave</triggerType></start>\n</Flow>`;
   const proj = mini(t, { 'flows/A.flow-meta.xml': flow('Tom&#39;s &#x27;Flow&#x27; &amp; Co') });
   const labels = new Map();
@@ -324,7 +324,7 @@ test('a flow label with a numeric entity is decoded, so an apostrophe matches th
   assert.equal(labels.get('flows/A'), "Tom's 'Flow' & Co");
 });
 
-test('a helper\'s call to a class the start also calls directly is not a "not followed" limit, one to any other class is', (t) => {
+test('a helper\'s call to a class the start also calls directly is not a "not followed" limit, one to any other class is', { timeout: 30_000 }, (t) => {
   const proj = mini(t, {
     'classes/A.cls': 'public class A { void f() { Helper.go(); Deep.go(); } }',
     'classes/Helper.cls': 'public class Helper { static void go() { Deep.go(); Other.go(); } }',
@@ -337,7 +337,7 @@ test('a helper\'s call to a class the start also calls directly is not a "not fo
 });
 
 // Measured on sfui-s4-map (assets/s4-static-map/gate-probe-mcd-standardentity.json): Contact is a StandardEntity row, User is a User row.
-test('a write to a standard object is an edge to a StandardEntity, and to User a User, as the dependency table types them', (t) => {
+test('a write to a standard object is an edge to a StandardEntity, and to User a User, as the dependency table types them', { timeout: 30_000 }, (t) => {
   const proj = mini(t, { 'classes/A.cls': 'public class A { void f() { insert new Contact(); insert new User(); insert new Foo__c(); } }' });
   const m = mapOf(proj, ['classes/A']);
   assert.deepEqual(m.edges, [['ApexClass', 'A', 'StandardEntity', 'Contact'], ['ApexClass', 'A', 'CustomObject', 'Foo'], ['ApexClass', 'A', 'User', 'User']]);
@@ -345,7 +345,7 @@ test('a write to a standard object is an edge to a StandardEntity, and to User a
   assert.deepEqual(require('../src/cascade').crossCheck(m.edges, [row('StandardEntity', 'Contact'), row('CustomObject', 'Foo'), row('User', 'User')]), ['NOTE cascade MetadataComponentDependency: 3 of 3 links agree']);
 });
 
-test('the dependency check also names a link to a standard object or User that the source read missed', (t) => {
+test('the dependency check also names a link to a standard object or User that the source read missed', { timeout: 30_000 }, (t) => {
   const proj = mini(t, { 'classes/A.cls': 'public class A { void f() { insert new Contact(); } }' });
   const m = mapOf(proj, ['classes/A']);
   const row = (c, d) => ({ MetadataComponentType: 'ApexClass', MetadataComponentName: 'A', RefMetadataComponentType: c, RefMetadataComponentName: d });
@@ -353,7 +353,7 @@ test('the dependency check also names a link to a standard object or User that t
     'NOTE cascade MetadataComponentDependency only: ApexClass A -> StandardEntity Account (a read, or a link the source reader missed)', 'NOTE cascade MetadataComponentDependency only: ApexClass A -> User User (a read, or a link the source reader missed)']);
 });
 
-test('a class name is looked up once per map, however many starts and helpers name it', (t) => {
+test('a class name is looked up once per map, however many starts and helpers name it', { timeout: 30_000 }, (t) => {
   const proj = mini(t, {
     'classes/A.cls': 'public class A { void f() { Helper.go(); System.debug(1); } }',
     'classes/B.cls': 'public class B { void f() { Helper.go(); System.debug(1); } }',
@@ -367,7 +367,7 @@ test('a class name is looked up once per map, however many starts and helpers na
   assert.deepEqual(asked.filter((n, i) => asked.indexOf(n) !== i), []);
 });
 
-test('a trigger or flow file is read once per map, however many objects the map reaches', (t) => {
+test('a trigger or flow file is read once per map, however many objects the map reaches', { timeout: 30_000 }, (t) => {
   const proj = mini(t, {
     'classes/A.cls': 'public class A { void f() { insert new P__c(); insert new Q__c(); insert new R__c(); } }',
     'flows/FP.flow-meta.xml': FLOW_ON('P__c'), 'flows/FQ.flow-meta.xml': FLOW_ON('q__c'),
@@ -383,7 +383,7 @@ test('a trigger or flow file is read once per map, however many objects the map 
   assert.deepEqual(hits('.flow-meta.xml').concat(hits('.trigger')).filter((f, i, all) => all.indexOf(f) !== i), []);
 });
 
-test('a class the branch deletes starts no map, so it prints no "not in this project" limit', async (t) => {
+test('a class the branch deletes starts no map, so it prints no "not in this project" limit', { timeout: 30_000 }, async (t) => {
   const dir = copy(t);
   const changed = [`${D}classes/S4Map_Controller.cls`];
   assert.ok((await plan(dir, changed)).cascade.length > 0, 'control: the class present starts a map');
@@ -391,14 +391,14 @@ test('a class the branch deletes starts no map, so it prints no "not in this pro
   assert.deepEqual((await plan(dir, changed)).cascade, []);
 });
 
-test('a .git or node_modules folder under a metadata folder is not walked, no org', (t) => {
+test('a .git or node_modules folder under a metadata folder is not walked, no org', { timeout: 30_000 }, (t) => {
   const trig = (n) => `trigger ${n} on Account (before insert) {}`;
   const proj = mini(t, { 'triggers/sub/Kept.trigger': trig('Kept'), 'triggers/node_modules/Dep.trigger': trig('Dep'), 'triggers/.git/Git.trigger': trig('Git') });
   const keys = require('../src/cascade').onSaveScan(proj).triggers.map((x) => x.key).sort();
   assert.deepEqual(keys, ['triggers/Kept']);
 });
 
-test('a project file that resolves into the bench key at read time is refused, no org', async (t) => {
+test('a project file that resolves into the bench key at read time is refused, no org', { timeout: 30_000 }, async (t) => {
   const key = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-key-'));
   const was = process.env.SF_TESTER_BENCH;
   process.env.SF_TESTER_BENCH = key;

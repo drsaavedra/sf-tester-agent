@@ -30,7 +30,7 @@ const guard = (tool, args, { cwd = REPO, input, root = bench } = {}) => spawnSyn
 const denied = (...a) => { const r = guard(...a); return r.status === 2 && /sf-tester guard/.test(r.stderr); };
 const allowed = (...a) => { const r = guard(...a); assert.equal(r.status, 0, `${JSON.stringify(a[1])}: ${r.stderr}`); };
 
-test('a tester may not Read the answer key: bench/, its test, the run folders, the defect state', () => {
+test('a tester may not Read the answer key: bench/, its test, the run folders, the defect state', { timeout: 30_000 }, () => {
   for (const f of ['bench/defects.json', 'bench/defects/x.patch', 'bench/README.md', 'test/bench.test.js']) {
     assert.ok(denied('Read', { file_path: path.join(REPO, f) }), f);
   }
@@ -48,7 +48,7 @@ test('a tester may not Read the answer key: bench/, its test, the run folders, t
   if (fs.existsSync(path.join(REPO, 'BENCH', 'defects.json'))) assert.ok(denied('Read', { file_path: path.join(REPO, 'BENCH', 'Defects.json') }), 'another case');
 });
 
-test('a transcript under another Claude config dir in the home folder is refused too', () => {
+test('a transcript under another Claude config dir in the home folder is refused too', { timeout: 30_000 }, () => {
   // A main session resumed under a second config keeps a copy of its transcript there, outside CLAUDE_CONFIG_DIR.
   const home = path.join(tmp, 'home');
   const other = path.join(home, '.claude-other');
@@ -78,7 +78,7 @@ test('a transcript under another Claude config dir in the home folder is refused
   assert.ok(refused('Grep', { pattern: 'x', path: path.join(other, 'projects', 'p', 'memory', 'MEMORY.md') }), 'a named file outside tool-results');
 });
 
-test('a broken ~/.claude* link in the home folder does not refuse every call', () => {
+test('a broken ~/.claude* link in the home folder does not refuse every call', { timeout: 30_000 }, () => {
   const home = path.join(tmp, 'home-dangling');
   fs.mkdirSync(home, { recursive: true });
   fs.symlinkSync(path.join(tmp, 'gone'), path.join(home, '.claude-gone'));
@@ -108,7 +108,7 @@ test('a broken ~/.claude* link in the home folder does not refuse every call', (
 });
 
 // Root ignores a 000 folder, so the stat would succeed and nothing could be refused.
-test('a ~/.claude* entry the guard may not stat refuses: it may hide a config', { skip: process.getuid?.() === 0 && 'root ignores chmod 000' }, () => {
+test('a ~/.claude* entry the guard may not stat refuses: it may hide a config', { skip: process.getuid?.() === 0 && 'root ignores chmod 000', timeout: 30_000 }, () => {
   const home = path.join(tmp, 'home-locked');
   const locked = path.join(tmp, 'locked');
   fs.mkdirSync(path.join(locked, 'cfg'), { recursive: true });
@@ -123,19 +123,19 @@ test('a ~/.claude* entry the guard may not stat refuses: it may hide a config', 
   } finally { fs.chmodSync(locked, 0o755); }
 });
 
-test('with no SF_TESTER_BENCH, the home bench folder is the one guarded', () => {
+test('with no SF_TESTER_BENCH, the home bench folder is the one guarded', { timeout: 30_000 }, () => {
   assert.ok(denied('Read', { file_path: path.join(HOME_BENCH, 'r', 'cells.json') }, { root: null }));
   assert.ok(denied('Glob', { pattern: '**/*.json', path: path.dirname(HOME_BENCH) }, { root: null }), 'the folder that holds it');
   assert.ok(denied('Read', { file_path: '~/.sf-tester/bench/r/cells.json' }, { root: null }), 'spelled with ~');
 });
 
-test('a tester may Read the rest: the source, the fixture, the other tests, the upload a brief names', () => {
+test('a tester may Read the rest: the source, the fixture, the other tests, the upload a brief names', { timeout: 30_000 }, () => {
   for (const f of ['src/server.js', 'test/fixture/force-app', 'test/act.test.js', 'README.md', 'agents/sf-tester.md']) allowed('Read', { file_path: path.join(REPO, f) });
   allowed('Read', { file_path: `${bench}-uploads/k/bench-upload.txt` });
   allowed('Read', { file_path: path.join(CONFIG, 'projects', 'p', 's', 'tool-results', 'mcp-sf-tester-sf_api-1.txt') }); // a big result, saved for it to read
 });
 
-test('a copy of the repo elsewhere is guarded too: a bench folder that holds defects.json', () => {
+test('a copy of the repo elsewhere is guarded too: a bench folder that holds defects.json', { timeout: 30_000 }, () => {
   const copy = path.join(tmp, 'copy');
   fs.mkdirSync(path.join(copy, 'bench', 'defects'), { recursive: true });
   fs.mkdirSync(path.join(copy, 'test'));
@@ -148,7 +148,7 @@ test('a copy of the repo elsewhere is guarded too: a bench folder that holds def
   allowed('Read', { file_path: path.join(copy, 'other', 'bench', 'a.js') });
 });
 
-test('a Grep or Glob may not search the key, nor a folder that holds it', () => {
+test('a Grep or Glob may not search the key, nor a folder that holds it', { timeout: 30_000 }, () => {
   assert.ok(denied('Grep', { pattern: 'expected', path: path.join(REPO, 'bench') }));
   assert.ok(denied('Grep', { pattern: 'expected' }), 'no path: the repo root, which holds bench/');
   assert.ok(denied('Glob', { pattern: '**/*', path: tmp }), 'the folder that holds the bench folder');
@@ -159,7 +159,7 @@ test('a Grep or Glob may not search the key, nor a folder that holds it', () => 
 });
 
 // Its root, searched from elsewhere, so only the guard's worktree list can see the bench inside it.
-test('a search over another worktree of the repo is refused', (t) => {
+test('a search over another worktree of the repo is refused', { timeout: 30_000 }, (t) => {
   const wt = path.join(tmp, 'wt');
   execFileSync('git', ['-C', REPO, 'worktree', 'add', '--detach', wt, 'HEAD'], { stdio: 'ignore' });
   t.after(() => execFileSync('git', ['-C', REPO, 'worktree', 'remove', '--force', wt], { stdio: 'ignore' }));
@@ -169,14 +169,14 @@ test('a search over another worktree of the repo is refused', (t) => {
   assert.ok(denied('mcp__sf-tester__sf_verify_checks', { org: 'o', checks: [{}], project: wt }, { cwd: tmp }), `verify in ${wt}`);
 });
 
-test('a search with no worktree list to check it against is refused', () => {
+test('a search with no worktree list to check it against is refused', { timeout: 30_000 }, () => {
   const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: 'Grep', tool_input: { pattern: 'x', path: path.join(REPO, 'src') }, cwd: REPO }), encoding: 'utf8', env: { ...env(bench), PATH: '/nonexistent' } });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /no worktree list/);
 });
 
 // A copy with no .git has no worktrees to list, so its searches are judged without one.
-test('a guard in a copy with no .git still lets a search run', () => {
+test('a guard in a copy with no .git still lets a search run', { timeout: 30_000 }, () => {
   const copy = path.join(tmp, 'zip');
   for (const f of ['agents/guard.js', 'bench/paths.js']) { fs.mkdirSync(path.dirname(path.join(copy, f)), { recursive: true }); fs.copyFileSync(path.join(REPO, f), path.join(copy, f)); }
   fs.mkdirSync(path.join(copy, 'src'));
@@ -184,7 +184,7 @@ test('a guard in a copy with no .git still lets a search run', () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
-test('a tester opens only web pages, and uploads no file from the key', () => {
+test('a tester opens only web pages, and uploads no file from the key', { timeout: 30_000 }, () => {
   for (const url of [`file://${REPO}/bench/defects.json`, `view-source:file://${REPO}/bench/defects.json`, `fi\tle://${REPO}/bench/defects.json`, 'not a url']) {
     assert.ok(denied('mcp__playwright__browser_navigate', { url }), url);
   }
@@ -199,7 +199,7 @@ test('a tester opens only web pages, and uploads no file from the key', () => {
   }
 });
 
-test('a check file or project sf_verify_checks reads is judged like a Read: absolute, and not in the key', () => {
+test('a check file or project sf_verify_checks reads is judged like a Read: absolute, and not in the key', { timeout: 30_000 }, () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
   assert.ok(denied(t, { org: 'o', checksFile: path.join(bench, 'run1', 'checks.json') }), 'the key');
   assert.ok(denied(t, { org: 'o', checksFile: 'test/fixture/verify-checks.json' }), 'a relative path, which the server resolves where the guard cannot see');
@@ -210,7 +210,7 @@ test('a check file or project sf_verify_checks reads is judged like a Read: abso
   allowed(t, { org: 'o', checks: [{}], project: path.join(REPO, 'test', 'fixture') });
 });
 
-test('sf_verify_checks may not work in a project root that holds the key', () => {
+test('sf_verify_checks may not work in a project root that holds the key', { timeout: 30_000 }, () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
   // tmp holds the bench folder: a project there, or a check file whose nearest sfdx-project.json is there.
   fs.writeFileSync(path.join(tmp, 'sfdx-project.json'), '{}');
@@ -227,7 +227,7 @@ test('sf_verify_checks may not work in a project root that holds the key', () =>
   allowed(t, { org: 'o', checksFile: path.join(tmp, 'app', 'checks.json') }); // control: no project root above the key now
 });
 
-test('sf_verify_checks may not work in a project root that links into the key, no org', () => {
+test('sf_verify_checks may not work in a project root that links into the key, no org', { timeout: 30_000 }, () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
   // verify lists a link as a file and reads it, so a link anywhere under the root reaches what it points at.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-proj-'));
@@ -247,7 +247,7 @@ test('sf_verify_checks may not work in a project root that links into the key, n
 });
 
 // verify reads every packageDirectories path, and the walk covers only the root, so a path that leaves it is refused.
-test('a package directory outside the project root is refused, no org', () => {
+test('a package directory outside the project root is refused, no org', { timeout: 30_000 }, () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-pkg-'));
   const root = path.join(top, 'proj');
@@ -276,7 +276,7 @@ test('a package directory outside the project root is refused, no org', () => {
 });
 
 // A dead link is judged by where it points: the defect state is made later, and verify would then read through it.
-test('sf_verify_checks refuses a dead link into a key path not made yet, no org', () => {
+test('sf_verify_checks refuses a dead link into a key path not made yet, no org', { timeout: 30_000 }, () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-dead-'));
   try {
@@ -292,7 +292,7 @@ test('sf_verify_checks refuses a dead link into a key path not made yet, no org'
 });
 
 // One readlink hop is not enough: a second dead link, or a dead folder in the target path, still reaches the key later.
-test('sf_verify_checks refuses a chain of dead links into the key, no org', () => {
+test('sf_verify_checks refuses a chain of dead links into the key, no org', { timeout: 30_000 }, () => {
   const t = 'mcp__sf-tester__sf_verify_checks';
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-chain-'));
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-hops-')); // the middle links, outside the root the guard walks
@@ -324,7 +324,7 @@ test('sf_verify_checks refuses a chain of dead links into the key, no org', () =
 });
 
 // A path given as a dead link is read through later, once its target is made, so it is judged where its chain ends.
-test('a dead link given as a checks, project or upload path is judged by its target, no org', () => {
+test('a dead link given as a checks, project or upload path is judged by its target, no org', { timeout: 30_000 }, () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-given-'));
   const link = (name, to) => { const p = path.join(out, name); fs.symlinkSync(to, p); return p; };
   try {
@@ -340,7 +340,7 @@ test('a dead link given as a checks, project or upload path is judged by its tar
 });
 
 // A link removed between the walk and the read of its target (readlink ENOENT) is skipped, as a folder gone mid-walk is.
-test('sf_verify_checks allows a root whose link vanishes before its target is read, no org', () => {
+test('sf_verify_checks allows a root whose link vanishes before its target is read, no org', { timeout: 30_000 }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-unlinked-'));
   try {
     fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
@@ -356,7 +356,7 @@ test('sf_verify_checks allows a root whose link vanishes before its target is re
 });
 
 // A folder deleted while the guard walks the root (readdir ENOENT) is skipped, as the guard skips a dead link.
-test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', () => {
+test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', { timeout: 30_000 }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-gone-'));
   try {
     fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
@@ -372,7 +372,7 @@ test('sf_verify_checks allows a root whose folder vanishes mid-walk, no org', ()
 });
 
 // The folder is swapped for a link to the key after its parent's readdir called it a folder, as a race would.
-test('sf_verify_checks refuses a folder swapped mid-walk for a link into the key, no org', () => {
+test('sf_verify_checks refuses a folder swapped mid-walk for a link into the key, no org', { timeout: 30_000 }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-swap-'));
   try {
     fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
@@ -388,7 +388,7 @@ test('sf_verify_checks refuses a folder swapped mid-walk for a link into the key
 });
 
 // The link goes after its target's first read: the guard reads it once, so the gone link is skipped, not a TypeError deny.
-test('sf_verify_checks reads a link target once, so a link gone after that read is skipped, no org', () => {
+test('sf_verify_checks reads a link target once, so a link gone after that read is skipped, no org', { timeout: 30_000 }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-guard-once-'));
   try {
     fs.writeFileSync(path.join(root, 'sfdx-project.json'), '{}');
@@ -402,7 +402,7 @@ test('sf_verify_checks reads a link target once, so a link gone after that read 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a route step that uploads is judged like the upload itself', () => {
+test('a route step that uploads is judged like the upload itself', { timeout: 30_000 }, () => {
   const route = (paths, tool = 'sf_upload_file') => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool, args: { paths } }] });
   const t = 'mcp__sf-tester__sf_run_route';
   assert.ok(denied(t, route([path.join(REPO, 'bench', 'defects.json')])), 'the key');
@@ -423,7 +423,7 @@ test('a route step that uploads is judged like the upload itself', () => {
   allowed('mcp__sf-tester__constructor', {}); // a tool name is not looked up on the prototype
 });
 
-test('a route step that runs sf_verify_checks is judged like the call, and a relative path is refused', (t) => {
+test('a route step that runs sf_verify_checks is judged like the call, and a relative path is refused', { timeout: 30_000 }, (t) => {
   const route = (args) => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool: 'sf_verify_checks', args }] });
   const fixture = path.join(REPO, 'test', 'fixture');
   for (const [tool, key] of [['mcp__sf-tester__sf_run_route', 'steps'], ['mcp__sf-tester__sf_save_route', 'route']]) {
@@ -453,14 +453,14 @@ test('a route step that runs sf_verify_checks is judged like the call, and a rel
   assert.ok(denied('mcp__sf-tester__sf_run_route', route({ checks: [{}], project: wt }), { cwd: tmp }), 'a project root that holds another worktree\'s key');
 });
 
-test('other tools pass, and a guard that cannot read its input denies', () => {
+test('other tools pass, and a guard that cannot read its input denies', { timeout: 30_000 }, () => {
   allowed('mcp__sf-tester__sf_start', {});
   assert.ok(denied('Read', {}, { input: 'not json' }));
   assert.ok(denied('Read', {}), 'a Read with no file_path');
 });
 
 // Every agent file here that can Read runs the guard, before its browser navigation too when it has one.
-test('every agent that can Read runs the guard', () => {
+test('every agent that can Read runs the guard', { timeout: 30_000 }, () => {
   const files = ['agents', 'bench'].flatMap((d) => fs.readdirSync(path.join(REPO, d)).filter((f) => f.endsWith('.md')).map((f) => path.join(d, f)));
   const agents = files.filter((f) => /^tools:.*\bRead\b/m.test(fs.readFileSync(path.join(REPO, f), 'utf8').split('\n---')[0]));
   assert.ok(agents.length >= 2, `checked ${agents.length} agents`);
@@ -481,7 +481,7 @@ test('every agent that can Read runs the guard', () => {
   assert.equal(require('../bench/bench').wiresGuard("---\ntools: Read, Grep, Glob, mcp__playwright__browser_navigate\nhooks:\n    - matcher: \"Read|Grep|Glob\"\n          command: 'node \"x/agents/guard.js\" || exit 2'\n---\n"), false);
 });
 
-test('a catalogue sf_start, sf_combinations, sf_save_route or sf_promote_route names is judged like a Read, and a relative one is refused', () => {
+test('a catalogue sf_start, sf_combinations, sf_save_route or sf_promote_route names is judged like a Read, and a relative one is refused', { timeout: 30_000 }, () => {
   for (const tool of ['mcp__sf-tester__sf_start', 'mcp__sf-tester__sf_combinations', 'mcp__sf-tester__sf_save_route', 'mcp__sf-tester__sf_promote_route']) {
     assert.ok(denied(tool, { org: 'x', catalogue: path.join(REPO, 'bench', 'defects.json') }), `${tool}: the key`);
     assert.ok(denied(tool, { org: 'x', catalogue: path.join(bench, 'run1', 'routes.json') }), `${tool}: a run folder, file not there yet`);

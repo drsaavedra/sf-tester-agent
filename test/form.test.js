@@ -15,28 +15,28 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   const record = await account(s, t);
   const rating = async () => (await api.call(s, `/ui-api/records/${record}?fields=Account.Rating`)).fields.Rating.value;
 
-  await t.test('editRecord opens the form with every editable model field present', async () => {
+  await t.test('editRecord opens the form with every editable model field present', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, record);
     assert.deepEqual(f.missing, []);
     assert.ok(f.model.fields.filter((x) => x.editable).length > 10);
     await form.cancel(f);
   });
 
-  await t.test('setFields refuses a field that is not on the form', async () => {
+  await t.test('setFields refuses a field that is not on the form', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, record);
     await assert.rejects(form.setFields(f, { NoSuchField__c: 'x' }), { code: 'FIELD_NOT_ON_FORM' });
     await form.cancel(f);
   });
 
   // The standard form sets maxlength (Account Number, 40), so a longer value lands cut, and the read-back says so.
-  await t.test('setFields refuses a value the form cut to its maxlength', async () => {
+  await t.test('setFields refuses a value the form cut to its maxlength', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, record);
     await assert.rejects(form.setFields(f, { AccountNumber: 'A'.repeat(50) }), (e) => e.code === 'VALUE_NOT_SET' && e.evidence.got === 'A'.repeat(40));
     await form.cancel(f);
   });
 
   // An address is one layout item: its pencil is "Edit Billing Address", not the part's label.
-  await t.test('editInline reaches a part of a compound field through the item\'s pencil', async () => {
+  await t.test('editInline reaches a part of a compound field through the item\'s pencil', { timeout: 600_000 }, async () => {
     const f = await form.editInline(s, record, 'BillingCity');
     const city = `Lyon ${Date.now() % 1000}`;
     await form.setFields(f, { BillingCity: city });
@@ -45,7 +45,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Any navigation closes the dialog; the form object must say so instead of filling nothing for 30 s.
-  await t.test('setFields and save on a form that navigation closed throw FORM_CLOSED at once', async () => {
+  await t.test('setFields and save on a form that navigation closed throw FORM_CLOSED at once', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, record);
     await nav.openRecord(s, record);
     const started = Date.now();
@@ -55,7 +55,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
     assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
   });
 
-  await t.test('save reports a blocked save with the field and its message', async () => {
+  await t.test('save reports a blocked save with the field and its message', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, record);
     await form.setFields(f, { Name: '' });
     const r = await form.save(f);
@@ -66,7 +66,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
     await form.cancel(f);
   });
 
-  await t.test('save stores a picklist and a text value and reports the success toast', async () => {
+  await t.test('save stores a picklist and a text value and reports the success toast', { timeout: 600_000 }, async () => {
     const next = (await rating()) === 'Hot' ? 'Warm' : 'Hot';
     const phone = `+1 555 ${String(Date.now()).slice(-7)}`;
     const f = await form.editRecord(s, record);
@@ -79,7 +79,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Two tabs of one user: the stale save opens Salesforce's own conflict dialog, which also has a Save button.
-  await t.test('a save that another save overtook reports conflict instead of throwing', async () => {
+  await t.test('a save that another save overtook reports conflict instead of throwing', { timeout: 600_000 }, async () => {
     const id = await probe(s, t, { Count__c: 1 });
     const other = await startSession(t, auth(env.org));
     const [mine, theirs] = [await form.editRecord(s, id), await form.editRecord(other, id)];
@@ -99,7 +99,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A create's success toast can fire while its new record page loads, after the dialog has closed.
-  await t.test('save after createRecord reports the create\'s success toast', async () => {
+  await t.test('save after createRecord reports the create\'s success toast', { timeout: 600_000 }, async () => {
     const f = await form.createRecord(s, 'SfUiProbe__c');
     await form.setFields(f, { Name: `sfui toast ${stamp()}`, Tags__c: 'Beta' });
     const r = await form.save(f);
@@ -109,7 +109,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // F-cascade-19: Save & New swaps a fresh New dialog in for the form, so cancel must not answer ok with it still up.
-  await t.test('cancel after Save & New is FORM_CLOSED naming the New dialog still open', async () => {
+  await t.test('cancel after Save & New is FORM_CLOSED naming the New dialog still open', { timeout: 600_000 }, async () => {
     const f = await form.createRecord(s, 'SfUiProbe__c');
     const name = `BREAK fix sn ${stamp()}`;
     await form.setFields(f, { Name: name, Tags__c: 'Delta' });
@@ -141,7 +141,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   };
 
   // Last, because Login As switches the session: the persona holds SfUi_Probe_Read, so the page offers no Edit.
-  await t.test('editRecord throws ACTION_NOT_AVAILABLE for a record the user can read but not edit', async () => {
+  await t.test('editRecord throws ACTION_NOT_AVAILABLE for a record the user can read but not edit', { timeout: 600_000 }, async () => {
     const readOnly = await probe(s, t);
     const target = await auth(env.user);
     const targetId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
@@ -158,7 +158,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // As the persona: in German, Lightning's own controls carry German names, which sf-ui cannot find.
-  await t.test('editRecord throws UNSUPPORTED_LANGUAGE for a user whose language is not English', async () => {
+  await t.test('editRecord throws UNSUPPORTED_LANGUAGE for a user whose language is not English', { timeout: 600_000 }, async () => {
     const target = await auth(env.user);
     const targetId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
     const language = (LanguageLocaleKey) => api.call(s, `/sobjects/User/${targetId}`, { method: 'PATCH', as: 'admin', body: { LanguageLocaleKey } });
@@ -183,7 +183,7 @@ test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
   const task = await own(s, t, 'Task', { Subject: `L11 form task ${stamp()}` });
   const subject = async () => (await api.call(s, `/sobjects/Task/${task}`, { as: 'admin' })).Subject;
 
-  await t.test('editRecord opens a Task\'s Edit from its overflow and saves its Subject', async () => {
+  await t.test('editRecord opens a Task\'s Edit from its overflow and saves its Subject', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, task);
     const value = `L11 edited ${stamp()}`;
     await form.setFields(f, { Subject: value });
@@ -192,7 +192,7 @@ test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
   });
 
   // Name and Related To are Aura lookups: an id is picked by the id its option's component holds, before setFields returns.
-  await t.test('setFields sets a Task\'s Name and Related To by name, then Name by id', async () => {
+  await t.test('setFields sets a Task\'s Name and Related To by name, then Name by id', { timeout: 600_000 }, async () => {
     const st = stamp();
     const acct = await own(s, t, 'Account', { Name: `L11 acct ${st}` });
     const [c1, c2] = [await own(s, t, 'Contact', { LastName: `L11 contact ${st}`, AccountId: acct }), await own(s, t, 'Contact', { LastName: `L11 contact b ${st}`, AccountId: acct })];
@@ -210,7 +210,7 @@ test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
 
   // The switcher: Name to a Lead (by id, then by name with objects), Related To to an Opportunity, on tasks of their own
   // (Salesforce refuses Related To on a task whose Name is a Lead).
-  await t.test('setFields switches Name to Lead and Related To to Opportunity', async () => {
+  await t.test('setFields switches Name to Lead and Related To to Opportunity', { timeout: 600_000 }, async () => {
     const st = stamp();
     const acct = await own(s, t, 'Account', { Name: `L11 acct ${st}` });
     const [lead1, lead2] = [await own(s, t, 'Lead', { LastName: `L11 lead ${st}`, Company: 'L11 co' }), await own(s, t, 'Lead', { LastName: `L11 lead b ${st}`, Company: 'L11 co' })];
@@ -231,7 +231,7 @@ test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
     assert.deepEqual(await read(oppTask), [null, opp]);
   });
 
-  await t.test('editInline edits a Task\'s Subject in its Aura detail panel', async () => {
+  await t.test('editInline edits a Task\'s Subject in its Aura detail panel', { timeout: 600_000 }, async () => {
     const f = await form.editInline(s, task, 'Subject');
     const value = `L11 inline ${stamp()}`;
     await form.setFields(f, { Subject: value });
@@ -241,7 +241,7 @@ test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
 
   // The delta-B's row 11: a Save click returns once it lands (38-43 ms with the save request held 7 s, sfui-s4-map),
   // so the 5 s click cap is never spent after it; a click that waited for the save would end TIMEOUT here.
-  await t.test('a Save whose save request is held 7 s is saved, not TIMEOUT', async () => {
+  await t.test('a Save whose save request is held 7 s is saved, not TIMEOUT', { timeout: 600_000 }, async () => {
     const f = await form.editRecord(s, task);
     const value = `L11 held ${stamp()}`;
     await form.setFields(f, { Subject: value });
@@ -258,7 +258,7 @@ test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
 
   // Last, as it logs in as the platform user. Its rows are the admin's <a role=option>, but a record made seconds ago
   // is not searchable for it yet (none at 5 s, found at 42 s on sfui-s4-map), so the pick is retried until it shows.
-  await t.test('setFields picks a Task\'s Name by name as the platform user', async () => {
+  await t.test('setFields picks a Task\'s Name by name as the platform user', { timeout: 600_000 }, async () => {
     const st = stamp();
     const target = await auth(env.user);
     const userId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
@@ -346,7 +346,7 @@ test('createRecord presses the exact New when New <label> shows too, and trims t
 });
 
 // No org: several record types and none named is RECORD_TYPE_REQUIRED before any page opens; one or none presses New.
-test('createRecord asks for a record type when the object has several, no org', async (t) => {
+test('createRecord asks for a record type when the object has several, no org', { timeout: 30_000 }, async (t) => {
   const info = (...names) => ({ createable: true, recordTypeInfos: Object.fromEntries(names.map((n) => [n, { name: n, available: true, master: n === 'Master', recordTypeId: `012${n}` }])) });
   const opened = t.mock.method(nav, 'openList', async () => { throw new Error('opened the home'); });
   t.mock.method(api, 'call', async () => info('Master', 'Alpha', 'Beta'));
@@ -546,7 +546,7 @@ test('a footer press whose second look finds no button is ACTION_NOT_AVAILABLE, 
   assert.equal(presses.n, 2);
 });
 
-test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', async (t) => {
+test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   t.mock.method(api, 'call', async () => ({ createable: true, recordTypeInfos: {} }));
@@ -591,7 +591,7 @@ test('createRecord picks the named record type when the radios carry description
   await assert.rejects(run([['Alpha', 'The first type', 'gone'], ['Beta']], 'Alpha'), { code: 'VALUE_NOT_SET' });
   assert.ok(Date.now() - began < 3_000, `no radio left answers inside the 3 s given, took ${Date.now() - began} ms`);
 });
-test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', async (t) => {
+test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   t.mock.method(nav, 'openList', async () => {});

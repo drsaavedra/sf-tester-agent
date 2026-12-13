@@ -10,7 +10,7 @@ const { auth, env, skip, probe, record, stamp, startSession } = require('./helpe
 
 const plain = (r) => JSON.parse(JSON.stringify(r)); // a result as its JSON shows it, without its at moments
 
-test('listOf reads the list from a list URL or a split view record, and refuses any other page, no org', () => {
+test('listOf reads the list from a list URL or a split view record, and refuses any other page, no org', { timeout: 30_000 }, () => {
   const o = 'https://x.lightning.force.com';
   assert.deepEqual(list.listOf(`${o}/lightning/o/SfUiProbe__c/list?filterName=All`), { objectApiName: 'SfUiProbe__c', listView: 'All' });
   assert.deepEqual(list.listOf(`${o}/lightning/r/SfUiProbe__c/a03000000000001AAA/view?sv=%2Flightning%2Fo%2FSfUiProbe__c%2Flist%3FfilterName%3DKanban_Probes`), { objectApiName: 'SfUiProbe__c', listView: 'Kanban_Probes' });
@@ -19,14 +19,14 @@ test('listOf reads the list from a list URL or a split view record, and refuses 
   }
 });
 
-test('counts reads items and selected rows from the status line, no org', () => {
+test('counts reads items and selected rows from the status line, no org', { timeout: 30_000 }, () => {
   assert.deepEqual(list.counts('4 items • Sorted by Probe Name • '), { selected: 0, items: 4, more: false });
   assert.deepEqual(list.counts('1 item • Sorted by Kind'), { selected: 0, items: 1, more: false });
   assert.deepEqual(list.counts('50+ items • Sorted by Name'), { selected: 0, items: 50, more: true });
   assert.deepEqual(list.counts('2 items selected'), { selected: 2, items: null, more: false });
 });
 
-test('run refuses a missing argument and one the action does not take, before any page read, no org', async () => {
+test('run refuses a missing argument and one the action does not take, before any page read, no org', { timeout: 30_000 }, async () => {
   await assert.rejects(list.run({}, 'sort', {}), (e) => e.code === 'BAD_ARGS' && e.evidence.missing[0] === 'column');
   await assert.rejects(list.run({}, 'delete', { row: 'x', column: 'Kind' }), (e) => e.code === 'BAD_ARGS' && e.evidence.extra[0] === 'column');
 });
@@ -37,7 +37,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
   const [a, b, c] = [await probe(s, t, { Name: `${p} a`, Kind__c: 'Fruit' }), await probe(s, t, { Name: `${p} b`, Kind__c: 'Tool' }), await probe(s, t, { Name: `${p} c`, Kind__c: 'Fruit' })];
   await nav.openList(s, 'SfUiProbe__c', 'All');
 
-  await t.test('search shows the server\'s matches, and a list not searched fails the check', async () => {
+  await t.test('search shows the server\'s matches, and a list not searched fails the check', { timeout: 600_000 }, async () => {
     const ctx = await list.context(s);
     await assert.rejects(list.confirmRows(ctx, { searchTerm: p, timeout: 1_000 }), { code: 'LIST_MISMATCH' }, 'the unsearched list holds more than the probes');
     const r = await list.run(s, 'search', { text: p });
@@ -45,7 +45,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     assert.equal(r.items, 3);
   });
 
-  await t.test('sort orders the rows as the server does, and the old order fails the check', async () => {
+  await t.test('sort orders the rows as the server does, and the old order fails the check', { timeout: 600_000 }, async () => {
     const ctx = await list.context(s);
     await assert.rejects(list.confirmRows(ctx, { sortBy: 'Kind__c', searchTerm: p, timeout: 1_000 }), { code: 'LIST_MISMATCH' }, 'sorted by name, the rows are not in Kind order');
     try {
@@ -56,7 +56,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     }
   });
 
-  await t.test('select counts each row selected, and a count the status line does not show fails the check', async () => {
+  await t.test('select counts each row selected, and a count the status line does not show fails the check', { timeout: 600_000 }, async () => {
     const r = await list.run(s, 'select', { rows: [`${p} a`, `${p} c`] });
     assert.equal(r.selected, 2);
     assert.deepEqual(r.recordIds.sort(), [a, c].sort());
@@ -64,7 +64,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     assert.equal((await list.run(s, 'select', { rows: [`${p} a`, `${p} b`] })).selected, 3, 'a row already selected is not counted twice');
   });
 
-  await t.test('mass runs a list button on the selected rows and returns its dialog, and a button that opens nothing fails', async () => {
+  await t.test('mass runs a list button on the selected rows and returns its dialog, and a button that opens nothing fails', { timeout: 600_000 }, async () => {
     await nav.openList(s, 'SfUiProbe__c', 'All');
     await list.run(s, 'search', { text: p });
     await list.run(s, 'select', { rows: [`${p} c`] });
@@ -79,7 +79,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     await assert.rejects(list.ACTIONS.mass[0](s, { rows: [`${p} a`, `${p} b`], button: 'Refresh', timeout: 2_000 }), { code: 'ACTION_NOT_OPENED' });
   });
 
-  await t.test('changeOwner hands the rows to another user and back, each owner confirmed on the server', async () => {
+  await t.test('changeOwner hands the rows to another user and back, each owner confirmed on the server', { timeout: 600_000 }, async () => {
     const was = (await api.call(s, `/ui-api/records/${a}?fields=SfUiProbe__c.OwnerId,SfUiProbe__c.Owner.Name`)).fields;
     const [wasId, wasName] = [was.OwnerId.value, was.Owner.value.fields.Name.value];
     await nav.openList(s, 'SfUiProbe__c', 'All');
@@ -95,7 +95,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     }
   });
 
-  await t.test('edit saves a text and a number cell on the server, and a value the server does not hold fails the check', async () => {
+  await t.test('edit saves a text and a number cell on the server, and a value the server does not hold fails the check', { timeout: 600_000 }, async () => {
     await nav.openList(s, 'SfUiProbe__c', 'All');
     await list.run(s, 'search', { text: p });
     assert.deepEqual(plain(await list.run(s, 'edit', { row: `${p} b`, column: 'Probe Name', value: `${p} b edited` })), { action: 'edit', recordId: b, field: 'Name', value: `${p} b edited` });
@@ -109,7 +109,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     assert.ok(Date.now() - t0 < 12_000, `${Date.now() - t0} ms`);
   });
 
-  await t.test('edit picks a picklist cell\'s option on the server, and a value the server does not hold fails the check', async () => {
+  await t.test('edit picks a picklist cell\'s option on the server, and a value the server does not hold fails the check', { timeout: 600_000 }, async () => {
     const d = await record(s, t, 'SfUiDyn__c', { Name: `${p} level`, Level__c: 'Low' }); // Level Dyns lists sfuicombo names
     await nav.openList(s, 'SfUiDyn__c', 'Level_Dyns'); // no search: the index lags a record made seconds ago
     assert.deepEqual(plain(await list.run(s, 'edit', { row: `${p} level`, column: 'Level', value: 'High' })), { action: 'edit', recordId: d, field: 'Level__c', value: 'High' });
@@ -117,14 +117,14 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     assert.equal((await list.run(s, 'edit', { row: `${p} level`, column: 'Level', value: '' })).value, '', '--None-- is no value');
   });
 
-  await t.test('massEdit saves one cell value on every selected row, each confirmed on the server', async () => {
+  await t.test('massEdit saves one cell value on every selected row, each confirmed on the server', { timeout: 600_000 }, async () => {
     await nav.openList(s, 'SfUiProbe__c', 'Kanban_Probes'); // a reload clears the selection
     await list.run(s, 'search', { text: p });
     assert.deepEqual(plain(await list.run(s, 'massEdit', { rows: [`${p} a`, `${p} b`], column: 'Count', value: 3 })), { action: 'massEdit', recordIds: [a, b], field: 'Count__c', value: '3' });
     await assert.rejects(list.confirmField(await list.context(s), b, 'Count__c', 4, 1_000), { code: 'NOT_SAVED' });
   });
 
-  await t.test('filter saves a filter on the list view and removeFilter takes it off, each confirmed on the server', async () => {
+  await t.test('filter saves a filter on the list view and removeFilter takes it off, each confirmed on the server', { timeout: 600_000 }, async () => {
     await nav.openList(s, 'SfUiProbe__c', 'Filter_Probes');
     const f = { field: 'Probe Name', operator: 'contains', value: p };
     await assert.rejects(list.confirmFilters(await list.context(s), f.field, f.operator, f.value, 1, 1_000), { code: 'FILTER_NOT_SAVED' });
@@ -144,7 +144,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     }
   });
 
-  await t.test('move puts a Kanban card in another column and the server holds that value, and a card not moved fails the check', async () => {
+  await t.test('move puts a Kanban card in another column and the server holds that value, and a card not moved fails the check', { timeout: 600_000 }, async () => {
     await nav.openList(s, 'SfUiProbe__c', 'Kanban_Probes');
     const ctx = await list.context(s);
     const picklists = await list.picklistsOf(ctx);
@@ -159,7 +159,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     }
   });
 
-  await t.test('delete removes the record on the server and its row, and a record still there fails the check', async () => {
+  await t.test('delete removes the record on the server and its row, and a record still there fails the check', { timeout: 600_000 }, async () => {
     await nav.openList(s, 'SfUiProbe__c', 'All');
     await list.run(s, 'search', { text: p });
     const ctx = await list.context(s);
@@ -168,7 +168,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
     assert.deepEqual(plain(r), { action: 'delete', deleted: c, rows: 2 });
   });
 
-  await t.test('open shows a record beside the split view list, and a record not open fails the check', async () => {
+  await t.test('open shows a record beside the split view list, and a record not open fails the check', { timeout: 600_000 }, async () => {
     await session.openApp(s, 'SfUi_App'); // the fixture app that offers Split View
     await nav.openList(s, 'SfUiProbe__c', 'Kanban_Probes');
     try {

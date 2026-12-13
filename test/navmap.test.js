@@ -14,7 +14,7 @@ const { env, skip, auth, connectClient } = require('./helpers');
 
 const lwc = (name, ext) => fs.readFileSync(path.join(__dirname, 'fixture', 'force-app', 'main', 'default', 'lwc', name, `${name}.${ext}`), 'utf8');
 
-test('read finds a component\'s children and the dialogs its buttons open', () => {
+test('read finds a component\'s children and the dialogs its buttons open', { timeout: 30_000 }, () => {
   const probe = navmap.read(lwc('sfUiProbe', 'html'), lwc('sfUiProbe', 'js'));
   assert.deepEqual(probe.children, ['sfUiProbeHelp']);
   // Close inline dialog shares the toggle but sits inside the dialog, so it is no way in.
@@ -27,7 +27,7 @@ test('read finds a component\'s children and the dialogs its buttons open', () =
   assert.ok(['sfUiStates', 'sfUiWidgets', 'sfUiExtra'].every((c) => more.children.includes(c)), JSON.stringify(more.children));
 });
 
-test('route goes through the placed parent, its tabs and the button to a dialog, and names what it cannot reach', () => {
+test('route goes through the placed parent, its tabs and the button to a dialog, and names what it cannot reach', { timeout: 30_000 }, () => {
   const map = {
     pages: { Page: [{ component: 'parent', tabs: ['More'], tabsets: ['ts'] }] },
     components: {
@@ -44,7 +44,7 @@ test('route goes through the placed parent, its tabs and the button to a dialog,
   assert.throws(() => navmap.route(map, { to: 'elsewhere' }), (e) => e.code === 'NOT_FOUND' && e.evidence.dialogs.includes('The dialog'));
 });
 
-test('build reads every page of component source, so a component on a later page is not taken for a standard one', async (t) => {
+test('build reads every page of component source, so a component on a later page is not taken for a standard one', { timeout: 30_000 }, async (t) => {
   const { api } = require('..');
   const row = (name, ext, Source) => ({ FilePath: `lwc/${name}/${name}.${ext}`, Source, LightningComponentBundle: { DeveloperName: name } });
   const asked = [];
@@ -59,7 +59,7 @@ test('build reads every page of component source, so a component on a later page
   assert.equal(asked[1], '/tooling/query/01gx-2000', 'the next page by its own path');
 });
 
-test('build tries a Tooling page once more after a blip', async (t) => {
+test('build tries a Tooling page once more after a blip', { timeout: 30_000 }, async (t) => {
   const { api, SfUiError } = require('..');
   let blips = 1;
   t.mock.method(api, 'call', async () => {

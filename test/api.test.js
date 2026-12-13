@@ -8,7 +8,7 @@ const { session, api } = require('..');
 const { auth, env, skip, record, stamp, startSession } = require('./helpers');
 
 // No org: an error page that is not JSON keeps its status and API_ERROR, with its text as the body.
-test('api, no org: a non-JSON error body is API_ERROR with its status', async (t) => {
+test('api, no org: a non-JSON error body is API_ERROR with its status', { timeout: 30_000 }, async (t) => {
   const server = require('node:http').createServer((req, res) => { res.writeHead(401, { 'Content-Type': 'text/html' }); res.end('\n  <html><body>Session expired</body></html>\n'); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
@@ -17,7 +17,7 @@ test('api, no org: a non-JSON error body is API_ERROR with its status', async (t
 });
 
 // No org: a refused connection keeps the reason Node puts in cause, not a bare "fetch failed".
-test('api and session, no org: a failed fetch keeps its cause code', async () => {
+test('api and session, no org: a failed fetch keeps its cause code', { timeout: 30_000 }, async () => {
   const server = require('node:http').createServer();
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -29,7 +29,7 @@ test('api and session, no org: a failed fetch keeps its cause code', async () =>
   await assert.rejects(session.loginAsEnabled(s), refused);
 });
 
-test('api, no org: a connection reset while the body is read is API_ERROR with its cause', async (t) => {
+test('api, no org: a connection reset while the body is read is API_ERROR with its cause', { timeout: 30_000 }, async (t) => {
   const server = require('node:http').createServer((req, res) => { res.writeHead(200, { 'Content-Length': 100 }); res.write('{"a":'); setTimeout(() => req.socket.destroy(), 20); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
@@ -37,7 +37,7 @@ test('api, no org: a connection reset while the body is read is API_ERROR with i
   await assert.rejects(api.call(s, '/limits', { as: 'admin' }), (e) => e.code === 'API_ERROR' && !!e.evidence.cause && e.message.includes(e.evidence.cause), 'a reset body read');
 });
 
-test('api, no org: a fetch error with no cause is not recoded', async (t) => {
+test('api, no org: a fetch error with no cause is not recoded', { timeout: 30_000 }, async (t) => {
   const bug = new TypeError('Invalid header value');
   t.mock.method(globalThis, 'fetch', async () => { throw bug; });
   await assert.rejects(api.call({ apiVersion: '60.0', instanceUrl: 'http://127.0.0.1:1', accessToken: 'x' }, '/limits', { as: 'admin' }), (e) => e === bug);
@@ -45,7 +45,7 @@ test('api, no org: a fetch error with no cause is not recoded', async (t) => {
 
 // No org: the server reads the query as Salesforce does (+ is a space, a bad escape is a 400 page), so a raw literal must
 // reach it whole. F-api-enc-1.
-test('api, no org: a query literal with % + & or an escape reaches the server whole', async (t) => {
+test('api, no org: a query literal with % + & or an escape reaches the server whole', { timeout: 30_000 }, async (t) => {
   const server = require('node:http').createServer((req, res) => {
     try {
       const params = req.url.split('?')[1].split('&').map((kv) => kv.split('=')).map(([k, v = '']) => [k, decodeURIComponent(v.replace(/\+/g, ' '))]);
@@ -76,7 +76,7 @@ test('api, no org: a query literal with % + & or an escape reaches the server wh
 });
 
 // No org: UI API sends a record's text entity-escaped, nested records too; SOQL sends it as typed. F-cascade-30, F-cascade-4.
-test('api, no org: a UI API record read answers text as stored, a query as sent', async (t) => {
+test('api, no org: a UI API record read answers text as stored, a query as sent', { timeout: 30_000 }, async (t) => {
   const esc = (v) => ({ value: v, displayValue: null });
   const bodies = {
     '/ui-api/records/a00': { fields: { Name: esc('R&amp;D &lt;1&gt; O&#39;Neil &quot;q&quot; &amp;amp; x'), Count__c: { value: 5, displayValue: '5' },
@@ -131,16 +131,16 @@ test('api', { skip, timeout: 300_000 }, async (t) => {
   const targetId = (await (await fetch(`${target.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${target.accessToken}` } })).json()).user_id;
   const s = await startSession(t, auth(env.org));
 
-  await t.test('reads UI API in the page as the admin', async () => {
+  await t.test('reads UI API in the page as the admin', { timeout: 300_000 }, async () => {
     assert.equal((await api.call(s, '/ui-api/object-info/Opportunity')).apiName, 'Opportunity');
   });
 
-  await t.test('the page session reaches UI API only; as admin, the token runs queries', async () => {
+  await t.test('the page session reaches UI API only; as admin, the token runs queries', { timeout: 300_000 }, async () => {
     await assert.rejects(api.call(s, '/query?q=SELECT Id FROM Account LIMIT 1'), (e) => e.code === 'API_ERROR' && e.evidence.status === 401);
     assert.equal((await api.call(s, '/query?q=SELECT Id FROM Account LIMIT 1', { as: 'admin' })).records.length, 1);
   });
 
-  await t.test('throws API_ERROR 403 for the same read as the platform user', async () => {
+  await t.test('throws API_ERROR 403 for the same read as the platform user', { timeout: 300_000 }, async () => {
     await session.loginAs(s, targetId);
     await assert.rejects(api.call(s, '/ui-api/object-info/Opportunity'), (e) => e.code === 'API_ERROR' && e.evidence.status === 403);
   });

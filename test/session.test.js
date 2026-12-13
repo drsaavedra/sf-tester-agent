@@ -18,7 +18,7 @@ const ended = (p) => p.then((s) => session.end(s).then(() => s));
 // A stub cookie jar: loginAs empties it before a Login As over another.
 const JAR = { clearCookies: async () => {} };
 
-test('a login marks the session once it has proved the user, and a failed one clears the last', async (t) => {
+test('a login marks the session once it has proved the user, and a failed one clears the last', { timeout: 30_000 }, async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005someoneelse' };
   const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', loggedInAs: '005earlier', page, context: JAR };
@@ -30,7 +30,7 @@ test('a login marks the session once it has proved the user, and a failed one cl
 });
 
 // No org: the key-prefix map discover reads record ids by is the last user's object list, so a new user gets none.
-test('a login drops the last user\'s key-prefix map, whether or not it proves the user', async (t) => {
+test('a login drops the last user\'s key-prefix map, whether or not it proves the user', { timeout: 30_000 }, async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const page = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
   const s = { instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page, context: JAR, keyPrefixes: { a01: 'Admin_Only__c' } };
@@ -44,7 +44,7 @@ test('a login drops the last user\'s key-prefix map, whether or not it proves th
 });
 
 // No org: a Login As over an active one hangs on servlet.su (L30), so an empty jar and frontdoor make the admin again.
-test('loginAs ends the active Login As first, no org', async (t) => {
+test('loginAs ends the active Login As first, no org', { timeout: 30_000 }, async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const [visited, bounds] = [[], []];
   let as = '005probe';
@@ -89,21 +89,21 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
   const targetId = await userId(await auth(env.user));
   const s = await startSession(t, admin);
 
-  await t.test('start lands in Lightning as the token owner', async () => {
+  await t.test('start lands in Lightning as the token owner', { timeout: 300_000 }, async () => {
     assert.equal(await session.whoAmI(s), adminId);
   });
 
-  await t.test('assertIs throws WRONG_USER for anyone else', async () => {
+  await t.test('assertIs throws WRONG_USER for anyone else', { timeout: 300_000 }, async () => {
     await assert.rejects(session.assertIs(s, targetId), { code: 'WRONG_USER' });
   });
 
-  await t.test('loginAsEnabled reads the Login Access Policy', async () => {
+  await t.test('loginAsEnabled reads the Login Access Policy', { timeout: 300_000 }, async () => {
     const policy = await session.loginAsEnabled(s);
     assert.equal(policy.loginAs, true);
   });
 
   // A component that crashes may show nothing on screen; the session keeps what the page threw or logged as an error.
-  await t.test('pageErrors returns uncaught errors and console errors once, then clears', async () => {
+  await t.test('pageErrors returns uncaught errors and console errors once, then clears', { timeout: 300_000 }, async () => {
     await s.page.evaluate(() => {
       setTimeout(() => { throw new Error('sf-ui boom'); });
       console.error('sf-ui console error');
@@ -115,7 +115,7 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(session.pageErrors(s).errors.filter((e) => /sf-ui/.test(e.message)).length, 0, 'read once, then cleared');
   });
 
-  await t.test('pageErrors keeps the newest 50 and counts the ones it dropped', async () => {
+  await t.test('pageErrors keeps the newest 50 and counts the ones it dropped', { timeout: 300_000 }, async () => {
     session.pageErrors(s);
     await s.page.evaluate(() => { for (let i = 0; i < 60; i += 1) console.error(`sf-ui flood ${i}`); });
     await s.page.waitForTimeout(500);
@@ -126,7 +126,7 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Lightning reroutes uncaught errors only in windows running Aura; an iframe's (Visualforce, a vendor widget) do not.
-  await t.test('pageErrors keeps an uncaught error thrown inside an iframe', async () => {
+  await t.test('pageErrors keeps an uncaught error thrown inside an iframe', { timeout: 300_000 }, async () => {
     // The page's CSP blocks an inline script in the frame, so the throw is evaluated in the frame directly.
     const handle = await s.page.evaluateHandle(() => document.body.appendChild(document.createElement('iframe')));
     const frame = await handle.asElement().contentFrame();
@@ -137,7 +137,7 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
 
   // Measured 2026-10-15: a close 30 s after start never resolved once Chrome had woken its updater.
   // The updater it wakes holds Chrome's stdout and stderr; end lets them go, or this file's process waits minutes.
-  await t.test('end returns within 10 s for a session left open 30 s, and holds none of its pipes', async (st) => {
+  await t.test('end returns within 10 s for a session left open 30 s, and holds none of its pipes', { timeout: 300_000 }, async (st) => {
     const pipes = () => process.getActiveResourcesInfo().filter((r) => r === 'PipeWrap').length;
     const before = pipes();
     const idle = await startSession(st, admin); // the explicit end below is what this test measures; the hook backs it up
@@ -147,7 +147,7 @@ test('session', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([outcome, pipes()], ['ended', before]);
   });
 
-  await t.test('loginAs switches the whole session to the target user', async () => {
+  await t.test('loginAs switches the whole session to the target user', { timeout: 300_000 }, async () => {
     await session.loginAs(s, targetId);
     assert.equal(s.loggedInAs, targetId, 'a route read after this says who it ran as');
     assert.equal(await session.whoAmI(s), targetId);
@@ -193,7 +193,7 @@ test('end releases the pipes of an exited Chrome that a process it started still
   assert.deepEqual((await run('echo $$ > held; CHROME; exec sleep 120'))[0] > 0, true, 'the browser process is still running');
 });
 
-test('isProduction is every org but a sandbox, a scratch org and a Developer Edition org', () => {
+test('isProduction is every org but a sandbox, a scratch org and a Developer Edition org', { timeout: 30_000 }, () => {
   assert.equal(session.isProduction({ IsSandbox: false, TrialExpirationDate: null, OrganizationType: 'Enterprise Edition' }), true);
   for (const org of [{ IsSandbox: false, TrialExpirationDate: '2026-11-20T00:00:00.000+0000' }, { IsSandbox: true, TrialExpirationDate: null }, { IsSandbox: false, TrialExpirationDate: null, OrganizationType: 'Developer Edition' }]) {
     assert.equal(session.isProduction(org), false, JSON.stringify(org));
@@ -239,7 +239,7 @@ test("start keeps the alias user's View All Data, and a failed read of it is nul
 });
 
 // No org: a stand-in sf answers the Organization query, so the helpers decide on its row alone.
-test('the org tests stop on a production org before any test runs', (t) => {
+test('the org tests stop on a production org before any test runs', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-sf-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const load = (row) => {
@@ -312,7 +312,7 @@ test('openApp counts the app list read in its timeout, no org', { timeout: 20_00
   assert.ok(Date.now() - t0 < 5_000, `ended in the caller's timeout, took ${Date.now() - t0} ms`);
 });
 
-test('pickApp matches a label or a developer name in any case, and an unknown one lists what the user can open', () => {
+test('pickApp matches a label or a developer name in any case, and an unknown one lists what the user can open', { timeout: 30_000 }, () => {
   const list = [{ label: 'SF UI App', developerName: 'SfUi_App', id: '06m1', console: false }, { label: 'Service Console', developerName: 'LightningService', id: '06m2', console: true }];
   assert.equal(session.pickApp(list, 'sf ui app').id, '06m1');
   assert.equal(session.pickApp(list, 'LIGHTNINGSERVICE').id, '06m2');
@@ -320,7 +320,7 @@ test('pickApp matches a label or a developer name in any case, and an unknown on
     && JSON.stringify(e.evidence) === JSON.stringify({ app: 'Service', apps: [{ label: 'SF UI App', developerName: 'SfUi_App', console: false }, { label: 'Service Console', developerName: 'LightningService', console: true }] }));
 });
 
-test('pickApp takes a developer name before an earlier label, and refuses a label two apps share', () => {
+test('pickApp takes a developer name before an earlier label, and refuses a label two apps share', { timeout: 30_000 }, () => {
   const list = [{ label: 'Sales', developerName: 'LightningSales', id: '06m1' }, { label: 'Sales (Custom)', developerName: 'Sales', id: '06m2' }, { label: 'Ops', developerName: 'OpsA', id: '06m3' }, { label: 'ops', developerName: 'OpsB', id: '06m4' }];
   assert.equal(session.pickApp(list, 'sales').id, '06m2', 'the developer name Sales, not the label of the app listed first');
   assert.equal(session.pickApp(list, 'sales').warning, 'sales is also the label of app LightningSales; opened the app named Sales. Pass LightningSales to open that one');
@@ -376,7 +376,7 @@ test('a hung identity read in start ends START_TIMEOUT at the deadline, no org',
 });
 
 // No org: Playwright's headed launch error on a host with no display is NO_DISPLAY; a headless one is not retyped.
-test('a headed launch with no display is NO_DISPLAY', async (t) => {
+test('a headed launch with no display is NO_DISPLAY', { timeout: 30_000 }, async (t) => {
   const { chromium } = require('playwright-core');
   const raw = new Error('browserType.launch: Looks like you launched a headed browser without having a XServer running.\nSet either \'headless: true\' or use \'xvfb-run <your-playwright-app>\' before running Playwright.');
   t.mock.method(chromium, 'launch', async () => { throw raw; });
@@ -385,7 +385,7 @@ test('a headed launch with no display is NO_DISPLAY', async (t) => {
 });
 
 // No org: the launch gets the time left, and its own timeout is START_TIMEOUT, not Playwright's 180 s default or a raw error.
-test('a launch that outlasts the deadline is START_TIMEOUT', async (t) => {
+test('a launch that outlasts the deadline is START_TIMEOUT', { timeout: 30_000 }, async (t) => {
   const { chromium } = require('playwright-core');
   let given;
   t.mock.method(chromium, 'launch', async (o) => { given = o; throw Object.assign(new Error('browserType.launch: Timeout 2000ms exceeded.'), { name: 'TimeoutError' }); });

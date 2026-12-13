@@ -11,7 +11,7 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
 const { localPage, startSession, connectClient } = require('./helpers');
 
 // A test that times out while Chrome launches never registers a hook after that point, so Chrome would outlive the file.
-test('localPage registers the browser close before the launch resolves, no org', async (t) => {
+test('localPage registers the browser close before the launch resolves, no org', { timeout: 30_000 }, async (t) => {
   let resolve;
   t.mock.method(chromium, 'launch', () => new Promise((r) => { resolve = r; }));
   const hooks = [];
@@ -28,7 +28,7 @@ test('localPage registers the browser close before the launch resolves, no org',
   assert.equal(closed, 1);
 });
 
-test('localPage closes nothing when the launch fails, no org', async (t) => {
+test('localPage closes nothing when the launch fails, no org', { timeout: 30_000 }, async (t) => {
   t.mock.method(chromium, 'launch', async () => { throw new Error('no chrome'); });
   const hooks = [];
   await assert.rejects(localPage({ after: (fn) => hooks.push(fn) }), /no chrome/);
@@ -39,7 +39,7 @@ test('localPage closes nothing when the launch fails, no org', async (t) => {
 });
 
 // A test that times out mid-start runs its hooks before the session exists, so the hook must wait for the start.
-test('startSession registers the end before the start resolves and ends the session it gets, no org', async (t) => {
+test('startSession registers the end before the start resolves and ends the session it gets, no org', { timeout: 30_000 }, async (t) => {
   let resolve;
   t.mock.method(session, 'start', () => new Promise((r) => { resolve = r; }));
   const ended = t.mock.method(session, 'end', async () => {});
@@ -58,7 +58,7 @@ test('startSession registers the end before the start resolves and ends the sess
   assert.deepEqual(ended.mock.calls.map((c) => c.arguments[0]), [s]);
 });
 
-test('startSession ends nothing when the start fails, and logs why, no org', async (t) => {
+test('startSession ends nothing when the start fails, and logs why, no org', { timeout: 30_000 }, async (t) => {
   t.mock.method(session, 'start', async () => { throw new Error('no org'); });
   const ended = t.mock.method(session, 'end', async () => {});
   const hooks = [];
@@ -70,7 +70,7 @@ test('startSession ends nothing when the start fails, and logs why, no org', asy
 });
 
 // A test that times out mid-connect never registers a hook after that point, so the server child would outlive the file.
-test('connectClient registers the sf_end and close before the connect resolves, no org', async () => {
+test('connectClient registers the sf_end and close before the connect resolves, no org', { timeout: 30_000 }, async () => {
   let connected;
   const calls = [];
   const client = { connect: () => new Promise((r) => { connected = r; }), callTool: async ({ name }) => { calls.push(name); }, close: async () => { calls.push('close'); } };

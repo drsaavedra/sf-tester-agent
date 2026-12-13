@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(project, 'sfdx-project.json'), '{"packageDirectories"
 test.after(() => fs.rmSync(project, { recursive: true, force: true }));
 const CHECKS = [{ id: 'a', kind: 'record' }];
 
-test('checksFile must be an absolute path, which the guard can judge', async () => {
+test('checksFile must be an absolute path, which the guard can judge', { timeout: 30_000 }, async () => {
   const { calls, main } = stub();
   for (const checksFile of ['verify-checks.json', './x.json', '../bench/defects.json']) await assert.rejects(run({ org: 'o', checksFile }, { main }), { code: 'BAD_ARGS' }, checksFile);
   assert.equal(calls.length, 0);
@@ -28,7 +28,7 @@ test('checksFile must be an absolute path, which the guard can judge', async () 
   assert.equal(calls.length, 1, 'control: an absolute path reaches verify');
 });
 
-test('one of checksFile and checks, and checks need the folder that holds sfdx-project.json', async () => {
+test('one of checksFile and checks, and checks need the folder that holds sfdx-project.json', { timeout: 30_000 }, async () => {
   const { calls, main } = stub();
   await assert.rejects(run({ org: 'o' }, { main }), { code: 'BAD_ARGS' }, 'neither');
   await assert.rejects(run({ org: 'o', checksFile: FILE, checks: CHECKS, project }, { main }), { code: 'BAD_ARGS' }, 'both');
@@ -41,7 +41,7 @@ test('one of checksFile and checks, and checks need the folder that holds sfdx-p
   assert.equal(calls.length, 0);
 });
 
-test('inline checks reach verify parsed, with their project, and no file is written in the project', async () => {
+test('inline checks reach verify parsed, with their project, and no file is written in the project', { timeout: 30_000 }, async () => {
   const { calls, main } = stub(0, { passed: 1 });
   const before = fs.readdirSync(project);
   assert.equal((await run({ org: 'o', checks: CHECKS, project }, { main })).verdict, 'green');
@@ -49,7 +49,7 @@ test('inline checks reach verify parsed, with their project, and no file is writ
   assert.deepEqual(fs.readdirSync(project), before);
 });
 
-test('since is a ref, never a git option', async () => {
+test('since is a ref, never a git option', { timeout: 30_000 }, async () => {
   const { calls, main } = stub();
   for (const since of ['--output=/tmp/x', '-p']) await assert.rejects(run({ org: 'o', checksFile: FILE, since }, { main }), { code: 'BAD_ARGS' }, since);
   assert.equal(calls.length, 0);
@@ -57,21 +57,21 @@ test('since is a ref, never a git option', async () => {
   assert.equal(calls[0].a.since, 'origin/main', 'control: a ref reaches verify');
 });
 
-test('only org, the check file, since and only reach verify: no --cascade deploy, no --junit file', async () => {
+test('only org, the check file, since and only reach verify: no --cascade deploy, no --junit file', { timeout: 30_000 }, async () => {
   const { calls, main } = stub();
   await run({ org: 'o', checksFile: FILE, since: 'HEAD~1', only: ['a'], cascade: true, junit: '/tmp/x.xml', plan: true, matrix: true }, { main });
   assert.deepEqual(calls[0].a, { org: 'o', checks: FILE, since: 'HEAD~1', only: '^(?:a)$' });
   assert.equal(typeof calls[0].o.git, 'function', 'a git runner, as the CLI passes');
 });
 
-test('only is check ids, matched whole and literally, never a pattern', async () => {
+test('only is check ids, matched whole and literally, never a pattern', { timeout: 30_000 }, async () => {
   const { calls, main } = stub();
   await run({ org: 'o', checksFile: FILE, only: ['probe-ping', '(a+)+$', 'x.y'] }, { main });
   const re = new RegExp(calls[0].a.only);
   assert.deepEqual(['probe-ping', '(a+)+$', 'x.y', 'probe-ping-2', 'aaaa', 'xzy'].map((id) => re.test(id)), [true, true, true, false, false, false]);
 });
 
-test('a problem about only names the ids sent, not the pattern made from them', async () => {
+test('a problem about only names the ids sent, not the pattern made from them', { timeout: 30_000 }, async () => {
   // verify's own wording: it refuses an only that names no check before it reads the org.
   const fixture = path.join(__dirname, 'fixture', 'verify-checks.json');
   for (const id of ['probe-png', "a$'b$&"]) {
@@ -79,7 +79,7 @@ test('a problem about only names the ids sent, not the pattern made from them', 
   }
 });
 
-test('the exit code is the verdict, and verify\'s lines come back', async () => {
+test('the exit code is the verdict, and verify\'s lines come back', { timeout: 30_000 }, async () => {
   assert.deepEqual(await run({ org: 'o', checksFile: FILE }, { main: stub(1, { lines: ['FAIL a/b x'] }).main }), { verdict: 'red', exit: 1, lines: ['FAIL a/b x'] });
   assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['PASS a/b'], passed: 1 }).main })).verdict, 'green');
   assert.equal((await run({ org: 'o', checksFile: FILE, since: 'x' }, { main: stub(0, { lines: ['since x, 2 files changed', 'no checkable change since x'] }).main })).verdict, 'nothing checked', 'exit 0 with no check run');
@@ -87,7 +87,7 @@ test('the exit code is the verdict, and verify\'s lines come back', async () => 
   assert.deepEqual(await run({ org: 'o', checksFile: FILE }, { main: stub(2, { problems: [usage] }).main }), { verdict: 'not run', exit: 2, lines: [], problems: ['p is a production org'] });
 });
 
-test('nothing checked comes from verify\'s count of passes, never from a PASS in its lines', async () => {
+test('nothing checked comes from verify\'s count of passes, never from a PASS in its lines', { timeout: 30_000 }, async () => {
   assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['changed 0, covered 0, uncovered 0, ran 0, passed 0, failed 0'], passed: 0 }).main })).verdict, 'nothing checked', 'checked 0');
   assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['PASS a/b'], passed: 0 }).main })).verdict, 'nothing checked', 'a PASS line, checked 0');
   assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['NEEDS BROWSER a/b'], passed: 1 }).main })).verdict, 'green', 'control: a pass counted');

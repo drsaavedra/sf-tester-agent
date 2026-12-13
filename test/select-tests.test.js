@@ -38,42 +38,42 @@ for (const [f, text] of Object.entries(files)) {
 const g = graph(tmp);
 const run = (...changed) => select(changed, g);
 
-test('a src file two requires away from a test selects that test', () => {
+test('a src file two requires away from a test selects that test', { timeout: 30_000 }, () => {
   assert.deepEqual(run('src/c.js'), ['test/one.test.js']);
 });
 
-test('a changed test file selects itself', () => {
+test('a changed test file selects itself', { timeout: 30_000 }, () => {
   assert.deepEqual(run('test/two.test.js'), ['test/two.test.js']);
 });
 
-test('a file reached by a path built on __dirname, or a required JSON, follows the graph', () => {
+test('a file reached by a path built on __dirname, or a required JSON, follows the graph', { timeout: 30_000 }, () => {
   assert.deepEqual(run('test/fixture/x.xml'), ['test/two.test.js']);
   assert.deepEqual(run('src/data.json'), ['test/three.test.js']);
 });
 
-test('a file more than 60% of the tests reach runs everything', () => {
+test('a file more than 60% of the tests reach runs everything', { timeout: 30_000 }, () => {
   assert.equal(g.tests.length, 5);
   assert.deepEqual(run('src/index.js'), ['test/four.test.js'], 'control: one test of five');
   assert.equal(run('src/shared.js'), 'ALL', 'four of five');
 });
 
-test('the files every run depends on run everything', () => {
+test('the files every run depends on run everything', { timeout: 30_000 }, () => {
   for (const f of ['package.json', 'package-lock.json', '.github/workflows/validation.yml', 'test/select-tests.js', 'test/helpers.js']) assert.equal(run(f), 'ALL', f);
 });
 
-test('an unknown path, a deleted src file, or a file with a dynamic require runs everything', () => {
+test('an unknown path, a deleted src file, or a file with a dynamic require runs everything', { timeout: 30_000 }, () => {
   assert.equal(run('agents/guard.js'), 'ALL', 'a file no test reaches');
   assert.equal(run('src/gone.js'), 'ALL', 'deleted, or the old side of a rename');
   assert.deepEqual(g.opaque, [{ file: 'src/loader.js', sites: 1 }]);
   assert.equal(run('src/loader.js'), 'ALL');
 });
 
-test('a diff of docs, Markdown, LICENSE or an unread bench file selects nothing', () => {
+test('a diff of docs, Markdown, LICENSE or an unread bench file selects nothing', { timeout: 30_000 }, () => {
   assert.deepEqual(run('docs/x.md', 'README.md', 'LICENSE', 'bench/README.md'), []);
   assert.deepEqual(run('docs/x.md', 'src/c.js'), ['test/one.test.js'], 'control: a src file beside them still selects');
 });
 
-test('the command prints one file a line, ALL, or nothing, from argv or stdin', () => {
+test('the command prints one file a line, ALL, or nothing, from argv or stdin', { timeout: 30_000 }, () => {
   const cli = path.join(__dirname, 'select-tests.js');
   const out = (args, input) => spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8' });
   assert.equal(out(['package.json']).stdout, 'ALL\n');
@@ -85,7 +85,7 @@ test('the command prints one file a line, ALL, or nothing, from argv or stdin', 
 // This repo: every test file reaches some src file, else it is listed here as self-contained, so a new test that
 // no src change would select is noticed. The one dynamic require loads the sf CLI's @salesforce/core, not repo code.
 const SELF_CONTAINED = ['test/bench-ram.test.js'];
-test('in this repo every test file is reached from src, and the dynamic requires are known', () => {
+test('in this repo every test file is reached from src, and the dynamic requires are known', { timeout: 30_000 }, () => {
   const real = graph();
   assert.ok(real.tests.length > 50, `${real.tests.length} test files`);
   const orphans = real.tests.filter((t) => ![...real.reach.get(t)].some((n) => n.startsWith('src/')) && !SELF_CONTAINED.includes(t));
@@ -102,14 +102,14 @@ function shardCount() {
 }
 
 // A hard-coded total in --test-shard, or one the matrix disagrees with, runs some files nowhere, and CI stays green.
-test('the workflow shards the suite as many ways as its matrix has shards', () => {
+test('the workflow shards the suite as many ways as its matrix has shards', { timeout: 30_000 }, () => {
   const { yml, shards } = shardCount();
   assert.deepEqual(shards, shards.map((_, i) => i + 1), 'shards number 1 to N');
   assert.equal([...yml.matchAll(/--test-shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/g)].length, 1);
 });
 
 // Node deals the sorted files to shards in turn: files added among the form ones can put two on one runner again.
-test('the four long form test files run on four different shards', () => {
+test('the four long form test files run on four different shards', { timeout: 30_000 }, () => {
   const n = shardCount().shards.length;
   const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).sort();
   const at = ['form.test.js', 'form-save.test.js', 'form-left-save.test.js', 'form-fields.test.js'].map((f) => [f, files.indexOf(f)]);

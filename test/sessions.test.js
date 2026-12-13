@@ -31,13 +31,13 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   t.after(() => rest(`/sobjects/SfUiProbe__c/${probe}`, { method: 'DELETE' }));
   const call = await serve(t);
 
-  await t.test('no session input is the one default session, as before', async () => {
+  await t.test('no session input is the one default session, as before', { timeout: 300_000 }, async () => {
     const started = await call('sf_start', { org: env.org });
     assert.equal(started.body.session, 'default', JSON.stringify(started.body));
     assert.equal((await call('sf_whoami')).body.userId, started.body.userId);
   });
 
-  await t.test('a second session runs its own browser, and ending it leaves the default working', async () => {
+  await t.test('a second session runs its own browser, and ending it leaves the default working', { timeout: 300_000 }, async () => {
     const { body } = await call('sf_start', { org: env.org, session: 'new' });
     assert.notEqual(body.session, 'default', JSON.stringify(body));
     await call('sf_open_record', { recordId: probe, session: body.session });
@@ -50,7 +50,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // F-flow-11, F-cascade-16, F-fixtures-17: sf_list took session as one of its action's arguments (BAD_ARGS).
-  await t.test('sf_list runs in a minted session', async (st) => {
+  await t.test('sf_list runs in a minted session', { timeout: 300_000 }, async (st) => {
     const { body } = await call('sf_start', { org: env.org, session: 'new' });
     st.after(() => call('sf_end', { session: body.session }));
     assert.equal((await call('sf_open_list', { objectApiName: 'SfUiProbe__c', listView: 'All', session: body.session })).isError, false);
@@ -58,7 +58,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(sorted.isError, false, JSON.stringify(sorted.body));
   });
 
-  await t.test('an unknown session id is NO_SESSION naming it, on any tool', async () => {
+  await t.test('an unknown session id is NO_SESSION naming it, on any tool', { timeout: 300_000 }, async () => {
     for (const [name, args] of [['sf_whoami', {}], ['sf_end', {}], ['sf_start', { org: env.org }]]) {
       const r = await call(name, { ...args, session: 'nope' });
       assert.deepEqual([r.isError, r.body.code, r.body.evidence?.session], [true, 'NO_SESSION', 'nope'], `${name} ${JSON.stringify(r.body)}`);
@@ -67,7 +67,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
 
   // Siblings share one Salesforce session per alias and Login As rotates it, so their user after it is unknown;
   // sf_whoami reads the page's cached user and could not show it. Only the Login As session is asserted.
-  await t.test('three sessions read a component at once, and Login As in one moves that session to the persona', async (st) => {
+  await t.test('three sessions read a component at once, and Login As in one moves that session to the persona', { timeout: 300_000 }, async (st) => {
     const ids = (await Promise.all([0, 1, 2].map(() => call('sf_start', { org: env.org, session: 'new' })))).map((r) => r.body.session);
     st.after(() => Promise.all(ids.map((session) => call('sf_end', { session }))));
     const reads = await Promise.all(ids.map((session) => call('sf_lwc_read', { recordId: probe, lwcApiName: 'sfUiProbe', session })));
@@ -79,7 +79,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(who.isError ? who.body.code : who.body.userId.slice(0, 15), me.user_id.slice(0, 15));
   });
 
-  await t.test('over the cap sf_start throws TOO_MANY_SESSIONS naming the open sessions', async () => {
+  await t.test('over the cap sf_start throws TOO_MANY_SESSIONS naming the open sessions', { timeout: 300_000 }, async () => {
     const capped = await serve(t, { SF_TESTER_MAX_SESSIONS: '1' });
     assert.equal((await capped('sf_start', { org: env.org })).isError, false);
     const over = await capped('sf_start', { org: env.org, session: 'new' });
@@ -88,7 +88,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A launch takes seconds, so a 1 s client timeout cancels sf_start mid-launch, as an interrupt in Claude Code does.
-  await t.test('an sf_start the caller cancelled frees its slot once the launch ends', async () => {
+  await t.test('an sf_start the caller cancelled frees its slot once the launch ends', { timeout: 300_000 }, async () => {
     const capped = await serve(t, { SF_TESTER_MAX_SESSIONS: '1' });
     await assert.rejects(capped('sf_start', { org: env.org, session: 'new' }, 1000), /timed out/);
     let next;
@@ -100,7 +100,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Every call stamps its session as used, so a tester that keeps calling outlives the idle close.
-  await t.test('a call keeps its session open past the idle time, and an untouched one closes', async () => {
+  await t.test('a call keeps its session open past the idle time, and an untouched one closes', { timeout: 300_000 }, async () => {
     const idleMs = 6000;
     const quick = await serve(t, { SF_TESTER_IDLE_MS: String(idleMs) });
     const kept = (await quick('sf_start', { org: env.org, session: 'new' })).body.session;
@@ -112,7 +112,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([(await quick('sf_whoami', { session: kept })).isError, (await quick('sf_whoami', { session: left })).body.code], [false, 'NO_SESSION']);
   });
 
-  await t.test('a session left idle is closed at the next sf_start; the default one is not', async () => {
+  await t.test('a session left idle is closed at the next sf_start; the default one is not', { timeout: 300_000 }, async () => {
     const quick = await serve(t, { SF_TESTER_IDLE_MS: '1' });
     await quick('sf_start', { org: env.org });
     const first = (await quick('sf_start', { org: env.org, session: 'new' })).body.session;
@@ -124,7 +124,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
 });
 
 // No org: stub-server.js holds the slow read's snapshot until the fast read has located and answered.
-test('a read that ends while another is open still reports its own foundBy', async (t) => {
+test('a read that ends while another is open still reports its own foundBy', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const ids = [];
   for (const _ of [0, 1]) ids.push((await call('sf_start', { org: 'stub', session: 'new' }, 10_000)).body.session);
@@ -133,7 +133,7 @@ test('a read that ends while another is open still reports its own foundBy', asy
 });
 
 // No org: the form tools ask for the session before the form, so an unknown id is not NO_FORM or a quiet ok.
-test('the form tools answer NO_SESSION for an unknown session id', async (t) => {
+test('the form tools answer NO_SESSION for an unknown session id', { timeout: 30_000 }, async (t) => {
   const call = await serve(t);
   for (const [name, args] of [['sf_set_fields', { values: { Phone: '1' } }], ['sf_save', {}], ['sf_cancel', {}]]) {
     const r = await call(name, { ...args, session: 'nope' }, 10_000);
@@ -142,7 +142,7 @@ test('the form tools answer NO_SESSION for an unknown session id', async (t) => 
 });
 
 // No org: with a session and no form open, setting fields or saving is NO_FORM.
-test('the form tools answer NO_FORM before any form is open', async (t) => {
+test('the form tools answer NO_FORM before any form is open', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   for (const [name, args] of [['sf_set_fields', { values: { Phone: '1' } }], ['sf_save', {}], ['sf_cancel', {}]]) {
@@ -155,7 +155,7 @@ test('the form tools answer NO_FORM before any form is open', async (t) => {
 });
 
 // No org: sf_start launches headless unless asked for headed, which a person watching the run asks for.
-test('sf_start launches headless unless headed is true', async (t) => {
+test('sf_start launches headless unless headed is true', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const launched = [];
   for (const args of [{}, { headed: false }, { headed: true }]) launched.push((await call('sf_start', { org: 'launch', ...args }, 10_000)).body.evidence?.headless);
@@ -163,14 +163,14 @@ test('sf_start launches headless unless headed is true', async (t) => {
 });
 
 // No org: a tester needs to know it is on production, so sf_start says so; on any other org the key is not there.
-test('sf_start names a production org', async (t) => {
+test('sf_start names a production org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await call('sf_start', { org: 'prod' }, 10_000)).body.production, true);
   assert.equal('production' in (await call('sf_start', { org: 'stub' }, 10_000)).body, false);
 });
 
 // No org: the server keeps the count, because prose alone left 4 agents recording 0 gaps on a real run.
-test('sf_end lists the session\'s tool errors and recorded gaps, then drops them', async (t) => {
+test('sf_end lists the session\'s tool errors and recorded gaps, then drops them', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new' }, 10_000)).body;
   const other = (await call('sf_start', { org: 'stub', session: 'new' }, 10_000)).body.session;
@@ -197,7 +197,7 @@ test('sf_end lists the session\'s tool errors and recorded gaps, then drops them
 });
 
 // No org: a cap close takes the browser, not the list: the tester's sf_end still reads what its run met.
-test('a session the cap closed still lists its errors at sf_end', async (t) => {
+test('a session the cap closed still lists its errors at sf_end', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { SF_TESTER_MAX_SESSIONS: '1', SF_TESTER_CAP_IDLE_MS: '100' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new' }, 10_000)).body;
   await call('sf_api', { path: '/fails', session }, 10_000);
@@ -209,7 +209,7 @@ test('a session the cap closed still lists its errors at sf_end', async (t) => {
 });
 
 // No org: as for a check, a call the client gave up on leaves no record: the tester never saw this error.
-test('a cancelled call lists no error', async (t) => {
+test('a cancelled call lists no error', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new' }, 10_000)).body;
   await assert.rejects(call('sf_api', { path: '/slow-fails', session }, 200), /timed out/i);
@@ -218,7 +218,7 @@ test('a cancelled call lists no error', async (t) => {
 });
 
 // No org: a call still running when its session ends cannot land on the run that takes the id next.
-test('an error from a call that outlived sf_end stays off the next run\'s list', async (t) => {
+test('an error from a call that outlived sf_end stays off the next run\'s list', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const late = call('sf_api', { path: '/slow-fails' }, 10_000);
@@ -230,7 +230,7 @@ test('an error from a call that outlived sf_end stays off the next run\'s list',
 });
 
 // No org: a restart that leaves headed out keeps the window a watched run asked for, until sf_end frees the id.
-test('a restart without headed keeps the session headed, and sf_start says which it launched', async (t) => {
+test('a restart without headed keeps the session headed, and sf_start says which it launched', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const id = (await call('sf_start', { org: 'stub', session: 'new', headed: true }, 10_000)).body;
   const restarted = (await call('sf_start', { org: 'stub', session: id.session }, 10_000)).body;
@@ -248,7 +248,7 @@ test('a restart without headed keeps the session headed, and sf_start says which
 });
 
 // No org: a read the client cancelled keeps running and locates its component 1.5 s in, during the next call.
-test('a cancelled read does not put its foundBy on the next call', async (t) => {
+test('a cancelled read does not put its foundBy on the next call', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   await assert.rejects(call('sf_lwc_read', { recordId: 'a', lwcApiName: 'late' }, 500), /timed out/);
@@ -257,7 +257,7 @@ test('a cancelled read does not put its foundBy on the next call', async (t) => 
 });
 
 // No org: a tool's snapshot past its 6000 characters says it was cut and how long it was.
-test('a long tool snapshot is marked where it was cut', async (t) => {
+test('a long tool snapshot is marked where it was cut', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const { body } = await call('sf_lwc_read', { recordId: 'a', lwcApiName: 'long' }, 10_000);
@@ -266,7 +266,7 @@ test('a long tool snapshot is marked where it was cut', async (t) => {
 
 // No org: the snapshot the tools return marks covered text, and a covered pass that never answers costs 2 s, not the call,
 // and says it did not run.
-test('a tool snapshot marks covered text and outlives a stuck covered pass', async (t) => {
+test('a tool snapshot marks covered text and outlives a stuck covered pass', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   assert.equal((await call('sf_lwc_read', { recordId: 'a', lwcApiName: 'covered' }, 10_000)).body.snapshot, 'covered\n- covered: "Size chosen: Large" under span');
@@ -276,7 +276,7 @@ test('a tool snapshot marks covered text and outlives a stuck covered pass', asy
 });
 
 // No org: an sf_api answer that has its own at, or is not an object, comes back whole beside the wrapper's at.
-test('an sf_api answer keeps its own at and its shape', async (t) => {
+test('an sf_api answer keeps its own at and its shape', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const got = {};
@@ -290,7 +290,7 @@ test('an sf_api answer keeps its own at and its shape', async (t) => {
 
 // No org: a session from a persona's own alias (no View All Data) says whose token an as=admin read used (11b W1), on an
 // answer, a list and an error; an as=user read and an admin alias's session carry no label.
-test('sf_api as=admin from a persona alias names the user whose token read it', async (t) => {
+test('sf_api as=admin from a persona alias names the user whose token read it', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'persona' }, 10_000);
   const label = /^persona@x's own access, through the sf_start alias's token: that user lacks View All Data/;
@@ -314,7 +314,7 @@ test('sf_api as=admin from a persona alias names the user whose token read it', 
 });
 
 // No org: the three calls a run spends most of its tool time in say where the time went.
-test('sf_start, sf_login_as and sf_run_route return timings, in milliseconds per stage', async (t) => {
+test('sf_start, sf_login_as and sf_run_route return timings, in milliseconds per stage', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const whole = (ms) => Object.values(ms).every((n) => Number.isInteger(n) && n >= 0);
   const started = await call('sf_start', { org: 'stub' }, 10_000);
@@ -331,7 +331,7 @@ test('sf_start, sf_login_as and sf_run_route return timings, in milliseconds per
 });
 
 // No org: a call that fails is the one whose time is asked about, so its evidence carries the stages it reached.
-test('a failed sf_start, sf_login_as or sf_run_route carries timings in its evidence, with the stage that threw as failed', async (t) => {
+test('a failed sf_start, sf_login_as or sf_run_route carries timings in its evidence, with the stage that threw as failed', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const slow = await call('sf_start', { org: 'slowlogin' }, 10_000);
   assert.deepEqual([slow.body.code, Object.keys(slow.body.evidence.timings ?? {})], ['START_TIMEOUT', ['close', 'auth', 'browser', 'app', 'failed']], JSON.stringify(slow.body));
@@ -348,7 +348,7 @@ test('a failed sf_start, sf_login_as or sf_run_route carries timings in its evid
 });
 
 // No org: the page's app read never answers in time; the start's one deadline ends it, not the client's timeout.
-test('a hung app or identity read ends START_TIMEOUT at the deadline, no org', async (t) => {
+test('a hung app or identity read ends START_TIMEOUT at the deadline, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { STUB_START_MS: '1000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const hung = await call('sf_start', { org: 'hungapp' }, 30_000);
   assert.deepEqual([hung.body.code, Object.keys(hung.body.evidence?.timings ?? {})], ['START_TIMEOUT', ['close', 'auth', 'browser', 'failed']], JSON.stringify(hung.body));
@@ -356,7 +356,7 @@ test('a hung app or identity read ends START_TIMEOUT at the deadline, no org', a
 });
 
 // No org: a route says what it ended on, and what changed when it is given what it was saved against.
-test('sf_run_route returns its validity, and stale on a green or a red when the saved one differs', async (t) => {
+test('sf_run_route returns its validity, and stale on a green or a red when the saved one differs', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const list = [{ tool: 'sf_api', args: { path: '/list' } }];
@@ -432,7 +432,7 @@ test('sf_run_route returns its validity, and stale on a green or a red when the 
   assert.deepEqual([refused.body.evidence.code, refused.body.evidence.stale], ['BAD_ARGS', undefined], 'control: a step that never navigated opened nothing');
 });
 
-test('an entry step that throws on the start URL still counts as opened, no org', async (t) => {
+test('an entry step that throws on the start URL still counts as opened, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const saved = { page: { object: 'Stub__c', formHash: 'then' } };
@@ -446,7 +446,7 @@ test('an entry step that throws on the start URL still counts as opened, no org'
 });
 
 // A same-document URL change (pushState back to the start URL) during an entry step that throws loads no page.
-test('a same-document URL change during an entry step that throws is not opened, no org', async (t) => {
+test('a same-document URL change during an entry step that throws is not opened, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { STUB_PUSHSTATE: '1' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: '..' } }], validity: { page: { object: 'Stub__c', formHash: 'then' } } }, 10_000);
@@ -454,13 +454,13 @@ test('a same-document URL change during an entry step that throws is not opened,
 });
 
 // No org: with no session open there is no page, so a route run past its pre-run check opened none.
-test('sf_run_route with no session reads no page', async (t) => {
+test('sf_run_route with no session reads no page', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_run_route', { steps: [{ tool: 'sf_improvements' }], validity: { page: { object: 'Stub__c', formHash: 'then' } }, onStale: 'run' }, 10_000);
   assert.deepEqual([r.body.stale, r.body.unread], [undefined, ['page: the route opened no page']], JSON.stringify(r.body));
 });
 
-test('sf_run_route says which part of its read threw, on a green and on a red', async (t) => {
+test('sf_run_route says which part of its read threw, on a green and on a red', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { STUB_READ_UNREAD: '["page: boom"]' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const saved = { page: { object: 'Stub__c', formHash: 'now' } };
@@ -472,7 +472,7 @@ test('sf_run_route says which part of its read threw, on a green and on a red', 
 });
 
 // No org: a route step reads an earlier step's result as the tool returns it, { result } wrap included.
-test('a route reference reads the result shape the tool returns', async (t) => {
+test('a route reference reads the result shape the tool returns', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const r = await call('sf_run_route', { steps: [{ tool: 'sf_api', args: { path: '/list' } }, { tool: 'sf_api', args: { path: '/n{{step0.result.1}}' } }] }, 10_000);
@@ -483,7 +483,7 @@ test('a route reference reads the result shape the tool returns', async (t) => {
 });
 
 // No org: sf_api's expect.path reads the same { result } shape as a route reference, not the raw list.
-test('sf_api expect.path reads the result shape the tool returns', async (t) => {
+test('sf_api expect.path reads the result shape the tool returns', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const r = await call('sf_api', { path: '/list', expect: { path: 'result.1', equals: 2 } }, 10_000);
@@ -492,7 +492,7 @@ test('sf_api expect.path reads the result shape the tool returns', async (t) => 
 
 // No org: no result carries an access token, whether a frontdoor sid= in Playwright's call log or the session's own
 // token; the cut at ERROR_CHARS, in a tool and in a route step, falls just inside the token, so a prefix is caught too.
-test('no tool result carries an access token', async (t) => {
+test('no tool result carries an access token', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const results = [await call('sf_start', { org: 'leak' }, 10_000)];
   await call('sf_start', { org: 'stub' }, 10_000);
@@ -504,14 +504,14 @@ test('no tool result carries an access token', async (t) => {
 });
 
 // No org: a first sf_start that fails holding the bare token, before any session exists, redacts it too.
-test('a first sf_start that fails with the bare token redacts it', async (t) => {
+test('a first sf_start that fails with the bare token redacts it', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const seen = JSON.stringify((await call('sf_start', { org: 'bare' }, 10_000)).body);
   assert.ok(!seen.includes('00Dstub') && seen.includes('holding <redacted>'), seen);
 });
 
 // No org: a raw TimeoutError is LOCATOR_TIMEOUT in the wrapper and in a route step; sf_wait's coded TIMEOUT stays (the control).
-test('a raw timeout is LOCATOR_TIMEOUT and a coded TIMEOUT stays TIMEOUT, in a tool and in a route step', async (t) => {
+test('a raw timeout is LOCATOR_TIMEOUT and a coded TIMEOUT stays TIMEOUT, in a tool and in a route step', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const step = (path) => ({ steps: [{ tool: 'sf_api', args: { path } }] });
@@ -536,7 +536,7 @@ test('a raw timeout is LOCATOR_TIMEOUT and a coded TIMEOUT stays TIMEOUT, in a t
 });
 
 // No org: sf_measure's frame is measure's own (look inside it, rects in page px), not the scope iframe of where.
-test('sf_measure describes its own frame to the client', async (t) => {
+test('sf_measure describes its own frame to the client', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
   await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
   const measure = (await client.listTools()).tools.find((x) => x.name === 'sf_measure');
@@ -544,7 +544,7 @@ test('sf_measure describes its own frame to the client', async (t) => {
 });
 
 // No org: a measurement screenshot comes back in the result and leaves no file; a path keeps one on purpose.
-test('a screenshot without a path is returned inline and written nowhere', async (t) => {
+test('a screenshot without a path is returned inline and written nowhere', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const inline = await call('sf_screenshot', {}, 10_000);
@@ -555,7 +555,7 @@ test('a screenshot without a path is returned inline and written nowhere', async
 });
 
 // No org: a tool that answers with moments only, and one that answers nothing, both say ok.
-test('a click and a fill both answer ok with their at', async (t) => {
+test('a click and a fill both answer ok with their at', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const click = (await call('sf_click', { name: 'x' }, 10_000)).body;
@@ -564,7 +564,7 @@ test('a click and a fill both answer ok with their at', async (t) => {
 });
 
 // No org: a tool that fails after a moment (an upload whose Done times out) still reports that moment.
-test('an error keeps the moments its tool reached before it threw', async (t) => {
+test('an error keeps the moments its tool reached before it threw', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const r = await call('sf_api', { path: '/fails' }, 10_000);
@@ -575,7 +575,7 @@ test('an error keeps the moments its tool reached before it threw', async (t) =>
 
 // One tester that ends without sf_end must not hold a slot for the whole idle time: at the cap, sf_start first
 // closes the session idle longest past SF_TESTER_CAP_IDLE_MS; with every session used just now it still refuses.
-test('at the cap sf_start frees a session idle past the cap idle time, and refuses while all are busy', async (t) => {
+test('at the cap sf_start frees a session idle past the cap idle time, and refuses while all are busy', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { SF_TESTER_MAX_SESSIONS: '2', SF_TESTER_CAP_IDLE_MS: '1500' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const start = () => call('sf_start', { org: 'stub', session: 'new' }, 10_000);
   const read = (session) => call('sf_lwc_read', { recordId: 'r', lwcApiName: 'long', session }, 10_000);
@@ -591,7 +591,7 @@ test('at the cap sf_start frees a session idle past the cap idle time, and refus
 
 // A call in work is not idle: at the cap, a session whose 2 s call started past the cap idle time is not closed under it,
 // and once the call ends its idle time starts then.
-test('at the cap sf_start does not close a session with a call still in work', async (t) => {
+test('at the cap sf_start does not close a session with a call still in work', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { SF_TESTER_MAX_SESSIONS: '2', SF_TESTER_CAP_IDLE_MS: '1500' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const start = () => call('sf_start', { org: 'stub', session: 'new' }, 10_000);
   const a = (await start()).body.session;
@@ -608,7 +608,7 @@ test('at the cap sf_start does not close a session with a call still in work', a
 });
 
 // sf_api's expect polls 500 ms apart: its timeoutMs has a cap a route meets first, and a cancelled call stops polling.
-test('sf_api expect.timeoutMs is capped, and a cancelled poll stops', async (t) => {
+test('sf_api expect.timeoutMs is capped, and a cancelled poll stops', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const long = { path: '/polls', expect: { path: 'polls', equals: -1, timeoutMs: 3_600_000 } };
@@ -622,7 +622,7 @@ test('sf_api expect.timeoutMs is capped, and a cancelled poll stops', async (t) 
   assert.equal(await polled(), after, 'no poll after the cancel');
 });
 
-test('a persona route run after a failed login says the run has no known user', async (t) => {
+test('a persona route run after a failed login says the run has no known user', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   assert.equal((await call('sf_login_as', { user: '005fail' }, 10_000)).body.code, 'WRONG_USER');
@@ -637,7 +637,7 @@ test('a persona route run after a failed login says the run has no known user', 
   assert.deepEqual([bare.body.validity?.page, bare.body.unread], [undefined, ['page: the route opened no page']]);
 });
 
-test('sf_save_route keeps who the session logged in as, on the id too, and refuses a login step', async (t) => {
+test('sf_save_route keeps who the session logged in as, on the id too, and refuses a login step', { timeout: 30_000 }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'combinations.json');
   const call = await serve(t, { SF_TESTER_COMBINATIONS: file }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const route = [{ tool: 'sf_wait', args: { text: 'x' } }];
@@ -670,7 +670,7 @@ test('sf_save_route keeps who the session logged in as, on the id too, and refus
   assert.match(step.body.message, /sf_login_as/);
 });
 
-test('sf_save_route saves a persona route given promote as a candidate with a note, and says it has no baseline', async (t) => {
+test('sf_save_route saves a persona route given promote as a candidate with a note, and says it has no baseline', { timeout: 30_000 }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'combinations.json');
   const call = await serve(t, { SF_TESTER_COMBINATIONS: file }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const entry = { component: 'c', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [{ tool: 'sf_wait', args: { text: 'x' } }] };
@@ -692,7 +692,7 @@ test('sf_save_route saves a persona route given promote as a candidate with a no
 });
 
 // No org: an app given to sf_start is opened again after each Login As that names none, and the result says so.
-test('sf_login_as re-opens the session\'s app unless it names one, and says when it kept it', async (t) => {
+test('sf_login_as re-opens the session\'s app unless it names one, and says when it kept it', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const started = (await call('sf_start', { org: 'stub', app: 'sfui_console' }, 10_000)).body;
   assert.deepEqual(started.app, { label: 'SF UI Console', developerName: 'SfUi_Console', id: '06m2', warning: 'stub warning' }, JSON.stringify(started));
@@ -710,7 +710,7 @@ test('sf_login_as re-opens the session\'s app unless it names one, and says when
 });
 
 // No org: with no app asked for, the app is information only, so a lookup that fails never fails the call.
-test('sf_start and sf_whoami answer app null with a reason when the app lookup fails', async (t) => {
+test('sf_start and sf_whoami answer app null with a reason when the app lookup fails', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const started = await call('sf_start', { org: 'noapp' }, 10_000);
   assert.deepEqual([started.isError, started.body.app, started.body.appReason], [false, null, 'UI API down'], JSON.stringify(started.body));
@@ -719,7 +719,7 @@ test('sf_start and sf_whoami answer app null with a reason when the app lookup f
 });
 
 // No org: Login As has happened when the app fails, so the error names the user the session now runs as.
-test('sf_login_as to a user who cannot open the session\'s app says it is logged in as that user', async (t) => {
+test('sf_login_as to a user who cannot open the session\'s app says it is logged in as that user', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', app: 'SF UI App' }, 10_000);
   const { isError, body } = await call('sf_login_as', { user: '005noapps' }, 10_000);
@@ -728,7 +728,7 @@ test('sf_login_as to a user who cannot open the session\'s app says it is logged
 });
 
 // No org: an app this user cannot open is a coded error listing the ones it can; sf_whoami lists them too.
-test('an unknown app is APP_UNAVAILABLE with the apps the user can open, and sf_whoami names the current app', async (t) => {
+test('an unknown app is APP_UNAVAILABLE with the apps the user can open, and sf_whoami names the current app', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const bad = await call('sf_start', { org: 'stub', app: 'Nope' }, 10_000);
   assert.deepEqual([bad.isError, bad.body.code, bad.body.evidence?.apps?.map((a) => a.developerName)], [true, 'APP_UNAVAILABLE', ['SfUi_App', 'SfUi_Console']], JSON.stringify(bad.body));
@@ -738,7 +738,7 @@ test('an unknown app is APP_UNAVAILABLE with the apps the user can open, and sf_
 });
 
 // No org: a plan or scenario start with no session while a named session has a browser would mark the wrong ledger.
-test('sf_scenario without a session is BAD_ARGS while a named session is open, with no default browser', async (t) => {
+test('sf_scenario without a session is BAD_ARGS while a named session is open, with no default browser', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   // control: with no browser anywhere there is no other ledger to miss, so the default one is taken
   assert.equal((await call('sf_scenario', { start: 'y' }, 10_000)).isError, false);
@@ -757,7 +757,7 @@ test('sf_scenario without a session is BAD_ARGS while a named session is open, w
 });
 
 // No org: the main agent holds the default browser and a parallel tester omits session, so its mark would land on the default ledger.
-test('sf_scenario without a session is BAD_ARGS while a named session is open, even with a default browser', async (t) => {
+test('sf_scenario without a session is BAD_ARGS while a named session is open, even with a default browser', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   assert.equal((await call('sf_scenario', { start: 'a' }, 10_000)).isError, false); // control: no named session open, default is taken
@@ -770,7 +770,7 @@ test('sf_scenario without a session is BAD_ARGS while a named session is open, e
 });
 
 // No org: stub-server.js serves the user's tabs in two pages, the custom ones on page 2, and runs openTab for real.
-test('sf_open_tab returns the label the user sees and opens a label by its API name', async (t) => {
+test('sf_open_tab returns the label the user sees and opens a label by its API name', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const byName = await call('sf_open_tab', { tab: 'SfUi_Vf' }, 10_000);
@@ -785,7 +785,7 @@ test('sf_open_tab returns the label the user sees and opens a label by its API n
 // No org: a run's tool calls are capped per session, so a runaway tester stops and reports what it has.
 const whoami = (call, session) => call('sf_whoami', session ? { session } : {}, 10_000);
 
-test('a call past the budget is BUDGET_SPENT, while sf_scenario and sf_end still work', async (t) => {
+test('a call past the budget is BUDGET_SPENT, while sf_scenario and sf_end still work', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 2 }, 10_000);
   await call('sf_scenario', { plan: [{ title: 's', kind: 'positive' }], start: 's', session: 'default' }, 10_000); // never counted
@@ -798,7 +798,7 @@ test('a call past the budget is BUDGET_SPENT, while sf_scenario and sf_end still
   assert.deepEqual([end.isError, end.body.calls, 'improvements' in end.body], [false, { used: 2, budget: 2 }, false], JSON.stringify(end.body));
 });
 
-test('a restart keeps the budget, counts as a call and is refused once it is spent', async (t) => {
+test('a restart keeps the budget, counts as a call and is refused once it is spent', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new', budget: 3 }, 10_000)).body;
   await whoami(call, session);
@@ -809,7 +809,7 @@ test('a restart keeps the budget, counts as a call and is refused once it is spe
   assert.deepEqual((await call('sf_end', { session }, 10_000)).body.calls, { used: 3, budget: 3 });
 });
 
-test('budget 0 is no limit, and a session with none set has no limit either', async (t) => {
+test('budget 0 is no limit, and a session with none set has no limit either', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 0 }, 10_000);
   for (let i = 0; i < 5; i += 1) assert.equal((await whoami(call)).isError, false);
@@ -820,7 +820,7 @@ test('budget 0 is no limit, and a session with none set has no limit either', as
   assert.deepEqual((await call('sf_end', {}, 10_000)).body.calls, { used: 61, budget: 0 });
 });
 
-test('a route counts as one call, and a run after sf_end starts at 0', async (t) => {
+test('a route counts as one call, and a run after sf_end starts at 0', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 2 }, 10_000);
   const steps = [1, 2, 3, 4].map(() => ({ tool: 'sf_whoami', args: {} }));
@@ -831,12 +831,12 @@ test('a route counts as one call, and a run after sf_end starts at 0', async (t)
   assert.deepEqual((await call('sf_end', {}, 10_000)).body.calls, { used: 0, budget: 2 });
 });
 
-test('budget must be a whole number of 0 or more', async (t) => {
+test('budget must be a whole number of 0 or more', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   for (const budget of [-1, 1.5]) await assert.rejects(call('sf_start', { org: 'stub', budget }, 10_000), /MCP error/, `budget ${budget}`); // the SDK refuses it, so the answer is not our JSON
 });
 
-test('past the budget the record and catalogue tools still answer, called on the default session with no session id', async (t) => {
+test('past the budget the record and catalogue tools still answer, called on the default session with no session id', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { SF_TESTER_COMBINATIONS: '' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 1 }, 10_000);
   await whoami(call);
@@ -851,7 +851,7 @@ test('past the budget the record and catalogue tools still answer, called on the
   assert.deepEqual((await call('sf_end', {}, 10_000)).body.calls, { used: 1, budget: 1 }, 'the exempt calls were not counted');
 });
 
-test('past the budget only an admin /queryAll sf_api read is let through', async (t) => {
+test('past the budget only an admin /queryAll sf_api read is let through', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new', budget: 1 }, 10_000)).body;
   await whoami(call, session);
@@ -861,7 +861,7 @@ test('past the budget only an admin /queryAll sf_api read is let through', async
   assert.deepEqual((await call('sf_end', { session }, 10_000)).body.calls, { used: 2, budget: 1 }, 'the read is counted');
 });
 
-test('a spent session cannot lift its budget with an sf_start that passes one', async (t) => {
+test('a spent session cannot lift its budget with an sf_start that passes one', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 1 }, 10_000);
   await whoami(call);
@@ -872,14 +872,14 @@ test('a spent session cannot lift its budget with an sf_start that passes one', 
   assert.deepEqual((await call('sf_end', {}, 10_000)).body.calls, { used: 1, budget: 1 });
 });
 
-test('a scenario started before the first sf_start leaves that start uncounted', async (t) => {
+test('a scenario started before the first sf_start leaves that start uncounted', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await call('sf_scenario', { plan: [{ title: 's', kind: 'positive' }], start: 's', session: 'default' }, 10_000)).isError, false);
   await call('sf_start', { org: 'stub' }, 10_000);
   assert.deepEqual((await call('sf_end', {}, 10_000)).body.calls, { used: 0, budget: 0 });
 });
 
-test('past the budget the admin /queryAll read stops at five and a path that leaves /queryAll is refused', async (t) => {
+test('past the budget the admin /queryAll read stops at five and a path that leaves /queryAll is refused', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new', budget: 1 }, 10_000)).body;
   await whoami(call, session);
@@ -891,7 +891,7 @@ test('past the budget the admin /queryAll read stops at five and a path that lea
   assert.deepEqual((await call('sf_end', { session }, 10_000)).body.calls, { used: 6, budget: 1 });
 });
 
-test('the five reads past the budget count on their own, so a restart that lowers the budget keeps them', async (t) => {
+test('the five reads past the budget count on their own, so a restart that lowers the budget keeps them', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 0 }, 10_000);
   for (let i = 0; i < 50; i += 1) await whoami(call);
@@ -902,7 +902,7 @@ test('the five reads past the budget count on their own, so a restart that lower
   assert.deepEqual(refused, [false, false, false, false, false, true]);
 });
 
-test('past the budget a path assertRead refuses is not a record read and uses up none of the five', async (t) => {
+test('past the budget a path assertRead refuses is not a record read and uses up none of the five', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const { session } = (await call('sf_start', { org: 'stub', session: 'new', budget: 1 }, 10_000)).body;
   await whoami(call, session);
@@ -914,7 +914,7 @@ test('past the budget a path assertRead refuses is not a record read and uses up
 });
 
 // No org: a person closes the headed window; the next call is NO_SESSION, and sf_start on the same id works again.
-test('a closed browser turns the next call into NO_SESSION', async (t) => {
+test('a closed browser turns the next call into NO_SESSION', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await call('sf_start', { org: 'closed' }, 10_000)).isError, false);
   const r = await call('sf_page_errors', {}, 10_000);
@@ -925,7 +925,7 @@ test('a closed browser turns the next call into NO_SESSION', async (t) => {
 });
 
 // No org: a call still running on a browser that sf_start replaced must not close the new session on its next step.
-test('a stale call that finds its browser gone leaves the session sf_start made, no org', async (t) => {
+test('a stale call that finds its browser gone leaves the session sf_start made, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await call('sf_start', { org: 'dies' }, 10_000)).isError, false);
   const route = call('sf_run_route', { steps: [{ tool: 'sf_api', args: { path: '/slow' } }, { tool: 'sf_page_errors' }] }, 10_000); // 2 s, then the next step needs a session
@@ -936,7 +936,7 @@ test('a stale call that finds its browser gone leaves the session sf_start made,
 });
 
 // No org: the last window of a headed Chrome is closed and Chrome stays running, so the browser is connected and the page closed.
-test('a closed page with a connected browser is NO_SESSION, no org', async (t) => {
+test('a closed page with a connected browser is NO_SESSION, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   assert.equal((await call('sf_start', { org: 'shut' }, 10_000)).isError, false);
   const r = await call('sf_page_errors', {}, 10_000);
@@ -946,7 +946,7 @@ test('a closed page with a connected browser is NO_SESSION, no org', async (t) =
 });
 
 // No org: closing a dead browser fails; the failure goes to stderr and the caller still gets NO_SESSION.
-test('a failed cleanup of a dead session is logged, no org', async (t) => {
+test('a failed cleanup of a dead session is logged, no org', { timeout: 30_000 }, async (t) => {
   const transport = new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')], stderr: 'pipe' });
   let logged = '';
   transport.stderr.on('data', (d) => { logged += d; });
@@ -960,7 +960,7 @@ test('a failed cleanup of a dead session is logged, no org', async (t) => {
 });
 
 // No org: the policy read after the start runs past the deadline; sf_start answers START_TIMEOUT, not a raw timeout.
-test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT, no org', async (t) => {
+test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'slowlogin' }, 10_000);
   assert.deepEqual([r.isError, r.body.code, /did not reach Lightning/.test(r.body.message), /after Lightning loaded/.test(r.body.message)], [true, 'START_TIMEOUT', false, true], r.body.message);
@@ -968,7 +968,7 @@ test('sf_start reports a policy read that outlasts the deadline as START_TIMEOUT
 });
 
 // No org: a policy read the token owner may not make (a persona's own alias, 500) leaves the policy unknown; the start goes on.
-test('sf_start starts when the Login As policy cannot be read, and says so, no org', async (t) => {
+test('sf_start starts when the Login As policy cannot be read, and says so, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'nopolicy' }, 10_000);
   assert.deepEqual([r.isError, r.body.loginAsEnabled, r.body.loginAsUnread], [false, null, 'API_ERROR: readMetadata SecuritySettings answered 500'], JSON.stringify(r.body));
@@ -979,7 +979,7 @@ test('sf_start starts when the Login As policy cannot be read, and says so, no o
 });
 
 // No org: an admin alias (View All Data true) whose policy read fails, by a 500 or a reset, fails the start as before.
-test('sf_start on an admin alias fails on a failed Login As policy read, no org', async (t) => {
+test('sf_start on an admin alias fails on a failed Login As policy read, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   for (const [org, said] of [['policyreset', /ECONNRESET/], ['adminpolicy', /answered 500/]]) {
     const r = await call('sf_start', { org, session: 'new' }, 10_000);
@@ -988,7 +988,7 @@ test('sf_start on an admin alias fails on a failed Login As policy read, no org'
 });
 
 // No org: the start deadline leaves under 5 s, so the app is not tried, and START_TIMEOUT says why.
-test('sf_start with an app and too little deadline left is START_TIMEOUT, no org', async (t) => {
+test('sf_start with an app and too little deadline left is START_TIMEOUT, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { STUB_START_MS: '4000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'x', app: 'SfUi_App' }, 10_000);
   assert.deepEqual([r.isError, r.body.code], [true, 'START_TIMEOUT'], JSON.stringify(r.body));
@@ -998,7 +998,7 @@ test('sf_start with an app and too little deadline left is START_TIMEOUT, no org
 });
 
 // No org: openApp's cut at a timeout the start deadline set is START_TIMEOUT; at its own 60 s cap it stays APP_NOT_OPENED.
-test('sf_start whose deadline cuts the app list is START_TIMEOUT, no org', async (t) => {
+test('sf_start whose deadline cuts the app list is START_TIMEOUT, no org', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { STUB_START_MS: '30000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
   const r = await call('sf_start', { org: 'x', app: 'Unloaded' }, 10_000);
   assert.deepEqual([r.isError, r.body.code, /after Lightning loaded: Unloaded did not open/.test(r.body.message)], [true, 'START_TIMEOUT', true], JSON.stringify(r.body));
@@ -1008,7 +1008,7 @@ test('sf_start whose deadline cuts the app list is START_TIMEOUT, no org', async
 });
 
 // No org: a toast from before a page open is not matched after it; with no page open between, it is.
-test('a toast raised before a page open does not match a wait after it', async (t) => {
+test('a toast raised before a page open does not match a wait after it', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'toasts' }, 10_000);
   const wait = () => call('sf_wait', { any: [{ toast: 'Saved' }], timeoutMs: 300 }, 10_000);

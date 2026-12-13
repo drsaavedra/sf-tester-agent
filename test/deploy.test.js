@@ -44,11 +44,11 @@ test('deploy', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
-  await t.test('deploy.verifyLive finds a marker the deployed component renders', async () => {
+  await t.test('deploy.verifyLive finds a marker the deployed component renders', { timeout: 300_000 }, async () => {
     assert.equal(await lib.deploy.verifyLive(s, id, 'sfUiProbe', 'sf-ui probe build 1'), true);
   });
 
-  await t.test('deploy.verifyLive throws STALE_BUILD when the marker never renders', async () => {
+  await t.test('deploy.verifyLive throws STALE_BUILD when the marker never renders', { timeout: 300_000 }, async () => {
     await assert.rejects(lib.deploy.verifyLive(s, id, 'sfUiProbe', 'marker-from-a-build-not-deployed'), { code: 'STALE_BUILD' });
   });
 });

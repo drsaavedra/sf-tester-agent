@@ -16,7 +16,7 @@ test('expect on layout readings', { skip, timeout: 300_000 }, async (t) => {
   const id = await probe(s, t);
 
   // Requirement: the dialog header shows whole inside the window.
-  await t.test('the modal header is wholly in the window', async () => {
+  await t.test('the modal header is wholly in the window', { timeout: 300_000 }, async () => {
     await act.click(await lwc.scope(s, id, 'sfUiProbe'), { name: 'Open dialog' });
     const m = await modal.find(s);
     try {
@@ -31,7 +31,7 @@ test('expect on layout readings', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Requirement: the hover card opens whole below its label, not cut off by the card around it.
-  await t.test('the hover card shows whole', async () => {
+  await t.test('the hover card shows whole', { timeout: 300_000 }, async () => {
     await nav.openTab(s, 'SfUi_Clip_App');
     await s.page.locator('.hover-host').hover(); // the label opens the card
     expectReading(await layer.measure(s.page, { selector: '.hover-card' }), { path: 'elements.0.visible', value: 1 });

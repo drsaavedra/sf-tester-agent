@@ -31,12 +31,12 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
   };
 
-  await t.test('lists the tools', async () => {
+  await t.test('lists the tools', { timeout: 300_000 }, async () => {
     const { tools } = await client.listTools();
     for (const n of ['sf_start', 'sf_open_record', 'sf_edit_record', 'sf_save', 'sf_modal', 'sf_apex', 'sf_upload_file', 'sf_click', 'sf_fill', 'sf_press', 'sf_wait', 'sf_toasts', 'sf_edit_inline', 'sf_page_errors', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_actions', 'sf_launch_action', 'sf_improvements', 'sf_record_improvement', 'sf_fix_improvement', 'sf_on_top', 'sf_measure', 'sf_viewport', 'sf_hover', 'sf_watch', 'sf_open_tab', 'sf_run_route', 'sf_combinations']) assert.ok(tools.find((x) => x.name === n), n);
   });
 
-  await t.test('sf_record_improvement and sf_improvements work without a session', async () => {
+  await t.test('sf_record_improvement and sf_improvements work without a session', { timeout: 300_000 }, async () => {
     const r = await call('sf_record_improvement', { area: 'navigation', kind: 'missing', what: 'No tool opens an app from the App Launcher' });
     assert.equal(r.isError, false, JSON.stringify(r.body));
     assert.equal((await call('sf_improvements', { area: 'navigation' })).body.improvements[0].what, 'No tool opens an app from the App Launcher');
@@ -47,13 +47,13 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.equal((await client.callTool({ name: 'sf_record_improvement', arguments: { area: 'x', kind: 'wish', what: 'x' } })).isError, true);
   });
 
-  await t.test('a tool before sf_start is a NO_SESSION tool error', async () => {
+  await t.test('a tool before sf_start is a NO_SESSION tool error', { timeout: 300_000 }, async () => {
     const r = await call('sf_whoami');
     assert.equal(r.isError, true);
     assert.equal(r.body.code, 'NO_SESSION');
   });
 
-  await t.test('one session carries across calls', async () => {
+  await t.test('one session carries across calls', { timeout: 300_000 }, async () => {
     const started = await call('sf_start', { org: env.org });
     assert.equal(started.isError, false, JSON.stringify(started.body));
     // Both clocks run on NTP, so the org's Date header lands within a couple of seconds of this machine's.
@@ -67,7 +67,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A raw Playwright timeout's LOCATOR_TIMEOUT code is checked with no org in sessions.test.js, through the stub.
-  await t.test('sf_modal with no dialog open answers open false within its short wait', async () => {
+  await t.test('sf_modal with no dialog open answers open false within its short wait', { timeout: 300_000 }, async () => {
     const start = Date.now();
     const r = await call('sf_modal', { action: 'snapshot', timeoutMs: 1_000 });
     assert.equal(r.isError, false, JSON.stringify(r.body));
@@ -75,13 +75,13 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.ok(Date.now() - start < 10_000, `${Date.now() - start} ms`);
   });
 
-  await t.test('a coded library error comes back as a tool error with its code', async () => {
+  await t.test('a coded library error comes back as a tool error with its code', { timeout: 300_000 }, async () => {
     const r = await call('sf_open_record', { recordId: record.slice(0, 12) + 'ZZZAA0', objectApiName: 'Account' });
     assert.equal(r.isError, true);
     assert.equal(r.body.code, 'RECORD_UNAVAILABLE');
   });
 
-  await t.test('sf_edit_record, sf_set_fields and sf_save store a value', async () => {
+  await t.test('sf_edit_record, sf_set_fields and sf_save store a value', { timeout: 300_000 }, async () => {
     assert.equal((await call('sf_edit_record', { recordId: record })).isError, false);
     const phone = `+1 555 ${String(Date.now()).slice(-7)}`;
     assert.equal((await call('sf_set_fields', { values: { Phone: phone } })).isError, false);
@@ -90,7 +90,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The scenario's end returns what sf_assert_field compared, so a pass can be read without the screen.
-  await t.test('sf_scenario end returns the checks sf_assert_field made, a mismatch included', async () => {
+  await t.test('sf_scenario end returns the checks sf_assert_field made, a mismatch included', { timeout: 300_000 }, async () => {
     const phone = (await call('sf_api', { path: `/ui-api/records/${record}?fields=Account.Phone` })).body.fields.Phone.value;
     await call('sf_scenario', { start: 'Phone is stored' });
     assert.equal((await call('sf_assert_field', { recordId: record, field: 'Phone', expected: phone, via: 'api' })).isError, false);
@@ -115,7 +115,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual(ended.checks.map((c) => [c.tool, c.pass, c.actual.api]), [['sf_assert_field', false, phone]], JSON.stringify(ended));
   });
 
-  await t.test('sf_click opens a form and closes it inside the modal', async () => {
+  await t.test('sf_click opens a form and closes it inside the modal', { timeout: 300_000 }, async () => {
     await call('sf_open_record', { recordId: record });
     const name = (await call('sf_api', { path: `/ui-api/records/${record}?fields=Account.Name` })).body.fields.Name.value;
     const click = await call('sf_click', { name: 'Edit' });
@@ -129,7 +129,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // F-cascade-31: a recordId with no lwcApiName was dropped, so the tool acted on whichever record was open.
-  await t.test('a recordId with no lwcApiName opens that record before acting, not the one showing', async () => {
+  await t.test('a recordId with no lwcApiName opens that record before acting, not the one showing', { timeout: 300_000 }, async () => {
     const other = `BREAK fix server other ${Date.now()}`;
     const { id } = await (await rest('/sobjects/Account', { method: 'POST', body: JSON.stringify({ Name: other }) })).json();
     t.after(() => rest(`/sobjects/Account/${id}`, { method: 'DELETE' }));
@@ -141,7 +141,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.equal((await call('sf_wait', { recordId: '.', text: other, timeoutMs: 0 })).body.code, 'BAD_ARGS');
   });
 
-  await t.test('sf_upload_file and sf_wait reach a component on a record page', async () => {
+  await t.test('sf_upload_file and sf_wait reach a component on a record page', { timeout: 300_000 }, async () => {
     const { id: probe } = await (await rest('/sobjects/SfUiProbe__c', { method: 'POST', body: JSON.stringify({ Name: `sf-ui server probe ${Date.now()}`, Tags__c: 'Alpha' }) })).json();
     t.after(() => rest(`/sobjects/SfUiProbe__c/${probe}`, { method: 'DELETE' }));
     const title = `sf-ui-server-${Date.now()}`;
@@ -163,19 +163,19 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     return id;
   };
 
-  await t.test('sf_lwc_read reaches a component another one renders, and foundBy says so', async () => {
+  await t.test('sf_lwc_read reaches a component another one renders, and foundBy says so', { timeout: 300_000 }, async () => {
     const read = await call('sf_lwc_read', { recordId: await newProbe(), lwcApiName: 'sfUiProbeHelp' });
     assert.deepEqual([read.body.foundBy.via, read.body.foundBy.inside[0]], ['shadowRoots', 'c-sf-ui-probe'], JSON.stringify(read.body));
   });
 
-  await t.test('sf_on_top aims by text at an icon with no role', async () => {
+  await t.test('sf_on_top aims by text at an icon with no role', { timeout: 300_000 }, async () => {
     const help = { recordId: await newProbe(), lwcApiName: 'sfUiProbeHelp' };
     const top = await call('sf_on_top', { ...help, text: 'Info' });
     assert.deepEqual([top.isError, top.body.onTop, top.body.box.width], [false, true, 16], JSON.stringify(top.body));
     assert.notEqual(top.body.box.x, (await call('sf_on_top', { ...help, name: 'Help' })).body.box.x, 'the icon, not the helptext button beside it');
   });
 
-  await t.test('sf_click presses one of two unnamed buttons in a row by its column', async () => {
+  await t.test('sf_click presses one of two unnamed buttons in a row by its column', { timeout: 300_000 }, async () => {
     const at = { recordId: await newProbe(), lwcApiName: 'sfUiProbe' };
     const click = await call('sf_click', { ...at, name: '', row: 'row two', column: 'Edit' });
     assert.deepEqual([click.isError, click.body.foundBy.via], [false, 'flexiPage'], JSON.stringify(click.body));
@@ -183,7 +183,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Ping raises Lightning's real toast; any takes the place of text, which the schema must allow.
-  await t.test('sf_wait with any matches a toast in a component scope and returns it', async () => {
+  await t.test('sf_wait with any matches a toast in a component scope and returns it', { timeout: 300_000 }, async () => {
     const at = { recordId: await newProbe(), lwcApiName: 'sfUiProbe' };
     assert.equal((await call('sf_click', { ...at, name: 'Ping' })).isError, false);
     const wait = await call('sf_wait', { ...at, any: [{ text: 'text that never renders' }, { toast: 'pong' }], timeoutMs: 15_000 });
@@ -193,7 +193,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // sf_open_record starts a new toast window (d583a36): a toast from before it is not reported, one after it is.
-  await t.test('sf_wait after sf_open_record matches a toast raised after the open, not one from before it', async () => {
+  await t.test('sf_wait after sf_open_record matches a toast raised after the open, not one from before it', { timeout: 300_000 }, async () => {
     const at = { recordId: await newProbe(), lwcApiName: 'sfUiProbe' };
     await call('sf_click', { ...at, name: 'Ping' });
     assert.deepEqual((await call('sf_toasts')).body.toasts.map((x) => x.title), ['Ping'], 'the control: Ping toasted before the open');
@@ -206,7 +206,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A route is several tools in one call: it opens and reads the inline dialog, and stops at the first failing step.
-  await t.test('sf_run_route runs steps in order in one call and stops at the first error', async () => {
+  await t.test('sf_run_route runs steps in order in one call and stops at the first error', { timeout: 300_000 }, async () => {
     const at = { recordId: await newProbe(), lwcApiName: 'sfUiProbe' };
     const open = await call('sf_run_route', { steps: [{ tool: 'sf_click', args: { ...at, name: 'Open inline dialog' } }, { tool: 'sf_wait', args: { ...at, text: 'Close inline dialog', timeoutMs: 10_000 } }] });
     assert.deepEqual([open.isError, open.body.steps.map((x) => x.tool), open.body.foundBy?.via], [false, ['sf_click', 'sf_wait'], 'flexiPage'], JSON.stringify(open.body));
@@ -220,14 +220,14 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.equal((await call('sf_wait', { ...at, text: 'Close inline dialog', timeoutMs: 0 })).isError, false, 'the refused route ran nothing');
   });
 
-  await t.test('sf_open_list reports the URL of the list it opened', async () => {
+  await t.test('sf_open_list reports the URL of the list it opened', { timeout: 300_000 }, async () => {
     await call('sf_open_record', { recordId: record });
     const r = await call('sf_open_list', { objectApiName: 'SfUiProbe__c', listView: 'All' });
     assert.match(r.body.url, /\/lightning\/o\/SfUiProbe__c\/list/);
   });
 
   // Last: Login As changes the session for good.
-  await t.test('sf_login_as takes a username and the session then runs as that user', async () => {
+  await t.test('sf_login_as takes a username and the session then runs as that user', { timeout: 300_000 }, async () => {
     const persona = await auth(env.user);
     const me = await (await fetch(`${persona.instanceUrl}/services/oauth2/userinfo`, { headers: { Authorization: `Bearer ${persona.accessToken}` } })).json();
     const r = await call('sf_login_as', { user: me.preferred_username });
@@ -236,7 +236,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The server's wait outlives the cancel and times out later, when the next scenario may be open.
-  await t.test('a call the client cancelled records no check', async () => {
+  await t.test('a call the client cancelled records no check', { timeout: 300_000 }, async () => {
     await call('sf_scenario', { start: 'Cancelled wait' });
     const ac = new AbortController();
     const pending = client.callTool({ name: 'sf_wait', arguments: { text: 'no such text anywhere', timeoutMs: 3_000 } }, undefined, { signal: ac.signal }).catch((e) => e);
@@ -248,7 +248,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Returning from a persona is sf_start on the same id; one that fails must not cost the open scenario its checks.
-  await t.test('a failed sf_start on the same id keeps the open scenario and its checks', async () => {
+  await t.test('a failed sf_start on the same id keeps the open scenario and its checks', { timeout: 300_000 }, async () => {
     const id = (await call('sf_start', { org: env.org, session: 'new' })).body.session;
     await call('sf_scenario', { start: 'Survives a failed restart', session: id });
     await call('sf_api', { session: id, path: `/ui-api/records/${record}?fields=Account.Name`, expect: { path: 'fields.Name.value', equals: 'no such name' } });
@@ -262,7 +262,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A started session has a ledger from the start, so a check made before any scenario is kept for the next end.
-  await t.test('a check made with no scenario open is returned by the next end', async () => {
+  await t.test('a check made with no scenario open is returned by the next end', { timeout: 300_000 }, async () => {
     const id = (await call('sf_start', { org: env.org, session: 'new' })).body.session;
     await call('sf_api', { session: id, path: `/ui-api/records/${record}?fields=Account.Name`, expect: { path: 'fields.Name.value', equals: 'no such name' } });
     const end = (await call('sf_scenario', { end: 'Made before a start', result: 'FAIL', reason: 'probe', session: id })).body;
@@ -271,7 +271,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The browser is gone and the ledger is not, so sf_end still knows the id and drops the ledger with its scenario.
-  await t.test('sf_end on an id whose browser closed while a scenario was open drops the ledger', async () => {
+  await t.test('sf_end on an id whose browser closed while a scenario was open drops the ledger', { timeout: 300_000 }, async () => {
     const id = (await call('sf_start', { org: env.org, session: 'new' })).body.session;
     await call('sf_scenario', { start: 'Open at a failed restart', session: id });
     assert.equal((await call('sf_start', { org: env.org, session: id, app: 'NoSuchApp' })).body.code, 'APP_UNAVAILABLE');
@@ -280,7 +280,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // The retry that follows a failed persona return must reach the id: its browser is gone, its ledger is not.
-  await t.test('sf_start on the same id after a failed restart succeeds and the scenario goes on', async () => {
+  await t.test('sf_start on the same id after a failed restart succeeds and the scenario goes on', { timeout: 300_000 }, async () => {
     const id = (await call('sf_start', { org: env.org, session: 'new' })).body.session;
     await call('sf_scenario', { start: 'Survives a retried restart', session: id });
     await call('sf_api', { session: id, path: `/ui-api/records/${record}?fields=Account.Name`, expect: { path: 'fields.Name.value', equals: 'no such name' } });
@@ -293,7 +293,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Returning from a persona is sf_start on the same id: the one that works must keep the open scenario's checks.
-  await t.test('a successful sf_start on the same id keeps the open scenario and its checks', async () => {
+  await t.test('a successful sf_start on the same id keeps the open scenario and its checks', { timeout: 300_000 }, async () => {
     const id = (await call('sf_start', { org: env.org, session: 'new' })).body.session;
     await call('sf_scenario', { start: 'Survives a restart', session: id });
     await call('sf_api', { session: id, path: `/ui-api/records/${record}?fields=Account.Name`, expect: { path: 'fields.Name.value', equals: 'no such name' } });
@@ -304,7 +304,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // sf_end drops the session's ledger with its scenario, so that scenario can no longer be ended.
-  await t.test('after sf_end the session id is NO_SESSION for sf_scenario', async () => {
+  await t.test('after sf_end the session id is NO_SESSION for sf_scenario', { timeout: 300_000 }, async () => {
     const id = (await call('sf_start', { org: env.org, session: 'new' })).body.session;
     await call('sf_scenario', { start: 'Ended with the session', session: id });
     assert.equal((await call('sf_end', { session: id })).isError, false);
@@ -463,7 +463,7 @@ test('the server exit code names the signal that stopped it', { timeout: 30_000 
 
 // No org, fixed inputs: a Date header 10 s ahead of the request midpoint is +10 s, plus 500 ms for the header's dropped
 // milliseconds; any other formula (no +500, sign, sent or got alone) gives another number. No header gives undefined.
-test('the skew is the server clock minus this one', () => {
+test('the skew is the server clock minus this one', { timeout: 30_000 }, () => {
   const { skewFrom } = require('../src/session');
   const T = Date.parse('2026-01-01T00:00:10.000Z');
   assert.equal(skewFrom({ headers: new Headers({ date: new Date(T).toUTCString() }) }, T - 10_200, T - 9_800), 10_500);
@@ -556,7 +556,7 @@ lib.api.call = async (s, p, opts) => {
   assert.deepEqual([slash.evidence.realName, slash.made], ['ns__Description__c', 1], 'a route written with a trailing slash gets the hint: ' + JSON.stringify(slash));
 });
 
-test('every library function the stub server replaces is one the library exports', () => {
+test('every library function the stub server replaces is one the library exports', { timeout: 30_000 }, () => {
   // A stub on a missing export hides it: sf_scenario end threw "lib.discover.objectOf is not a function" on an org.
   const lib = require('..');
   const names = [...fs.readFileSync(path.join(__dirname, 'stub-server.js'), 'utf8').matchAll(/^lib\.(\w+)\.(\w+) =/gm)];

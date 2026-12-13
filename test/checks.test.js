@@ -8,7 +8,7 @@ const checks = require('../src/checks');
 
 const fail = (code, evidence) => Object.assign(new Error(code), { code, evidence });
 
-test('sf_assert_field records its oracle and both sides, on a pass and on a mismatch', () => {
+test('sf_assert_field records its oracle and both sides, on a pass and on a mismatch', { timeout: 30_000 }, () => {
   const args = { recordId: '001', field: 'Rating', expected: 'Warm' };
   assert.deepEqual(checks.map('sf_assert_field', args, { api: 'Warm', ui: 'Warm', apiDisplay: 'Warm', extra: 1 }),
     { tool: 'sf_assert_field', oracle: 'both', target: { recordId: '001', field: 'Rating' }, expected: 'Warm', actual: { api: 'Warm', apiDisplay: 'Warm', ui: 'Warm' }, pass: true });
@@ -20,7 +20,7 @@ test('sf_assert_field records its oracle and both sides, on a pass and on a mism
   assert.equal(checks.map('sf_assert_field', args, null, fail('LOCATOR_TIMEOUT', {})), null, 'control: another error is no check');
 });
 
-test('sf_api records only with expect, and takes the actual from the evidence on a failure', () => {
+test('sf_api records only with expect, and takes the actual from the evidence on a failure', { timeout: 30_000 }, () => {
   const args = { path: '/x', expect: { path: 'a.b', equals: 3 } };
   assert.deepEqual(checks.map('sf_api', args, { a: { b: 3 } }), { tool: 'sf_api', oracle: 'api', target: { path: '/x', as: 'user', at: 'a.b' }, expected: 3, actual: 3, pass: true });
   assert.deepEqual(checks.map('sf_api', args, null, fail('VALUE_MISMATCH', { actual: 4 })), { tool: 'sf_api', oracle: 'api', target: { path: '/x', as: 'user', at: 'a.b' }, expected: 3, actual: 4, pass: false });
@@ -33,7 +33,7 @@ test('sf_api records only with expect, and takes the actual from the evidence on
   assert.equal(checks.map('sf_api', args, null, fail('VALUE_MISMATCH', { actual: null })).actual, null, 'a real null stays null');
 });
 
-test('sf_wait records matched, or null on a timeout; a gone wait carries its text', () => {
+test('sf_wait records matched, or null on a timeout; a gone wait carries its text', { timeout: 30_000 }, () => {
   const any = [{ toast: 'Saved' }];
   assert.deepEqual(checks.map('sf_wait', { any }, { matched: { index: 0 } }), { tool: 'sf_wait', oracle: 'rendered', expected: any, actual: { index: 0 }, pass: true });
   assert.deepEqual(checks.map('sf_wait', { text: 'Busy', gone: true }, {}, fail('TIMEOUT', {})), { tool: 'sf_wait', oracle: 'rendered', expected: { text: 'Busy', gone: true }, actual: null, pass: false });
@@ -47,25 +47,25 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });
 
-test('sf_verify_live records the marker, false on STALE_BUILD', () => {
+test('sf_verify_live records the marker, false on STALE_BUILD', { timeout: 30_000 }, () => {
   assert.deepEqual(checks.map('sf_verify_live', { marker: 'v2' }, { live: true }), { tool: 'sf_verify_live', oracle: 'rendered', target: {}, expected: 'v2', actual: true, pass: true });
   assert.equal(checks.map('sf_verify_live', { marker: 'v2' }, null, fail('STALE_BUILD', {})).actual, false);
 });
 
-test('an error that is not the check outcome, and a tool that does not check, record nothing', () => {
+test('an error that is not the check outcome, and a tool that does not check, record nothing', { timeout: 30_000 }, () => {
   for (const code of ['NO_SESSION', 'BAD_ARGS', 'RECORD_UNAVAILABLE', 'VALUE_MISMATCH']) assert.equal(checks.map('sf_assert_field', {}, null, fail(code, {})), null, code);
   assert.equal(checks.map('sf_wait', { text: 'x' }, null, fail('NO_SESSION')), null);
   assert.equal(checks.map('sf_measure', {}, {}), null); // a reading with no expect is not a check
   assert.equal(checks.map('sf_on_top', {}, {}), null);
 });
 
-test('a raw Playwright TimeoutError records nothing on any of the checking tools', () => {
+test('a raw Playwright TimeoutError records nothing on any of the checking tools', { timeout: 30_000 }, () => {
   const raw = Object.assign(new Error('Timeout 5000ms exceeded'), { name: 'TimeoutError' });
   const args = { sf_assert_field: {}, sf_api: { expect: { path: 'a', equals: 1 } }, sf_wait: { text: 'x' }, sf_verify_live: { marker: 'm' } };
   for (const [tool, a] of Object.entries(args)) assert.equal(checks.map(tool, a, null, raw), null, tool);
 });
 
-test('record stamps at, weak is only an empty PASS', () => {
+test('record stamps at, weak is only an empty PASS', { timeout: 30_000 }, () => {
   const list = [];
   checks.record(list, { tool: 'a' });
   checks.record(list, { tool: 'b' });
@@ -75,7 +75,7 @@ test('record stamps at, weak is only an empty PASS', () => {
   assert.equal(checks.weak('FAIL', []), false);
 });
 
-test('a ledger is made on first use and is the same object after', () => {
+test('a ledger is made on first use and is the same object after', { timeout: 30_000 }, () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   assert.deepEqual([led.open, led.checks, typeof led.used], [null, [], 'number']);
@@ -83,7 +83,7 @@ test('a ledger is made on first use and is the same object after', () => {
   assert.notEqual(checks.ledger(ledgers, 's2'), led);
 });
 
-test('finish returns the scenario\'s checks and empties the list', () => {
+test('finish returns the scenario\'s checks and empties the list', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'default');
   checks.begin(led, 'A');
   checks.record(led.checks, { tool: 'x' });
@@ -91,7 +91,7 @@ test('finish returns the scenario\'s checks and empties the list', () => {
   assert.deepEqual([led.open, led.checks], [null, []]);
 });
 
-test('noteError keeps the newest 20 and drain lists them with the recorded count, then nothing when both are empty', () => {
+test('noteError keeps the newest 20 and drain lists them with the recorded count, then nothing when both are empty', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'default');
   for (let i = 0; i < 25; i += 1) checks.noteError(led, { tool: 'sf_click', code: 'NOT_FOUND', message: `m${i}` });
   const { improvements } = checks.drain(led);
@@ -102,7 +102,7 @@ test('noteError keeps the newest 20 and drain lists them with the recorded count
   assert.deepEqual(checks.drain(recordedOnly), { improvements: { recorded: 2, errors: [] } }, 'no checks key beside it');
 });
 
-test('drain hands sf_end the records since the last start or end, with a scenario still open, and nothing when there are none', () => {
+test('drain hands sf_end the records since the last start or end, with a scenario still open, and nothing when there are none', { timeout: 30_000 }, () => {
   assert.equal(checks.drain(undefined), undefined, 'a session with no ledger');
   const led = checks.ledger(new Map(), 'default');
   assert.equal(checks.drain(led), undefined, 'a ledger with no records');
@@ -116,7 +116,7 @@ test('drain hands sf_end the records since the last start or end, with a scenari
   assert.equal(checks.drain(led), undefined, 'what an sf_scenario end returned is not handed back again');
 });
 
-test('an end naming another title than the open one is BAD_ARGS naming the open one, and changes nothing', () => {
+test('an end naming another title than the open one is BAD_ARGS naming the open one, and changes nothing', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'default');
   checks.begin(led, 'B');
   checks.record(led.checks, { tool: 'x' });
@@ -124,7 +124,7 @@ test('an end naming another title than the open one is BAD_ARGS naming the open 
   assert.deepEqual([led.open, led.checks.length], ['B', 1]);
 });
 
-test('an end with nothing open returns stray records, else is BAD_ARGS', () => {
+test('an end with nothing open returns stray records, else is BAD_ARGS', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'default');
   checks.begin(led, 'A');
   checks.finish(led, 'A', 'FAIL');
@@ -134,7 +134,7 @@ test('an end with nothing open returns stray records, else is BAD_ARGS', () => {
   assert.throws(() => checks.finish(led, 'Z', 'PASS'), { code: 'BAD_ARGS' });
 });
 
-test('begin of the open title is a no-op that keeps its checks; another title is BAD_ARGS naming the open one', () => {
+test('begin of the open title is a no-op that keeps its checks; another title is BAD_ARGS naming the open one', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'default');
   checks.begin(led, 'A');
   checks.record(led.checks, { tool: 'x' });
@@ -147,7 +147,7 @@ test('begin of the open title is a no-op that keeps its checks; another title is
   checks.begin(led, 'B');
 });
 
-test('a start drops records made while no scenario was open', () => {
+test('a start drops records made while no scenario was open', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'default');
   checks.record(led.checks, { tool: 'stray' });
   checks.begin(led, 'A');
@@ -161,7 +161,7 @@ const harness = (run) => {
   return { led, call: (args, extra) => checks.recorded(ledgers, () => 's1', 'sf_wait', run)(args, extra) };
 };
 
-test('recorded leaves one record after the call settles, a failure included, and rethrows the error', async () => {
+test('recorded leaves one record after the call settles, a failure included, and rethrows the error', { timeout: 30_000 }, async () => {
   const ok = harness(async () => ({ matched: { index: 0 } }));
   assert.deepEqual(await ok.call({ any: [{ text: 'a' }] }), { matched: { index: 0 } });
   assert.deepEqual(ok.led.checks.map((c) => c.pass), [true]);
@@ -173,7 +173,7 @@ test('recorded leaves one record after the call settles, a failure included, and
   assert.deepEqual(other.led.checks, []);
 });
 
-test('recorded drops the record of a cancelled call', async () => {
+test('recorded drops the record of a cancelled call', { timeout: 30_000 }, async () => {
   const h = harness(async () => ({}));
   const ac = new AbortController();
   const late = h.call({ text: 'a' }, { signal: ac.signal });
@@ -182,7 +182,7 @@ test('recorded drops the record of a cancelled call', async () => {
   assert.deepEqual(h.led.checks, []);
 });
 
-test('recorded drops the record of a call that straddled an end and a start', async () => {
+test('recorded drops the record of a call that straddled an end and a start', { timeout: 30_000 }, async () => {
   let release;
   const h = harness(() => new Promise((r) => { release = r; }));
   checks.begin(h.led, 'A');
@@ -199,7 +199,7 @@ test('recorded drops the record of a call that straddled an end and a start', as
   assert.equal(same.led.checks.length, 1);
 });
 
-test('recorded drops a late record after a rerun of the same title', async () => {
+test('recorded drops a late record after a rerun of the same title', { timeout: 30_000 }, async () => {
   let release;
   const h = harness(() => new Promise((r) => { release = r; }));
   checks.begin(h.led, 'A');
@@ -211,7 +211,7 @@ test('recorded drops a late record after a rerun of the same title', async () =>
   assert.deepEqual(h.led.checks, [], 'the same title, a new instance');
 });
 
-test('recorded does not bring back a ledger that sf_end deleted', async () => {
+test('recorded does not bring back a ledger that sf_end deleted', { timeout: 30_000 }, async () => {
   let release;
   const ledgers = new Map();
   checks.ledger(ledgers, 's1');
@@ -223,7 +223,7 @@ test('recorded does not bring back a ledger that sf_end deleted', async () => {
   assert.equal(ledgers.has('s1'), false);
 });
 
-test('recorded drops a record whose scenario ended with none started after, or began after the call did', async () => {
+test('recorded drops a record whose scenario ended with none started after, or began after the call did', { timeout: 30_000 }, async () => {
   let release;
   const gate = () => new Promise((r) => { release = r; });
   const ended = harness(gate);
@@ -241,13 +241,13 @@ test('recorded drops a record whose scenario ended with none started after, or b
   assert.deepEqual(stray.led.checks, [], 'a call made before the scenario began is not its check');
 });
 
-test('recorded makes no ledger for a session that has none', async () => {
+test('recorded makes no ledger for a session that has none', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   assert.deepEqual(await checks.recorded(ledgers, () => 'ghost', 'sf_wait', async () => ({}))({ text: 'a' }), {});
   assert.equal(ledgers.size, 0);
 });
 
-test('free drops a ledger with no browser and nothing for sf_end to hand back, and keeps one a restart took or default is', () => {
+test('free drops a ledger with no browser and nothing for sf_end to hand back, and keeps one a restart took or default is', { timeout: 30_000 }, () => {
   const led = (more) => ({ open: null, checks: [], errors: [], recorded: 0, ...more });
   const ledgers = new Map([['a', led()], ['b', led()], ['c', led({ open: 'X' })], ['default', led()], ['e', led({ errors: [{}] })], ['r', led({ recorded: 1 })], ['k', led({ checks: [{}] })]]);
   const browsers = new Map([['b', {}]]); // a same-id sf_start took b while the close was awaited
@@ -257,13 +257,13 @@ test('free drops a ledger with no browser and nothing for sf_end to hand back, a
   assert.deepEqual([...ledgers.keys()], ['b', 'c', 'default', 'e', 'r', 'k'], 'e, r and k hold what sf_end still has to hand back');
 });
 
-test('sweep drops an abandoned ledger past the idle window, open or not, and spares default, a live browser and a recent one', () => {
+test('sweep drops an abandoned ledger past the idle window, open or not, and spares default, a live browser and a recent one', { timeout: 30_000 }, () => {
   const ledgers = new Map([['old', { open: 'X', used: 0 }], ['oldfree', { open: null, used: 0 }], ['default', { open: 'X', used: 0 }], ['live', { open: null, used: 0 }], ['fresh', { open: 'X', used: 900 }], ['kept', { open: 'X', used: 0 }]]);
   checks.sweep(ledgers, new Map([['live', {}]]), 500, 'kept', 1000);
   assert.deepEqual([...ledgers.keys()], ['default', 'live', 'fresh', 'kept'], 'kept is the id being started');
 });
 
-test('recorded and begin keep used current', async () => {
+test('recorded and begin keep used current', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   led.used = 0;
@@ -287,28 +287,28 @@ const ended = (kinds, records, title, result) => {
   return checks.finish(led, title, result);
 };
 
-test('a positive scenario with failed checks is FAIL whatever the tester passed, and says so', () => {
+test('a positive scenario with failed checks is FAIL whatever the tester passed, and says so', { timeout: 30_000 }, () => {
   const out = ended({ A: 'positive' }, [wait(false), wait(false)], 'A', 'PASS');
   assert.deepEqual([out.verdict, out.overruled], ['FAIL', true]);
 });
 
-test('a retried check that ends passing stands, but a still-failing retry does not', () => {
+test('a retried check that ends passing stands, but a still-failing retry does not', { timeout: 30_000 }, () => {
   const out = ended({ A: 'positive' }, [wait(false), wait(true)], 'A', 'PASS');
   assert.deepEqual([out.verdict, 'overruled' in out], ['PASS', false]);
   assert.equal(ended({ A: 'positive' }, [wait(true), wait(false)], 'A', 'PASS').verdict, 'FAIL');
   assert.equal(ended({ A: 'positive' }, [wait(false, 'X'), wait(true, 'Y')], 'A', 'PASS').verdict, 'FAIL', 'a different expected is a different check');
 });
 
-test('a negative scenario keeps the tester result over a failed check', () => {
+test('a negative scenario keeps the tester result over a failed check', { timeout: 30_000 }, () => {
   const out = ended({ A: 'negative' }, [wait(false)], 'A', 'PASS');
   assert.deepEqual([out.verdict, 'overruled' in out], ['PASS', false]);
 });
 
-test('a title no plan named is judged as positive', () => {
+test('a title no plan named is judged as positive', { timeout: 30_000 }, () => {
   assert.equal(ended({}, [wait(false)], 'A', 'PASS').verdict, 'FAIL');
 });
 
-test('a tester FAIL stands over passing checks, and a PASS with no checks is still weak', () => {
+test('a tester FAIL stands over passing checks, and a PASS with no checks is still weak', { timeout: 30_000 }, () => {
   const failed = ended({ A: 'positive' }, [wait(true)], 'A', 'FAIL');
   assert.deepEqual([failed.verdict, 'overruled' in failed], ['FAIL', false]);
   const bare = ended({ A: 'positive' }, [], 'A', 'PASS');
@@ -316,7 +316,7 @@ test('a tester FAIL stands over passing checks, and a PASS with no checks is sti
 });
 
 // A check is what it looked at as well as what it expected: a pass on another field must not hide a fail.
-test('a pass on another field, record, path or marker does not hide a failed check', () => {
+test('a pass on another field, record, path or marker does not hide a failed check', { timeout: 30_000 }, () => {
   const field = (recordId, f, bad) => checks.map('sf_assert_field', { recordId, field: f, expected: true }, bad ? null : { api: true, ui: true }, bad && fail('FIELD_VALUE_MISMATCH', { api: false }));
   assert.equal(ended({ A: 'positive' }, [field('001', 'X', true), field('001', 'Y')], 'A', 'PASS').verdict, 'FAIL');
   assert.equal(ended({ A: 'positive' }, [field('001', 'X', true), field('002', 'X')], 'A', 'PASS').verdict, 'FAIL');
@@ -326,21 +326,21 @@ test('a pass on another field, record, path or marker does not hide a failed che
   assert.equal(ended({ A: 'positive' }, [live('001', true), live('002')], 'A', 'PASS').verdict, 'FAIL');
 });
 
-test('a retry of the same field with a longer timeout is still the same check', () => {
+test('a retry of the same field with a longer timeout is still the same check', { timeout: 30_000 }, () => {
   const args = { path: '/x', expect: { path: 'a', equals: 1 } };
   const first = checks.map('sf_api', args, null, fail('VALUE_MISMATCH', { actual: 2 }));
   const retry = checks.map('sf_api', { ...args, expect: { ...args.expect, timeoutMs: 5000 } }, { a: 1 });
   assert.equal(ended({ A: 'positive' }, [first, retry], 'A', 'PASS').verdict, 'PASS');
 });
 
-test('an end with no plan on the ledger says unplanned, and a planned one does not', () => {
+test('an end with no plan on the ledger says unplanned, and a planned one does not', { timeout: 30_000 }, () => {
   const failing = [wait(false)];
   const bare = ended({}, failing, 'A', 'PASS');
   assert.deepEqual([bare.verdict, bare.unplanned], ['FAIL', true]);
   for (const kind of ['positive', 'negative']) assert.equal('unplanned' in ended({ A: kind }, failing, 'A', 'PASS'), false, kind);
 });
 
-test('an sf_api read as the user that failed is not hidden by a pass as admin', () => {
+test('an sf_api read as the user that failed is not hidden by a pass as admin', { timeout: 30_000 }, () => {
   const args = { path: '/x', expect: { path: 'a', equals: 1 } };
   const user = checks.map('sf_api', args, null, fail('VALUE_MISMATCH', { actual: 2 }));
   const admin = checks.map('sf_api', { ...args, as: 'admin' }, { a: 1 });
@@ -348,7 +348,7 @@ test('an sf_api read as the user that failed is not hidden by a pass as admin', 
   assert.equal(ended({ A: 'positive' }, [user, checks.map('sf_api', { ...args, as: 'user' }, { a: 1 })], 'A', 'PASS').verdict, 'PASS', 'an explicit user is the default');
 });
 
-test('a wait re-aimed at another scope is one check, and a covered text stays failed in any scope', () => {
+test('a wait re-aimed at another scope is one check, and a covered text stays failed in any scope', { timeout: 30_000 }, () => {
   const timeout = checks.map('sf_wait', { text: 'Saved', inModal: true }, {}, fail('TIMEOUT', {}));
   const pass = checks.map('sf_wait', { text: 'Saved' }, {});
   assert.equal(ended({ A: 'positive' }, [timeout, pass], 'A', 'PASS').verdict, 'PASS');
@@ -356,7 +356,7 @@ test('a wait re-aimed at another scope is one check, and a covered text stays fa
   assert.equal(ended({ A: 'positive' }, [covered({ inModal: true }), covered({})], 'A', 'PASS').verdict, 'FAIL');
 });
 
-test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
+test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', { timeout: 30_000 }, () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);
   assert.equal(checks.expectReading(out, { path: 'onTop', value: true }), out);
@@ -366,7 +366,7 @@ test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outs
   assert.equal(miss({ path: 'elements.3.rect.y', value: 0 })?.evidence.actual, null);
 });
 
-test('sf_measure and sf_on_top with expect record the layout oracle, the reading on a pass and the miss on a fail', () => {
+test('sf_measure and sf_on_top with expect record the layout oracle, the reading on a pass and the miss on a fail', { timeout: 30_000 }, () => {
   const args = { expect: { path: 'elements.0.rect.height', value: 204, tolerance: 5 } };
   const target = { path: 'elements.0.rect.height', tolerance: 5 };
   assert.deepEqual(checks.map('sf_measure', args, { elements: [{ rect: { height: 200 } }] }),
@@ -378,7 +378,7 @@ test('sf_measure and sf_on_top with expect record the layout oracle, the reading
   assert.equal(checks.map('sf_on_top', { expect: { path: 'onTop', value: true } }, null, fail('NOT_FOUND', {})), null);
 });
 
-test('a pass on one aim does not replace a fail on another that shares the path', () => {
+test('a pass on one aim does not replace a fail on another that shares the path', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'a');
   checks.begin(led, 'Two elements');
   const expect = { path: 'elements.0.visible', value: 1 };
@@ -388,7 +388,7 @@ test('a pass on one aim does not replace a fail on another that shares the path'
   assert.equal(checks.finish(led, 'Two elements', 'PASS').verdict, 'FAIL');
 });
 
-test('a look the client cancelled is not kept as a reading', async () => {
+test('a look the client cancelled is not kept as a reading', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   const look = checks.recorded(ledgers, () => 's1', 'sf_measure', async () => ({ count: 1 }));
@@ -398,7 +398,7 @@ test('a look the client cancelled is not kept as a reading', async () => {
   assert.equal(led.readings.length, 1); // control: a look nobody cancelled is kept
 });
 
-test('a look still running when its scenario ends is not a reading of the next scenario', async () => {
+test('a look still running when its scenario ends is not a reading of the next scenario', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   checks.begin(led, 'First');
@@ -414,7 +414,7 @@ test('a look still running when its scenario ends is not a reading of the next s
   assert.equal(led.readings.length, 1); // control: a look inside the scenario is kept
 });
 
-test('a pass on one FlexiPage does not replace a fail on another that shares the aim and the path', () => {
+test('a pass on one FlexiPage does not replace a fail on another that shares the aim and the path', { timeout: 30_000 }, () => {
   const led = checks.ledger(new Map(), 'a');
   checks.begin(led, 'Two pages');
   const args = (flexiPageApiName) => ({ recordId: '001', lwcApiName: 'card', flexiPageApiName, expect: { path: 'onTop', value: true } });
@@ -423,7 +423,7 @@ test('a pass on one FlexiPage does not replace a fail on another that shares the
   assert.equal(checks.finish(led, 'Two pages', 'PASS').verdict, 'FAIL');
 });
 
-test('tolerance is for px: a visible share and a null compare exactly, and the message says so', () => {
+test('tolerance is for px: a visible share and a null compare exactly, and the message says so', { timeout: 30_000 }, () => {
   const miss = (out, e) => { try { checks.expectReading(out, e); } catch (err) { return err; } };
   assert.equal(miss({ elements: [{ visible: 0.97 }] }, { path: 'elements.0.visible', value: 1, tolerance: 5 })?.code, 'MEASURE_MISMATCH');
   assert.doesNotMatch(miss({ elements: [{ visible: 0.5 }] }, { path: 'elements.0.visible', value: 1, tolerance: 5 }).message, /tolerance/);
@@ -434,7 +434,7 @@ test('tolerance is for px: a visible share and a null compare exactly, and the m
   assert.equal(miss(out, { path: 'elements.5.clippedBy', value: null })?.code, 'MEASURE_MISMATCH'); // a path that is not there is not null
 });
 
-test('tolerance widens a px key only: a count compares exactly', () => {
+test('tolerance widens a px key only: a count compares exactly', { timeout: 30_000 }, () => {
   const out = { count: 2, rendered: 2, inView: 2, viewport: { width: 1470 }, elements: [{ rect: { y: 40 }, overflow: { x: 3 }, textLines: [{ right: 9 }] }] };
   const code = (e) => { try { checks.expectReading(out, e); } catch (err) { return err.code; } };
   assert.deepEqual(['count', 'rendered', 'inView'].map((path) => code({ path, value: 4, tolerance: 2 })), Array(3).fill('MEASURE_MISMATCH'));
@@ -442,7 +442,7 @@ test('tolerance widens a px key only: a count compares exactly', () => {
   assert.deepEqual(near.map(([path, value]) => code({ path, value, tolerance: 2 })), Array(4).fill(undefined));
 });
 
-test('at reads a dotted path and gives undefined where nothing is', () => {
+test('at reads a dotted path and gives undefined where nothing is', { timeout: 30_000 }, () => {
   assert.equal(checks.at({ a: [{ b: 7 }] }, 'a.0.b'), 7);
   assert.equal(checks.at({ a: null }, 'a.0.b'), undefined);
   assert.deepEqual(checks.LAYOUT, ['sf_measure', 'sf_on_top']);

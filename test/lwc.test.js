@@ -13,12 +13,12 @@ test('lwc', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
-  await t.test('renderedPage names the FlexiPage the user got', async () => {
+  await t.test('renderedPage names the FlexiPage the user got', { timeout: 300_000 }, async () => {
     await nav.openRecord(s, id);
     assert.equal(await discover.renderedPage(s), 'SfUi_Probe_Record_Page');
   });
 
-  await t.test('lwcOnPage gives region, tag and the tabs to open', async () => {
+  await t.test('lwcOnPage gives region, tag and the tabs to open', { timeout: 300_000 }, async () => {
     const side = await discover.lwcOnPage(s, 'SfUi_Probe_Record_Page', 'sfUiProbe');
     assert.equal(side.region, 'sidebar');
     assert.deepEqual(side.tabs, []);
@@ -27,7 +27,7 @@ test('lwc', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([tabbed.tabs, tabbed.tabsets], [['Probe'], ['flexipage_tabset']]);
   });
 
-  await t.test('lwc.scope opens the tab path before looking for the component', async () => {
+  await t.test('lwc.scope opens the tab path before looking for the component', { timeout: 300_000 }, async () => {
     await nav.openRecord(s, id);
     assert.equal(await s.page.locator('c-sf-ui-tabbed').locator('visible=true').count(), 0, 'Probe is not the default tab');
     await s.page.getByRole('tab', { name: 'Notes', exact: true }).waitFor();
@@ -37,14 +37,14 @@ test('lwc', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // A reload would wipe the mark, and with it anything an earlier click had opened on the page.
-  await t.test('lwc.scope reuses the record page already open instead of reloading it', async () => {
+  await t.test('lwc.scope reuses the record page already open instead of reloading it', { timeout: 300_000 }, async () => {
     await lwc.scope(s, id, 'sfUiProbe');
     await s.page.evaluate(() => { window.__sfUiMark = 'kept'; });
     await lwc.scope(s, id, 'sfUiTabbed');
     assert.equal(await s.page.evaluate(() => window.__sfUiMark), 'kept');
   });
 
-  await t.test('lwc.locate finds a child only its parent renders through shadow roots, and says how', async () => {
+  await t.test('lwc.locate finds a child only its parent renders through shadow roots, and says how', { timeout: 300_000 }, async () => {
     assert.equal((await lwc.locate(s, id, 'sfUiProbe')).foundBy.via, 'flexiPage');
     const { host, foundBy } = await lwc.locate(s, id, 'sfUiProbeHelp');
     assert.deepEqual([foundBy.via, foundBy.tag, foundBy.inside[0]], ['shadowRoots', 'c-sf-ui-probe-help', 'c-sf-ui-probe']);
@@ -52,42 +52,42 @@ test('lwc', { skip, timeout: 300_000 }, async (t) => {
   });
 
   // Re-pressing an already selected tab takes focus and closes what the component had open, here a button menu.
-  await t.test('a second scoped call on a non-default tab keeps the component state', async () => {
+  await t.test('a second scoped call on a non-default tab keeps the component state', { timeout: 300_000 }, async () => {
     await act.click(await lwc.scope(s, id, 'sfUiMore'), { name: 'Extra actions' });
     await act.click(await lwc.scope(s, id, 'sfUiMore'), { role: 'menuitem', name: 'Restore', timeout: 5_000 });
     await s.page.getByText('Menu chose: restore').waitFor({ timeout: 5_000 });
   });
 
   // A placed flowruntime:interview renders as flowruntime-flow, not the tag its name spells.
-  await t.test('lwc.locate finds a flow placed on a page tab by its placed name', async () => {
+  await t.test('lwc.locate finds a flow placed on a page tab by its placed name', { timeout: 300_000 }, async () => {
     const { host, foundBy } = await lwc.locate(s, id, 'interview');
     assert.deepEqual([foundBy.via, foundBy.tabs], ['flexiPage', ['Flow']]);
     await host.getByText('Page flow: set the count').waitFor({ timeout: 15_000 });
   });
 
-  await t.test('lwc.scope throws NOT_ON_PAGE for a component neither placed on the page nor rendered on it', async () => {
+  await t.test('lwc.scope throws NOT_ON_PAGE for a component neither placed on the page nor rendered on it', { timeout: 300_000 }, async () => {
     await assert.rejects(lwc.scope(s, id, 'sfUiNowhere'), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'notOnFlexiPage' && /closed tab/.test(e.message)
       && /not placed on SfUi_Probe_Record_Page and no component showing now renders it/.test(e.message));
   });
 
   // A standard record page has no FlexiPage to read placements from; that is not the same as "not placed".
-  await t.test('lwc.scope on a page with no FlexiPage says so, not that the component is unplaced', async () => {
+  await t.test('lwc.scope on a page with no FlexiPage says so, not that the component is unplaced', { timeout: 300_000 }, async () => {
     const acct = await account(s, t);
     await assert.rejects(lwc.scope(s, acct, 'sfUiProbe'), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'noFlexiPage');
   });
 
   // A related-list URL also starts /lightning/r/<object>/<id>/, but it is not the record page to reuse.
-  await t.test('lwc.scope reopens the record after its related-list page, rather than reusing it', async () => {
+  await t.test('lwc.scope reopens the record after its related-list page, rather than reusing it', { timeout: 300_000 }, async () => {
     await s.page.goto(`${s.origin}/lightning/r/SfUiProbe__c/${id}/related/Histories/view`);
     assert.match(s.page.url(), /\/related\//);
     assert.equal(await (await lwc.scope(s, id, 'sfUiProbe')).isVisible(), true);
   });
 
-  await t.test('a click on a button the component lacks is NOT_FOUND with a snapshot', async () => {
+  await t.test('a click on a button the component lacks is NOT_FOUND with a snapshot', { timeout: 300_000 }, async () => {
     await assert.rejects(act.click(await lwc.scope(s, id, 'sfUiProbe'), { name: 'No Such Button' }), (e) => e.code === 'NOT_FOUND' && /Ping/.test(e.evidence.snapshot));
   });
 
-  await t.test('a click presses a component button and modal.find gets the modal it opens', async () => {
+  await t.test('a click presses a component button and modal.find gets the modal it opens', { timeout: 300_000 }, async () => {
     await lwc.scope(s, id, 'sfUiProbe');
     assert.equal(await s.page.getByRole('dialog').locator('visible=true').count(), 0, 'no dialog before the click');
     await act.click(await lwc.scope(s, id, 'sfUiProbe'), { name: 'Open dialog' });
@@ -113,7 +113,7 @@ test('lwc.locate refuses an Aura component on a record page at once', { skip, ti
 });
 
 // No org: a host that paints late makes no Tooling call; one that never paints asks Tooling, and for c only the org's own bundles.
-test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', async (t) => {
+test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const { api } = require('..');
   const qs = [];
@@ -139,7 +139,7 @@ test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', a
 });
 
 // No org: the 2 s look, the Tooling call and the render wait share one timeout; a Tooling error does not fail the call.
-test('lwc.locate keeps one deadline and survives a Tooling error, no org', async (t) => {
+test('lwc.locate keeps one deadline and survives a Tooling error, no org', { timeout: 50_000 }, async (t) => {
   const page = await localPage(t);
   const { api } = require('..');
   let tooling = async () => { throw new Error('INVALID_SESSION_ID'); };
@@ -172,7 +172,7 @@ test('lwc.locate keeps one deadline and survives a Tooling error, no org', async
 
 // A managed package renders its components as <namespace>-<name> inside native shadow roots; the fixture org has
 // neither, so a local page builds that shape, with a decoy whose tag only ends the same way.
-test('lwc nested host in a namespace, no org', async (t) => {
+test('lwc nested host in a namespace, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<x-page></x-page>');
   await page.evaluate(() => {
@@ -187,7 +187,7 @@ test('lwc nested host in a namespace, no org', async (t) => {
 });
 
 // No org: a tab Lightning never rendered names the rule that hides it, or says it was not rendered; a present tab resolves.
-test('openTabs names why a tab is missing, no org', async (t) => {
+test('openTabs names why a tab is missing, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<div role="tablist"><button role="tab" aria-selected="true">Notes</button></div>');
   const place = { tabs: ['Inputs'] };
@@ -213,7 +213,7 @@ test('openTabs names why a tab is missing, no org', async (t) => {
 });
 
 // locate's not-rendered error has no no-org test of its own; the helper both sites use is the shared shape.
-test('why: reason names what was seen, likelyCause the suspected rule, no org', () => {
+test('why: reason names what was seen, likelyCause the suspected rule, no org', { timeout: 30_000 }, () => {
   const rule = { criteria: [{ leftValue: 'a', operator: 'EQUAL', rightValue: 'x' }] };
   assert.deepEqual(lwc.why('notRendered', rule), { reason: 'notRendered', likelyCause: 'visibilityRule' });
   assert.deepEqual(lwc.why('notRendered', { criteria: [] }), { reason: 'notRendered' });

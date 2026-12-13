@@ -283,7 +283,7 @@ test('a left edit checks a field typed with sf_fill, and names a save with nothi
 
 // No org: an sf_fill label that names no editable field of the form, or several, is named at the save, and the
 // save is not called one with nothing set.
-test('an sf_fill label that names no one form field is named in notChecked, no org', () => {
+test('an sf_fill label that names no one form field is named in notChecked, no org', { timeout: 30_000 }, () => {
   const fields = [['Fax', 'Fax', true], ['Other__c', 'Fax', true], ['Phone', 'Phone', false]].map(([apiName, label, editable]) => ({ apiName, label, dataType: 'Phone', editable }));
   const f = { model: { fields } };
   form.filled(f, 'Fax', '555-0900');

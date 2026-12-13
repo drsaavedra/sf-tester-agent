@@ -11,7 +11,7 @@ const { auraLookup, auraRow, switcherLookup } = require('./form-pages');
 
 // No org: the org's own rewrite of an accepted value is the same value (measured on sfui-s4-flow): a number's grouping
 // comma dropped, text trimmed at both ends, an email lowercased. Another value still differs.
-test('stored compares a value in the form the org stores it, no org', () => {
+test('stored compares a value in the form the org stores it, no org', { timeout: 30_000 }, () => {
   const ok = (kind, typed, value) => form.stored(kind, typed, { value });
   assert.equal(ok('Int', '1,000', 1000), true);
   assert.equal(ok('Currency', '1,500', 1500), true);
@@ -25,7 +25,7 @@ test('stored compares a value in the form the org stores it, no org', () => {
 
 // No org: a number typed past its field's scale is stored rounded (Probability 35.5 as 36) or truncated
 // (NumberOfEmployees 2000.5 as 2000) on sfui-s4-flow, so either neighbour at that scale matches; nothing further away.
-test('stored compares a number typed past its scale at that scale, no org', () => {
+test('stored compares a number typed past its scale at that scale, no org', { timeout: 30_000 }, () => {
   const ok = (kind, typed, value, scale) => form.stored(kind, typed, { value }, undefined, scale);
   assert.equal(ok('Percent', '35.5', 36, 0), true);
   assert.equal(ok('Int', '2000.5', 2000, 0), true);
@@ -38,14 +38,14 @@ test('stored compares a number typed past its scale at that scale, no org', () =
 });
 
 // No org: the UI API names a combobox field's type ComboBox (Task.Subject on sfui-s4-flow); it compares as text.
-test('stored compares a ComboBox field as text, no org', () => {
+test('stored compares a ComboBox field as text, no org', { timeout: 30_000 }, () => {
   assert.equal(form.stored('ComboBox', 'Call', { value: 'Call' }), true);
   assert.equal(form.stored('ComboBox', 'Call', { value: 'Email' }), false);
 });
 
 // No org: setMulti picks a multi-select's labels, so labels that differ from the API values compare by the display
 // value, as a picklist does (no such field on sfui-s4-flow, so a stub).
-test('stored compares a multi-select by its labels, no org', () => {
+test('stored compares a multi-select by its labels, no org', { timeout: 30_000 }, () => {
   assert.equal(form.stored('MultiPicklist', 'Gold Tier;Silver Tier', { value: 'Gold;Silver', displayValue: 'Gold Tier;Silver Tier' }), true);
   assert.equal(form.stored('MultiPicklist', 'Gold;Silver', { value: 'Gold;Silver', displayValue: 'Gold Tier;Silver Tier' }), true);
   assert.equal(form.stored('MultiPicklist', 'Gold Tier', { value: 'Gold;Silver', displayValue: 'Gold Tier;Silver Tier' }), false);
@@ -53,7 +53,7 @@ test('stored compares a multi-select by its labels, no org', () => {
 
 // No org: the value check's edges. A cleared field holds nothing (not 0, not a time), a CRLF text equals its LF form,
 // and a field the read missed or a kind not compared is named in notChecked, never mismatched or passed.
-test('the value check names what it cannot compare and compares a clear and a CRLF text, no org', () => {
+test('the value check names what it cannot compare and compares a clear and a CRLF text, no org', { timeout: 30_000 }, () => {
   assert.equal(form.stored('Double', '', { value: null }), true);
   assert.equal(form.stored('Double', '', { value: 0 }), false);
   assert.equal(form.stored('DateTime', '', { value: null }), true);
@@ -469,14 +469,14 @@ test('a form under a dialog over it is still open, no org', { timeout: 60_000 },
 });
 
 // No org, lane-11 C10: a create form has no record id yet, so a closed one is named as the new record.
-test('FORM_CLOSED on a create names the new record, not undefined, no org', async () => {
+test('FORM_CLOSED on a create names the new record, not undefined, no org', { timeout: 30_000 }, async () => {
   const closed = (recordId) => ({ scope: { count: async () => 0 }, marked: null, s: { page: {} }, recordId });
   await assert.rejects(form.setFields(closed(undefined), {}), (e) => e.code === 'FORM_CLOSED' && /the edit form for the new record is/.test(e.message));
   await assert.rejects(form.setFields(closed('001000000000001AAA'), {}), (e) => /the edit form for 001000000000001AAA is/.test(e.message)); // control: an edit keeps its id
 });
 
 // No org: a navigation while the cover list is read destroys the context; the form is gone, not a raw evaluate error.
-test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
+test('a navigation under the cover list is FORM_CLOSED, no org', { timeout: 30_000 }, async (t) => {
   let now = 0;
   t.mock.method(Date, 'now', () => (now += 1_000)); // the 5 s cover wait ends at once
   const fake = (open) => {
@@ -495,7 +495,7 @@ test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
 });
 
 // No org, lane-11 C14: the blur before a footer press leaves only a page gone to the click; any other error is thrown.
-test('a blur that fails for another reason than a page gone is not swallowed, no org', async () => {
+test('a blur that fails for another reason than a page gone is not swallowed, no org', { timeout: 30_000 }, async () => {
   const fake = (err) => {
     const out = { clicked: false };
     const page = { evaluate: async (fn) => { if (String(fn).includes('blur')) throw err; return false; }, waitForTimeout: async () => {} };

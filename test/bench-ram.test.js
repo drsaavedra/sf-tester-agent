@@ -19,26 +19,26 @@ const PS = [
   '  106 888888 sh -c node bench/ram.js --run r --match playwright_chromiumdev_profile-',
 ].join('\n');
 
-test('ram: sums the Playwright-launched browser rows and not a Chrome the person has open', () => {
+test('ram: sums the Playwright-launched browser rows and not a Chrome the person has open', { timeout: 30_000 }, () => {
   assert.deepEqual(sum(PS, new RegExp(DEFAULT_MATCH), [105, 106]), { processes: 3, rssMB: 350 });
 });
 
-test('ram: no match gives 0 processes and 0 MB', () => {
+test('ram: no match gives 0 processes and 0 MB', { timeout: 30_000 }, () => {
   assert.deepEqual(sum(PS, /no-such-browser/, [105, 106]), { processes: 0, rssMB: 0 });
 });
 
-test('ram: by default the sampler and the process that started it are left out', () => {
+test('ram: by default the sampler and the process that started it are left out', { timeout: 30_000 }, () => {
   const rows = [`  ${process.pid} 1024 node bench/ram.js --match zz`, `  ${process.ppid} 1024 sh -c node bench/ram.js --match zz`, '  1 2048 zz-browser'].join('\n');
   assert.deepEqual(sum(rows, /zz/), { processes: 1, rssMB: 2 });
 });
 
-test('ram: a bad --match is bad usage, exit 2 with the usage line', () => {
+test('ram: a bad --match is bad usage, exit 2 with the usage line', { timeout: 30_000 }, () => {
   const r = spawnSync(process.execPath, [RAM, '--run', 'r', '--match', '('], { encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage: ram\.js --run <name>/);
 });
 
-test('ram: a ps that does not answer skips the sample, and the peak line says how many', async (t) => {
+test('ram: a ps that does not answer skips the sample, and the peak line says how many', { timeout: 30_000 }, async (t) => {
   const bench = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-ram-'));
   t.after(() => fs.rmSync(bench, { recursive: true, force: true }));
   // No ps on an empty PATH: every sample fails, and the sampler must still end on its peak line.
