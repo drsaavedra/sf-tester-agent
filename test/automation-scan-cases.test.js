@@ -122,9 +122,12 @@ function coverageProblems(dir, stages, log = () => {}) {
     for (const c of Object.keys(got)) if (!cells.includes(c)) out.push(`${axis} ${c}: not a cell of this axis`);
     let covered = 0;
     for (const c of cells) {
-      const v = got[c];
+      const v = (got[c] || '').trim();
       if (!v) { if (axis !== 'recursion' && c in got) out.push(`${axis} ${c}: empty cell`); continue; }
-      if (v.startsWith('not covered: ')) continue;
+      if (v.startsWith('not covered:')) {
+        if (!v.slice('not covered:'.length).trim()) out.push(`${axis} ${c}: not covered with no reason`);
+        continue;
+      }
       covered++;
       if (!fs.existsSync(path.join(dir, v)) || !key[v]) out.push(`${axis} ${c}: case ${v} has no folder or key entry`);
     }
@@ -154,6 +157,9 @@ test('an emptied, deleted or dangling coverage cell is caught', () => {
     assert.deepEqual(edit((a) => { a.events.delete = '99-nowhere'; }), ['events delete: case 99-nowhere has no folder or key entry']);
     assert.deepEqual(edit((a) => { a.pairs['3-99'] = '13-pair-3-4'; }), ['pairs 3-99: not a cell of this axis']);
     assert.deepEqual(edit((a) => { a.pairs['3-3'] = 'not covered: a stated reason'; }), []);
+    assert.deepEqual(edit((a) => { a.pairs['3-3'] = 'not covered: '; }), ['pairs 3-3: not covered with no reason']);
+    assert.deepEqual(edit((a) => { a.rules['recursive-save-skip'] = 'not covered:   '; }), ['rules recursive-save-skip: not covered with no reason']);
+    assert.deepEqual(edit((a) => { a.pairs['3-4'] = '   '; }), ['pairs 3-4: empty cell']);
     assert.deepEqual(edit((a) => { a.recursion['depth-past-16'] = ''; }), []);
 
     const keyFile = path.join(tmp, 'answer-key.json');
