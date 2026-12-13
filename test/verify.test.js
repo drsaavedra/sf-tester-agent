@@ -908,7 +908,8 @@ test('every fixture componentVisible persona holds a branch set that makes its a
 
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
 const ORG = process.env.SF_TESTER_ORG;
-const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: 600_000 };
+// Above verify's own budget: up to two validates (a red proof runs two) of VALIDATE.minutes each, plus a minute.
+const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: 2 * require('../src/cascade-log').VALIDATE.minutes * 60_000 + 60_000 };
 const FIXTURE_DIR = path.join(__dirname, 'fixture');
 
 test('verify on the fixture with no --since is all green', live, async () => {
