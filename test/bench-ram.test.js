@@ -43,6 +43,7 @@ test('ram: a ps that does not answer skips the sample, and the peak line says ho
   t.after(() => fs.rmSync(bench, { recursive: true, force: true }));
   // No ps on an empty PATH: every sample fails, and the sampler must still end on its peak line.
   const p = spawn(process.execPath, [RAM, '--run', 'r'], { env: { SF_TESTER_BENCH: bench, PATH: '' } });
+  t.after(() => { if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); });
   let out = '';
   let err = '';
   p.stdout.on('data', (d) => { out += d; });

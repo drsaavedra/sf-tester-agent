@@ -477,10 +477,15 @@ test('the skew is the server clock minus this one', () => {
 
 // No org: a Ctrl-C reaches the replay's server child too; under a client it keeps running the route in work, and ends
 // when the client closes its stdin. SIGTERM still ends it at once (the control).
-test('the server under a client outlives a SIGINT and ends when its stdin closes', { timeout: 30_000 }, async () => {
+test('the server under a client outlives a SIGINT and ends when its stdin closes', { timeout: 30_000 }, async (t) => {
   const { spawn } = require('node:child_process');
   const { once } = require('node:events');
-  const start = () => spawn(process.execPath, [require('node:path').join(__dirname, '..', 'src', 'server.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const start = () => {
+    const c = spawn(process.execPath, [require('node:path').join(__dirname, '..', 'src', 'server.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    // Registered at the spawn, so a failed assert or a timeout still ends the child.
+    t.after(() => { if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL'); });
+    return c;
+  };
   const child = start();
   await new Promise((r) => setTimeout(r, 1_500)); // its handlers are set once it has loaded
   child.kill('SIGINT');
