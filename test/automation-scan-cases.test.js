@@ -111,6 +111,16 @@ function expectedCells(stages) {
   return { pairs, rules: stages.rules.map((r) => r.id), events: ['insert', 'update', 'delete', 'undelete'] };
 }
 
+// Recursion cells goal step 2e fills; every other recursion cell must name a case or a reason.
+const PENDING_2E = new Set(['three-object-cycle', 'cycle-through-rollup', 'grandparent-rollup-chain', 'cross-object-workflow-on-md-parent',
+  'queueable-re-enqueue-self-update', 'platform-event-subscriber-update']);
+// A recursion case states its entry point, its cycle path and the edge that closes it (or 'none: <reason>').
+function recursionShaped(r) {
+  const edge = r && r.closingEdge;
+  return !!(r && typeof r.entry === 'string' && r.entry && Array.isArray(r.path) && r.path.length
+    && ((edge && edge.from && edge.to) || (typeof edge === 'string' && edge.startsWith('none:') && edge.slice(5).trim())));
+}
+
 function coverageProblems(dir, stages, log = () => {}) {
   const cov = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).axes;
   const key = JSON.parse(fs.readFileSync(path.join(dir, 'answer-key.json'), 'utf8')).cases;
@@ -123,13 +133,14 @@ function coverageProblems(dir, stages, log = () => {}) {
     let covered = 0;
     for (const c of cells) {
       const v = (got[c] || '').trim();
-      if (!v) { if (axis !== 'recursion' && c in got) out.push(`${axis} ${c}: empty cell`); continue; }
+      if (!v) { if ((axis !== 'recursion' || !PENDING_2E.has(c)) && c in got) out.push(`${axis} ${c}: empty cell`); continue; }
       if (v.startsWith('not covered:')) {
         if (!v.slice('not covered:'.length).trim()) out.push(`${axis} ${c}: not covered with no reason`);
         continue;
       }
       covered++;
       if (!fs.existsSync(path.join(dir, v)) || !key[v]) out.push(`${axis} ${c}: case ${v} has no folder or key entry`);
+      else if (axis === 'recursion' && !recursionShaped(key[v].recursion)) out.push(`${axis} ${c}: case ${v} has no entry, path or closing edge`);
     }
     log(`${axis}: covered ${covered} of ${cells.length}`);
   }
@@ -138,7 +149,7 @@ function coverageProblems(dir, stages, log = () => {}) {
 
 const STAGES_JSON = JSON.parse(fs.readFileSync(path.join(CASES, '..', 'stages.json'), 'utf8'));
 
-test('every coverage cell outside recursion names a case or a reason', (t) => {
+test('every coverage cell names a case or a reason, but the recursion cells of step 2e', (t) => {
   const want = expectedCells(STAGES_JSON);
   assert.equal(want.pairs.length, 41);
   assert.equal(want.rules.length, 8);
@@ -160,10 +171,16 @@ test('an emptied, deleted or dangling coverage cell is caught', () => {
     assert.deepEqual(edit((a) => { a.pairs['3-3'] = 'not covered: '; }), ['pairs 3-3: not covered with no reason']);
     assert.deepEqual(edit((a) => { a.rules['recursive-save-skip'] = 'not covered:   '; }), ['rules recursive-save-skip: not covered with no reason']);
     assert.deepEqual(edit((a) => { a.pairs['3-4'] = '   '; }), ['pairs 3-4: empty cell']);
-    assert.deepEqual(edit((a) => { a.recursion['depth-past-16'] = ''; }), []);
+    assert.deepEqual(edit((a) => { a.recursion['depth-past-16'] = ''; }), ['recursion depth-past-16: empty cell']);
+    assert.deepEqual(edit((a) => { a.recursion['three-object-cycle'] = ''; }), []);
 
     const keyFile = path.join(tmp, 'answer-key.json');
     const key = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+    delete key.cases['67-depth-past-16'].recursion.closingEdge;
+    key.cases['70-entry-criteria-updated-to-meet-or'].recursion.closingEdge = 'none: ';
+    fs.writeFileSync(keyFile, JSON.stringify(key));
+    assert.deepEqual(coverageProblems(tmp, STAGES_JSON), ['recursion depth-past-16: case 67-depth-past-16 has no entry, path or closing edge',
+      'recursion entry-criteria-updated-to-meet-or: case 70-entry-criteria-updated-to-meet-or has no entry, path or closing edge']);
     delete key.cases['13-pair-3-4'].keyed;
     fs.writeFileSync(keyFile, JSON.stringify(key));
     assert.ok(problems(tmp).includes('13-pair-3-4: keyed after the scan without keyed: after-scan'));

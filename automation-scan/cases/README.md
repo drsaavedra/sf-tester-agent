@@ -53,3 +53,26 @@ Cases 16, 23, 28, 33, 38 to 41 and 53 use a Process Builder process (`_Process` 
 processes may not deploy on a current org (unverified). Case 15 and the other workflow cases add
 workflow rules, as case 11 does. Roll-up cases 19, 25, 31, 36, 40, 43, 45 and 47 sum a roll-up field
 into a grandparent; that may not deploy (unverified).
+
+## Recursion cases (57 and up)
+
+`generate.js` also writes cases 57 to 78, the recursion axis (d) of `coverage.json` that goal step 2d owns:
+the eleven shapes the goal lists (self-updating after trigger with no guard, a static guard and 201 records,
+an after-save flow updating its own record, a workflow re-fire, the two-object cycles, a cycle stopped by
+entry criteria, a partial-success re-fire and depth past 16), and one case for each shape the web finding
+(`finding-2026-12-13-recursion-web-shapes.md`) marks NEW and gives to step 2d. Its Process Builder
+"evaluate multiple times" row is `not covered`, with the reason in the cell. Every writer also appends its
+name to `Trace__c`, so the org run reads the sequence as well as the last writer.
+
+Each recursion key entry carries `recursion`: `entry` (the DML that starts it), `path` (the components in
+the order they run) and `closingEdge` (`from`, `to`, `by`, and `stoppedBy` when entry criteria end the
+cycle), or `none: <reason>` when the shape has no cycle. Two more key shapes:
+
+- `expected.fails`: the save fails on the trigger depth limit of 16 ([2:28] of the recursion docs finding);
+  the case still names the component that closes the cycle.
+- `expected.guard`: the static guard or counter class. Where the scan cannot see what trips the guard
+  (records past 200, Bulk API batches, time-trigger batches), the guard is the `blindSpot` and the
+  outcome is `unverified until org`.
+
+Records with `count`, `rows` or `change` in the key's record state are loaded that way by the org run
+(many rows in one DML, named rows with partial success, an update of the named fields).

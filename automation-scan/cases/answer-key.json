@@ -1974,6 +1974,1076 @@
           "Last__c": "deleted with this value"
         }
       }
+    },
+    "57-after-trigger-self-update-no-guard": {
+      "object": "ScanCase57__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails; Trace__c, if a debug log shows it, counts the runs.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase57AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase57__c",
+        "path": [
+          "ApexTrigger:ScanCase57AfterSelf",
+          "ApexTrigger:ScanCase57AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase57AfterSelf",
+          "to": "ApexTrigger:ScanCase57AfterSelf",
+          "by": "update of its own record in after update"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase57AfterSelf",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "why": "Each after update run updates the same record again, which fires the trigger again; nothing stops it."
+      },
+      "record": {
+        "ScanCase57__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "58-after-trigger-self-update-static-guard": {
+      "object": "ScanCase58__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase58AfterSelf and Trace__c holds it once.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase58AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase58Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of 1 ScanCase58__c record",
+        "path": [
+          "ApexTrigger:ScanCase58AfterSelf",
+          "ApexTrigger:ScanCase58AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase58AfterSelf",
+          "to": "ApexTrigger:ScanCase58AfterSelf",
+          "by": "update of its own record; the static guard stops the second run"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase58AfterSelf",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase58Guard",
+        "trace": "|ScanCase58AfterSelf once",
+        "why": "The nested update fires the trigger again, which finds the guard set and writes nothing. Statics hold for the whole transaction ([1:99] states it for a partial-success re-fire)."
+      },
+      "record": {
+        "ScanCase58__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "59-static-guard-past-200-records": {
+      "object": "ScanCase59__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Record 201 holds Last__c or not.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase59AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase59Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of 201 ScanCase59__c records in one DML statement",
+        "path": [
+          "ApexTrigger:ScanCase59AfterSelf",
+          "ApexTrigger:ScanCase59AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase59AfterSelf",
+          "to": "ApexTrigger:ScanCase59AfterSelf",
+          "by": "update of its own record; the static guard stops the second run"
+        }
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase59Guard",
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding states how many records one trigger run receives; the web finding (row 2) reports runs of 200 with the guard set by the first.",
+        "candidates": [
+          "ApexTrigger:ScanCase59AfterSelf"
+        ],
+        "structure": "The guard is set in the first trigger run. If the platform splits 201 records into runs of 200 and 1, record 201 is not updated: its Last__c stays empty."
+      },
+      "record": {
+        "ScanCase59__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 201
+        }
+      }
+    },
+    "60-after-save-flow-self-update": {
+      "object": "ScanCase60__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c and Trace__c show whether the flow ran again in the save its own update started.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase60_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase60BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "in": "the save of the flow update"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase60__c",
+        "path": [
+          "Flow:ScanCase60_After_Flow",
+          "ApexTrigger:ScanCase60BeforeUpdate",
+          "Flow:ScanCase60_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase60_After_Flow",
+          "to": "Flow:ScanCase60_After_Flow",
+          "by": "update of $Record"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive. finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "candidates": [
+          "ApexTrigger:ScanCase60BeforeUpdate",
+          "Flow:ScanCase60_After_Flow"
+        ],
+        "structure": "On insert, Flow:ScanCase60_After_Flow (step 14) updates its own record; in that save ApexTrigger:ScanCase60BeforeUpdate (step 4) writes Last__c. If the save is recursive, steps 9 to 17 are skipped ([1:15]) and the trigger is last; if the flow runs again, it loops.",
+        "rule": "recursive-save-skip"
+      },
+      "record": {
+        "ScanCase60__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "61-workflow-refire-trigger-and-flow": {
+      "object": "ScanCase61__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase61BeforeUpdate; Trace__c is |ScanCase61_Before_Flow|ScanCase61BeforeUpdate.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase61_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase61__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase61BeforeUpdate",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          },
+          "rerunBy": "WorkflowRule:ScanCase61__c.Set_Last"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase61__c",
+        "path": [
+          "WorkflowRule:ScanCase61__c.Set_Last",
+          "ApexTrigger:ScanCase61BeforeUpdate"
+        ],
+        "closingEdge": {
+          "from": "WorkflowRule:ScanCase61__c.Set_Last",
+          "to": "ApexTrigger:ScanCase61BeforeUpdate",
+          "by": "the workflow field update reruns before update triggers once ([1:61])"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase61BeforeUpdate",
+        "stage": {
+          "step": 11,
+          "label": "Workflow rules"
+        },
+        "overwrites": "WorkflowRule:ScanCase61__c.Set_Last",
+        "notWriter": "Flow:ScanCase61_Before_Flow",
+        "why": "The field update reruns the before update trigger one more time ([1:61]); flows are not run again ([1:60]), so the before-save flow on create and update writes only at step 3."
+      },
+      "record": {
+        "ScanCase61__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "62-two-object-cycle-trigger-to-flow": {
+      "object": "ScanCase62__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase62After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase62__c",
+          "writes": "ScanCase62B__c.Last__c"
+        },
+        {
+          "component": "Flow:ScanCase62B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase62B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase62__c with one ScanCase62B__c child",
+        "path": [
+          "ApexTrigger:ScanCase62After",
+          "Flow:ScanCase62B_After_Flow",
+          "ApexTrigger:ScanCase62After"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase62B_After_Flow",
+          "to": "ApexTrigger:ScanCase62After",
+          "by": "update of the parent ScanCase62__c"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
+        "candidates": [
+          "Flow:ScanCase62B_After_Flow",
+          "ApexTrigger:ScanCase62After"
+        ],
+        "structure": "The cycle: ApexTrigger:ScanCase62After updates the child, Flow:ScanCase62B_After_Flow updates the parent, which fires ApexTrigger:ScanCase62After again. Whether the flow runs again in the nested save, and which limit ends the cycle, the org run settles."
+      },
+      "record": {
+        "ScanCase62__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase62B__c": {
+          "Parent__c": "the updated ScanCase62__c"
+        }
+      }
+    },
+    "63-two-object-cycle-flow-to-flow": {
+      "object": "ScanCase63__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase63_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase63__c",
+          "writes": "ScanCase63B__c.Last__c"
+        },
+        {
+          "component": "Flow:ScanCase63B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase63B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase63__c with one ScanCase63B__c child",
+        "path": [
+          "Flow:ScanCase63_After_Flow",
+          "Flow:ScanCase63B_After_Flow",
+          "Flow:ScanCase63_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase63B_After_Flow",
+          "to": "Flow:ScanCase63_After_Flow",
+          "by": "update of the parent ScanCase63__c"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
+        "candidates": [
+          "Flow:ScanCase63B_After_Flow",
+          "Flow:ScanCase63_After_Flow"
+        ],
+        "structure": "The cycle: Flow:ScanCase63_After_Flow updates the child, Flow:ScanCase63B_After_Flow updates the parent, which fires Flow:ScanCase63_After_Flow again. Whether the flow runs again in the nested save, and which limit ends the cycle, the org run settles."
+      },
+      "record": {
+        "ScanCase63__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase63B__c": {
+          "Parent__c": "the updated ScanCase63__c"
+        }
+      }
+    },
+    "64-two-object-cycle-trigger-to-trigger": {
+      "object": "ScanCase64__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase64After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase64__c",
+          "writes": "ScanCase64B__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase64BAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase64B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase64__c with one ScanCase64B__c child",
+        "path": [
+          "ApexTrigger:ScanCase64After",
+          "ApexTrigger:ScanCase64BAfter",
+          "ApexTrigger:ScanCase64After"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase64BAfter",
+          "to": "ApexTrigger:ScanCase64After",
+          "by": "update of the parent ScanCase64__c"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase64BAfter",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "on": "ScanCase64B__c",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "why": "ScanCase64After updates the child, ScanCase64BAfter updates the parent, which fires ScanCase64After again; nothing stops it."
+      },
+      "record": {
+        "ScanCase64__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase64B__c": {
+          "Parent__c": "the updated ScanCase64__c"
+        }
+      }
+    },
+    "65-cycle-stopped-by-entry-criteria": {
+      "object": "ScanCase65__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The parent Last__c is ScanCase65B_After_Flow and its Trace__c is |ScanCase65_After_Flow|ScanCase65B_After_Flow.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase65_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase65__c",
+          "writes": "ScanCase65B__c.Last__c"
+        },
+        {
+          "component": "Flow:ScanCase65B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase65B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase65__c with one ScanCase65B__c child",
+        "path": [
+          "Flow:ScanCase65_After_Flow",
+          "Flow:ScanCase65B_After_Flow",
+          "Flow:ScanCase65_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase65B_After_Flow",
+          "to": "Flow:ScanCase65_After_Flow",
+          "by": "update of the parent ScanCase65__c",
+          "stoppedBy": "entry criteria of ScanCase65_After_Flow: Last__c not equal to ScanCase65B_After_Flow"
+        }
+      },
+      "expected": {
+        "component": "Flow:ScanCase65B_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "on": "ScanCase65B__c",
+        "why": "ScanCase65_After_Flow updates the child; ScanCase65B_After_Flow updates the parent with Last__c ScanCase65B_After_Flow, so ScanCase65_After_Flow's entry criteria are false and the cycle stops. Nothing else writes the parent's Last__c."
+      },
+      "record": {
+        "ScanCase65__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase65B__c": {
+          "Parent__c": "the updated ScanCase65__c"
+        }
+      }
+    },
+    "66-partial-success-refire-static-not-reset": {
+      "object": "ScanCase66__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The saved row holds Last__c or not.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase66BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase66Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "Database.insert of two ScanCase66__c rows with allOrNone false, one named FAIL",
+        "path": [
+          "ApexTrigger:ScanCase66BeforeInsert",
+          "ValidationRule:ScanCase66__c.Block_Fail_Name",
+          "ApexTrigger:ScanCase66BeforeInsert"
+        ],
+        "closingEdge": {
+          "from": "ValidationRule:ScanCase66__c.Block_Fail_Name",
+          "to": "ApexTrigger:ScanCase66BeforeInsert",
+          "by": "a partial-success DML fires triggers again on the retry ([1:99])"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "[1:99] says triggers fire again on the retry and statics are not reset; the docs are silent on whether a field set in the first attempt survives into the retry.",
+        "candidates": [
+          "ApexTrigger:ScanCase66BeforeInsert"
+        ],
+        "structure": "The first attempt sets the guard and Last__c on both rows; the rule fails the FAIL row; the retry finds the guard set and writes nothing.",
+        "guard": "ApexClass:ScanCase66Guard"
+      },
+      "record": {
+        "ScanCase66__c": {
+          "rows": [
+            "OK",
+            "FAIL"
+          ],
+          "Last__c": null
+        }
+      }
+    },
+    "67-depth-past-16": {
+      "object": "ScanCase67__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails before the counter reaches 20.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase67AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase67Counter"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase67__c",
+        "path": [
+          "ApexTrigger:ScanCase67AfterSelf",
+          "ApexTrigger:ScanCase67AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase67AfterSelf",
+          "to": "ApexTrigger:ScanCase67AfterSelf",
+          "by": "update of its own record while the counter is 20 or less"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase67AfterSelf",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase67Counter",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "why": "The counter allows 20 levels, more than the limit of 16."
+      },
+      "record": {
+        "ScanCase67__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "68-wfu-refire-stale-trigger-old-duplicate": {
+      "object": "ScanCase68__c",
+      "event": "update",
+      "field": "Count__c",
+      "keyed": "after-scan",
+      "check": "Count__c is 1 or 2 after one Status__c change.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase68BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase68__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "update of Status__c on one ScanCase68__c",
+        "path": [
+          "ApexTrigger:ScanCase68BeforeUpdate",
+          "WorkflowRule:ScanCase68__c.Set_Last",
+          "ApexTrigger:ScanCase68BeforeUpdate"
+        ],
+        "closingEdge": {
+          "from": "WorkflowRule:ScanCase68__c.Set_Last",
+          "to": "ApexTrigger:ScanCase68BeforeUpdate",
+          "by": "the workflow field update reruns before update triggers once ([1:61])"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "[1:61] says the update triggers run once more; neither docs finding says what Trigger.old holds in that run (finding-2026-12-13-recursion-web-shapes.md row 1).",
+        "candidates": [
+          "ApexTrigger:ScanCase68BeforeUpdate"
+        ],
+        "structure": "The trigger counts a Status__c change against Trigger.old. The field update reruns it; if Trigger.old still holds the value before the save, it counts twice and Last__c is the trigger's, not the rule's."
+      },
+      "record": {
+        "ScanCase68__c": {
+          "Status__c": "Old",
+          "Count__c": 0,
+          "Last__c": null,
+          "change": {
+            "Status__c": "New"
+          }
+        }
+      }
+    },
+    "69-after-save-flows-each-update-record": {
+      "object": "ScanCase69__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is either flow's name; Trace__c shows how many times each ran.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase69_A_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase69_B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase69__c",
+        "path": [
+          "Flow:ScanCase69_A_After_Flow",
+          "Flow:ScanCase69_B_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase69_A_After_Flow",
+          "to": "Flow:ScanCase69_A_After_Flow",
+          "by": "update of $Record; whether either flow runs again is silent"
+        }
+      },
+      "expected": {
+        "ambiguous": [
+          "Flow:ScanCase69_A_After_Flow",
+          "Flow:ScanCase69_B_After_Flow"
+        ],
+        "rule": "flows-without-trigger-order",
+        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "why": "Neither flow has a trigger order, so they run by activation date, which is not in metadata ([2:29]). Naming one as the cause is a red."
+      },
+      "record": {
+        "ScanCase69__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "70-entry-criteria-updated-to-meet-or": {
+      "object": "ScanCase70__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the flow's name only if it ran.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase70_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "update that sets Two__c on one ScanCase70__c whose One__c is already set",
+        "path": [
+          "Flow:ScanCase70_After_Flow"
+        ],
+        "closingEdge": "none: no cycle; the entry criteria decide whether the flow runs"
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding states how \"only when a record is updated to meet the condition requirements\" treats an OR whose one branch was already true (finding-2026-12-13-recursion-web-shapes.md row 9).",
+        "candidates": [
+          "Flow:ScanCase70_After_Flow"
+        ],
+        "structure": "One__c was already set, so the OR was already true before the update. If the flow requires the record to change to meet it, the flow does not run and Last__c stays empty.",
+        "criteria": "unverified until org"
+      },
+      "record": {
+        "ScanCase70__c": {
+          "One__c": "set",
+          "Two__c": null,
+          "Last__c": null,
+          "change": {
+            "Two__c": "set"
+          }
+        }
+      }
+    },
+    "71-framework-guard-set-after-actions": {
+      "object": "ScanCase71__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails on the depth limit though the handler has a guard.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase71Handler",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase71After"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase71__c",
+        "path": [
+          "ApexTrigger:ScanCase71After",
+          "ApexClass:ScanCase71Handler",
+          "ApexTrigger:ScanCase71After"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase71Handler",
+          "to": "ApexTrigger:ScanCase71After",
+          "by": "update of its own record before the guard set holds the id"
+        }
+      },
+      "expected": {
+        "component": "ApexClass:ScanCase71Handler",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase71Handler",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "why": "The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (finding-2026-12-13-recursion-web-shapes.md row 10)."
+      },
+      "record": {
+        "ScanCase71__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "72-static-counter-across-bulk-batches": {
+      "object": "ScanCase72__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Rows of the later batches hold Last__c or not.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase72BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase72Counter"
+        }
+      ],
+      "recursion": {
+        "entry": "Bulk API load of 2,000 ScanCase72__c rows in batches of 200",
+        "path": [
+          "ApexTrigger:ScanCase72BeforeInsert"
+        ],
+        "closingEdge": "none: no cycle; the counter is the guard a later batch trips"
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase72Counter",
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding states whether static variables reset between Bulk API batches (finding-2026-12-13-recursion-web-shapes.md row 13 reports they do not).",
+        "candidates": [
+          "ApexTrigger:ScanCase72BeforeInsert"
+        ],
+        "structure": "If the counter is not reset per batch, trigger runs after the fifth write nothing, and those rows keep an empty Last__c."
+      },
+      "record": {
+        "ScanCase72__c": {
+          "count": 2000,
+          "Last__c": null
+        }
+      }
+    },
+    "73-bulk-interviews-last-wins-on-parent": {
+      "object": "ScanCase73__c",
+      "event": "insert",
+      "field": "ScanCase73P__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The parent Last__c names the flow and one of the two children.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase73_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase73__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of two ScanCase73__c rows of one parent in one DML statement",
+        "path": [
+          "Flow:ScanCase73_After_Flow",
+          "Flow:ScanCase73_After_Flow"
+        ],
+        "closingEdge": "none: no cycle; two interviews of one flow write one parent"
+      },
+      "expected": {
+        "component": "Flow:ScanCase73_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "interview": "unverified until org: which child's interview writes last (finding-2026-12-13-recursion-web-shapes.md row 14)."
+      },
+      "record": {
+        "ScanCase73__c": {
+          "rows": [
+            "Child A",
+            "Child B"
+          ],
+          "Parent__c": "one existing ScanCase73P__c"
+        },
+        "ScanCase73P__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "74-before-save-flow-reads-before-trigger-field": {
+      "object": "ScanCase74__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase74BeforeInsert; Trace__c is |ScanCase74BeforeInsert.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase74BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase74__c with Code__c empty",
+        "path": [
+          "Flow:ScanCase74_Before_Flow",
+          "ApexTrigger:ScanCase74BeforeInsert"
+        ],
+        "closingEdge": "none: no cycle; the flow reads a field before the trigger writes it"
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase74BeforeInsert",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "notWriter": "Flow:ScanCase74_Before_Flow",
+        "why": "Step 3 runs before step 4 ([1:37], [1:39]), so the flow's entry criteria read Code__c before the trigger sets it, and are false."
+      },
+      "record": {
+        "ScanCase74__c": {
+          "Code__c": null,
+          "Last__c": null
+        }
+      }
+    },
+    "75-after-save-flow-makes-process-condition-true": {
+      "object": "ScanCase75__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c shows whether the process ran after the flow set Code__c.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase75_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase75_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase75__c",
+        "path": [
+          "Flow:ScanCase75_Process",
+          "Flow:ScanCase75_After_Flow",
+          "Flow:ScanCase75_Process"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase75_After_Flow",
+          "to": "Flow:ScanCase75_Process",
+          "by": "update of $Record that makes the process condition true"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive. Processes are not run again after a workflow field update ([1:60]); the docs are silent on a flow update.",
+        "candidates": [
+          "Flow:ScanCase75_After_Flow",
+          "Flow:ScanCase75_Process"
+        ],
+        "structure": "The process (step 13) runs before the flow (step 14) and finds Code__c empty. The flow then updates the record ([1:74]); the process writes only if that save runs step 13, which a recursive save skips ([1:15])."
+      },
+      "record": {
+        "ScanCase75__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "76-time-based-workflow-static-guard": {
+      "object": "ScanCase76__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Every record the time trigger updates holds Last__c, or only the first.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase76BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase76Guard",
+          "startedBy": "WorkflowRule:ScanCase76__c.Mark_Due"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of 50 ScanCase76__c rows; one hour later the time trigger sets Status__c",
+        "path": [
+          "WorkflowRule:ScanCase76__c.Mark_Due",
+          "ApexTrigger:ScanCase76BeforeUpdate"
+        ],
+        "closingEdge": "none: no cycle; the guard set by the first record may block the rest of one time-trigger run"
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase76Guard",
+        "outcome": "unverified until org",
+        "silent": "Neither docs finding states whether time-based actions update records in one batch or one by one in a transaction (finding-2026-12-13-recursion-web-shapes.md row 17).",
+        "candidates": [
+          "ApexTrigger:ScanCase76BeforeUpdate"
+        ],
+        "structure": "If the time trigger updates the records one DML at a time in one transaction, the guard set by the first blocks the rest."
+      },
+      "record": {
+        "ScanCase76__c": {
+          "count": 50,
+          "Status__c": null,
+          "Last__c": null
+        }
+      }
+    },
+    "77-flow-update-reruns-validation-rules": {
+      "object": "ScanCase77__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails with the Block Flow Value error.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase77_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase77__c",
+        "path": [
+          "Flow:ScanCase77_After_Flow",
+          "ValidationRule:ScanCase77__c.Block_Flow_Value"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase77_After_Flow",
+          "to": "ValidationRule:ScanCase77__c.Block_Flow_Value",
+          "by": "update of $Record sends the record through save again ([1:74])"
+        }
+      },
+      "expected": {
+        "component": "ValidationRule:ScanCase77__c.Block_Flow_Value",
+        "stage": {
+          "step": 5,
+          "label": "System validation again and custom validation rules"
+        },
+        "triggeredBy": "Flow:ScanCase77_After_Flow",
+        "why": "The flow's update sends the record through the save again ([1:74]); step 5 runs custom validation rules ([1:41]) and a recursive save skips only steps 9 to 17 ([1:15]), so the rule sees the flow's value and blocks the save. After a workflow field update it would not run again ([1:60])."
+      },
+      "record": {
+        "ScanCase77__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "78-before-save-flow-rerun-in-after-save-resave": {
+      "object": "ScanCase78__c",
+      "event": "insert",
+      "field": "Seen__c",
+      "keyed": "after-scan",
+      "check": "Seen__c names the Last__c value ScanCase78_3_After_Flow read.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase78_1_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase78_2_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "in": "the save of the first flow update"
+        },
+        {
+          "component": "Flow:ScanCase78_3_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase78__c",
+        "path": [
+          "Flow:ScanCase78_1_After_Flow",
+          "Flow:ScanCase78_2_Before_Flow",
+          "Flow:ScanCase78_3_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase78_1_After_Flow",
+          "to": "Flow:ScanCase78_2_Before_Flow",
+          "by": "update of $Record starts a save in which the before-save update flow runs"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. Neither finding says which record values a later after-save flow reads after an earlier one updated the record (finding-2026-12-13-recursion-web-shapes.md row 23).",
+        "candidates": [
+          "Flow:ScanCase78_2_Before_Flow",
+          "Flow:ScanCase78_1_After_Flow"
+        ],
+        "structure": "If ScanCase78_3_After_Flow reads the record as the nested save left it, Seen__c names ScanCase78_2_Before_Flow; if it reads the first save's values, ScanCase78_1_After_Flow."
+      },
+      "record": {
+        "ScanCase78__c": {
+          "Last__c": null
+        }
+      }
     }
   }
 }

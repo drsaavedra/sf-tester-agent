@@ -34,55 +34,76 @@ const fieldXml = {
     + `    <label>${name.replace('__c', '')}</label>\n    <referenceTo>${to}</referenceTo>\n`
     + `    <relationshipLabel>${rel}</relationshipLabel>\n    <relationshipName>${rel}</relationshipName>\n`
     + '    <type>Lookup</type>\n</CustomField>\n',
+  longText: (name) => `${XML}<CustomField ${NS}>\n    <fullName>${name}</fullName>\n    <label>${name.replace('__c', '')}</label>\n`
+    + '    <length>32768</length>\n    <type>LongTextArea</type>\n    <visibleLines>3</visibleLines>\n</CustomField>\n',
+  number: (name) => `${XML}<CustomField ${NS}>\n    <fullName>${name}</fullName>\n    <label>${name.replace('__c', '')}</label>\n`
+    + '    <precision>18</precision>\n    <scale>0</scale>\n    <type>Number</type>\n</CustomField>\n',
   summary: (name, op, key, summed) => `${XML}<CustomField ${NS}>\n    <fullName>${name}</fullName>\n    <label>Total</label>\n`
     + (summed ? `    <summarizedField>${summed}</summarizedField>\n` : '')
     + `    <summaryForeignKey>${key}</summaryForeignKey>\n    <summaryOperation>${op}</summaryOperation>\n`
     + '    <type>Summary</type>\n</CustomField>\n',
 };
 
+const vrXml = (name, formula) => `${XML}<ValidationRule ${NS}>\n    <fullName>${name}</fullName>\n    <active>true</active>\n`
+  + `    <errorConditionFormula>${formula}</errorConditionFormula>\n    <errorMessage>${name.replace(/_/g, ' ')}</errorMessage>\n</ValidationRule>\n`;
+
 const codeMeta = (tag) => `${XML}<${tag} ${NS}>\n    <apiVersion>66.0</apiVersion>\n    <status>Active</status>\n</${tag}>\n`;
 
-// A record-triggered flow that writes Last__c = value on $Record or, given target, on the rows it filters.
-function flowXml({ name, object, triggerType, recordTriggerType, triggerOrder, entry, target, value }) {
+// A record-triggered flow that writes Last__c = value (or assign) on $Record or, given target, on the rows it filters.
+// trace appends the flow's name to Trace__c; a formula assignment becomes a <formulas> element.
+function flowXml({ name, object, triggerType, recordTriggerType, triggerOrder, entry, entryLogic = 'and', changedToMeet, target, value, assign, trace }) {
   const filters = (list) => list.map((f) => `        <filters>\n            <field>${f.field}</field>\n`
     + `            <operator>${f.operator}</operator>\n            <value>\n                ${f.value}\n`
     + '            </value>\n        </filters>\n').join('');
+  const assignXml = (field, v) => `        <inputAssignments>\n            <field>${field}</field>\n            <value>\n                ${v}\n            </value>\n        </inputAssignments>\n`;
+  const formulas = [];
+  let assigns = '';
+  for (const a of assign || [{ field: 'Last__c', value }]) {
+    if (!a.formula) { assigns += assignXml(a.field, `<stringValue>${a.value}</stringValue>`); continue; }
+    formulas.push([`${a.field.replace('__c', '')}Value`, a.formula]);
+    assigns += assignXml(a.field, `<elementReference>${a.field.replace('__c', '')}Value</elementReference>`);
+  }
+  if (trace) {
+    formulas.push(['TraceValue', `{!$Record.Trace__c} &amp; &quot;|${name}&quot;`]);
+    assigns += assignXml('Trace__c', '<elementReference>TraceValue</elementReference>');
+  }
   const update = target
-    ? `        <filterLogic>and</filterLogic>\n${filters(target.filters)}`
-      + `        <inputAssignments>\n            <field>Last__c</field>\n            <value>\n                <stringValue>${value}</stringValue>\n            </value>\n        </inputAssignments>\n`
-      + `        <object>${target.object}</object>\n`
-    : `        <inputAssignments>\n            <field>Last__c</field>\n            <value>\n                <stringValue>${value}</stringValue>\n            </value>\n        </inputAssignments>\n`
-      + '        <inputReference>$Record</inputReference>\n';
+    ? `        <filterLogic>and</filterLogic>\n${filters(target.filters)}${assigns}        <object>${target.object}</object>\n`
+    : `${assigns}        <inputReference>$Record</inputReference>\n`;
   return `${XML}<Flow ${NS}>\n    <apiVersion>66.0</apiVersion>\n`
+    + formulas.map(([n, e]) => `    <formulas>\n        <name>${n}</name>\n        <dataType>String</dataType>\n        <expression>${e}</expression>\n    </formulas>\n`).join('')
     + `    <interviewLabel>${name} {!$Flow.CurrentDateTime}</interviewLabel>\n    <label>${name.replace(/_/g, ' ')}</label>\n`
     + '    <processMetadataValues>\n        <name>BuilderType</name>\n        <value>\n            <stringValue>LightningFlowBuilder</stringValue>\n        </value>\n    </processMetadataValues>\n'
     + '    <processType>AutoLaunchedFlow</processType>\n    <recordUpdates>\n        <name>Write_Fields</name>\n        <label>Write Fields</label>\n'
     + `        <locationX>176</locationX>\n        <locationY>252</locationY>\n${update}    </recordUpdates>\n`
     + '    <start>\n        <locationX>50</locationX>\n        <locationY>0</locationY>\n'
     + '        <connector>\n            <targetReference>Write_Fields</targetReference>\n        </connector>\n'
-    + (entry ? `        <filterLogic>and</filterLogic>\n${filters(entry).replace(/^ {8}/gm, '        ')}` : '')
+    + (changedToMeet ? '        <doesRequireRecordChangedToMeetCriteria>true</doesRequireRecordChangedToMeetCriteria>\n' : '')
+    + (entry ? `        <filterLogic>${entryLogic}</filterLogic>\n${filters(entry).replace(/^ {8}/gm, '        ')}` : '')
     + `        <object>${object}</object>\n        <recordTriggerType>${recordTriggerType}</recordTriggerType>\n`
     + `        <triggerType>${triggerType}</triggerType>\n    </start>\n    <status>Active</status>\n`
     + (triggerOrder ? `    <triggerOrder>${triggerOrder}</triggerOrder>\n` : '') + '</Flow>\n';
 }
 
-// A Process Builder process (processType Workflow) on create that updates the record that started it.
-function processXml(name, object) {
+// A Process Builder process (processType Workflow) on create that updates the record that started it;
+// given condition, it runs on create and edit when condition.field equals condition.value.
+function processXml(name, object, condition) {
   const pmv = (n, v) => `    <processMetadataValues>\n        <name>${n}</name>\n        <value>\n            ${v}\n        </value>\n    </processMetadataValues>\n`;
   const variable = (n, out) => `    <variables>\n        <name>${n}</name>\n        <dataType>SObject</dataType>\n        <isCollection>false</isCollection>\n`
     + `        <isInput>true</isInput>\n        <isOutput>${out}</isOutput>\n        <objectType>${object}</objectType>\n    </variables>\n`;
   return `${XML}<Flow ${NS}>\n    <apiVersion>49.0</apiVersion>\n    <decisions>\n        <name>myDecision</name>\n        <label>myDecision</label>\n`
     + '        <locationX>50</locationX>\n        <locationY>0</locationY>\n        <defaultConnectorLabel>default</defaultConnectorLabel>\n'
     + '        <rules>\n            <name>myRule_1</name>\n            <conditionLogic>and</conditionLogic>\n            <conditions>\n'
-    + '                <leftValueReference>myVariable_current.Id</leftValueReference>\n                <operator>IsNull</operator>\n'
-    + '                <rightValue>\n                    <booleanValue>false</booleanValue>\n                </rightValue>\n            </conditions>\n'
+    + `                <leftValueReference>myVariable_current.${condition ? condition.field : 'Id'}</leftValueReference>\n`
+    + `                <operator>${condition ? 'EqualTo' : 'IsNull'}</operator>\n                <rightValue>\n`
+    + `                    ${condition ? `<stringValue>${condition.value}</stringValue>` : '<booleanValue>false</booleanValue>'}\n                </rightValue>\n            </conditions>\n`
     + '            <connector>\n                <targetReference>myRule_1_A1</targetReference>\n            </connector>\n'
     + '            <label>Always</label>\n        </rules>\n    </decisions>\n'
     + `    <interviewLabel>${name}-1_InterviewLabel</interviewLabel>\n    <label>${name.replace(/_/g, ' ')}</label>\n`
     + pmv('ObjectType', `<stringValue>${object}</stringValue>`)
     + pmv('ObjectVariable', '<elementReference>myVariable_current</elementReference>')
     + pmv('OldObjectVariable', '<elementReference>myVariable_old</elementReference>')
-    + pmv('TriggerType', '<stringValue>onCreateOnly</stringValue>')
+    + pmv('TriggerType', `<stringValue>${condition ? 'onAllChanges' : 'onCreateOnly'}</stringValue>`)
     + '    <processType>Workflow</processType>\n    <recordUpdates>\n        <name>myRule_1_A1</name>\n        <label>Set Last</label>\n'
     + '        <locationX>100</locationX>\n        <locationY>200</locationY>\n        <filterLogic>and</filterLogic>\n'
     + '        <filters>\n            <field>Id</field>\n            <operator>EqualTo</operator>\n            <value>\n'
@@ -92,14 +113,19 @@ function processXml(name, object) {
     + `    <status>Active</status>\n${variable('myVariable_current', 'true')}${variable('myVariable_old', 'false')}</Flow>\n`;
 }
 
+// A rule's optional field, criteria, triggerType and time (a 1 hour time trigger) default to the ordering cases' values.
 function workflowXml(rules) {
+  const action = (r, pad) => `${pad}<actions>\n${pad}    <name>${r.rule}_Update</name>\n${pad}    <type>FieldUpdate</type>\n${pad}</actions>\n`;
   return `${XML}<Workflow ${NS}>\n` + rules.map((r) => `    <fieldUpdates>\n        <fullName>${r.rule}_Update</fullName>\n`
-    + `        <field>Last__c</field>\n        <formula>&quot;${r.value}&quot;</formula>\n        <name>${r.rule} Update</name>\n`
+    + `        <field>${r.field || 'Last__c'}</field>\n        <formula>&quot;${r.value}&quot;</formula>\n        <name>${r.rule} Update</name>\n`
     + '        <notifyAssignee>false</notifyAssignee>\n        <operation>Formula</operation>\n        <protected>false</protected>\n'
     + '        <reevaluateOnChange>false</reevaluateOnChange>\n    </fieldUpdates>\n').join('')
-    + rules.map((r) => `    <rules>\n        <fullName>${r.rule}</fullName>\n        <actions>\n            <name>${r.rule}_Update</name>\n`
-    + '            <type>FieldUpdate</type>\n        </actions>\n        <active>true</active>\n        <formula>true</formula>\n'
-    + '        <triggerType>onCreateOnly</triggerType>\n    </rules>\n').join('') + '</Workflow>\n';
+    + rules.map((r) => `    <rules>\n        <fullName>${r.rule}</fullName>\n${r.time ? '' : action(r, '        ')}`
+    + `        <active>true</active>\n        <formula>${r.criteria || 'true'}</formula>\n`
+    + `        <triggerType>${r.triggerType || 'onCreateOnly'}</triggerType>\n`
+    + (r.time ? `        <workflowTimeTriggers>\n${action(r, '            ')}            <timeLength>1</timeLength>\n`
+      + '            <workflowTimeTriggerUnit>Hours</workflowTimeTriggerUnit>\n        </workflowTimeTriggers>\n' : '')
+    + '    </rules>\n').join('') + '</Workflow>\n';
 }
 
 // ---- one case: a set of files plus its key entry ----
@@ -222,7 +248,7 @@ class Case {
 
 const cases = [];
 const key = {};
-const cells = { pairs: {}, rules: {}, events: {} };
+const cells = { pairs: {}, rules: {}, events: {}, recursion: {} };
 let nn = 13;
 const next = (slug) => { const c = new Case(String(nn++), slug); cases.push(c); return c; };
 
@@ -349,6 +375,315 @@ cells.events.update = '11-workflow-refire';
   cells.events.undelete = c.id;
 }
 
+// (d) recursion cases (goal step 2d). Every writer writes its name into Last__c and appends it to Trace__c,
+// so the org run reads the last writer and the sequence. Each key entry carries recursion: entry, path, closingEdge.
+const DOCS = 'finding-2026-12-13-recursion-docs.md';
+const SILENT_RECURSIVE = `${DOCS} item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive.`;
+const SILENT_REENTRY = `${DOCS} item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.`;
+const DEPTH = `The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (${DOCS} item 1, [2:28]); the error text is on neither docs page.`;
+const unverified = (silent, candidates, structure, extra = {}) => ({ outcome: 'unverified until org', silent, candidates, structure, ...extra });
+const traceOf = (v, name) => `(${v}.Trace__c == null ? '' : ${v}.Trace__c) + '|${name}'`;
+const indent = (s) => s.replace(/^(?=.)/gm, '    ');
+
+function rnext(slug) {
+  const c = next(slug);
+  c.objects[c.O].fields['Trace__c'] = fieldXml.longText('Trace__c');
+  return c;
+}
+function rkey(c, cell, fields) {
+  key[c.id] = c.entry(fields);
+  cells.recursion[cell] = c.id;
+}
+// An Apex trigger body that updates each record it fires for with its own name.
+const selfUpdate = (c, name) => `    List<${c.O}> rows = new List<${c.O}>();\n    for (${c.O} r : Trigger.new) {\n`
+  + `        rows.add(new ${c.O}(Id = r.Id, Last__c = '${name}', Trace__c = ${traceOf('r', name)}));\n    }\n    update rows;\n`;
+// A before trigger body that sets each record's fields in place.
+const setInPlace = (c, name, extra = '') => `    for (${c.O} r : Trigger.new) {\n${extra}        r.Last__c = '${name}';\n        r.Trace__c = ${traceOf('r', name)};\n    }\n`;
+function guardClass(c, name, decl) {
+  c.add(`classes/${name}.cls`, `public with sharing class ${name} {\n    ${decl}\n}\n`);
+  c.add(`classes/${name}.cls-meta.xml`, codeMeta('ApexClass'));
+  return `ApexClass:${name}`;
+}
+// A child object B with a lookup Parent__c to the case object, for the two-object cycles.
+function childObject(c) {
+  const b = `${c.P}B__c`;
+  c.objects[b] = { label: `Scan Case ${c.P.slice(8)} B`, sharing: 'ReadWrite', fields: { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c'),
+    'Parent__c': fieldXml.lookup('Parent__c', c.O, `${c.P}Bs`) } };
+  return b;
+}
+const toChildren = (c, b) => ({ object: b, filters: [{ field: 'Parent__c', operator: 'EqualTo', value: '<elementReference>$Record.Id</elementReference>' }] });
+const toParent = (c) => ({ object: c.O, filters: [{ field: 'Id', operator: 'EqualTo', value: '<elementReference>$Record.Parent__c</elementReference>' }] });
+function flow(c, name, object, triggerType, recordTriggerType, opts = {}) {
+  c.add(`flows/${name}.flow-meta.xml`, flowXml({ name, object, triggerType, recordTriggerType, value: name, trace: true, ...opts }));
+  return `Flow:${name}`;
+}
+function parentTriggerToChildren(c, b, name) {
+  c.trigger(name, 'after update', `    List<${b}> rows = [SELECT Id, Trace__c FROM ${b} WHERE Parent__c IN :Trigger.newMap.keySet()];\n`
+    + `    for (${b} r : rows) {\n        r.Last__c = '${name}';\n        r.Trace__c = ${traceOf('r', name)};\n    }\n    update rows;\n`);
+  return `ApexTrigger:${name}`;
+}
+const cycleRecord = (c, b) => ({ [c.O]: { Last__c: 'start', Trace__c: null }, [b]: { Parent__c: `the updated ${c.O}` } });
+
+{
+  const c = rnext('after-trigger-self-update-no-guard');
+  const t = `${c.P}AfterSelf`;
+  c.trigger(t, 'after insert, after update', selfUpdate(c, t));
+  const w = c.writer(`ApexTrigger:${t}`, 8);
+  rkey(c, 'after-trigger-self-update-no-guard', { check: 'The insert fails; Trace__c, if a debug log shows it, counts the runs.', writers: [w],
+    recursion: { entry: `insert of one ${c.O}`, path: [w.component, w.component], closingEdge: { from: w.component, to: w.component, by: 'update of its own record in after update' } },
+    expected: { component: w.component, stage: w.stage, fails: DEPTH, why: 'Each after update run updates the same record again, which fires the trigger again; nothing stops it.' } });
+}
+for (const [slug, records] of [['after-trigger-self-update-static-guard', 1], ['static-guard-past-200-records', 201]]) {
+  const c = rnext(slug);
+  const g = `${c.P}Guard`;
+  const guard = guardClass(c, g, 'public static Boolean ran = false;');
+  const t = `${c.P}AfterSelf`;
+  c.trigger(t, 'after insert, after update', `    if (!${g}.ran) {\n        ${g}.ran = true;\n${indent(selfUpdate(c, t))}    }\n`);
+  const w = c.writer(`ApexTrigger:${t}`, 8, { guard });
+  const recursion = { entry: `insert of ${records} ${c.O} record${records > 1 ? 's in one DML statement' : ''}`, path: [w.component, w.component],
+    closingEdge: { from: w.component, to: w.component, by: 'update of its own record; the static guard stops the second run' } };
+  const expected = records === 1
+    ? { component: w.component, stage: w.stage, guard, trace: `|${t} once`,
+      why: 'The nested update fires the trigger again, which finds the guard set and writes nothing. Statics hold for the whole transaction ([1:99] states it for a partial-success re-fire).' }
+    : { blindSpot: guard, ...unverified('Neither docs finding states how many records one trigger run receives; the web finding (row 2) reports runs of 200 with the guard set by the first.',
+      [w.component], `The guard is set in the first trigger run. If the platform splits 201 records into runs of 200 and 1, record 201 is not updated: its Last__c stays empty.`) };
+  rkey(c, slug, { check: records === 1 ? `Last__c is ${t} and Trace__c holds it once.` : 'Record 201 holds Last__c or not.', writers: [w], recursion, expected,
+    record: { [c.O]: { Last__c: null, Trace__c: null, count: records } } });
+}
+{
+  const c = rnext('after-save-flow-self-update');
+  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate');
+  const t = `${c.P}BeforeUpdate`;
+  c.trigger(t, 'before update', setInPlace(c, t));
+  const wf = c.writer(f, 14);
+  const wt = c.writer(`ApexTrigger:${t}`, 4, { in: 'the save of the flow update' });
+  rkey(c, 'after-save-flow-self-update', { check: 'Last__c and Trace__c show whether the flow ran again in the save its own update started.', writers: [wf, wt],
+    recursion: { entry: `insert of one ${c.O}`, path: [f, wt.component, f], closingEdge: { from: f, to: f, by: 'update of $Record' } },
+    expected: unverified(`${SILENT_RECURSIVE} ${SILENT_REENTRY}`, [wt.component, f],
+      `On insert, ${f} (step 14) updates its own record; in that save ${wt.component} (step 4) writes Last__c. If the save is recursive, steps 9 to 17 are skipped ([1:15]) and the trigger is last; if the flow runs again, it loops.`,
+      { rule: 'recursive-save-skip' }) });
+}
+{
+  const c = rnext('workflow-refire-trigger-and-flow');
+  const f = flow(c, `${c.P}_Before_Flow`, c.O, 'RecordBeforeSave', 'CreateAndUpdate');
+  const ww = c.w11();
+  const t = `${c.P}BeforeUpdate`;
+  c.trigger(t, 'before update', setInPlace(c, t));
+  const wt = c.writer(`ApexTrigger:${t}`, 11, { rerunBy: ww.component });
+  rkey(c, 'workflow-refire-trigger-and-flow', { check: `Last__c is ${t}; Trace__c is |${f.slice(5)}|${t}.`, writers: [c.writer(f, 3), ww, wt],
+    recursion: { entry: `insert of one ${c.O}`, path: [ww.component, wt.component], closingEdge: { from: ww.component, to: wt.component, by: 'the workflow field update reruns before update triggers once ([1:61])' } },
+    expected: { component: wt.component, stage: wt.stage, overwrites: ww.component, notWriter: f,
+      why: 'The field update reruns the before update trigger one more time ([1:61]); flows are not run again ([1:60]), so the before-save flow on create and update writes only at step 3.' } });
+}
+for (const [slug, kinds] of [['two-object-cycle-trigger-to-flow', ['trigger', 'flow']], ['two-object-cycle-flow-to-flow', ['flow', 'flow']],
+  ['two-object-cycle-trigger-to-trigger', ['trigger', 'trigger']], ['cycle-stopped-by-entry-criteria', ['flow', 'flow']]]) {
+  const c = rnext(slug);
+  const b = childObject(c);
+  const stopped = slug === 'cycle-stopped-by-entry-criteria';
+  const bName = kinds[1] === 'flow' ? `${c.P}B_After_Flow` : `${c.P}BAfter`;
+  const a = kinds[0] === 'trigger' ? parentTriggerToChildren(c, b, `${c.P}After`)
+    : flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'Update', { target: toChildren(c, b),
+      ...(stopped ? { entry: [{ field: 'Last__c', operator: 'NotEqualTo', value: `<stringValue>${bName}</stringValue>` }] } : {}) });
+  let back;
+  if (kinds[1] === 'flow') back = flow(c, bName, b, 'RecordAfterSave', 'Update', { target: toParent(c) });
+  else {
+    c.trigger(bName, 'after update', `    List<${c.O}> rows = new List<${c.O}>();\n    for (${b} r : Trigger.new) {\n`
+      + `        rows.add(new ${c.O}(Id = r.Parent__c, Last__c = '${bName}', Trace__c = ${traceOf('r', bName)}));\n    }\n    update rows;\n`, b);
+    back = `ApexTrigger:${bName}`;
+  }
+  const step = (id) => (id.startsWith('Flow:') ? 14 : 8);
+  const wa = c.writer(a, step(a), { on: c.O, writes: `${b}.Last__c` });
+  const wb = c.writer(back, step(back), { on: b });
+  const recursion = { entry: `update of one ${c.O} with one ${b} child`, path: [a, back, a],
+    closingEdge: stopped ? { from: back, to: a, by: `update of the parent ${c.O}`, stoppedBy: `entry criteria of ${a.slice(5)}: Last__c not equal to ${bName}` }
+      : { from: back, to: a, by: `update of the parent ${c.O}` } };
+  let expected;
+  if (stopped) expected = { component: back, stage: wb.stage, on: b,
+    why: `${a.slice(5)} updates the child; ${bName} updates the parent with Last__c ${bName}, so ${a.slice(5)}'s entry criteria are false and the cycle stops. Nothing else writes the parent's Last__c.` };
+  else if (kinds.every((k) => k === 'trigger')) expected = { component: back, stage: wb.stage, on: b, fails: DEPTH,
+    why: `${a.slice(12)} updates the child, ${bName} updates the parent, which fires ${a.slice(12)} again; nothing stops it.` };
+  else expected = unverified(`${SILENT_REENTRY} The docs state a trigger depth of 16 ([2:28]) and no flow depth.`, [back, a],
+    `The cycle: ${a} updates the child, ${back} updates the parent, which fires ${a} again. Whether the flow runs again in the nested save, and which limit ends the cycle, the org run settles.`);
+  rkey(c, slug, { event: 'update', check: stopped ? `The parent Last__c is ${bName} and its Trace__c is |${a.slice(5)}|${bName}.` : 'The update fails, or Trace__c shows each pass of the cycle.',
+    writers: [wa, wb], recursion, expected, record: cycleRecord(c, b) });
+}
+{
+  const c = rnext('partial-success-refire-static-not-reset');
+  const g = `${c.P}Guard`;
+  const guard = guardClass(c, g, 'public static Boolean ran = false;');
+  const t = `${c.P}BeforeInsert`;
+  c.trigger(t, 'before insert', `    if (!${g}.ran) {\n        ${g}.ran = true;\n${indent(setInPlace(c, t))}    }\n`);
+  const vr = `${c.O}.Block_Fail_Name`;
+  c.add(`objects/${c.O}/validationRules/Block_Fail_Name.validationRule-meta.xml`, vrXml('Block_Fail_Name', 'Name = &quot;FAIL&quot;'));
+  const w = c.writer(`ApexTrigger:${t}`, 4, { guard });
+  rkey(c, 'partial-success-refire-static-not-reset', { check: 'The saved row holds Last__c or not.', writers: [w],
+    recursion: { entry: `Database.insert of two ${c.O} rows with allOrNone false, one named FAIL`, path: [w.component, `ValidationRule:${vr}`, w.component],
+      closingEdge: { from: `ValidationRule:${vr}`, to: w.component, by: 'a partial-success DML fires triggers again on the retry ([1:99])' } },
+    expected: unverified('[1:99] says triggers fire again on the retry and statics are not reset; the docs are silent on whether a field set in the first attempt survives into the retry.',
+      [w.component], `The first attempt sets the guard and Last__c on both rows; the rule fails the FAIL row; the retry finds the guard set and writes nothing.`, { guard }),
+    record: { [c.O]: { rows: ['OK', 'FAIL'], Last__c: null } } });
+}
+{
+  const c = rnext('depth-past-16');
+  const g = `${c.P}Counter`;
+  const guard = guardClass(c, g, 'public static Integer level = 0;');
+  const t = `${c.P}AfterSelf`;
+  c.trigger(t, 'after insert, after update', `    ${g}.level++;\n    if (${g}.level <= 20) {\n${indent(selfUpdate(c, t))}    }\n`);
+  const w = c.writer(`ApexTrigger:${t}`, 8, { guard });
+  rkey(c, 'depth-past-16', { check: 'The insert fails before the counter reaches 20.', writers: [w],
+    recursion: { entry: `insert of one ${c.O}`, path: [w.component, w.component], closingEdge: { from: w.component, to: w.component, by: 'update of its own record while the counter is 20 or less' } },
+    expected: { component: w.component, stage: w.stage, guard, fails: DEPTH, why: 'The counter allows 20 levels, more than the limit of 16.' } });
+}
+
+// (d) the NEW shapes of finding-2026-12-13-recursion-web-shapes.md that step 2d owns, by table row.
+const WEB = 'finding-2026-12-13-recursion-web-shapes.md';
+{ // row 1: a workflow field update reruns the trigger and a change check against Trigger.old passes twice
+  const c = rnext('wfu-refire-stale-trigger-old-duplicate');
+  c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
+  c.objects[c.O].fields['Count__c'] = fieldXml.number('Count__c');
+  c.workflow.push({ rule: 'Set_Last', value: `${c.O}.Set_Last`, triggerType: 'onAllChanges' });
+  const ww = c.writer(`WorkflowRule:${c.O}.Set_Last`, 11);
+  const t = `${c.P}BeforeUpdate`;
+  c.trigger(t, 'before update', `    for (${c.O} r : Trigger.new) {\n        if (r.Status__c != Trigger.oldMap.get(r.Id).Status__c) {\n`
+    + `            r.Count__c = (r.Count__c == null ? 0 : r.Count__c) + 1;\n            r.Last__c = '${t}';\n            r.Trace__c = ${traceOf('r', t)};\n        }\n    }\n`);
+  const wt = c.writer(`ApexTrigger:${t}`, 4);
+  rkey(c, 'wfu-refire-stale-trigger-old-duplicate', { event: 'update', field: 'Count__c', check: 'Count__c is 1 or 2 after one Status__c change.', writers: [wt, ww],
+    recursion: { entry: `update of Status__c on one ${c.O}`, path: [wt.component, ww.component, wt.component],
+      closingEdge: { from: ww.component, to: wt.component, by: 'the workflow field update reruns before update triggers once ([1:61])' } },
+    expected: unverified(`[1:61] says the update triggers run once more; neither docs finding says what Trigger.old holds in that run (${WEB} row 1).`, [wt.component],
+      `The trigger counts a Status__c change against Trigger.old. The field update reruns it; if Trigger.old still holds the value before the save, it counts twice and Last__c is the trigger's, not the rule's.`),
+    record: { [c.O]: { Status__c: 'Old', Count__c: 0, Last__c: null, change: { Status__c: 'New' } } } });
+}
+cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB} row 7 needs the Process Builder setting "evaluate a record multiple times", whose metadata shape no source this step may read gives; keying it from memory would key a guess, and new processes may not deploy (README).`;
+{ // row 8: several after-save flows each update the triggering record, with no trigger order
+  const c = rnext('after-save-flows-each-update-record');
+  const fa = flow(c, `${c.P}_A_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate');
+  const fb = flow(c, `${c.P}_B_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate');
+  rkey(c, 'after-save-flows-each-update-record', { check: 'Last__c is either flow\'s name; Trace__c shows how many times each ran.', writers: [c.writer(fa, 14), c.writer(fb, 14)],
+    recursion: { entry: `insert of one ${c.O}`, path: [fa, fb], closingEdge: { from: fa, to: fa, by: 'update of $Record; whether either flow runs again is silent' } },
+    expected: { ambiguous: [fa, fb], rule: 'flows-without-trigger-order', silent: SILENT_REENTRY,
+      why: 'Neither flow has a trigger order, so they run by activation date, which is not in metadata ([2:29]). Naming one as the cause is a red.' } });
+}
+{ // row 9: "only when updated to meet" with an OR whose one branch was already true
+  const c = rnext('entry-criteria-updated-to-meet-or');
+  c.objects[c.O].fields['One__c'] = fieldXml.text('One__c');
+  c.objects[c.O].fields['Two__c'] = fieldXml.text('Two__c');
+  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'Update', { entryLogic: 'or', changedToMeet: true,
+    entry: ['One__c', 'Two__c'].map((field) => ({ field, operator: 'IsNull', value: '<booleanValue>false</booleanValue>' })) });
+  rkey(c, 'entry-criteria-updated-to-meet-or', { event: 'update', check: 'Last__c holds the flow\'s name only if it ran.', writers: [c.writer(f, 14)],
+    recursion: { entry: `update that sets Two__c on one ${c.O} whose One__c is already set`, path: [f], closingEdge: 'none: no cycle; the entry criteria decide whether the flow runs' },
+    expected: unverified(`Neither docs finding states how "only when a record is updated to meet the condition requirements" treats an OR whose one branch was already true (${WEB} row 9).`,
+      [f], 'One__c was already set, so the OR was already true before the update. If the flow requires the record to change to meet it, the flow does not run and Last__c stays empty.',
+      { criteria: 'unverified until org' }),
+    record: { [c.O]: { One__c: 'set', Two__c: null, Last__c: null, change: { Two__c: 'set' } } } });
+}
+{ // row 10: a framework guard set only after the handler's update
+  const c = rnext('framework-guard-set-after-actions');
+  const h = `${c.P}Handler`;
+  c.add(`classes/${h}.cls`, `public with sharing class ${h} {\n    public static Set<Id> processed = new Set<Id>();\n`
+    + `    public static void run(List<${c.O}> records) {\n        List<${c.O}> rows = new List<${c.O}>();\n        for (${c.O} r : records) {\n`
+    + `            if (!processed.contains(r.Id)) {\n                rows.add(new ${c.O}(Id = r.Id, Last__c = '${h}', Trace__c = ${traceOf('r', h)}));\n            }\n        }\n`
+    + `        update rows;\n        for (${c.O} r : records) {\n            processed.add(r.Id);\n        }\n    }\n}\n`);
+  c.add(`classes/${h}.cls-meta.xml`, codeMeta('ApexClass'));
+  const t = `${c.P}After`;
+  c.trigger(t, 'after insert, after update', `    ${h}.run(Trigger.new);\n`);
+  const w = c.writer(`ApexClass:${h}`, 8, { via: `ApexTrigger:${t}` });
+  rkey(c, 'framework-guard-set-after-actions', { check: 'The insert fails on the depth limit though the handler has a guard.', writers: [w],
+    recursion: { entry: `insert of one ${c.O}`, path: [`ApexTrigger:${t}`, w.component, `ApexTrigger:${t}`],
+      closingEdge: { from: w.component, to: `ApexTrigger:${t}`, by: 'update of its own record before the guard set holds the id' } },
+    expected: { component: w.component, stage: w.stage, guard: w.component, fails: DEPTH,
+      why: `The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (${WEB} row 10).` } });
+}
+{ // row 13: a static counter keeps counting across Bulk API batches
+  const c = rnext('static-counter-across-bulk-batches');
+  const g = `${c.P}Counter`;
+  const guard = guardClass(c, g, 'public static Integer runs = 0;');
+  const t = `${c.P}BeforeInsert`;
+  c.trigger(t, 'before insert', `    ${g}.runs++;\n    if (${g}.runs <= 5) {\n${indent(setInPlace(c, t))}    }\n`);
+  const w = c.writer(`ApexTrigger:${t}`, 4, { guard });
+  rkey(c, 'static-counter-across-bulk-batches', { check: 'Rows of the later batches hold Last__c or not.', writers: [w],
+    recursion: { entry: `Bulk API load of 2,000 ${c.O} rows in batches of 200`, path: [w.component], closingEdge: 'none: no cycle; the counter is the guard a later batch trips' },
+    expected: { blindSpot: guard, ...unverified(`Neither docs finding states whether static variables reset between Bulk API batches (${WEB} row 13 reports they do not).`,
+      [w.component], 'If the counter is not reset per batch, trigger runs after the fifth write nothing, and those rows keep an empty Last__c.') },
+    record: { [c.O]: { count: 2000, Last__c: null } } });
+}
+{ // row 14: bulk flow interviews write one parent; the last interview wins
+  const c = rnext('bulk-interviews-last-wins-on-parent');
+  const p = `${c.P}P__c`;
+  c.objects[p] = { label: `Scan Case ${c.P.slice(8)} Parent`, sharing: 'ReadWrite', fields: { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c') } };
+  c.objects[c.O].fields['Parent__c'] = fieldXml.lookup('Parent__c', p, `${c.P}Children`);
+  const name = `${c.P}_After_Flow`;
+  const f = flow(c, name, c.O, 'RecordAfterSave', 'Create', { target: { object: p, filters: [{ field: 'Id', operator: 'EqualTo', value: '<elementReference>$Record.Parent__c</elementReference>' }] },
+    assign: [{ field: 'Last__c', formula: `&quot;${name}:&quot; &amp; {!$Record.Name}` }] });
+  rkey(c, 'bulk-interviews-last-wins-on-parent', { field: `${p}.Last__c`, check: 'The parent Last__c names the flow and one of the two children.', writers: [c.writer(f, 14, { on: c.O })],
+    recursion: { entry: `insert of two ${c.O} rows of one parent in one DML statement`, path: [f, f], closingEdge: 'none: no cycle; two interviews of one flow write one parent' },
+    expected: { component: f, stage: { step: 14, label: LABEL[14] }, interview: `unverified until org: which child's interview writes last (${WEB} row 14).` },
+    record: { [c.O]: { rows: ['Child A', 'Child B'], Parent__c: `one existing ${p}` }, [p]: { Last__c: null } } });
+}
+{ // row 15: a before-save flow reads a field the before trigger sets
+  const c = rnext('before-save-flow-reads-before-trigger-field');
+  c.objects[c.O].fields['Code__c'] = fieldXml.text('Code__c');
+  const t = `${c.P}BeforeInsert`;
+  c.trigger(t, 'before insert', setInPlace(c, t, `        r.Code__c = '${t}';\n`));
+  const f = flow(c, `${c.P}_Before_Flow`, c.O, 'RecordBeforeSave', 'Create', { entry: [{ field: 'Code__c', operator: 'EqualTo', value: `<stringValue>${t}</stringValue>` }] });
+  rkey(c, 'before-save-flow-reads-before-trigger-field', { check: `Last__c is ${t}; Trace__c is |${t}.`, writers: [c.writer(`ApexTrigger:${t}`, 4)],
+    recursion: { entry: `insert of one ${c.O} with Code__c empty`, path: [f, `ApexTrigger:${t}`], closingEdge: 'none: no cycle; the flow reads a field before the trigger writes it' },
+    expected: { component: `ApexTrigger:${t}`, stage: { step: 4, label: LABEL[4] }, notWriter: f,
+      why: 'Step 3 runs before step 4 ([1:37], [1:39]), so the flow\'s entry criteria read Code__c before the trigger sets it, and are false.' },
+    record: { [c.O]: { Code__c: null, Last__c: null } } });
+}
+{ // row 16: an after-save flow makes a process's condition true after the process ran
+  const c = rnext('after-save-flow-makes-process-condition-true');
+  c.objects[c.O].fields['Code__c'] = fieldXml.text('Code__c');
+  const name = `${c.P}_After_Flow`;
+  const f = flow(c, name, c.O, 'RecordAfterSave', 'Create', { assign: [{ field: 'Code__c', value: name }, { field: 'Last__c', value: name }] });
+  const pr = `${c.P}_Process`;
+  c.add(`flows/${pr}.flow-meta.xml`, processXml(pr, c.O, { field: 'Code__c', value: name }));
+  rkey(c, 'after-save-flow-makes-process-condition-true', { check: 'Last__c shows whether the process ran after the flow set Code__c.', writers: [c.writer(f, 14), c.writer(`Flow:${pr}`, 13)],
+    recursion: { entry: `insert of one ${c.O}`, path: [`Flow:${pr}`, f, `Flow:${pr}`], closingEdge: { from: f, to: `Flow:${pr}`, by: 'update of $Record that makes the process condition true' } },
+    expected: unverified(`${SILENT_RECURSIVE} Processes are not run again after a workflow field update ([1:60]); the docs are silent on a flow update.`, [f, `Flow:${pr}`],
+      'The process (step 13) runs before the flow (step 14) and finds Code__c empty. The flow then updates the record ([1:74]); the process writes only if that save runs step 13, which a recursive save skips ([1:15]).') });
+}
+{ // row 17: time-based workflow actions and a static guard
+  const c = rnext('time-based-workflow-static-guard');
+  c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
+  c.workflow.push({ rule: 'Mark_Due', field: 'Status__c', value: 'Due', time: true });
+  const g = `${c.P}Guard`;
+  const guard = guardClass(c, g, 'public static Boolean ran = false;');
+  const t = `${c.P}BeforeUpdate`;
+  c.trigger(t, 'before update', `    if (!${g}.ran) {\n        ${g}.ran = true;\n${indent(setInPlace(c, t))}    }\n`);
+  const w = c.writer(`ApexTrigger:${t}`, 4, { guard, startedBy: `WorkflowRule:${c.O}.Mark_Due` });
+  rkey(c, 'time-based-workflow-static-guard', { event: 'update', check: 'Every record the time trigger updates holds Last__c, or only the first.', writers: [w],
+    recursion: { entry: `insert of 50 ${c.O} rows; one hour later the time trigger sets Status__c`, path: [`WorkflowRule:${c.O}.Mark_Due`, w.component],
+      closingEdge: 'none: no cycle; the guard set by the first record may block the rest of one time-trigger run' },
+    expected: { blindSpot: guard, ...unverified(`Neither docs finding states whether time-based actions update records in one batch or one by one in a transaction (${WEB} row 17).`,
+      [w.component], 'If the time trigger updates the records one DML at a time in one transaction, the guard set by the first blocks the rest.') },
+    record: { [c.O]: { count: 50, Status__c: null, Last__c: null } } });
+}
+{ // row 18: a flow update reruns custom validation rules, where a workflow field update does not
+  const c = rnext('flow-update-reruns-validation-rules');
+  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'Create');
+  c.add(`objects/${c.O}/validationRules/Block_Flow_Value.validationRule-meta.xml`, vrXml('Block_Flow_Value', `Last__c = &quot;${f.slice(5)}&quot;`));
+  const vr = `ValidationRule:${c.O}.Block_Flow_Value`;
+  rkey(c, 'flow-update-reruns-validation-rules', { check: 'The insert fails with the Block Flow Value error.', writers: [c.writer(f, 14)],
+    recursion: { entry: `insert of one ${c.O}`, path: [f, vr], closingEdge: { from: f, to: vr, by: 'update of $Record sends the record through save again ([1:74])' } },
+    expected: { component: vr, stage: { step: 5, label: LABEL[5] }, triggeredBy: f,
+      why: 'The flow\'s update sends the record through the save again ([1:74]); step 5 runs custom validation rules ([1:41]) and a recursive save skips only steps 9 to 17 ([1:15]), so the rule sees the flow\'s value and blocks the save. After a workflow field update it would not run again ([1:60]).' } });
+}
+{ // row 23: a before-save flow runs in the save an after-save flow's update starts; a later after-save flow reads the record
+  const c = rnext('before-save-flow-rerun-in-after-save-resave');
+  c.objects[c.O].fields['Seen__c'] = fieldXml.text('Seen__c');
+  const n1 = `${c.P}_1_After_Flow`;
+  const f1 = flow(c, n1, c.O, 'RecordAfterSave', 'Create', { triggerOrder: 1 });
+  const f2 = flow(c, `${c.P}_2_Before_Flow`, c.O, 'RecordBeforeSave', 'Update', { entry: [{ field: 'Last__c', operator: 'EqualTo', value: `<stringValue>${n1}</stringValue>` }] });
+  const n3 = `${c.P}_3_After_Flow`;
+  const f3 = flow(c, n3, c.O, 'RecordAfterSave', 'Create', { triggerOrder: 2, assign: [{ field: 'Seen__c', formula: `&quot;${n3} saw &quot; &amp; {!$Record.Last__c}` }] });
+  rkey(c, 'before-save-flow-rerun-in-after-save-resave', { field: 'Seen__c', check: `Seen__c names the Last__c value ${n3} read.`, writers: [c.writer(f1, 14), c.writer(f2, 3, { in: 'the save of the first flow update' }), c.writer(f3, 14)],
+    recursion: { entry: `insert of one ${c.O}`, path: [f1, f2, f3], closingEdge: { from: f1, to: f2, by: 'update of $Record starts a save in which the before-save update flow runs' } },
+    expected: unverified(`${SILENT_REENTRY} Neither finding says which record values a later after-save flow reads after an earlier one updated the record (${WEB} row 23).`,
+      [f2, f1], `If ${n3} reads the record as the nested save left it, Seen__c names ${f2.slice(5)}; if it reads the first save's values, ${n1}.`) });
+}
+
 // ---- write ----
 
 for (const c of cases) c.write();
@@ -358,6 +693,6 @@ Object.assign(answer.cases, key);
 fs.writeFileSync(keyFile, `${JSON.stringify(answer, null, 2)}\n`);
 const covFile = path.join(DIR, 'coverage.json');
 const cov = JSON.parse(fs.readFileSync(covFile, 'utf8'));
-for (const axis of Object.keys(cells)) cov.axes[axis] = Object.fromEntries(Object.entries(cells[axis]).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })));
+for (const axis of Object.keys(cells)) cov.axes[axis] = axis === 'recursion' ? { ...cov.axes.recursion, ...cells.recursion } : Object.fromEntries(Object.entries(cells[axis]).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })));
 fs.writeFileSync(covFile, `${JSON.stringify(cov, null, 2)}\n`);
 console.log(`wrote ${cases.length} cases (${cases[0].id} to ${cases[cases.length - 1].id})`);
