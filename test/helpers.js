@@ -35,8 +35,11 @@ const stamp = () => `${Date.now()}`.slice(-7);
 // pass browser for another page with a list of its own.
 async function localPage(t, browser) {
   if (!browser) {
-    browser = await require('playwright-core').chromium.launch({ channel: session.browserChannel(), headless: true });
-    t.after(() => browser.close());
+    // Close is registered before the launch resolves: a test that times out mid-launch never registers a later hook.
+    // A failed launch has no browser to close; the test's own await below reports the error.
+    const launched = require('playwright-core').chromium.launch({ channel: session.browserChannel(), headless: true });
+    t.after(async () => (await launched.catch(() => null))?.close());
+    browser = await launched;
   }
   const context = await browser.newContext();
   await act.recordToasts(context);
