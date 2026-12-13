@@ -1,0 +1,99 @@
+{
+  "note": "Fixed 2026-12-13, before any scan exists. stage.step is the step number of the Salesforce Order of Execution page (20 steps). Not yet deployed or run on an org.",
+  "cases": {
+    "01-flow-overwrites-trigger": {
+      "object": "ScanCase01__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'trigger' after insert; the org saves 'flow'.",
+      "expected": {
+        "component": "Flow:ScanCase01_After_Flow",
+        "stage": { "step": 14, "label": "after-save record-triggered flows" },
+        "overwrites": "ApexTrigger:ScanCase01Trigger"
+      },
+      "record": { "ScanCase01__c": { "Status__c": null } }
+    },
+    "02-rule-blocks-cascade": {
+      "object": "ScanCase02Item__c",
+      "event": "insert",
+      "field": "Amount__c",
+      "check": "An item with Amount__c 150 saves; the org rejects it with 'Total cannot be more than 100.'",
+      "expected": {
+        "component": "ValidationRule:ScanCase02__c.Total_Cap",
+        "stage": { "step": 5, "label": "custom validation rules", "object": "ScanCase02__c" },
+        "via": ["Flow:ScanCase02Item_After_Flow"]
+      },
+      "record": {
+        "ScanCase02Item__c": { "Amount__c": 150, "Parent__c": "<parent id>" },
+        "ScanCase02__c": { "Total__c": 0 }
+      }
+    },
+    "03-two-flows-one-field": {
+      "object": "ScanCase03__c",
+      "event": "insert",
+      "field": "Tier__c",
+      "check": "Tier__c is 'Silver' after insert; the org saves 'Gold'.",
+      "expected": {
+        "component": "Flow:ScanCase03_Gold_Flow",
+        "stage": { "step": 3, "label": "before-save record-triggered flows" },
+        "overwrites": "Flow:ScanCase03_Silver_Flow",
+        "why": "Both flows are before-save on insert; trigger order 20 runs after trigger order 10, so Gold writes last."
+      },
+      "record": { "ScanCase03__c": { "Tier__c": null } }
+    },
+    "04-cycle-two-objects": {
+      "object": "ScanCase04A__c",
+      "event": "update",
+      "field": "Counter__c",
+      "check": "Updating Counter__c on an A that has B__c set saves; the org fails with maximum trigger depth exceeded.",
+      "expected": {
+        "component": "ApexTrigger:ScanCase04ATrigger",
+        "stage": { "step": 8, "label": "after triggers" },
+        "entry": "ApexTrigger:ScanCase04ATrigger",
+        "cycle": ["ApexTrigger:ScanCase04ATrigger", "Flow:ScanCase04B_After_Flow", "ApexTrigger:ScanCase04ATrigger"]
+      },
+      "record": {
+        "ScanCase04A__c": { "Counter__c": 1, "B__c": "<b id>" },
+        "ScanCase04B__c": { "Counter__c": 0, "A__c": "<a id>" }
+      }
+    },
+    "05-handler-overwrites-trigger": {
+      "object": "ScanCase05__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'trigger' after insert; the org saves 'handler'.",
+      "expected": {
+        "component": "ApexClass:ScanCase05AfterHandler",
+        "stage": { "step": 8, "label": "after triggers" },
+        "via": ["ApexTrigger:ScanCase05Trigger"],
+        "overwrites": "ApexClass:ScanCase05Handler"
+      },
+      "record": { "ScanCase05__c": { "Status__c": null } }
+    },
+    "06-passing-save": {
+      "object": "ScanCase06__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'trigger' after insert, and the org saves 'trigger'. A scan that names a cause here is wrong.",
+      "expected": "none",
+      "decoy": {
+        "component": "Flow:ScanCase06_After_Flow",
+        "why": "It writes Status__c only when Note__c is 'overwrite'; the record has Note__c null, so it does not run."
+      },
+      "record": { "ScanCase06__c": { "Status__c": null, "Note__c": null } }
+    },
+    "07-callout-response": {
+      "object": "ScanCase07__c",
+      "event": "insert",
+      "field": "Score__c",
+      "check": "Score__c holds the expected score after insert; the org saves whatever the service returned.",
+      "expected": {
+        "component": "ApexClass:ScanCase07Callout",
+        "stage": { "step": 20, "label": "post-commit logic (async Apex)" },
+        "via": ["ApexTrigger:ScanCase07Trigger"],
+        "blindSpot": "the HTTP response of callout:ScanCase07_Service, which the scan cannot see"
+      },
+      "record": { "ScanCase07__c": { "Score__c": null } }
+    }
+  }
+}
