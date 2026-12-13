@@ -451,10 +451,10 @@ test('the server exit code names the signal that stopped it', { timeout: 30_000 
   // SIGINT under a client is the client's to act on: the test below.
   for (const [stop, code] of [['SIGTERM', 143], ['SIGHUP', 129], ['stdin', 0]]) {
     const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] });
+    // Registered before the connect, so a hung connect or a server that ignores the signal fails the test, not outlives it.
+    t.after(() => { const c = transport._process; if (c && c.exitCode === null && c.signalCode === null) c.kill('SIGKILL'); });
     await new Client({ name: 'sf-ui-test', version: '0' }).connect(transport); // its handlers are installed once it answers
     const child = transport._process;
-    // A server that ignores the signal must fail the test, not hang it or outlive it.
-    t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
     const exited = new Promise((resolve) => child.once('exit', (c, sig) => resolve([c, sig])));
     if (stop === 'stdin') child.stdin.end(); else child.kill(stop);
     assert.deepEqual(await exited, [code, null], stop);

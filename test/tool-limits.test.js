@@ -15,8 +15,8 @@ let client;
 test.before(async () => {
   client = new Client({ name: 'limits', version: '0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], stderr: 'ignore' }));
-});
-test.after(() => client.close());
+}, { timeout: 30_000 }); // a hook has no timeout by default, so a server that never answers would hang the file
+test.after(() => client.close()); // registered at load, so it closes a connect that timed out too
 const answer = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
 
 test('sf_api refuses a path that is not a read, however it is spelled', { timeout: 30_000 }, () => {
