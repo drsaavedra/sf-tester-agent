@@ -3,9 +3,8 @@
 // automation-scan/stages.json: the 20 save order steps, each quoted, plus the ordering rules. No org.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 
-const data = require(path.join(__dirname, '..', 'automation-scan', 'stages.json'));
+const data = require('../automation-scan/stages.json');
 const SOURCE = /^\[[12]:\d+\]$/;
 
 test('stages run 1 to 20 in order, each with an id, a label, a quote and a source', () => {
