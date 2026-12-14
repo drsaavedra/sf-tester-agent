@@ -29,6 +29,8 @@ test('validation formula: plain comparisons are true or false; $globals, other f
   assert.equal(formula('Note__c > 1', get), UNKNOWN, 'a blank in an ordering compare');
   assert.equal(formula('Note__c = 0', get), UNKNOWN, 'a blank number may count as zero');
   assert.equal(formula('Note__c = "a"', get), false, 'a blank text is not "a"');
+  assert.equal(formula('Note__c = ""', get), UNKNOWN, 'null beside "" is not documented');
+  assert.equal(formula('Note__c != ""', get), UNKNOWN);
   assert.equal(formula('AND(Total__c > 1', get), UNKNOWN, 'text it cannot parse');
 });
 

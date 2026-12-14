@@ -9,10 +9,11 @@ const or = (x, y) => (x === true || y === true ? true : U(x) || U(y) ? UNKNOWN :
 const not = (x) => (U(x) ? UNKNOWN : !x);
 const truth = (v) => (typeof v === 'boolean' ? v : UNKNOWN);
 
-// Equality: a blank against a number depends on the field's blank-as-zero setting; case-only differences are not measured.
+// Equality: a blank against a number depends on the field's blank-as-zero setting, null against "" is not documented;
+// case-only differences are not measured.
 function eq(a, b) {
   if (U(a) || U(b)) return UNKNOWN;
-  if (a == null || b == null) return a == null && b == null ? true : typeof (a ?? b) === 'number' ? UNKNOWN : false;
+  if (a == null || b == null) return a == null && b == null ? true : typeof (a ?? b) === 'number' || (a ?? b) === '' ? UNKNOWN : false;
   if (typeof a !== typeof b) return UNKNOWN;
   if (a === b) return true;
   return typeof a === 'string' && a.toLowerCase() === b.toLowerCase() ? UNKNOWN : false;
