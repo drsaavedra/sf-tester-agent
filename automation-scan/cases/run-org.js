@@ -119,8 +119,9 @@ function readback(meta, c, startIso) {
   return L.join('\n');
 }
 
-function setupApex(p, meta, c, startIso) {
-  const L = ['Map<String,Object> o = new Map<String,Object>();'];
+// The read-back window opens on the org's clock (t0), never the local one: a laptop ahead of the server misses rows.
+function setupApex(p, meta, c) {
+  const L = ['Map<String,Object> o = new Map<String,Object>();', 'Datetime t0 = System.now().addSeconds(-2);', 'o.put(\'start\', t0);'];
   for (const rec of p.creates) {
     if (rec.type === p.entry && p.levels) {
       L.push('List<' + rec.type + '> ' + rec.v + ' = new List<' + rec.type + '>();');
@@ -133,7 +134,7 @@ function setupApex(p, meta, c, startIso) {
   if (c.event === 'undelete') L.push('delete ' + p.vars[p.entry] + ';');
   const ids = p.creates.map((r) => '\'' + r.v + '\' => (Object) new Map<Id, SObject>(' + r.v + ').keySet()').join(', ');
   L.push('o.put(\'ids\', new Map<String,Object>{ ' + ids + ' });');
-  return L.join('\n') + '\n' + readback(meta, c, startIso);
+  return L.join('\n') + '\n' + readback(meta, c, ':t0');
 }
 
 function eventApex(p, meta, c, setupIds, startIso) {
@@ -280,12 +281,14 @@ const NOT_OBSERVABLE = {
 
 function runCase(id, c, { exec, org, tmp, wait }) {
   const meta = caseMeta(path.join(HERE, id));
-  const start = new Date(Date.now() - 2000).toISOString().replace(/\.\d+Z$/, 'Z');
   const tag = 'obs' + Date.now().toString(36);
   const p = plan(Object.assign({ id }, c), meta, tag);
-  const out = { id, tag, start };
-  out.setup = apex(exec, org, setupApex(p, meta, c, start), tmp);
+  const out = { id, tag };
+  out.setup = apex(exec, org, setupApex(p, meta, c), tmp);
   if (!out.setup.obs) { out.fault = 'setup: ' + (out.setup.fault || out.setup.exception); return out; }
+  const start = String(out.setup.obs.start || '').replace(/\.\d+Z$/, 'Z');
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(start)) { out.fault = 'setup: no org start time: ' + JSON.stringify(out.setup.obs.start); return out; }
+  out.start = start;
   const ids = {};
   for (const [v, s] of Object.entries(out.setup.obs.ids || {})) ids[v] = Array.isArray(s) ? s : Object.keys(s);
   out.event = apex(exec, org, eventApex(p, meta, c, ids, start), tmp);

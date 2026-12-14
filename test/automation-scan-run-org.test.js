@@ -55,7 +55,7 @@ test('runCase counts the case jobs in each poll read and makes a failed read a r
     const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
     if (code.includes("o.put('pending'")) { reads.push(code); return JSON.stringify({ name: 'Error', message: 'sf did not finish: ETIMEDOUT' }); }
     if (code.includes('System.abortJob')) return envelope('{"jobs":[]}');
-    return envelope('{"ids":{}}');
+    return envelope('{"ids":{},"start":"2026-01-01T00:00:00.000Z"}');
   };
   try {
     const id = '09-async-writer';
@@ -64,6 +64,35 @@ test('runCase counts the case jobs in each poll read and makes a failed read a r
     assert.match(reads[0], /SELECT COUNT\(\) FROM AsyncApexJob WHERE .*ScanCase09%.*'Processing'/);
     assert.match(out.fault, /^poll: read 1 of 6 failed/);
     assert.equal(run.verdict(id, key[id], out).verdict, 'not observable: runner fault');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('runCase reads back and cleans up from the org clock that setup returns, never the local one', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-start-'));
+  const sent = [];
+  const exec = (args) => {
+    const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+    sent.push(code);
+    if (code.includes('System.abortJob')) return envelope('{"jobs":[]}');
+    if (code.includes("o.put('pending'")) return envelope('{"pending":0,"values":{}}');
+    return envelope(sent.length === 1 ? '{"ids":{},"start":"2001-02-03T04:05:06.000Z"}' : '{"values":{}}');
+  };
+  try {
+    const id = '09-async-writer';
+    const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} });
+    assert.equal(out.fault, undefined);
+    assert.equal(out.start, '2001-02-03T04:05:06Z');
+    assert.match(sent[0], /Datetime t0 = System\.now\(\)/);
+    const windows = sent.map((code) => [...code.matchAll(/CreatedDate >= ([^ ']+)/g)].map((m) => m[1]));
+    assert.ok(windows[0].length && windows[0].every((w) => w === ':t0'), JSON.stringify(windows[0]));
+    for (const w of windows.slice(1)) assert.ok(w.length && w.every((x) => x === '2001-02-03T04:05:06Z'), JSON.stringify(w));
+    assert.ok(sent.length >= 4, 'setup, event, poll reads, cleanup: ' + sent.length);
+    sent.length = 0;
+    const noStart = run.runCase(id, key[id], { exec: () => envelope('{"ids":{}}'), org: 'x', tmp, wait: () => {} });
+    assert.match(noStart.fault, /^setup: no org start time/);
+    assert.equal(run.verdict(id, key[id], noStart).verdict, 'not observable: runner fault');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
