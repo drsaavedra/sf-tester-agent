@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chain } = require('../automation-scan/chain');
+const { UNKNOWN } = require('../automation-scan/criteria');
 const scan = require('../automation-scan/scan');
 
 const flow = (name, object, timing, events, order = null, limits = []) => ({ id: `Flow:${name}`, type: 'Flow', object, timing, stage: `${timing}-save-flows`, events, order, limits });
@@ -209,4 +210,12 @@ test('a validation rule that is true ends the save: no later entry, cascade or q
   assert.deepEqual([r.blockedBy, r.lastWriter], ['ValidationRule:A__c.Big', null], 'the before flow wrote, but its save failed');
   const ok = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Amount__c: 5 } } });
   assert.deepEqual([ok.blockedBy, ids(ok).includes('Flow:BAfter'), ok.lastWriter.component], [null, true, 'ApexClass:Job'], 'a false rule blocks nothing');
+});
+
+test('the record state applies to the root save only: a cascaded save reads UNKNOWN', () => {
+  const vr = { id: 'ValidationRule:B__c.Big', type: 'ValidationRule', object: 'B__c', stage: 'validation-rules', events: ['update'], formula: 'Amount__c > 10', globals: [], limits: [] };
+  const g = { nodes: [trig('T', 'A__c', ['after insert']), vr], edges: [dml('ApexTrigger:T', 'B__c', 'update')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: {}, B__c: { Amount__c: 20 } } });
+  const rule = r.chain.find((e) => e.component === 'ValidationRule:B__c.Big');
+  assert.deepEqual([rule.depth, rule.criteria, r.blockedBy], [1, UNKNOWN, null], 'B__c state is not the cascaded record');
 });

@@ -104,7 +104,8 @@ function chain(graph, { object, event, field, record }) {
     items.sort((a, b) => cmp(a.e.sort, b.e.sort));
     for (const { e, dml } of items) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
-        const state = record[Object.keys(record).find((k) => same(k, save.object))];
+        // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
+        const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
         const get = getter(state, (f) => written.has(`field:${save.object}.${f}`.toLowerCase()));
         const n = nodes.get(e.component);
         e.criteria = e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
