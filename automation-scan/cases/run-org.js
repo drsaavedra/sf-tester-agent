@@ -248,7 +248,7 @@ function judge(c, run) {
 
 function sfExec(args, timeoutMs) {
   try { return execFileSync('sf', args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] }); }
-  catch (e) { if (e.stdout) return e.stdout; return JSON.stringify({ message: 'sf did not finish: ' + (e.code || e.signal || e.message) }); }
+  catch (e) { if (e.code === 'ENOENT') throw e; if (e.stdout) return e.stdout; return JSON.stringify({ message: 'sf did not finish: ' + (e.code || e.signal || e.message) }); }
 }
 
 function apex(exec, org, code, tmp) {
@@ -342,5 +342,5 @@ function main(argv) {
   }
 }
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase };
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec };
 if (require.main === module) main(process.argv.slice(2));

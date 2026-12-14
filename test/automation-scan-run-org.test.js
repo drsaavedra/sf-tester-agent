@@ -213,3 +213,12 @@ test('verdict: the reject message in the check confirms a blocked save', () => {
   assert.equal(run.verdict('02', c, r('FIELD_CUSTOM_VALIDATION_EXCEPTION, Total cannot be more than 100.')).verdict, 'key confirmed');
   assert.equal(run.verdict('02', c, r('FIELD_CUSTOM_VALIDATION_EXCEPTION, something else')).verdict, 'key wrong');
 });
+
+test('sfExec: no sf on PATH throws ENOENT, not a runner-fault row per case', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const saved = process.env.PATH;
+  process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-nopath-'));
+  try { assert.throws(() => run.sfExec(['--version'], 5000), { code: 'ENOENT' }); }
+  finally { process.env.PATH = saved; }
+});
