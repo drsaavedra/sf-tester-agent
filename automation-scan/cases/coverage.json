@@ -1,6 +1,6 @@
 {
   "note": "Which case covers each cell of the save order. A cell holds a case folder name, or 'not covered: <reason>'. A reader gap is not a reason: a recorded miss is the result.",
-  "denominator": "(a) pairs: the 36 cross-stage pairs over writer stages 3, 4, 8, 11, 13, 14, 16, 17, 20, plus one same-stage pair for each of those stages that an 'ordered' or 'ambiguous' rule in stages.json names. (b) rules: every rule in stages.json. (c) events: insert, update, delete, undelete. (d) recursion: the shapes of goal steps 2d and 2e, plus one cell for each NEW shape of finding-2026-12-13-recursion-web-shapes.md those steps own that is not already a cell (2d: table rows 1, 7, 8, 9, 10, 13 to 18 and 23; rows 2 and 4 are the static-guard-past-200-records and partial-success cells; 2e: rows 6 (S5, S6, S8: three cells), 11 (S7, S27: two cells) and 12). The cases test derives (a) to (c) from stages.json and fails on a missing, extra or empty cell in every axis, and every recursion case must state its entry, cycle path and closing edge.",
+  "denominator": "(a) pairs: the 36 cross-stage pairs over writer stages 3, 4, 8, 11, 13, 14, 16, 17, 20, plus one same-stage pair for each of those stages that an 'ordered' or 'ambiguous' rule in stages.json names. (b) rules: every rule in stages.json. (c) events: insert, update, delete, undelete. (d) recursion: the recursion shapes the Salesforce docs name, plus one cell for each shape a public report of these bugs names that is not already a cell (two such reports are the static-guard-past-200-records and partial-success cells). The cases test derives (a) to (c) from stages.json and fails on a missing, extra or empty cell in every axis, and every recursion case must state its entry, cycle path and closing edge.",
   "axes": {
     "pairs": {
       "3-3": "48-same-3-flow-bands",
@@ -80,7 +80,7 @@
       "queueable-re-enqueue-self-update": "83-queueable-re-enqueue-self-update",
       "platform-event-subscriber-update": "84-platform-event-subscriber-update",
       "wfu-refire-stale-trigger-old-duplicate": "68-wfu-refire-stale-trigger-old-duplicate",
-      "process-builder-evaluate-multiple-times": "not covered: finding-2026-12-13-recursion-web-shapes.md row 7 needs the Process Builder setting \"evaluate a record multiple times\", whose metadata shape no source this step may read gives; keying it from memory would key a guess, and new processes may not deploy (README).",
+      "process-builder-evaluate-multiple-times": "not covered: the shape in a public report of this bug needs the Process Builder setting \"evaluate a record multiple times\", whose metadata shape no source read for these cases gives; keying it from memory would key a guess, and new processes may not deploy (README).",
       "after-save-flows-each-update-record": "69-after-save-flows-each-update-record",
       "entry-criteria-updated-to-meet-or": "70-entry-criteria-updated-to-meet-or",
       "framework-guard-set-after-actions": "71-framework-guard-set-after-actions",
@@ -92,10 +92,10 @@
       "flow-update-reruns-validation-rules": "77-flow-update-reruns-validation-rules",
       "before-save-flow-rerun-in-after-save-resave": "78-before-save-flow-rerun-in-after-save-resave",
       "two-trigger-queueable-ping-pong": "85-two-trigger-queueable-ping-pong",
-      "managed-package-trigger-refires-flow": "not covered: finding-2026-12-13-recursion-web-shapes.md row 6 (S5): the writer is a managed package trigger, whose code is in no metadata folder a case can seed; to the scan it is an update with no visible writer, the blind spot case 10 keys.",
+      "managed-package-trigger-refires-flow": "not covered: in a public report of this bug the writer is a managed package trigger, whose code is in no metadata folder a case can seed; to the scan it is an update with no visible writer, the blind spot case 10 keys.",
       "nested-after-update-before-after-insert": "86-nested-after-update-before-after-insert",
       "async-callout-into-own-org-loop": "87-async-callout-into-own-org-loop",
-      "two-org-sync-loop": "not covered: finding-2026-12-13-recursion-web-shapes.md row 11 (S27): the loop closes in a second org's trigger, whose source is not in this org's metadata; from this org it is the callout blind spot of case 87.",
+      "two-org-sync-loop": "not covered: in a public report of this bug the loop closes in a second org's trigger, whose source is not in this org's metadata; from this org it is the callout blind spot of case 87.",
       "same-object-hierarchy-cascade": "88-same-object-hierarchy-cascade"
     }
   }

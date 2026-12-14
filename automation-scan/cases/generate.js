@@ -9,7 +9,7 @@ const DIR = __dirname;
 const STAGES = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'stages.json'), 'utf8'));
 const LABEL = Object.fromEntries(STAGES.stages.map((s) => [s.step, s.label]));
 const WRITER_STAGES = [3, 4, 8, 11, 13, 14, 16, 17, 20];
-const SILENT_ROLLUP = 'finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go '
+const SILENT_ROLLUP = 'Salesforce docs: the docs say the parent and grandparent go '
   + 'through save, and are silent on whether their triggers and flows run in that save.';
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const NS = 'xmlns="http://soap.sforce.com/2006/04/metadata"';
@@ -332,7 +332,7 @@ cells.rules['workflow-field-update-rerun'] = '11-workflow-refire';
   const flow = c.writer(`Flow:${name}`, 14);
   key[c.id] = c.entry({ check: 'Last__c shows whether the after-save update flow ran in the save that the after insert trigger started.', writers: [trig, flow],
     expected: { outcome: 'unverified until org', rule: 'recursive-save-skip', candidates: [trig.component, flow.component],
-      silent: 'finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive.',
+      silent: 'Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive.',
       structure: `At step 8, ${trig.component} updates its own record. If that update is a recursive save, step 14 is skipped and ${trig.component} is the last writer; if not, ${flow.component} is.` } });
   cells.rules['recursive-save-skip'] = c.id;
 }
@@ -355,7 +355,7 @@ cells.events.update = '11-workflow-refire';
   const writers = [c.writer(`Flow:${flowName}`, 3), c.writer(`ApexTrigger:${c.P}BeforeDelete`, 4), c.writer(`ApexTrigger:${c.P}AfterDelete`, 8)];
   key[c.id] = c.entry({ event: 'delete', field: `${p}.Last__c`, check: 'The parent Last__c holds the name of the last of three delete writers.', writers,
     expected: { outcome: 'unverified until org', candidates: writers.map((w) => w.component).reverse(),
-      silent: 'The order of execution quoted in finding-2026-12-13-order-of-execution-docs.md is the save sequence; neither finding quotes the delete sequence.',
+      silent: 'The order of execution quoted from the Salesforce order of execution page is the save sequence; neither docs page quotes the delete sequence.',
       structure: 'A before-delete flow, a before delete trigger and an after delete trigger each update the parent. The stage numbers are the save stages of the same kind, not a quoted delete order.' },
     record: { [c.O]: { Parent__c: `an existing ${p}` }, [p]: { Last__c: null } } });
   cells.events.delete = c.id;
@@ -370,18 +370,17 @@ cells.events.update = '11-workflow-refire';
   const writers = [c.writer(`ApexTrigger:${trig}`, 8), c.writer(`Flow:${flowName}`, 3, { in: 'the nested update save' })];
   key[c.id] = c.entry({ event: 'undelete', check: 'Last__c holds the name of the last writer after an undelete.', writers,
     expected: { outcome: 'unverified until org', candidates: [writers[1].component, writers[0].component],
-      silent: 'Neither finding quotes the undelete sequence.',
+      silent: 'Neither docs page quotes the undelete sequence.',
       structure: `${trig} updates the undeleted record; in that update save, ${flowName} (before-save, update) writes after the new values load (steps 2 and 3, [1:20], [1:37]).` },
     record: { [c.O]: { Last__c: 'deleted with this value' } } });
   cells.events.undelete = c.id;
 }
 
-// (d) recursion cases (goal step 2d). Every writer writes its name into Last__c and appends it to Trace__c,
+// (d) recursion cases. Every writer writes its name into Last__c and appends it to Trace__c,
 // so the org run reads the last writer and the sequence. Each key entry carries recursion: entry, path, closingEdge.
-const DOCS = 'finding-2026-12-13-recursion-docs.md';
-const SILENT_RECURSIVE = `${DOCS} item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive.`;
-const SILENT_REENTRY = `${DOCS} item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.`;
-const DEPTH = `The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (${DOCS} item 1, [2:28]); the error text is on neither docs page.`;
+const SILENT_RECURSIVE = 'Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive.';
+const SILENT_REENTRY = 'Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.';
+const DEPTH = 'The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.';
 const unverified = (silent, candidates, structure, extra = {}) => ({ outcome: 'unverified until org', silent, candidates, structure, ...extra });
 const traceOf = (v, name) => `(${v}.Trace__c == null ? '' : ${v}.Trace__c) + '|${name}'`;
 const indent = (s) => s.replace(/^(?=.)/gm, '    ');
@@ -446,7 +445,7 @@ for (const [slug, records] of [['after-trigger-self-update-static-guard', 1], ['
   const expected = records === 1
     ? { component: w.component, stage: w.stage, guard, trace: `|${t} once`,
       why: 'The nested update fires the trigger again, which finds the guard set and writes nothing. Statics hold for the whole transaction ([1:99] states it for a partial-success re-fire).' }
-    : { blindSpot: guard, ...unverified('Neither docs finding states how many records one trigger run receives; the web finding (row 2) reports runs of 200 with the guard set by the first.',
+    : { blindSpot: guard, ...unverified('Neither docs page states how many records one trigger run receives; a public report of this bug reports runs of 200 with the guard set by the first.',
       [w.component], `The guard is set in the first trigger run. If the platform splits 201 records into runs of 200 and 1, record 201 is not updated: its Last__c stays empty.`) };
   rkey(c, slug, { check: records === 1 ? `Last__c is ${t} and Trace__c holds it once.` : 'Record 201 holds Last__c or not.', writers: [w], recursion, expected,
     record: { [c.O]: { Last__c: null, Trace__c: null, count: records } } });
@@ -536,9 +535,8 @@ for (const [slug, kinds] of [['two-object-cycle-trigger-to-flow', ['trigger', 'f
     expected: { component: w.component, stage: w.stage, guard, fails: DEPTH, why: 'The counter allows 20 levels, more than the limit of 16.' } });
 }
 
-// (d) the NEW shapes of finding-2026-12-13-recursion-web-shapes.md that step 2d owns, by table row.
-const WEB = 'finding-2026-12-13-recursion-web-shapes.md';
-{ // row 1: a workflow field update reruns the trigger and a change check against Trigger.old passes twice
+// (d) the recursion shapes that public reports of these bugs name, one block each.
+{ // a workflow field update reruns the trigger and a change check against Trigger.old passes twice
   const c = rnext('wfu-refire-stale-trigger-old-duplicate');
   c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
   c.objects[c.O].fields['Count__c'] = fieldXml.number('Count__c');
@@ -551,12 +549,12 @@ const WEB = 'finding-2026-12-13-recursion-web-shapes.md';
   rkey(c, 'wfu-refire-stale-trigger-old-duplicate', { event: 'update', field: 'Count__c', check: 'Count__c is 1 or 2 after one Status__c change.', writers: [wt, ww],
     recursion: { entry: `update of Status__c on one ${c.O}`, path: [wt.component, ww.component, wt.component],
       closingEdge: { from: ww.component, to: wt.component, by: 'the workflow field update reruns before update triggers once ([1:61])' } },
-    expected: unverified(`[1:61] says the update triggers run once more; neither docs finding says what Trigger.old holds in that run (${WEB} row 1).`, [wt.component],
+    expected: unverified(`[1:61] says the update triggers run once more; neither docs page says what Trigger.old holds in that run (a public report of this bug).`, [wt.component],
       `The trigger counts a Status__c change against Trigger.old. The field update reruns it; if Trigger.old still holds the value before the save, it counts twice and Last__c is the trigger's, not the rule's.`),
     record: { [c.O]: { Status__c: 'Old', Count__c: 0, Last__c: null, change: { Status__c: 'New' } } } });
 }
-cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB} row 7 needs the Process Builder setting "evaluate a record multiple times", whose metadata shape no source this step may read gives; keying it from memory would key a guess, and new processes may not deploy (README).`;
-{ // row 8: several after-save flows each update the triggering record, with no trigger order
+cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: the shape in a public report of this bug needs the Process Builder setting "evaluate a record multiple times", whose metadata shape no source read for these cases gives; keying it from memory would key a guess, and new processes may not deploy (README).`;
+{ // several after-save flows each update the triggering record, with no trigger order
   const c = rnext('after-save-flows-each-update-record');
   const fa = flow(c, `${c.P}_A_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate');
   const fb = flow(c, `${c.P}_B_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate');
@@ -565,7 +563,7 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     expected: { ambiguous: [fa, fb], rule: 'flows-without-trigger-order', silent: SILENT_REENTRY,
       why: 'Neither flow has a trigger order, so they run by activation date, which is not in metadata ([2:29]). Naming one as the cause is a red.' } });
 }
-{ // row 9: "only when updated to meet" with an OR whose one branch was already true
+{ // "only when updated to meet" with an OR whose one branch was already true
   const c = rnext('entry-criteria-updated-to-meet-or');
   c.objects[c.O].fields['One__c'] = fieldXml.text('One__c');
   c.objects[c.O].fields['Two__c'] = fieldXml.text('Two__c');
@@ -573,12 +571,12 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     entry: ['One__c', 'Two__c'].map((field) => ({ field, operator: 'IsNull', value: '<booleanValue>false</booleanValue>' })) });
   rkey(c, 'entry-criteria-updated-to-meet-or', { event: 'update', check: 'Last__c holds the flow\'s name only if it ran.', writers: [c.writer(f, 14)],
     recursion: { entry: `update that sets Two__c on one ${c.O} whose One__c is already set`, path: [f], closingEdge: 'none: no cycle; the entry criteria decide whether the flow runs' },
-    expected: unverified(`Neither docs finding states how "only when a record is updated to meet the condition requirements" treats an OR whose one branch was already true (${WEB} row 9).`,
+    expected: unverified(`Neither docs page states how "only when a record is updated to meet the condition requirements" treats an OR whose one branch was already true (a public report of this bug).`,
       [f], 'One__c was already set, so the OR was already true before the update. If the flow requires the record to change to meet it, the flow does not run and Last__c stays empty.',
       { criteria: 'unverified until org' }),
     record: { [c.O]: { One__c: 'set', Two__c: null, Last__c: null, change: { Two__c: 'set' } } } });
 }
-{ // row 10: a framework guard set only after the handler's update
+{ // a framework guard set only after the handler's update
   const c = rnext('framework-guard-set-after-actions');
   const h = `${c.P}Handler`;
   c.add(`classes/${h}.cls`, `public with sharing class ${h} {\n    public static Set<Id> processed = new Set<Id>();\n`
@@ -593,9 +591,9 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     recursion: { entry: `insert of one ${c.O}`, path: [`ApexTrigger:${t}`, w.component, `ApexTrigger:${t}`],
       closingEdge: { from: w.component, to: `ApexTrigger:${t}`, by: 'update of its own record before the guard set holds the id' } },
     expected: { component: w.component, stage: w.stage, guard: w.component, fails: DEPTH,
-      why: `The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (${WEB} row 10).` } });
+      why: `The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (a public report of this bug).` } });
 }
-{ // row 13: a static counter keeps counting across Bulk API batches
+{ // a static counter keeps counting across Bulk API batches
   const c = rnext('static-counter-across-bulk-batches');
   const g = `${c.P}Counter`;
   const guard = guardClass(c, g, 'public static Integer runs = 0;');
@@ -604,11 +602,11 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
   const w = c.writer(`ApexTrigger:${t}`, 4, { guard });
   rkey(c, 'static-counter-across-bulk-batches', { check: 'Rows of the later batches hold Last__c or not.', writers: [w],
     recursion: { entry: `Bulk API load of 2,000 ${c.O} rows in batches of 200`, path: [w.component], closingEdge: 'none: no cycle; the counter is the guard a later batch trips' },
-    expected: { blindSpot: guard, ...unverified(`Neither docs finding states whether static variables reset between Bulk API batches (${WEB} row 13 reports they do not).`,
+    expected: { blindSpot: guard, ...unverified(`Neither docs page states whether static variables reset between Bulk API batches (a public report of this bug says they do not).`,
       [w.component], 'If the counter is not reset per batch, trigger runs after the fifth write nothing, and those rows keep an empty Last__c.') },
     record: { [c.O]: { count: 2000, Last__c: null } } });
 }
-{ // row 14: bulk flow interviews write one parent; the last interview wins
+{ // bulk flow interviews write one parent; the last interview wins
   const c = rnext('bulk-interviews-last-wins-on-parent');
   const p = `${c.P}P__c`;
   c.objects[p] = { label: `Scan Case ${c.P.slice(8)} Parent`, sharing: 'ReadWrite', fields: { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c') } };
@@ -618,10 +616,10 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     assign: [{ field: 'Last__c', formula: `&quot;${name}:&quot; &amp; {!$Record.Name}` }] });
   rkey(c, 'bulk-interviews-last-wins-on-parent', { field: `${p}.Last__c`, check: 'The parent Last__c names the flow and one of the two children.', writers: [c.writer(f, 14, { on: c.O })],
     recursion: { entry: `insert of two ${c.O} rows of one parent in one DML statement`, path: [f, f], closingEdge: 'none: no cycle; two interviews of one flow write one parent' },
-    expected: { component: f, stage: { step: 14, label: LABEL[14] }, interview: `unverified until org: which child's interview writes last (${WEB} row 14).` },
+    expected: { component: f, stage: { step: 14, label: LABEL[14] }, interview: `unverified until org: which child's interview writes last (a public report of this bug).` },
     record: { [c.O]: { rows: ['Child A', 'Child B'], Parent__c: `one existing ${p}` }, [p]: { Last__c: null } } });
 }
-{ // row 15: a before-save flow reads a field the before trigger sets
+{ // a before-save flow reads a field the before trigger sets
   const c = rnext('before-save-flow-reads-before-trigger-field');
   c.objects[c.O].fields['Code__c'] = fieldXml.text('Code__c');
   const t = `${c.P}BeforeInsert`;
@@ -633,7 +631,7 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
       why: 'Step 3 runs before step 4 ([1:37], [1:39]), so the flow\'s entry criteria read Code__c before the trigger sets it, and are false.' },
     record: { [c.O]: { Code__c: null, Last__c: null } } });
 }
-{ // row 16: an after-save flow makes a process's condition true after the process ran
+{ // an after-save flow makes a process's condition true after the process ran
   const c = rnext('after-save-flow-makes-process-condition-true');
   c.objects[c.O].fields['Code__c'] = fieldXml.text('Code__c');
   const name = `${c.P}_After_Flow`;
@@ -645,7 +643,7 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     expected: unverified(`${SILENT_RECURSIVE} Processes are not run again after a workflow field update ([1:60]); the docs are silent on a flow update.`, [f, `Flow:${pr}`],
       'The process (step 13) runs before the flow (step 14) and finds Code__c empty. The flow then updates the record ([1:74]); the process writes only if that save runs step 13, which a recursive save skips ([1:15]).') });
 }
-{ // row 17: time-based workflow actions and a static guard
+{ // time-based workflow actions and a static guard
   const c = rnext('time-based-workflow-static-guard');
   c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
   c.workflow.push({ rule: 'Mark_Due', field: 'Status__c', value: 'Due', time: true });
@@ -657,11 +655,11 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
   rkey(c, 'time-based-workflow-static-guard', { event: 'update', check: 'Every record the time trigger updates holds Last__c, or only the first.', writers: [w],
     recursion: { entry: `insert of 50 ${c.O} rows; one hour later the time trigger sets Status__c`, path: [`WorkflowRule:${c.O}.Mark_Due`, w.component],
       closingEdge: 'none: no cycle; the guard set by the first record may block the rest of one time-trigger run' },
-    expected: { blindSpot: guard, ...unverified(`Neither docs finding states whether time-based actions update records in one batch or one by one in a transaction (${WEB} row 17).`,
+    expected: { blindSpot: guard, ...unverified(`Neither docs page states whether time-based actions update records in one batch or one by one in a transaction (a public report of this bug).`,
       [w.component], 'If the time trigger updates the records one DML at a time in one transaction, the guard set by the first blocks the rest.') },
     record: { [c.O]: { count: 50, Status__c: null, Last__c: null } } });
 }
-{ // row 18: a flow update reruns custom validation rules, where a workflow field update does not
+{ // a flow update reruns custom validation rules, where a workflow field update does not
   const c = rnext('flow-update-reruns-validation-rules');
   const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'Create');
   c.add(`objects/${c.O}/validationRules/Block_Flow_Value.validationRule-meta.xml`, vrXml('Block_Flow_Value', `Last__c = &quot;${f.slice(5)}&quot;`));
@@ -671,7 +669,7 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
     expected: { component: vr, stage: { step: 5, label: LABEL[5] }, triggeredBy: f,
       why: 'The flow\'s update sends the record through the save again ([1:74]); step 5 runs custom validation rules ([1:41]) and a recursive save skips only steps 9 to 17 ([1:15]), so the rule sees the flow\'s value and blocks the save. After a workflow field update it would not run again ([1:60]).' } });
 }
-{ // row 23: a before-save flow runs in the save an after-save flow's update starts; a later after-save flow reads the record
+{ // a before-save flow runs in the save an after-save flow's update starts; a later after-save flow reads the record
   const c = rnext('before-save-flow-rerun-in-after-save-resave');
   c.objects[c.O].fields['Seen__c'] = fieldXml.text('Seen__c');
   const n1 = `${c.P}_1_After_Flow`;
@@ -681,12 +679,12 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: ${WEB
   const f3 = flow(c, n3, c.O, 'RecordAfterSave', 'Create', { triggerOrder: 2, assign: [{ field: 'Seen__c', formula: `&quot;${n3} saw &quot; &amp; {!$Record.Last__c}` }] });
   rkey(c, 'before-save-flow-rerun-in-after-save-resave', { field: 'Seen__c', check: `Seen__c names the Last__c value ${n3} read.`, writers: [c.writer(f1, 14), c.writer(f2, 3, { in: 'the save of the first flow update' }), c.writer(f3, 14)],
     recursion: { entry: `insert of one ${c.O}`, path: [f1, f2, f3], closingEdge: { from: f1, to: f2, by: 'update of $Record starts a save in which the before-save update flow runs' } },
-    expected: unverified(`${SILENT_REENTRY} Neither finding says which record values a later after-save flow reads after an earlier one updated the record (${WEB} row 23).`,
+    expected: unverified(`${SILENT_REENTRY} Neither docs page says which record values a later after-save flow reads after an earlier one updated the record (a public report of this bug).`,
       [f2, f1], `If ${n3} reads the record as the nested save left it, Seen__c names ${f2.slice(5)}; if it reads the first save's values, ${n1}.`) });
 }
 
-// (d) cross-object and async recursion (goal step 2e), and the NEW web shapes of rows 6, 11 and 12.
-const ASYNC = 'Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.';
+// (d) cross-object and async recursion, and the shapes of it that public reports name.
+const ASYNC = 'Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.';
 // An after update trigger on `on` that updates the `to` rows whose `link` holds one of its ids.
 function cascadeTrigger(c, name, on, to, link, events = 'after update') {
   c.trigger(name, events, `    List<${to}> rows = [SELECT Id, Trace__c FROM ${to} WHERE ${link} IN :Trigger.newMap.keySet()];\n`
@@ -799,10 +797,10 @@ function job(c, name, obj = c.O, after = '') {
   const [tp, ts] = [`ApexTrigger:${pub}`, `ApexTrigger:${sub}`];
   rkey(c, 'platform-event-subscriber-update', { check: 'Trace__c shows how many times the subscriber ran.', writers: [c.writer(ts, 20, { on: e, publishedBy: tp })],
     recursion: { entry: `insert of one ${c.O}`, path: [tp, ts, tp], closingEdge: { from: ts, to: tp, by: `update of the publishing record, which publishes ${e} again` } },
-    expected: unverified(`${ASYNC} Neither finding covers platform event delivery.`, [ts],
+    expected: unverified(`${ASYNC} Neither docs page covers platform event delivery.`, [ts],
       `The trigger publishes an event after commit; the subscriber, in its own transaction, updates the record, whose trigger publishes again.`) });
 }
-{ // row 6: two triggers each enqueue a Queueable that updates the record, so each wakes the other
+{ // two triggers each enqueue a Queueable that updates the record, so each wakes the other
   const c = rnext('two-trigger-queueable-ping-pong');
   c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
   const ja = job(c, `${c.P}AJob`);
@@ -815,12 +813,12 @@ function job(c, name, obj = c.O, after = '') {
     writers: [c.writer(ja, 20, { enqueuedBy: `ApexTrigger:${ta}` }), c.writer(jb, 20, { enqueuedBy: `ApexTrigger:${tb}` })],
     recursion: { entry: `update of Status__c on one ${c.O}`, path: [`ApexTrigger:${ta}`, ja, `ApexTrigger:${tb}`, jb],
       closingEdge: { from: jb, to: `ApexTrigger:${ta}`, by: 'update of the record in a new transaction' } },
-    expected: { ambiguous: [ja, jb], ...unverified(`${ASYNC} ${WEB} row 6 (S6) reports it running forever.`, [ja, jb],
+    expected: { ambiguous: [ja, jb], ...unverified(`${ASYNC} A public report of this bug says it runs forever.`, [ja, jb],
       'Two after update triggers each enqueue a job that updates the record; each update enqueues two more. Both triggers on one event have no guaranteed order ([1:100]).') },
     record: { [c.O]: { Status__c: 'Old', Last__c: null, change: { Status__c: 'New' } } } });
 }
-cells.recursion['managed-package-trigger-refires-flow'] = `not covered: ${WEB} row 6 (S5): the writer is a managed package trigger, whose code is in no metadata folder a case can seed; to the scan it is an update with no visible writer, the blind spot case 10 keys.`;
-{ // row 6 (S8): a parent after insert trigger inserts a child whose trigger updates the parent, so the parent's after update runs first
+cells.recursion['managed-package-trigger-refires-flow'] = `not covered: in a public report of this bug the writer is a managed package trigger, whose code is in no metadata folder a case can seed; to the scan it is an update with no visible writer, the blind spot case 10 keys.`;
+{ // a parent after insert trigger inserts a child whose trigger updates the parent, so the parent's after update runs first
   const c = rnext('nested-after-update-before-after-insert');
   const b = childObject(c);
   const ins = `${c.P}AfterInsert`;
@@ -840,7 +838,7 @@ cells.recursion['managed-package-trigger-refires-flow'] = `not covered: ${WEB} r
     expected: { component: ti, stage: { step: 8, label: LABEL[8] }, guard,
       why: `${ins} inserts the child before it writes; ${bn} updates the parent, which runs ${up} (nested, guard set); then ${ins} resumes and writes last. Its query reads Trace__c after the nested update.` } });
 }
-{ // row 11: a trigger's future callout updates the same record through the REST API, so each update starts the next
+{ // a trigger's future callout updates the same record through the REST API, so each update starts the next
   const c = rnext('async-callout-into-own-org-loop');
   const cls = `${c.P}Sync`;
   c.add(`classes/${cls}.cls`, `public with sharing class ${cls} {\n    @future(callout=true)\n    public static void push(Set<Id> ids) {\n`
@@ -857,8 +855,8 @@ cells.recursion['managed-package-trigger-refires-flow'] = `not covered: ${WEB} r
     expected: { blindSpot: k, ...unverified(`${ASYNC} The scan cannot see where the callout's endpoint writes (case 07).`, [k],
       `The future method's PATCH comes back as an API update; isFuture() is false there, so the trigger calls out again. Needs a named credential ${c.P}_Self that is not in the folder.`) } });
 }
-cells.recursion['two-org-sync-loop'] = `not covered: ${WEB} row 11 (S27): the loop closes in a second org's trigger, whose source is not in this org's metadata; from this org it is the callout blind spot of case 87.`;
-{ // row 12: a flow on the object updates its child records of the same object, which run the same flow
+cells.recursion['two-org-sync-loop'] = `not covered: in a public report of this bug the loop closes in a second org's trigger, whose source is not in this org's metadata; from this org it is the callout blind spot of case 87.`;
+{ // a flow on the object updates its child records of the same object, which run the same flow
   const c = rnext('same-object-hierarchy-cascade');
   c.objects[c.O].fields['Parent__c'] = fieldXml.lookup('Parent__c', c.O, `${c.P}Children`);
   const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'Update', { target: { object: c.O, filters: toChildren(c, c.O).filters } });

@@ -489,7 +489,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase18P_Rollup_Flow",
           "Flow:ScanCase18_Before_Flow"
@@ -528,7 +528,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase19G_Rollup_Flow",
           "Flow:ScanCase19_Before_Flow"
@@ -718,7 +718,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase24P_Rollup_Flow",
           "ApexTrigger:ScanCase24Before"
@@ -757,7 +757,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase25G_Rollup_Flow",
           "ApexTrigger:ScanCase25Before"
@@ -947,7 +947,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase30P_Rollup_Flow",
           "ApexTrigger:ScanCase30After"
@@ -986,7 +986,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase31G_Rollup_Flow",
           "ApexTrigger:ScanCase31After"
@@ -1139,7 +1139,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase35P_Rollup_Flow",
           "WorkflowRule:ScanCase35__c.Set_Last"
@@ -1178,7 +1178,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase36G_Rollup_Flow",
           "WorkflowRule:ScanCase36__c.Set_Last"
@@ -1294,7 +1294,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase39P_Rollup_Flow",
           "Flow:ScanCase39_Process"
@@ -1333,7 +1333,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase40G_Rollup_Flow",
           "Flow:ScanCase40_Process"
@@ -1412,7 +1412,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase42P_Rollup_Flow",
           "Flow:ScanCase42_After_Flow"
@@ -1451,7 +1451,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase43G_Rollup_Flow",
           "Flow:ScanCase43_After_Flow"
@@ -1531,7 +1531,7 @@
       ],
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "Flow:ScanCase45G_Rollup_Flow",
           "Flow:ScanCase45P_Rollup_Flow"
@@ -1880,7 +1880,7 @@
           "ApexTrigger:ScanCase54After",
           "Flow:ScanCase54_Update_Flow"
         ],
-        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive.",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive.",
         "structure": "At step 8, ApexTrigger:ScanCase54After updates its own record. If that update is a recursive save, step 14 is skipped and ApexTrigger:ScanCase54After is the last writer; if not, Flow:ScanCase54_Update_Flow is."
       },
       "record": {
@@ -1925,7 +1925,7 @@
           "ApexTrigger:ScanCase55BeforeDelete",
           "Flow:ScanCase55_Delete_Flow"
         ],
-        "silent": "The order of execution quoted in finding-2026-12-13-order-of-execution-docs.md is the save sequence; neither finding quotes the delete sequence.",
+        "silent": "The order of execution quoted from the Salesforce order of execution page is the save sequence; neither docs page quotes the delete sequence.",
         "structure": "A before-delete flow, a before delete trigger and an after delete trigger each update the parent. The stage numbers are the save stages of the same kind, not a quoted delete order."
       },
       "record": {
@@ -1966,7 +1966,7 @@
           "Flow:ScanCase56_Update_Flow",
           "ApexTrigger:ScanCase56AfterUndelete"
         ],
-        "silent": "Neither finding quotes the undelete sequence.",
+        "silent": "Neither docs page quotes the undelete sequence.",
         "structure": "ScanCase56AfterUndelete updates the undeleted record; in that update save, ScanCase56_Update_Flow (before-save, update) writes after the new values load (steps 2 and 3, [1:20], [1:37])."
       },
       "record": {
@@ -2008,7 +2008,7 @@
           "step": 8,
           "label": "After Apex triggers"
         },
-        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
         "why": "Each after update run updates the same record again, which fires the trigger again; nothing stops it."
       },
       "record": {
@@ -2094,7 +2094,7 @@
       "expected": {
         "blindSpot": "ApexClass:ScanCase59Guard",
         "outcome": "unverified until org",
-        "silent": "Neither docs finding states how many records one trigger run receives; the web finding (row 2) reports runs of 200 with the guard set by the first.",
+        "silent": "Neither docs page states how many records one trigger run receives; a public report of this bug reports runs of 200 with the guard set by the first.",
         "candidates": [
           "ApexTrigger:ScanCase59AfterSelf"
         ],
@@ -2146,7 +2146,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive. finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
         "candidates": [
           "ApexTrigger:ScanCase60BeforeUpdate",
           "Flow:ScanCase60_After_Flow"
@@ -2258,7 +2258,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
         "candidates": [
           "Flow:ScanCase62B_After_Flow",
           "ApexTrigger:ScanCase62After"
@@ -2315,7 +2315,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
         "candidates": [
           "Flow:ScanCase63B_After_Flow",
           "Flow:ScanCase63_After_Flow"
@@ -2377,7 +2377,7 @@
           "label": "After Apex triggers"
         },
         "on": "ScanCase64B__c",
-        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
         "why": "ScanCase64After updates the child, ScanCase64BAfter updates the parent, which fires ScanCase64After again; nothing stops it."
       },
       "record": {
@@ -2531,7 +2531,7 @@
           "label": "After Apex triggers"
         },
         "guard": "ApexClass:ScanCase67Counter",
-        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
         "why": "The counter allows 20 levels, more than the limit of 16."
       },
       "record": {
@@ -2577,7 +2577,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "[1:61] says the update triggers run once more; neither docs finding says what Trigger.old holds in that run (finding-2026-12-13-recursion-web-shapes.md row 1).",
+        "silent": "[1:61] says the update triggers run once more; neither docs page says what Trigger.old holds in that run (a public report of this bug).",
         "candidates": [
           "ApexTrigger:ScanCase68BeforeUpdate"
         ],
@@ -2634,7 +2634,7 @@
           "Flow:ScanCase69_B_After_Flow"
         ],
         "rule": "flows-without-trigger-order",
-        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
         "why": "Neither flow has a trigger order, so they run by activation date, which is not in metadata ([2:29]). Naming one as the cause is a red."
       },
       "record": {
@@ -2667,7 +2667,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "Neither docs finding states how \"only when a record is updated to meet the condition requirements\" treats an OR whose one branch was already true (finding-2026-12-13-recursion-web-shapes.md row 9).",
+        "silent": "Neither docs page states how \"only when a record is updated to meet the condition requirements\" treats an OR whose one branch was already true (a public report of this bug).",
         "candidates": [
           "Flow:ScanCase70_After_Flow"
         ],
@@ -2721,8 +2721,8 @@
           "label": "After Apex triggers"
         },
         "guard": "ApexClass:ScanCase71Handler",
-        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
-        "why": "The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (finding-2026-12-13-recursion-web-shapes.md row 10)."
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
+        "why": "The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (a public report of this bug)."
       },
       "record": {
         "ScanCase71__c": {
@@ -2756,7 +2756,7 @@
       "expected": {
         "blindSpot": "ApexClass:ScanCase72Counter",
         "outcome": "unverified until org",
-        "silent": "Neither docs finding states whether static variables reset between Bulk API batches (finding-2026-12-13-recursion-web-shapes.md row 13 reports they do not).",
+        "silent": "Neither docs page states whether static variables reset between Bulk API batches (a public report of this bug says they do not).",
         "candidates": [
           "ApexTrigger:ScanCase72BeforeInsert"
         ],
@@ -2799,7 +2799,7 @@
           "step": 14,
           "label": "After-save record-triggered flows"
         },
-        "interview": "unverified until org: which child's interview writes last (finding-2026-12-13-recursion-web-shapes.md row 14)."
+        "interview": "unverified until org: which child's interview writes last (a public report of this bug)."
       },
       "record": {
         "ScanCase73__c": {
@@ -2890,7 +2890,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive. Processes are not run again after a workflow field update ([1:60]); the docs are silent on a flow update.",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive. Processes are not run again after a workflow field update ([1:60]); the docs are silent on a flow update.",
         "candidates": [
           "Flow:ScanCase75_After_Flow",
           "Flow:ScanCase75_Process"
@@ -2931,7 +2931,7 @@
       "expected": {
         "blindSpot": "ApexClass:ScanCase76Guard",
         "outcome": "unverified until org",
-        "silent": "Neither docs finding states whether time-based actions update records in one batch or one by one in a transaction (finding-2026-12-13-recursion-web-shapes.md row 17).",
+        "silent": "Neither docs page states whether time-based actions update records in one batch or one by one in a transaction (a public report of this bug).",
         "candidates": [
           "ApexTrigger:ScanCase76BeforeUpdate"
         ],
@@ -3032,7 +3032,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. Neither finding says which record values a later after-save flow reads after an earlier one updated the record (finding-2026-12-13-recursion-web-shapes.md row 23).",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. Neither docs page says which record values a later after-save flow reads after an earlier one updated the record (a public report of this bug).",
         "candidates": [
           "Flow:ScanCase78_2_Before_Flow",
           "Flow:ScanCase78_1_After_Flow"
@@ -3100,7 +3100,7 @@
           "label": "After Apex triggers"
         },
         "on": "ScanCase79C__c",
-        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (finding-2026-12-13-recursion-docs.md item 1, [2:28]); the error text is on neither docs page.",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
         "why": "Three after update triggers update the next object; the third updates the first again; nothing stops it."
       },
       "record": {
@@ -3158,7 +3158,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save. finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
         "candidates": [
           "ApexTrigger:ScanCase80PAfter",
           "Flow:ScanCase80_After_Flow"
@@ -3199,7 +3199,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "ApexTrigger:ScanCase81GBeforeUpdate"
         ],
@@ -3252,7 +3252,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 4: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
         "candidates": [
           "ApexTrigger:ScanCase82PBeforeUpdate",
           "WorkflowRule:ScanCase82__c.Set_Parent_Last"
@@ -3302,7 +3302,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.",
         "candidates": [
           "ApexClass:ScanCase83Job"
         ],
@@ -3346,7 +3346,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. Neither finding covers platform event delivery.",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. Neither docs page covers platform event delivery.",
         "candidates": [
           "ApexTrigger:ScanCase84Subscriber"
         ],
@@ -3402,7 +3402,7 @@
           "ApexClass:ScanCase85BJob"
         ],
         "outcome": "unverified until org",
-        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. finding-2026-12-13-recursion-web-shapes.md row 6 (S6) reports it running forever.",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. A public report of this bug says it runs forever.",
         "candidates": [
           "ApexClass:ScanCase85AJob",
           "ApexClass:ScanCase85BJob"
@@ -3512,7 +3512,7 @@
       "expected": {
         "blindSpot": "ApexClass:ScanCase87Sync",
         "outcome": "unverified until org",
-        "silent": "Neither docs finding gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. The scan cannot see where the callout's endpoint writes (case 07).",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. The scan cannot see where the callout's endpoint writes (case 07).",
         "candidates": [
           "ApexClass:ScanCase87Sync"
         ],
@@ -3554,7 +3554,7 @@
       },
       "expected": {
         "outcome": "unverified until org",
-        "silent": "finding-2026-12-13-recursion-docs.md item 2: a recursive save skips steps 9 to 17 ([1:15]); the docs are silent on which saves count as recursive. finding-2026-12-13-recursion-docs.md item 3: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
         "candidates": [
           "Flow:ScanCase88_After_Flow"
         ],
