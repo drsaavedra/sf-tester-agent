@@ -57,8 +57,8 @@ function chain(graph, { object, event, field, record }) {
       for (const c of [...out(t.id, 'calls'), ...out(t.id, 'async_boundary')].filter(on)) {
         const k = nodes.get(c.to);
         if (!k) continue;
-        // A constructor of an async class is work queued through a variable (X q = new X(); System.enqueueJob(q);).
-        const async = c.async || (!c.method && k.async ? 'async class' : null);
+        // A Queueable or Batchable constructor is work queued through a variable (X q = new X(); System.enqueueJob(q);).
+        const async = c.async || (!c.method && k.queueable ? 'async class' : null);
         // Two calls to one class in one trigger pass are one writer, not a tie.
         if (seen.has(`${k.id}|${async}`)) continue;
         seen.add(`${k.id}|${async}`);

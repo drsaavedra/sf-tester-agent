@@ -181,7 +181,8 @@ function apexFacts(code, classes) {
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
     const c = classes.get((m[1] ?? m[3]).toLowerCase());
     if (!c) continue;
-    const method = m[2] ?? null;
+    // new X(...).m( is a sync call to m, not a constructor-only call.
+    const method = m[2] ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
     const before = code.slice(Math.max(0, m.index - 60), m.index);
     const queued = !method && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*\(\s*$/i.test(before);
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(stripCode(c.src));
@@ -263,7 +264,7 @@ function triggerGraph(name, src, meta, classes, source) {
     const k = classes.get(c.cls.toLowerCase());
     const kc = stripCode(k.src);
     const g = apexFacts(kc, classes);
-    const cls = { id: to, type: 'ApexClass', async: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable|Schedulable)\b/i.test(kc) || /@future\b/i.test(kc), source: k.source, confidence: 'inferred', limits: g.limits };
+    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: g.limits };
     if (g.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
     const deeper = [...new Set(g.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);

@@ -111,7 +111,7 @@ test('async calls, callouts as blind spots, one level only, and Type.forName as 
   assert.equal(edge(g, 'calls', 'ApexClass:Plain').async, null);
   const node = (id) => g.nodes.find((n) => n.id === id);
   assert.deepEqual([node('ApexClass:Job').blindSpot, node('ApexClass:Fut').blindSpot, node('ApexClass:Plain').blindSpot], [true, true, undefined]);
-  assert.equal(node('ApexClass:Job').async, true);
+  assert.equal(node('ApexClass:Job').queueable, true);
   assert.equal(node('ApexClass:Deep'), undefined, 'a class the handler calls is not read');
   assert.match(node('ApexClass:Job').limits.join(), /Deep: not read \(one level\)/);
   assert.match(node('ApexTrigger:T').limits.join(), /Type\.forName/);

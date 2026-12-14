@@ -120,7 +120,7 @@ test('an opaque component after the last visible writer hides it; a callout is a
   assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates, r.lastWriter.hiddenBy], [null, ['Flow:Decoy'], ['ApexTrigger:Disp']]);
   assert.deepEqual(r.blindSpots.map((b) => [b.component, b.afterLastWriter]), [['ApexTrigger:Disp', true]]);
 
-  const call = { id: 'ApexClass:Svc', type: 'ApexClass', async: true, blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata', limits: [] };
+  const call = { id: 'ApexClass:Svc', type: 'ApexClass', queueable: true, blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata', limits: [] };
   const g2 = { nodes: [trig('T', 'A__c', ['after insert']), call, flow('After', 'A__c', 'after', ['insert'])], edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Svc', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] }, writes('ApexClass:Svc', 'A__c.Score__c'), writes('Flow:After', 'A__c.Score__c')] };
   const r2 = chain(g2, { object: 'A__c', event: 'insert', field: 'Score__c' });
   assert.deepEqual(ids(r2), ['ApexTrigger:T', 'Flow:After', 'ApexClass:Svc'], 'queued work runs after the commit');
@@ -155,7 +155,7 @@ test('inside one trigger: a handler that alone writes the field is named; two wr
 });
 
 test('work queued inside a cascaded save still runs after the root commit, after the root after-save flow', () => {
-  const job = { id: 'ApexClass:Job', type: 'ApexClass', async: true, limits: [] };
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', queueable: true, limits: [] };
   const g = {
     nodes: [trig('AT', 'A__c', ['after insert']), trig('BT', 'B__c', ['after insert']), job, flow('AFlow', 'A__c', 'after', ['insert'])],
     edges: [dml('ApexTrigger:AT', 'B__c', 'insert', { ops: ['after insert'] }), { from: 'ApexTrigger:BT', to: 'ApexClass:Job', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] },
@@ -201,7 +201,7 @@ test('objects that all update each other: the walk stops at its save budget and 
 });
 
 test('a constructor call to an async class (X q = new X(); System.enqueueJob(q);) runs after the commit', () => {
-  const job = { id: 'ApexClass:Job', type: 'ApexClass', async: true, limits: [] };
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', queueable: true, limits: [] };
   const g = {
     nodes: [trig('T', 'A__c', ['after insert']), job, flow('After', 'A__c', 'after', ['insert'])],
     edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Job', kind: 'calls', async: null, method: null, confidence: 'inferred', ops: ['after insert'] },
@@ -226,7 +226,7 @@ test('two calls to one class in one trigger pass are one writer, not a tie; sync
 
 test('a validation rule that is true ends the save: no later entry, cascade or queued job, and no writer from it', () => {
   const vr = { id: 'ValidationRule:A__c.Big', type: 'ValidationRule', object: 'A__c', stage: 'validation-rules', events: ['insert'], formula: 'Amount__c > 10', globals: [], limits: [] };
-  const job = { id: 'ApexClass:Job', type: 'ApexClass', async: true, limits: [] };
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', queueable: true, limits: [] };
   const g = {
     nodes: [flow('Before', 'A__c', 'before', ['insert']), vr, trig('T', 'A__c', ['after insert']), job, flow('BAfter', 'B__c', 'after', ['update'])],
     edges: [writes('Flow:Before', 'A__c.S__c'), writes('ApexTrigger:T', 'A__c.S__c'), dml('ApexTrigger:T', 'B__c', 'update'),
@@ -245,4 +245,22 @@ test('the record state applies to the root save only: a cascaded save reads UNKN
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: {}, B__c: { Amount__c: 20 } } });
   const rule = r.chain.find((e) => e.component === 'ValidationRule:B__c.Big');
   assert.deepEqual([rule.depth, rule.criteria, r.blockedBy], [1, UNKNOWN, null], 'B__c state is not the cascaded record');
+});
+
+test('only a Queueable or Batchable constructor is queued work; new X().m() is a sync call to m', () => {
+  const { triggerGraph } = require('../automation-scan/read');
+  const src = (head, extra = '') => `${head} { public void run(List<A__c> rs) { for (A__c r : rs) { r.S__c = 1; } } ${extra} }`;
+  const cs = new Map(Object.entries({
+    H: src('public class H', '@future public static void later() {}'),
+    S: src('public class S implements Schedulable', 'public void execute(SchedulableContext c) {}'),
+    Q: src('public class Q implements Queueable', 'public void execute(QueueableContext c) {}'),
+  }).map(([name, s]) => [name.toLowerCase(), { name, src: s, source: `classes/${name}.cls` }]));
+  const run = (body) => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, cs, 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field: 'S__c' });
+  const last = (body) => { const w = run(body).lastWriter; return `${w.component} ${w.stage}`; };
+  const stage = run('Q.run(Trigger.new);').chain.find((e) => e.component === 'ApexTrigger:T').stage;
+  assert.equal(last('H h = new H(); h.run(Trigger.new);'), `ApexClass:H ${stage}`, 'an @future helper does not queue its class');
+  assert.equal(last('new H().run(Trigger.new);'), `ApexClass:H ${stage}`, 'a handler with an @future helper stays in its trigger stage');
+  assert.equal(last('S s = new S(); s.run(Trigger.new);'), `ApexClass:S ${stage}`, 'a Schedulable constructor is not queued');
+  assert.equal(last('new Q().run(Trigger.new);'), `ApexClass:Q ${stage}`, 'a method chained on a constructor is a sync call');
+  assert.equal(last('Q q = new Q(); System.enqueueJob(q);'), 'ApexClass:Q post-commit', 'a Queueable constructor is queued');
 });
