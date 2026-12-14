@@ -909,7 +909,7 @@ test('every fixture componentVisible persona holds a branch set that makes its a
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
 const ORG = process.env.SF_TESTER_ORG;
 // Two validates per test: most run one, and the rest of verify is unmeasured on an org; a test that runs more passes its own.
-const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: require('./helpers').liveTimeout(2) };
+const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: require('./live').liveTimeout(2) };
 const FIXTURE_DIR = path.join(__dirname, 'fixture');
 
 test('verify on the fixture with no --since is all green', live, async () => {
@@ -1064,7 +1064,7 @@ const groupClass = (group) => [{ id: 'group-class-access', kind: 'classAccess', 
 const SET_FILE = 'permissionsets/SfUi_Probe.permissionset-meta.xml';
 const CLASS_GRANT = '    <classAccesses><apexClass>SfUiProbeController</apexClass><enabled>true</enabled></classAccesses>\n';
 
-test('red and green proof: a group member set is covered and read from the branch; a muted group\'s muting set takes its grant away', { ...live, timeout: require('./helpers').liveTimeout(5) }, async (t) => {
+test('red and green proof: a group member set is covered and read from the branch; a muted group\'s muting set takes its grant away', { ...live, timeout: require('./live').liveTimeout(5) }, async (t) => {
   const green = await changed(t, (at) => rewrite(at(SET_FILE), '<label>SF UI Probe</label>', '<description>An edited probe set</description>\n    <label>SF UI Probe</label>'), [], groupClass('SfUi_Probe_Group'));
   assert.equal(green.code, 0, green.out.join('\n'));
   assert.ok(green.out.includes('PASS group-class-access SfUiProbeController (branch permission set SfUi_Probe in group SfUi_Probe_Group; class API 66.0 from branch) [predicted]'), green.out.join('\n'));

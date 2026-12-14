@@ -72,9 +72,7 @@ async function connectClient(t, client, transport, { end } = {}) {
   connected = true;
   return client;
 }
-// A live verify test's timeout: each validate may wait VALIDATE.minutes, plus 2 min for its copy, connect and report.
-const liveTimeout = (validates) => validates * (require('../src/cascade-log').VALIDATE.minutes + 2) * 60_000;
 const account = (s, t, fields = {}) => record(s, t, 'Account', { Name: `sf-ui account ${stamp()}`, Rating: 'Warm', ...fields });
 const probe = (s, t, fields = {}) => record(s, t, 'SfUiProbe__c', { Name: `sf-ui probe ${stamp()}`, Tags__c: 'Alpha', ...fields });
 
-module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession, endIfStarted, connectClient, liveTimeout };
+module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession, endIfStarted, connectClient };
