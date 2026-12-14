@@ -122,3 +122,10 @@ test('connectClient fails the hook on an sf_end tool error, and still closes, no
   await assert.rejects(hooks[0](), /sf_end failed: close broke/);
   assert.deepEqual(calls, ['close']);
 });
+
+test('connectClient keeps the sf_end error when the close fails too, no org', { timeout: 30_000 }, async () => {
+  const client = { connect: async () => {}, callTool: async () => { throw new Error('end hung'); }, close: async () => { throw new Error('close broke'); } };
+  const hooks = [];
+  await connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
+  await assert.rejects(hooks[0](), /end hung/);
+});

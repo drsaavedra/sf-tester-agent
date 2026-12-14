@@ -62,9 +62,11 @@ async function connectClient(t, client, transport, { end } = {}) {
     let ended;
     try {
       if (end && connected) ended = await client.callTool({ name: 'sf_end', arguments: {} });
-    } finally {
-      await client.close();
+    } catch (e) { // keep the sf_end cause: a close error here would replace it
+      await client.close().catch((c) => console.error('client close failed: ' + c.message));
+      throw e;
     }
+    await client.close();
     if (ended?.isError) throw new Error('sf_end failed: ' + ended.content[0].text); // a tool error resolves, it does not throw
   });
   await client.connect(transport);
