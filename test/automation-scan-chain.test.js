@@ -171,3 +171,17 @@ test('objects that all update each other: the walk stops at its save budget and 
   assert.ok(r.chain.length <= 502, `${r.chain.length} entries`);
   assert.ok(r.blindSpots.some((b) => b.reasons.some((x) => /not followed: more than 500 saves/.test(x))));
 });
+
+test('a constructor call to an async class (X q = new X(); System.enqueueJob(q);) runs after the commit', () => {
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', async: true, limits: [] };
+  const g = {
+    nodes: [trig('T', 'A__c', ['after insert']), job, flow('After', 'A__c', 'after', ['insert'])],
+    edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Job', kind: 'calls', async: null, method: null, confidence: 'inferred', ops: ['after insert'] },
+      writes('ApexClass:Job', 'A__c.S__c'), writes('Flow:After', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(ids(r), ['ApexTrigger:T', 'Flow:After', 'ApexClass:Job']);
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.stage], ['ApexClass:Job', 'post-commit']);
+  const sync = chain({ nodes: g.nodes, edges: [{ ...g.edges[0], method: 'run' }, ...g.edges.slice(1)] }, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([sync.lastWriter.component, sync.lastWriter.stage], ['Flow:After', 'after-save-flows'], 'a method call on it stays sync');
+});

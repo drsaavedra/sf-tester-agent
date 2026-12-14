@@ -52,8 +52,10 @@ function chain(graph, { object, event, field, record }) {
       for (const c of [...out(t.id, 'calls'), ...out(t.id, 'async_boundary')].filter(on)) {
         const k = nodes.get(c.to);
         if (!k) continue;
-        const it = entry(save, k, c.async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes'), dml: out(k.id, 'dml'), via: [t.id], pass, extra: { ...extra, trigger: t.id, ...(c.async ? { async: c.async } : {}) } });
-        if (c.async) deferred.push({ ...it, save }); else items.push(it);
+        // A constructor of an async class is work queued through a variable (X q = new X(); System.enqueueJob(q);).
+        const async = c.async || (!c.method && k.async ? 'async class' : null);
+        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes'), dml: out(k.id, 'dml'), via: [t.id], pass, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
+        if (async) deferred.push({ ...it, save }); else items.push(it);
       }
     }
     return items;
