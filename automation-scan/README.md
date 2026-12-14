@@ -1,0 +1,87 @@
+# Static automation scan
+
+This folder is an experiment. It tests one question: can a scan of the metadata, without a debug log, name the
+automation that caused a field value?
+
+You give the scan one object, one DML event and one field. The scan reads the metadata folder and puts the
+automation of that save in the Salesforce order of execution. Then it names the last component that writes the field.
+
+The scan is not part of sf-tester. No `sf_*` tool and no `verify` command uses it.
+
+## Run the scan
+
+```
+node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>
+```
+
+- `<metadata dir>` is a folder in source format: a repo or a retrieve. The scan does not connect to an org.
+- `--record` is optional. It gives the state of the root record as `{ "<Object>": { "<Field>": value } }`. With it,
+  the scan removes a flow or a validation rule whose criteria are false.
+
+The scan uses only the Node standard library. It has no runtime dependency.
+
+## Output
+
+The output file has these fields:
+
+| Field | Contents |
+|---|---|
+| `chain` | Each component that runs in the save, in order: its stage, the fields it writes, and the saves it cascades into. |
+| `lastWriter` | The last component that writes the field, or `null` when the scan cannot name one. |
+| `ambiguous` | The components whose order the Salesforce documentation does not give. |
+| `cycles` | The recursion that the scan finds, with its entry point. |
+| `blindSpots` | The components past which the scan cannot see, for example a callout or `Type.forName`. |
+| `dropped`, `blockedBy`, `ignoredState` | Only with `--record`. See below. |
+
+With `--record`:
+
+- `dropped` lists the components whose criteria are false.
+- `blockedBy` names a validation rule that is true in the root save. That rule fails the whole DML, so `lastWriter`
+  is `null`.
+- `ignoredState` lists the objects in the state file that are not the root object. The scan uses the state of the root
+  record only. A cascaded save reads its criteria as `UNKNOWN`.
+
+Each node has an ID in the form `Flow:<ApiName>`, `ApexTrigger:<Name>`, `ApexClass:<Name>` or
+`ValidationRule:<Object>.<Name>`. Each edge has a confidence:
+
+- `extracted`: the scan read the fact from the metadata. Flows, validation rules, workflow rules and trigger stages
+  are `extracted`.
+- `inferred`: the scan found the fact with a regular expression. Apex field writes are `inferred`.
+- `ambiguous`: the documentation does not give the order. Two triggers on one object and one event are an example.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `stages.json` | The 20 steps of the order of execution and 8 rules for components in one step (the order, a rerun or a skip), each with a quote from the Salesforce documentation. |
+| `read.js` | Reads a metadata folder into graph nodes and edges. |
+| `criteria.js` | Evaluates flow entry conditions and validation formulas against a record state: true, false or `UNKNOWN`. |
+| `chain.js` | Orders the save, follows the cascades and names the last writer. |
+| `scan.js` | The command. |
+| `score.js` | Runs the scan on each seeded case and gives the score against the answer key. |
+| `cases/` | 88 seeded cases, the answer key and the coverage matrix. Read `cases/README.md`. |
+
+## Measure the scan
+
+To score the scan against the answer key, with no org:
+
+```
+node automation-scan/score.js
+```
+
+To find what an org really saves for each case, deploy the cases to a scratch org and run the org oracle. Then score
+the scan against the result:
+
+```
+node automation-scan/cases/run-org.js --org <scratch org alias> --out <raw.json>
+node automation-scan/score.js --observed <raw.json>
+```
+
+`run-org.js` writes records and runs anonymous Apex. Use it on a scratch org only.
+
+## Known limits
+
+- The scan reads one level of Apex calls. It does not read a class that a called class calls.
+- A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
+- The scan cannot see a callout response.
+- The scan does not know the running user, so criteria that read a global value such as `$Permission` or `$User` are `UNKNOWN`.
