@@ -184,6 +184,18 @@ test('equal trigger order whose name order changes with case is a tie: the docs 
   assert.deepEqual([r.lastWriter.component, r.lastWriter.confidence, r.lastWriter.candidates.sort()], [null, 'ambiguous', ['Flow:Banana', 'Flow:apple']]);
 });
 
+test('a flow whose criteria are false cannot force its equal-order peers into a case-flip tie', () => {
+  // a0 flips with A1 and A2 (code unit: after them; without case: before them); A1 and A2 alone are ordered.
+  const g = {
+    nodes: [flow('A1', 'A__c', 'after', ['insert'], 10), flow('A2', 'A__c', 'after', ['insert'], 10), { ...flow('a0', 'A__c', 'after', ['insert'], 10), entry: { formula: 'Amount__c > 10' } }],
+    edges: [writes('Flow:A1', 'A__c.S__c'), writes('Flow:A2', 'A__c.S__c'), writes('Flow:a0', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Amount__c: 5 } } });
+  assert.deepEqual([r.dropped.map((d) => d.component), r.ambiguous, r.lastWriter.component], [['Flow:a0'], [], 'Flow:A2']);
+  const tie = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Amount__c: 20 } } });
+  assert.deepEqual([tie.ambiguous.map((a) => a.members.length), tie.lastWriter.component], [[3], null], 'a0 true: the tie stands');
+});
+
 test('names match without case, as Apex does: a handler writing a__c.s__c is the writer of A__c.S__c', () => {
   const g = { nodes: [trig('T', 'a__c', ['after insert']), flow('F', 'A__c', 'before', ['insert'])], edges: [writes('ApexTrigger:T', 'a__c.s__c', { ops: ['after insert'] }), writes('Flow:F', 'A__c.S__c')] };
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });

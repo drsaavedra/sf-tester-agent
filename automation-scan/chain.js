@@ -18,7 +18,7 @@ const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) {
 
 // Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
 // Equal orders run by API name ("alphabetical", case unsaid): if any pair's order flips with case, the group shares one rank.
-const flowRank = (n, tie = false) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, tie ? '' : n.id]);
+const flowRank = (n) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, n.id]);
 const caseFlips = (a, b) => Math.sign(cmp([a], [b])) !== Math.sign(cmp([a.toLowerCase()], [b.toLowerCase()]));
 
 function chain(graph, { object, event, field, record }) {
@@ -76,11 +76,7 @@ function chain(graph, { object, event, field, record }) {
     const mine = (n, ev = save.event) => same(n.object, save.object) && (n.events || []).includes(ev);
     const items = [];
     const flows = graph.nodes.filter((n) => n.type === 'Flow' && mine(n) && !skip(n.stage));
-    for (const f of flows) {
-      const peers = flows.filter((p) => p.order != null && p.order === f.order && p.stage === f.stage);
-      const tie = peers.some((a) => peers.some((b) => caseFlips(a.id, b.id)));
-      items.push(entry(save, f, f.stage, flowRank(f, tie), { writes: out(f.id, 'writes'), dml: out(f.id, 'dml') }));
-    }
+    for (const f of flows) items.push(entry(save, f, f.stage, flowRank(f), { writes: out(f.id, 'writes'), dml: out(f.id, 'dml') }));
     items.push(...triggerEntries(save, 'before', save.event, 'before-triggers', 1), ...triggerEntries(save, 'after', save.event, 'after-triggers', 1));
     for (const v of graph.nodes.filter((n) => n.type === 'ValidationRule' && mine(n))) {
       items.push(entry(save, v, 'validation-rules', [0, v.id], { writes: [], dml: [], extra: { reads: out(v.id, 'reads').map((r) => r.to), globals: v.globals } }));
@@ -111,6 +107,7 @@ function chain(graph, { object, event, field, record }) {
       });
     }
     items.sort((a, b) => cmp(a.e.sort, b.e.sort));
+    const start = entries.length;
     for (const { e, dml } of items) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
@@ -139,6 +136,13 @@ function chain(graph, { object, event, field, record }) {
         const ev = EVENT[d.op];
         if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
       }
+    }
+    // A case-flip tie counts only flows still in the chain after criteria: a dropped flow cannot tie its peers.
+    const kept = entries.slice(start).filter((e) => e.save === save.n && e.type === 'Flow' && nodes.get(e.component).order != null);
+    const order = (e) => nodes.get(e.component).order;
+    for (const e of kept) {
+      const peers = kept.filter((p) => p.stage === e.stage && order(p) === order(e));
+      if (peers.some((a) => peers.some((b) => caseFlips(a.component, b.component)))) e.sort[e.sort.length - 1] = '';
     }
   }
 
