@@ -43,7 +43,15 @@ test('poll does not settle while a case job waits, and a null read is a fault', 
   assert.deepEqual([q.settled, q.reads.length], [true, 4]);
   const nul = run.poll(() => null, { tries: 4, delayMs: 0, wait: () => {} });
   assert.deepEqual([nul.settled, nul.reads.length], [false, 0]);
-  assert.match(nul.fault, /read 1 of 4 failed/);
+  assert.match(nul.fault, /read 1 of 4 failed twice/);
+});
+
+test('poll retries one failed read before it ends as a fault', () => {
+  const seq = [{ v: 1 }, null, { v: 1 }];
+  let i = 0;
+  const q = run.poll(() => seq[i++], { tries: 4, delayMs: 0, wait: () => {} });
+  assert.equal(q.fault, undefined);
+  assert.deepEqual([q.settled, q.reads.length], [true, 2]);
 });
 
 test('runCase counts the case jobs in each poll read and makes a failed read a runner fault', () => {
@@ -60,10 +68,32 @@ test('runCase counts the case jobs in each poll read and makes a failed read a r
   try {
     const id = '09-async-writer';
     const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} });
-    assert.equal(reads.length, 1);
+    assert.equal(reads.length, 2, 'the failed read and its one retry');
     assert.match(reads[0], /SELECT COUNT\(\) FROM AsyncApexJob WHERE .*ScanCase09%.*'Processing'/);
     assert.match(out.fault, /^poll: read 1 of 6 failed/);
     assert.equal(run.verdict(id, key[id], out).verdict, 'not observable: runner fault');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('runCase keeps an event fault and never polls after it', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-evfault-'));
+  let calls = 0, reads = 0;
+  const exec = (args) => {
+    const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+    calls++;
+    if (code.includes("o.put('pending'")) { reads++; return JSON.stringify({ name: 'Error', message: 'read failed' }); }
+    if (code.includes('System.abortJob')) return envelope('{"jobs":[]}');
+    if (calls === 2) return JSON.stringify({ name: 'Error', message: 'sf did not finish: ETIMEDOUT' });
+    return envelope('{"ids":{},"start":"2026-01-01T00:00:00.000Z"}');
+  };
+  try {
+    const id = '09-async-writer';
+    const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} });
+    assert.equal(reads, 0);
+    assert.equal(out.poll, undefined);
+    assert.match(out.fault, /^event: no SCANOBS: line: sf did not finish/);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

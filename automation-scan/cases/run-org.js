@@ -261,13 +261,14 @@ function apex(exec, org, code, tmp) {
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// Settles on two equal reads with no case job still waiting or running; a failed (null) read is a fault.
+// Settles on two equal reads with no case job still waiting or running; a read that fails twice in a row is a fault.
 function poll(read, { tries = 6, delayMs = 5000, wait = sleep } = {}) {
   const reads = []; let prev;
   for (let i = 0; i < tries; i++) {
     wait(delayMs);
-    const r = read();
-    if (r == null) return { settled: false, fault: 'read ' + (i + 1) + ' of ' + tries + ' failed', reads };
+    let r = read();
+    if (r == null) { wait(delayMs); r = read(); }
+    if (r == null) return { settled: false, fault: 'read ' + (i + 1) + ' of ' + tries + ' failed twice', reads };
     reads.push(r);
     const s = JSON.stringify(r);
     if (!r.pending && prev !== undefined && s === prev) return { settled: true, reads };
@@ -298,7 +299,8 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   for (const [v, s] of Object.entries(out.setup.obs.ids || {})) ids[v] = Array.isArray(s) ? s : Object.keys(s);
   out.event = apex(exec, org, eventApex(p, meta, c, ids, start), tmp);
   if (!out.event.obs && out.event.fault) out.fault = 'event: ' + out.event.fault;
-  if (isAsync(c)) {
+  // The first fault stays: an event that failed is never polled.
+  if (isAsync(c) && !out.fault) {
     const rb = 'Map<String,Object> o = new Map<String,Object>();\no.put(\'pending\', [SELECT COUNT() ' + jobsOf(id, start) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\', \'Processing\')]);\n' + readback(meta, c, start);
     const pr = poll(() => (apex(exec, org, rb, tmp).obs || null), { wait });
     out.poll = { settled: pr.settled, reads: pr.reads.length };
