@@ -67,6 +67,32 @@ test('runCase counts the case jobs in each poll read and makes a failed read a r
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test('runCase makes a poll that ends unsettled not observable, never judged from its last read', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-pending-'));
+  const runWith = (readJson) => {
+    let n = 0;
+    const exec = (args) => {
+      const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+      if (code.includes("o.put('pending'")) return envelope(readJson(++n));
+      if (code.includes('System.abortJob')) return envelope('{"jobs":[]}');
+      return envelope('{"ids":{},"start":"2026-01-01T00:00:00.000Z","values":{}}');
+    };
+    return run.runCase('09-async-writer', key['09-async-writer'], { exec, org: 'x', tmp, wait: () => {} });
+  };
+  try {
+    const id = '09-async-writer';
+    const busy = runWith(() => '{"pending":1,"values":{"ScanCase09_Queueable":1}}');
+    assert.equal(busy.fault, undefined);
+    assert.equal(run.verdict(id, key[id], busy).verdict, 'not observable: async jobs still pending after 6 reads');
+    const moving = runWith((n) => '{"pending":0,"values":{"v' + n + '":1}}');
+    assert.equal(run.verdict(id, key[id], moving).verdict, 'not observable: reads did not settle after 6 reads');
+    const calm = runWith(() => '{"pending":0,"values":{}}');
+    assert.equal(calm.notObservable, undefined);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('runCase reads back and cleans up from the org clock that setup returns, never the local one', () => {
   const fs = require('node:fs');
   const os = require('node:os');

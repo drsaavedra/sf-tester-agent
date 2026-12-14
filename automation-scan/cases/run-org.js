@@ -304,6 +304,8 @@ function runCase(id, c, { exec, org, tmp, wait }) {
     out.poll = { settled: pr.settled, reads: pr.reads.length };
     if (pr.fault) out.fault = 'poll: ' + pr.fault;
     out.final = pr.reads[pr.reads.length - 1];
+    // An unsettled last read is mid-flight: never judge from it.
+    if (!pr.fault && !pr.settled) out.notObservable = ((out.final || {}).pending > 0 ? 'async jobs still pending' : 'reads did not settle') + ' after ' + pr.reads.length + ' reads';
   }
   out.cleanup = apex(exec, org, cleanupApex(id, meta, start, isAsync(c)), tmp).obs;
   if (NOT_OBSERVABLE[id]) out.notObservable = NOT_OBSERVABLE[id];
