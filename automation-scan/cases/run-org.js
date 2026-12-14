@@ -169,8 +169,10 @@ function eventApex(p, meta, c, setupIds, startIso) {
 const isAsync = (c) => JSON.stringify(c).includes('"step":20');
 const caseNo = (id) => id.slice(0, 2);
 
+const jobsOf = (id, startIso) => 'FROM AsyncApexJob WHERE CreatedDate >= ' + startIso + ' AND ApexClass.Name LIKE \'ScanCase' + caseNo(id) + '%\'';
+
 function cleanupApex(id, meta, startIso) {
-  const L = ['for (AsyncApexJob j : [SELECT Id FROM AsyncApexJob WHERE CreatedDate >= ' + startIso + ' AND ApexClass.Name LIKE \'ScanCase' + caseNo(id) + '%\' AND Status IN (\'Queued\', \'Holding\', \'Preparing\')]) { System.abortJob(j.Id); }'];
+  const L = ['for (AsyncApexJob j : [SELECT Id ' + jobsOf(id, startIso) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\')]) { System.abortJob(j.Id); }'];
   for (const o of Object.keys(meta)) L.push('delete Database.query(\'SELECT Id FROM ' + o + ' WHERE CreatedDate >= ' + startIso + '\');');
   L.push('System.debug(\'' + MARK + '\' + JSON.serialize(new Map<String,Object>{ \'jobs\' => [SELECT ApexClass.Name, Status, ExtendedStatus FROM AsyncApexJob WHERE CreatedDate >= ' + startIso + ' AND ApexClass.Name LIKE \'ScanCase' + caseNo(id) + '%\' LIMIT 200] }));');
   return L.join('\n');
@@ -253,15 +255,16 @@ function apex(exec, org, code, tmp) {
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// Re-reads until two reads agree or the bound runs out; a chain that never settles reports `settled: false`.
+// Settles on two equal reads with no case job still waiting or running; a failed (null) read is a fault.
 function poll(read, { tries = 6, delayMs = 5000, wait = sleep } = {}) {
   const reads = []; let prev;
   for (let i = 0; i < tries; i++) {
     wait(delayMs);
     const r = read();
+    if (r == null) return { settled: false, fault: 'read ' + (i + 1) + ' of ' + tries + ' failed', reads };
     reads.push(r);
     const s = JSON.stringify(r);
-    if (prev !== undefined && s === prev) return { settled: true, reads };
+    if (!r.pending && prev !== undefined && s === prev) return { settled: true, reads };
     prev = s;
   }
   return { settled: false, reads };
@@ -288,9 +291,10 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   out.event = apex(exec, org, eventApex(p, meta, c, ids, start), tmp);
   if (!out.event.obs && out.event.fault) out.fault = 'event: ' + out.event.fault;
   if (isAsync(c)) {
-    const rb = 'Map<String,Object> o = new Map<String,Object>();\n' + readback(meta, c, start);
+    const rb = 'Map<String,Object> o = new Map<String,Object>();\no.put(\'pending\', [SELECT COUNT() ' + jobsOf(id, start) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\', \'Processing\')]);\n' + readback(meta, c, start);
     const pr = poll(() => (apex(exec, org, rb, tmp).obs || null), { wait });
     out.poll = { settled: pr.settled, reads: pr.reads.length };
+    if (pr.fault) out.fault = 'poll: ' + pr.fault;
     out.final = pr.reads[pr.reads.length - 1];
     out.cleanup = apex(exec, org, cleanupApex(id, meta, start), tmp).obs;
   }
