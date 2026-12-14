@@ -345,8 +345,8 @@ test('below API 67.0 a flow check that only hands off or errors is no apex run: 
 
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
 const ORG = process.env.SF_TESTER_ORG;
-// Above verify's own budget: up to two validates (a red proof runs two) of VALIDATE.minutes each, plus a minute.
-const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: 2 * require('../src/cascade-log').VALIDATE.minutes * 60_000 + 60_000 };
+// Two validates per test: most run one, and the rest of verify is unmeasured on an org; a test that runs more passes its own.
+const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: require('./helpers').liveTimeout(2) };
 const FIXTURE_DIR = path.join(__dirname, 'fixture');
 const ONLY = '^(s4-auto-flow|s4-item-flow|bump-screen-flow)$';
 
