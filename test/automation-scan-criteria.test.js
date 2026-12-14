@@ -82,9 +82,12 @@ test('chain with a record: a false writer drops out, a true one stays, UNKNOWN s
   assert.ok(ids(r).includes('Flow:Gated'));
 
   const y = chain(graph, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Kind__c: 'y', Note__c: null, Total__c: 500 } } });
-  assert.equal(y.lastWriter.component, 'Flow:Late');
-  assert.deepEqual(y.dropped.map((d) => d.component).sort(), ['Flow:Early', 'Flow:Gated']);
-  assert.equal(y.chain.find((e) => e.component === 'ValidationRule:A__c.Cap').criteria, true);
+  // Total__c 500 makes Cap true: the save ends there, so the after flows never run and nothing writes last.
+  assert.equal(y.blockedBy, 'ValidationRule:A__c.Cap');
+  assert.equal(y.lastWriter, null);
+  assert.deepEqual(ids(y), ['ValidationRule:A__c.Cap']);
+  assert.deepEqual(y.dropped.map((d) => d.component), ['Flow:Early']);
+  assert.equal(r.blockedBy, null, 'a false rule blocks nothing');
 });
 
 test('scan.js --record: reads the state file and drops the flow whose entry is false', () => {
