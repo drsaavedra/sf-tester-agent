@@ -16,7 +16,9 @@ const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === b[i]) continue; if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; return a[i] < b[i] ? -1 : 1; } return 0; };
 
 // Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
-const flowRank = (n) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, n.id]);
+// Equal orders run by API name ("alphabetical", case unsaid): if any pair's order flips with case, the group shares one rank.
+const flowRank = (n, tie = false) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, tie ? '' : n.id]);
+const caseFlips = (a, b) => Math.sign(cmp([a], [b])) !== Math.sign(cmp([a.toLowerCase()], [b.toLowerCase()]));
 
 function chain(graph, { object, event, field, record }) {
   const [fObj, fName] = field.includes('.') ? field.split('.') : [object, field];
@@ -73,8 +75,11 @@ function chain(graph, { object, event, field, record }) {
     const skip = (stage) => recursive && SKIPPED_ON_RECURSION.has(stage);
     const mine = (n, ev = save.event) => same(n.object, save.object) && (n.events || []).includes(ev);
     const items = [];
-    for (const f of graph.nodes.filter((n) => n.type === 'Flow' && mine(n))) {
-      if (!skip(f.stage)) items.push(entry(save, f, f.stage, flowRank(f), { writes: out(f.id, 'writes'), dml: out(f.id, 'dml') }));
+    const flows = graph.nodes.filter((n) => n.type === 'Flow' && mine(n) && !skip(n.stage));
+    for (const f of flows) {
+      const peers = flows.filter((p) => p.order != null && p.order === f.order && p.stage === f.stage);
+      const tie = peers.some((a) => peers.some((b) => caseFlips(a.id, b.id)));
+      items.push(entry(save, f, f.stage, flowRank(f, tie), { writes: out(f.id, 'writes'), dml: out(f.id, 'dml') }));
     }
     items.push(...triggerEntries(save, 'before', save.event, 'before-triggers', 1), ...triggerEntries(save, 'after', save.event, 'after-triggers', 1));
     for (const v of graph.nodes.filter((n) => n.type === 'ValidationRule' && mine(n))) {
@@ -150,7 +155,7 @@ function chain(graph, { object, event, field, record }) {
   for (const g of groups.values()) {
     if (g.length < 2) continue;
     const triggers = new Set(g.map((e) => e.trigger).filter(Boolean));
-    const rule = g.every((e) => e.type === 'Flow') ? 'flows-without-trigger-order' : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
+    const rule = g.every((e) => e.type === 'Flow') ? (nodes.get(g[0].component).order != null ? 'flows-equal-trigger-order' : 'flows-without-trigger-order') : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
     // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers.
     if (rule === 'one-trigger-body-order' && g.filter((e) => e.writesField).length < 2) continue;
     const id = ambiguous.length;

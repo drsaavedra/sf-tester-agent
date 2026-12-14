@@ -172,6 +172,18 @@ test('equal trigger order: alphabetical by API name, ordered, not a tie', () => 
   assert.deepEqual([ids(r), r.ambiguous, r.lastWriter.component], [['Flow:Alpha', 'Flow:Zeta'], [], 'Flow:Zeta']);
 });
 
+test('equal trigger order whose name order changes with case is a tie: the docs say only "alphabetical"', () => {
+  // Case-sensitive: Banana before apple; without case: apple before Banana. Gamma (order 20) stays ordered after both.
+  const g = {
+    nodes: [flow('apple', 'A__c', 'after', ['insert'], 10), flow('Banana', 'A__c', 'after', ['insert'], 10), flow('Gamma', 'A__c', 'after', ['insert'], 20)],
+    edges: [writes('Flow:apple', 'A__c.S__c'), writes('Flow:Banana', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(r.ambiguous.map((a) => [a.rule, a.members.sort()]), [['flows-equal-trigger-order', ['Flow:Banana', 'Flow:apple']]]);
+  assert.equal(ids(r)[2], 'Flow:Gamma');
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.confidence, r.lastWriter.candidates.sort()], [null, 'ambiguous', ['Flow:Banana', 'Flow:apple']]);
+});
+
 test('names match without case, as Apex does: a handler writing a__c.s__c is the writer of A__c.S__c', () => {
   const g = { nodes: [trig('T', 'a__c', ['after insert']), flow('F', 'A__c', 'before', ['insert'])], edges: [writes('ApexTrigger:T', 'a__c.s__c', { ops: ['after insert'] }), writes('Flow:F', 'A__c.S__c')] };
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
