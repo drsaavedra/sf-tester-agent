@@ -263,14 +263,18 @@ function apex(exec, org, code, tmp) {
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// Settles on two equal reads with no case job still waiting or running; a read that fails twice in a row is a fault.
+// A transport fault may pass on a second try; a compile error or a bad SCANOBS line repeats.
+const transient = (run) => /^(not JSON: |no SCANOBS: line: sf did not finish)/.test(run.fault || '');
+
+// Settles on two equal reads with no case job still waiting or running; a failed read is a fault, after one retry if transient.
 function poll(read, { tries = 6, delayMs = 5000, wait = sleep } = {}) {
   const reads = []; let prev;
   for (let i = 0; i < tries; i++) {
     wait(delayMs);
-    let r = read();
-    if (r == null) { wait(delayMs); r = read(); }
-    if (r == null) return { settled: false, fault: 'read ' + (i + 1) + ' of ' + tries + ' failed twice', reads };
+    let run = read(), twice = false;
+    if (!run.obs && transient(run)) { wait(delayMs); run = read(); twice = true; }
+    if (!run.obs) return { settled: false, fault: 'read ' + (i + 1) + ' of ' + tries + ' failed' + (twice ? ' twice' : '') + ': ' + (run.fault || run.exception), reads };
+    const r = run.obs;
     reads.push(r);
     const s = JSON.stringify(r);
     if (!r.pending && prev !== undefined && s === prev) return { settled: true, reads };
@@ -311,7 +315,7 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   // The first fault stays: an event that failed is never polled.
   if (isAsync(c) && !out.fault) {
     const rb = 'Map<String,Object> o = new Map<String,Object>();\no.put(\'pending\', [SELECT COUNT() ' + jobsOf(id, start) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\', \'Processing\')]);\n' + readback(meta, c, start);
-    const pr = poll(() => (apex(exec, org, rb, tmp).obs || null), { wait });
+    const pr = poll(() => apex(exec, org, rb, tmp), { wait });
     out.poll = { settled: pr.settled, reads: pr.reads.length };
     if (pr.fault) out.fault = 'poll: ' + pr.fault;
     out.final = pr.reads[pr.reads.length - 1];

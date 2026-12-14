@@ -28,30 +28,49 @@ test('parse reports a compile failure from the error envelope', () => {
   assert.match(r.fault, /^compile: No such column/);
 });
 
+// A poll read is a parsed run; `ok` wraps a value as its SCANOBS observation.
+const ok = (v) => ({ obs: v });
+const timedOut = () => run.parseApexRun(JSON.stringify({ name: 'Error', message: 'sf did not finish: ETIMEDOUT' }));
+const noCompile = () => run.parseApexRun(JSON.stringify({ name: 'executeCompileFailure', message: 'Compilation failed',
+  data: { success: false, compiled: false, compileProblem: "No such column 'Last__c'", logs: '' } }));
+
 test('poll stops at its bound when reads never agree, and early when two agree', () => {
   let n = 0;
-  const loose = run.poll(() => ++n, { tries: 4, delayMs: 0, wait: () => {} });
+  const loose = run.poll(() => ok(++n), { tries: 4, delayMs: 0, wait: () => {} });
   assert.deepEqual([loose.settled, loose.reads.length], [false, 4]);
-  const calm = run.poll(() => 'same', { tries: 4, delayMs: 0, wait: () => {} });
+  const calm = run.poll(() => ok('same'), { tries: 4, delayMs: 0, wait: () => {} });
   assert.deepEqual([calm.settled, calm.reads.length], [true, 2]);
 });
 
-test('poll does not settle while a case job waits, and a null read is a fault', () => {
+test('poll does not settle while a case job waits, and a read that times out twice is a fault', () => {
   const seq = [{ v: 1, pending: 1 }, { v: 1, pending: 1 }, { v: 2, pending: 0 }, { v: 2, pending: 0 }];
   let i = 0;
-  const q = run.poll(() => seq[i++], { tries: 6, delayMs: 0, wait: () => {} });
+  const q = run.poll(() => ok(seq[i++]), { tries: 6, delayMs: 0, wait: () => {} });
   assert.deepEqual([q.settled, q.reads.length], [true, 4]);
-  const nul = run.poll(() => null, { tries: 4, delayMs: 0, wait: () => {} });
+  const nul = run.poll(timedOut, { tries: 4, delayMs: 0, wait: () => {} });
   assert.deepEqual([nul.settled, nul.reads.length], [false, 0]);
-  assert.match(nul.fault, /read 1 of 4 failed twice/);
+  assert.match(nul.fault, /read 1 of 4 failed twice: no SCANOBS: line: sf did not finish/);
 });
 
-test('poll retries one failed read before it ends as a fault', () => {
-  const seq = [{ v: 1 }, null, { v: 1 }];
-  let i = 0;
-  const q = run.poll(() => seq[i++], { tries: 4, delayMs: 0, wait: () => {} });
-  assert.equal(q.fault, undefined);
-  assert.deepEqual([q.settled, q.reads.length], [true, 2]);
+test('poll retries a transport fault once before it ends as a fault', () => {
+  for (const fail of [timedOut, () => run.parseApexRun('Error: socket hang up')]) {
+    const seq = [ok({ v: 1 }), fail(), ok({ v: 1 })];
+    let i = 0;
+    const q = run.poll(() => seq[i++], { tries: 4, delayMs: 0, wait: () => {} });
+    assert.equal(q.fault, undefined);
+    assert.deepEqual([q.settled, q.reads.length, i], [true, 2, 3]);
+  }
+});
+
+test('poll ends on a compile fault or a bad SCANOBS line after one read, never retried', () => {
+  const bad = () => run.parseApexRun(envelope('{not json'));
+  assert.match(bad().fault, /^bad SCANOBS: JSON/);
+  for (const fail of [noCompile, bad]) {
+    let n = 0;
+    const q = run.poll(() => { n++; return fail(); }, { tries: 4, delayMs: 0, wait: () => {} });
+    assert.equal(n, 1, 'one read');
+    assert.match(q.fault, /^read 1 of 4 failed: (compile: No such column|bad SCANOBS: JSON)/);
+  }
 });
 
 test('runCase counts the case jobs in each poll read and makes a failed read a runner fault', () => {
