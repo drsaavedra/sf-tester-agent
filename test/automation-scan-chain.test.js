@@ -332,3 +332,22 @@ test('a job passed to enqueueJob is queued whatever method builds it', () => {
   const stage = run('Q.build();').chain.find((e) => e.component === 'ApexTrigger:T').stage;
   assert.equal(last('new Q().withX(1);'), `ApexClass:Q ${stage}`, 'the same chain outside enqueueJob is a sync call');
 });
+
+test('a job passed to System.schedule or System.scheduleBatch is queued, never a sync writer', () => {
+  const { triggerGraph } = require('../automation-scan/read');
+  const w = 'A__c r = new A__c(); r.S__c = 1;';
+  const cs = new Map(Object.entries({
+    S: `public class S implements Schedulable { public void execute(SchedulableContext c) { ${w} } }`,
+    B: `public class B implements Database.Batchable<SObject> { public void run() { ${w} } }`,
+    N: `public class N { public static String name() { ${w} return 'n'; } }`,
+  }).map(([name, s]) => [name.toLowerCase(), { name, src: s, source: `classes/${name}.cls` }]));
+  const run = (body) => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, cs, 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field: 'S__c' });
+  const last = (body) => { const r = run(body); const w2 = r.lastWriter; const e = r.chain.find((x) => x.component === w2.component); return `${w2.component} ${w2.stage} ${e.async ?? ''}`.trim(); };
+  assert.equal(last("System.schedule('n', '0 0 0 * * ?', new S());"), 'ApexClass:S post-commit scheduled', 'System.schedule, constructor as the third argument');
+  assert.equal(last("System.schedule('Job ' + String.valueOf(Datetime.now().getTime()) + ' for ' + UserInfo.getUserId(), '0 0 0 * * ?', new S());"), 'ApexClass:S post-commit scheduled', 'a name longer than 60 characters');
+  assert.equal(last("System.scheduleBatch(new B(), 'n', 5);"), 'ApexClass:B post-commit scheduled', 'System.scheduleBatch, constructor as the first argument');
+  const stage = run('new B().run();').chain.find((e) => e.component === 'ApexTrigger:T').stage;
+  assert.equal(last('new B().run();'), `ApexClass:B ${stage}`, 'the same class called outside schedule is a sync writer');
+  const n = run("System.schedule(N.name(), '0 0 0 * * ?', new S());").chain.find((e) => e.component === 'ApexClass:N');
+  assert.equal(`${n.stage} ${n.async ?? ''}`.trim(), stage, 'a helper building the job name runs now, in the trigger stage');
+});
