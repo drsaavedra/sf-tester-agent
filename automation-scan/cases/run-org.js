@@ -292,11 +292,17 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   const out = { id, tag };
   out.setup = apex(exec, org, setupApex(p, meta, c), tmp);
   if (!out.setup.obs) { out.fault = 'setup: ' + (out.setup.fault || out.setup.exception); return out; }
-  const start = String(out.setup.obs.start || '').replace(/\.\d+Z$/, 'Z');
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(start)) { out.fault = 'setup: no org start time: ' + JSON.stringify(out.setup.obs.start); return out; }
-  out.start = start;
   const ids = {};
   for (const [v, s] of Object.entries(out.setup.obs.ids || {})) ids[v] = Array.isArray(s) ? s : Object.keys(s);
+  const start = String(out.setup.obs.start || '').replace(/\.\d+Z$/, 'Z');
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(start)) {
+    // No read-back window to clean up by, so delete what setup made by id (allOrNone false: one gone row never stops the rest).
+    const all = Object.values(ids).flat();
+    const del = all.length && apex(exec, org, 'Database.delete(new List<Id>{ ' + all.map(lit).join(', ') + ' }, false);\nSystem.debug(\'' + MARK + '{}\');', tmp);
+    out.fault = 'setup: no org start time: ' + JSON.stringify(out.setup.obs.start) + '; ' + (!del || del.obs ? all.length + ' setup records deleted by id' : 'setup records not deleted: ' + (del.fault || del.exception));
+    return out;
+  }
+  out.start = start;
   out.event = apex(exec, org, eventApex(p, meta, c, ids, start), tmp);
   if (!out.event.obs && out.event.fault) out.fault = 'event: ' + out.event.fault;
   // The first fault stays: an event that failed is never polled.

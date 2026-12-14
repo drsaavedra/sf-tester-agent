@@ -152,6 +152,28 @@ test('runCase reads back and cleans up from the org clock that setup returns, ne
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test('runCase with no org start time deletes the setup records by id and says so in the fault', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-nostart-'));
+  const sent = [];
+  let del = envelope('{}');
+  const exec = (args) => {
+    sent.push(fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8'));
+    return sent.length === 1 ? envelope('{"ids":{"a":["a01x","a01y"],"b":{"b01z":true}}}') : del;
+  };
+  try {
+    const id = '01-flow-overwrites-trigger';
+    const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} });
+    assert.equal(sent.length, 2);
+    assert.match(sent[1], /Database\.delete\(new List<Id>\{ 'a01x', 'a01y', 'b01z' \}, false\);/);
+    assert.match(out.fault, /^setup: no org start time: undefined; 3 setup records deleted by id$/);
+    sent.length = 0;
+    del = envelope('', { success: false, exceptionMessage: 'System.LimitException: x', logs: '' });
+    assert.match(run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} }).fault, /; setup records not deleted: System\.LimitException: x$/);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('runCase deletes the records of every case, and aborts jobs for an async case only', () => {
   const fs = require('node:fs');
   const os = require('node:os');
