@@ -1,9 +1,10 @@
 'use strict';
 
 // chain: one save of one object, ordered by stages.json, with the saves it cascades into; who writes a field last.
-// Input is read()'s graph. With a record state, criteria.js drops a flow or rule whose criteria are false; UNKNOWN stays, marked.
+// Input is read()'s graph. With a record state, criteria.js drops a flow or rule whose criteria are false; UNKNOWN stays, marked;
+// a true rule in the root save ends it and fails the whole DML (blockedBy names it: no last writer, no queued job).
 const STAGES = require('./stages.json');
-const { flowEntry, formula, getter } = require('./criteria');
+const { flowEntry, formula, getter, UNKNOWN } = require('./criteria');
 
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
 const RULE = Object.fromEntries(STAGES.rules.map((r) => [r.id, r]));
@@ -30,7 +31,6 @@ function chain(graph, { object, event, field, record }) {
   const deferred = [];
   const dropped = [];
   const written = new Set();
-  const blocked = new Set();
   let blockedBy = null;
   let saves = 0;
 
@@ -118,11 +118,13 @@ function chain(graph, { object, event, field, record }) {
         const get = getter(state, (f) => written.has(`field:${save.object}.${f}`.toLowerCase()));
         const n = nodes.get(e.component);
         e.criteria = e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
+        // A cascaded rule that is true throws into the parent's DML, whose try/catch the scan does not read.
+        if (save.depth && e.type === 'ValidationRule' && e.criteria === true) e.criteria = UNKNOWN;
         if (e.criteria === false) { dropped.push({ component: e.component, object: e.object, event: e.event, save: e.save, reason: 'criteria false' }); continue; }
       }
       entries.push(e);
-      // A true validation rule fails the save: nothing after it runs, and the writes before it do not stick.
-      if (e.type === 'ValidationRule' && e.criteria === true) { blocked.add(save.n); blockedBy ??= e.component; break; }
+      // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
+      if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
       for (const d of dml) {
         const key = `${d.from}|${d.to}|${d.op}`;
@@ -142,7 +144,7 @@ function chain(graph, { object, event, field, record }) {
 
   run({ object, event, parent: null, depth: 0, at: [], n: 0 }, []);
   // ponytail: async work after the root commit runs in the order it was queued; its own saves are not followed.
-  for (const { e } of deferred) if (!blocked.has(e.save)) entries.push({ ...e, at: [STEP['post-commit']] });
+  if (!blockedBy) for (const { e } of deferred) entries.push({ ...e, at: [STEP['post-commit']] });
 
   // Ambiguous: ties in the same save, stage and pass the docs leave unordered.
   const ambiguous = [];
@@ -164,7 +166,7 @@ function chain(graph, { object, event, field, record }) {
 
   // The last writer of the field; an unordered tie or an opaque component after it leaves the component unnamed.
   const index = new Map(entries.map((e, i) => [e, i]));
-  const writers = entries.filter((e) => e.writesField && !blocked.has(e.save));
+  const writers = blockedBy ? [] : entries.filter((e) => e.writesField);
   const last = writers[writers.length - 1];
   const opaque = (e) => e.limits.length > 0;
   const blindSpots = entries.filter((e) => opaque(e) || e.blindSpot).map((e) => ({

@@ -247,6 +247,29 @@ test('the record state applies to the root save only: a cascaded save reads UNKN
   assert.deepEqual([rule.depth, rule.criteria, r.blockedBy], [1, UNKNOWN, null], 'B__c state is not the cascaded record');
 });
 
+test('a true rule in the root save fails the whole DML: saves it cascaded into and their queued jobs name no writer', () => {
+  const vr = { id: 'ValidationRule:A__c.Big', type: 'ValidationRule', object: 'A__c', stage: 'validation-rules', events: ['insert'], formula: 'Amount__c > 10', globals: [], limits: [] };
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', queueable: true, limits: [] };
+  const g = {
+    nodes: [trig('T', 'A__c', ['before insert']), vr, flow('BAfter', 'B__c', 'after', ['insert']), trig('TB', 'B__c', ['after insert']), job],
+    edges: [dml('ApexTrigger:T', 'B__c', 'insert'), writes('Flow:BAfter', 'B__c.S__c'), writes('ApexClass:Job', 'B__c.S__c'),
+      { from: 'ApexTrigger:TB', to: 'ApexClass:Job', kind: 'calls', async: null, method: null, confidence: 'inferred', ops: ['after insert'] }],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'B__c.S__c', record: { A__c: { Amount__c: 20 } } });
+  assert.deepEqual([r.blockedBy, r.lastWriter], ['ValidationRule:A__c.Big', null], 'the B__c save ran before the rule, but the DML failed');
+  assert.deepEqual(ids(r), ['ApexTrigger:T', 'ApexTrigger:TB', 'Flow:BAfter', 'ValidationRule:A__c.Big'], 'the job B__c queued never runs');
+  const ok = chain(g, { object: 'A__c', event: 'insert', field: 'B__c.S__c', record: { A__c: { Amount__c: 5 } } });
+  assert.deepEqual([ok.blockedBy, ok.lastWriter.component], [null, 'ApexClass:Job'], 'a false rule blocks nothing');
+});
+
+test('a true rule in a cascaded save reads UNKNOWN: the parent may catch the failure', () => {
+  const vr = { id: 'ValidationRule:B__c.Always', type: 'ValidationRule', object: 'B__c', stage: 'validation-rules', events: ['update'], formula: '1 < 2', globals: [], limits: [] };
+  const g = { nodes: [trig('T', 'A__c', ['after insert']), vr, flow('BAfter', 'B__c', 'after', ['update'])], edges: [dml('ApexTrigger:T', 'B__c', 'update'), writes('Flow:BAfter', 'B__c.S__c')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'B__c.S__c', record: { A__c: {} } });
+  const rule = r.chain.find((e) => e.component === 'ValidationRule:B__c.Always');
+  assert.deepEqual([rule.depth, rule.criteria, r.blockedBy, r.lastWriter.component], [1, UNKNOWN, null, 'Flow:BAfter']);
+});
+
 test('only a Queueable or Batchable constructor is queued work; new X().m() is a sync call to m', () => {
   const { triggerGraph } = require('../automation-scan/read');
   const src = (head, extra = '') => `${head} { public void run(List<A__c> rs) { for (A__c r : rs) { r.S__c = 1; } } ${extra} }`;
