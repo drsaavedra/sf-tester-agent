@@ -82,9 +82,8 @@ test('the command prints one file a line, ALL, or nothing, from argv or stdin', 
   assert.equal(out([], 'test/select-tests.test.js\n').stdout, 'test/guard.test.js\ntest/select-tests.test.js\n');
 });
 
-// This repo: every test file reaches some source file (src/, or automation-scan/, the standalone scan), else it is
-// listed here as self-contained, so a new test that no source change would select is noticed. The one dynamic
-// require loads the sf CLI's @salesforce/core, not repo code.
+// Every test file reaches src/ or automation-scan/, or is listed as self-contained, so an unselectable test is noticed.
+// The one dynamic require loads the sf CLI's @salesforce/core, not repo code.
 const SELF_CONTAINED = ['test/bench-ram.test.js'];
 const SOURCE = /^(src|automation-scan)(\/|$)/;
 test('in this repo every test file is reached from src, and the dynamic requires are known', () => {
