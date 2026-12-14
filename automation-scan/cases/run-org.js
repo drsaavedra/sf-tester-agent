@@ -157,7 +157,7 @@ function eventApex(p, meta, c, setupIds, startIso) {
     }
     L.push(...listFor(p, rec, 'e').map((l) => l.replace('List<' + T + '> e = ', 'e = ')));
   } else {
-    L.push('e = ' + p.vars[T] + (p.levels ? '' : '') + ';');
+    L.push('e = ' + p.vars[T] + ';');
     if (p.levels) L.push('e = new List<' + T + '>{ e[0] };');
     if (p.change) L.push('for (' + T + ' r : e) { ' + Object.entries(p.change).map(([f, v]) => 'r.put(\'' + f + '\', ' + lit(v) + ');').join(' ') + ' }');
   }

@@ -134,9 +134,8 @@ function chain(graph, { object, event, field, record }) {
           continue;
         }
         if (saves >= MAX_SAVES) { e.limits = [...e.limits, `cascade to ${d.to} not followed: more than ${MAX_SAVES} saves`]; continue; }
-        for (const ev of new Set([EVENT[d.op]].filter(Boolean))) {
-          run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
-        }
+        const ev = EVENT[d.op];
+        if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
       }
     }
   }
