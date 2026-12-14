@@ -42,4 +42,6 @@ test('each ordering rule has an effect, quotes with sources, and names known sta
   }
   assert.equal(data.rules.find(r => r.id === 'flows-without-trigger-order').basis, 'inference');
   assert.equal(data.rules.find(r => r.id === 'recursive-save-skip').stages.length, 9);
+  // Equal orders stay ordered; a case- or collation-sensitive name order is the exception chain.js ties.
+  assert.match(data.rules.find(r => r.id === 'flows-equal-trigger-order').ambiguousWhen, /case or collation/);
 });

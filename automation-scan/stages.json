@@ -209,6 +209,7 @@
         "after-save-flows"
       ],
       "description": "Flows with equal trigger order values run in alphabetical order of API name.",
+      "ambiguousWhen": "API-name order changes with case or collation: the docs say only \"alphabetical\", so the scan reports that group ambiguous.",
       "quotes": [
         {
           "quote": "Flows with the same trigger (before- or after-save) on the same object with trigger order values from 1 to 1,000 run in ascending order (1, 2, 3, and so on). Multiple flows with the same trigger order value run in alphabetical order based on the flows' API names.",
