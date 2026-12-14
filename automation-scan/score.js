@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./scan');
 const STAGES = require('./stages.json');
+const { writersOf, same } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -78,11 +79,6 @@ function score(key, r) {
   return row;
 }
 
-// from cases/run-org.js: a stamp is `Name`, `|A|B`, `Name:<child>` or `A saw B`; the writer is the last name.
-const writersOf = (values) => Object.keys(values ?? {}).filter((v) => v !== 'null')
-  .map((v) => (v.split('|').filter(Boolean).pop() || '').replace(/:.*/, '').split(' ').pop()).filter((w) => /[A-Za-z]/.test(w));
-const same = (w, id) => w === String(id).replace(/^[A-Za-z]+:/, '').replace(/^.*\./, '') || w === String(id).replace(/^[A-Za-z]+:/, '');
-
 // The key entry to score against what the org did, or { na: <why> }. Confirmed: the key itself. A settled outcome that stamps
 // one candidate: that component. A settled empty field: no writer, so any named one is wrong. A saved cycle: no recursion.
 function observedKey(k, o) {
@@ -91,7 +87,7 @@ function observedKey(k, o) {
   if (v.startsWith('not observable')) return { na: v };
   const e = k.expected;
   const values = (o.final ?? o.event?.obs)?.values ?? {};
-  const named = writersOf(values);
+  const named = writersOf(Object.keys(values));
   const ids = [e.component, ...(e.candidates ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? [])].filter(Boolean);
   const hit = [...new Set(named.map((w) => ids.find((id) => same(w, id))).filter(Boolean))];
   const empty = !Object.keys(values).some((x) => x !== 'null');

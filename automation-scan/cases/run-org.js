@@ -12,6 +12,9 @@ const CONTROL = new Set(['count', 'rows', 'change', 'levels']);
 
 const same = (w, comp) => w === short(comp) || w === String(comp).replace(/^[A-Za-z]+:/, '');
 const short = (id) => String(id).replace(/^[A-Za-z]+:/, '').replace(/^.*\./, '');
+// A stamp is `Name`, `|A|B` (trace), `Name:<child>` (73) or `A saw B` (78): the writer is the last name.
+const writersOf = (values) => values.filter((v) => v !== 'null')
+  .map((v) => (v.split('|').filter(Boolean).pop() || '').replace(/:.*/, '').split(' ').pop()).filter((w) => /[A-Za-z]/.test(w));
 const lit = (v) => (v === null || v === undefined ? 'null'
   : typeof v === 'number' || typeof v === 'boolean' ? String(v)
     : "'" + String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'");
@@ -211,8 +214,7 @@ function judge(c, run) {
   const ev = run.event || {};
   const err = (ev.obs && (ev.obs.error || (ev.obs.rowErrors || []).map((x) => JSON.stringify(x)).join(' '))) || ev.exception || '';
   const values = Object.keys(observedValues(run.final || ev.obs)).filter((v) => v !== 'null');
-  // A stamp is `Name`, `|A|B` (trace), `Name:<child>` (73) or `A saw B` (78): the writer is the last name.
-  const writers = values.map((v) => (v.split('|').filter(Boolean).pop() || '').replace(/:.*/, '').split(' ').pop()).filter((w) => /[A-Za-z]/.test(w));
+  const writers = writersOf(values);
   const named = (comp) => writers.some((w) => same(w, comp));
   const say = (v, why) => ({ verdict: v, why });
   if (run.fault) return say('not observable: runner fault', run.fault);
@@ -342,5 +344,5 @@ function main(argv) {
   }
 }
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec };
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same };
 if (require.main === module) main(process.argv.slice(2));
