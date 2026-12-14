@@ -25,11 +25,11 @@ these shapes to the key:
 - `Field:<Object>.<Field>` in `via`: a field node of the graph (case 12, the roll-up field).
 
 All 88 cases deploy to a scratch org with no change, and `run-org.js` runs each key's event there
-and reads back what the org saved (December 2026). Of the 88, the org confirmed 49 keys, settled 33
-outcomes the key left to the org, contradicted 1 key (case 04: the two-object loop saves), and could
-not observe 5 (07 and 87 need a named credential, 08 needs a second user, 11's setup runs the
-workflow, 76 is time-based). Case 07 needs a named credential `ScanCase07_Service` that is not in its
-folder.
+and reads back what the org saved (December 2026). Of the 88, the org confirmed 49 keys and settled
+31 outcomes that the key left to the org. It could not observe 8: 07 and 87 need a named credential,
+08 needs a second user, the setup of 04 and 11 changes the key's record state, 76 is time-based, and
+83 and 84 loop past the end of the poll. Case 07 needs a named credential `ScanCase07_Service` that is
+not in its folder.
 
 ## Coverage matrix (cases 13 and up)
 
