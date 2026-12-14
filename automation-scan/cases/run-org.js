@@ -298,8 +298,9 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(start)) {
     // No read-back window to clean up by, so delete what setup made by id (allOrNone false: one gone row never stops the rest).
     const all = Object.values(ids).flat();
-    const del = all.length && apex(exec, org, 'Database.delete(new List<Id>{ ' + all.map(lit).join(', ') + ' }, false);\nSystem.debug(\'' + MARK + '{}\');', tmp);
-    out.fault = 'setup: no org start time: ' + JSON.stringify(out.setup.obs.start) + '; ' + (!del || del.obs ? all.length + ' setup records deleted by id' : 'setup records not deleted: ' + (del.fault || del.exception));
+    const del = all.length && apex(exec, org, 'Integer d = 0, f = 0;\nfor (Database.DeleteResult r : Database.delete(new List<Id>{ ' + all.map(lit).join(', ') + ' }, false)) { if (r.isSuccess()) d++; else f++; }\nSystem.debug(\'' + MARK + '\' + JSON.serialize(new Map<String,Integer>{ \'deleted\' => d, \'failed\' => f }));', tmp);
+    out.fault = 'setup: no org start time: ' + JSON.stringify(out.setup.obs.start) + '; ' + (del && !del.obs ? 'setup records not deleted: ' + (del.fault || del.exception) : (del ? del.obs.deleted : 0) + ' of ' + all.length + ' setup records deleted by id')
+      + "; records the setup's automation made and its queued jobs were not cleaned up";
     return out;
   }
   out.start = start;
