@@ -181,10 +181,10 @@ function apexFacts(code, classes) {
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
     const c = classes.get((m[1] ?? m[3]).toLowerCase());
     if (!c) continue;
-    // new X(...).m( is a sync call to m, not a constructor-only call.
+    // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob or executeBatch.
     const method = m[2] ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
     const before = code.slice(Math.max(0, m.index - 60), m.index);
-    const queued = !method && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*\(\s*$/i.test(before);
+    const queued = /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*\(\s*$/i.test(before);
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(stripCode(c.src));
     calls.push({ cls: c.name, method, at: m.index, async: queued ? 'queueable' : future ? 'future' : null });
   }

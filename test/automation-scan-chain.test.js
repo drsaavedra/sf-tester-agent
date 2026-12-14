@@ -320,3 +320,15 @@ test('only a Queueable or Batchable constructor is queued work; new X().m() is a
   assert.equal(last('new Q().run(Trigger.new);'), `ApexClass:Q ${stage}`, 'a method chained on a constructor is a sync call');
   assert.equal(last('Q q = new Q(); System.enqueueJob(q);'), 'ApexClass:Q post-commit', 'a Queueable constructor is queued');
 });
+
+test('a job passed to enqueueJob is queued whatever method builds it', () => {
+  const { triggerGraph } = require('../automation-scan/read');
+  const q = 'public class Q implements Queueable { public Q withX(Integer x) { return this; } public static Q build() { return new Q(); } public void execute(QueueableContext c) { A__c r = new A__c(); r.S__c = 1; } }';
+  const cs = new Map([['q', { name: 'Q', src: q, source: 'classes/Q.cls' }]]);
+  const run = (body) => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, cs, 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field: 'S__c' });
+  const last = (body) => { const w = run(body).lastWriter; return `${w.component} ${w.stage}`; };
+  assert.equal(last('System.enqueueJob(new Q().withX(1));'), 'ApexClass:Q post-commit', 'a builder chained on the constructor');
+  assert.equal(last('System.enqueueJob(Q.build());'), 'ApexClass:Q post-commit', 'a static factory');
+  const stage = run('Q.build();').chain.find((e) => e.component === 'ApexTrigger:T').stage;
+  assert.equal(last('new Q().withX(1);'), `ApexClass:Q ${stage}`, 'the same chain outside enqueueJob is a sync call');
+});
