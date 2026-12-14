@@ -88,6 +88,21 @@ test('roll-up: a child insert re-saves the parent at step 16, and the parent flo
   assert.equal(r.chain[1].object, 'P__c');
 });
 
+test('two roll-up fields on one parent re-save the parent once, after both are written', () => {
+  const g = {
+    nodes: [flow('ParentAfter', 'P__c', 'after', ['update'])],
+    edges: [
+      { from: 'CustomObject:C__c', to: 'Field:P__c.Total__c', kind: 'rollup_summary', confidence: 'extracted' },
+      { from: 'CustomObject:C__c', to: 'Field:P__c.Count__c', kind: 'rollup_summary', confidence: 'extracted' },
+      { from: 'CustomObject:C__c', to: 'Field:Q__c.Sum__c', kind: 'rollup_summary', confidence: 'extracted' },
+      writes('Flow:ParentAfter', 'P__c.Band__c', { via: 'dml' }),
+    ],
+  };
+  const r = chain(g, { object: 'C__c', event: 'insert', field: 'P__c.Band__c' });
+  assert.deepEqual(ids(r), ['Field:P__c.Count__c', 'Field:P__c.Total__c', 'Flow:ParentAfter', 'Field:Q__c.Sum__c']);
+  assert.deepEqual(r.chain.map((e) => e.cascades), [[], ['P__c update'], [], ['Q__c update']]);
+});
+
 test('a workflow field update reruns the update triggers once, in step 11: the second pass writes last', () => {
   const wf = { id: 'WorkflowRule:A__c.Mark', type: 'WorkflowRule', object: 'A__c', stage: 'workflow-rules', events: ['insert', 'update'], limits: [] };
   const g = { nodes: [trig('T', 'A__c', ['before update']), wf], edges: [writes('ApexTrigger:T', 'A__c.Count__c', { ops: ['before update'] }), writes('WorkflowRule:A__c.Mark', 'A__c.Reviewed__c')] };
