@@ -96,6 +96,31 @@ test('runCase reads back and cleans up from the org clock that setup returns, ne
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test('runCase deletes the records of every case, and aborts jobs for an async case only', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-cleanup-'));
+  const sent = [];
+  const exec = (args) => {
+    const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+    sent.push(code);
+    if (code.includes("o.put('pending'")) return envelope('{"pending":0,"values":{}}');
+    if (code.includes("'jobs' =>")) return envelope('{"jobs":[]}');
+    return envelope(sent.length === 1 ? '{"ids":{},"start":"2001-02-03T04:05:06.000Z"}' : '{"values":{}}');
+  };
+  try {
+    for (const [id, async] of [['01-flow-overwrites-trigger', false], ['09-async-writer', true]]) {
+      sent.length = 0;
+      const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} });
+      const cleanup = sent.filter((code) => code.includes("'jobs' =>"));
+      assert.equal(cleanup.length, 1, id);
+      assert.match(cleanup[0], /delete Database\.query\('SELECT Id FROM \w+ WHERE CreatedDate >= 2001-02-03T04:05:06Z'\)/, id);
+      assert.equal(cleanup[0].includes('System.abortJob'), async, id);
+      assert.deepEqual(out.cleanup, { jobs: [] }, id);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('plan creates a parent before the record that points at it, and defers a cycle', () => {
   const id = '04-cycle-two-objects';
   const p = run.plan(Object.assign({ id }, key[id]), run.caseMeta(path.join(CASES, id)), 't');

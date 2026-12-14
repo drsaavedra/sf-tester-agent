@@ -172,8 +172,9 @@ const caseNo = (id) => id.slice(0, 2);
 
 const jobsOf = (id, startIso) => 'FROM AsyncApexJob WHERE CreatedDate >= ' + startIso + ' AND ApexClass.Name LIKE \'ScanCase' + caseNo(id) + '%\'';
 
-function cleanupApex(id, meta, startIso) {
-  const L = ['for (AsyncApexJob j : [SELECT Id ' + jobsOf(id, startIso) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\')]) { System.abortJob(j.Id); }'];
+// Every case deletes its records; only an async case has jobs to abort.
+function cleanupApex(id, meta, startIso, async) {
+  const L = async ? ['for (AsyncApexJob j : [SELECT Id ' + jobsOf(id, startIso) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\')]) { System.abortJob(j.Id); }'] : [];
   for (const o of Object.keys(meta)) L.push('delete Database.query(\'SELECT Id FROM ' + o + ' WHERE CreatedDate >= ' + startIso + '\');');
   L.push('System.debug(\'' + MARK + '\' + JSON.serialize(new Map<String,Object>{ \'jobs\' => [SELECT ApexClass.Name, Status, ExtendedStatus FROM AsyncApexJob WHERE CreatedDate >= ' + startIso + ' AND ApexClass.Name LIKE \'ScanCase' + caseNo(id) + '%\' LIMIT 200] }));');
   return L.join('\n');
@@ -299,8 +300,8 @@ function runCase(id, c, { exec, org, tmp, wait }) {
     out.poll = { settled: pr.settled, reads: pr.reads.length };
     if (pr.fault) out.fault = 'poll: ' + pr.fault;
     out.final = pr.reads[pr.reads.length - 1];
-    out.cleanup = apex(exec, org, cleanupApex(id, meta, start), tmp).obs;
   }
+  out.cleanup = apex(exec, org, cleanupApex(id, meta, start, isAsync(c)), tmp).obs;
   if (NOT_OBSERVABLE[id]) out.notObservable = NOT_OBSERVABLE[id];
   return out;
 }
