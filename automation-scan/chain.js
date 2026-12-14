@@ -189,7 +189,9 @@ function chain(graph, { object, event, field, record }) {
     };
   }
   for (const e of entries) delete e.sort;
-  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped, blockedBy } : {}) };
+  // The state applies to the root save only: say which objects of it went unused.
+  const ignoredState = record ? Object.keys(record).filter((k) => !same(k, object)) : [];
+  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped, blockedBy, ignoredState } : {}) };
 }
 
 module.exports = { chain };

@@ -264,6 +264,8 @@ test('the record state applies to the root save only: a cascaded save reads UNKN
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: {}, B__c: { Amount__c: 20 } } });
   const rule = r.chain.find((e) => e.component === 'ValidationRule:B__c.Big');
   assert.deepEqual([rule.depth, rule.criteria, r.blockedBy], [1, UNKNOWN, null], 'B__c state is not the cascaded record');
+  assert.deepEqual(r.ignoredState, ['B__c'], 'the output says the B__c state went unused');
+  assert.deepEqual(chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { a__c: {} } }).ignoredState, [], 'the root, in any case, is used');
 });
 
 test('a true rule in the root save fails the whole DML: saves it cascaded into and their queued jobs name no writer', () => {
