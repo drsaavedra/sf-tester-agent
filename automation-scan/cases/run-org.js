@@ -307,7 +307,10 @@ function runCase(id, c, { exec, org, tmp, wait }) {
     // An unsettled last read is mid-flight: never judge from it.
     if (!pr.fault && !pr.settled) out.notObservable = ((out.final || {}).pending > 0 ? 'async jobs still pending' : 'reads did not settle') + ' after ' + pr.reads.length + ' reads';
   }
-  out.cleanup = apex(exec, org, cleanupApex(id, meta, start, isAsync(c)), tmp).obs;
+  const cl = apex(exec, org, cleanupApex(id, meta, start, isAsync(c)), tmp);
+  out.cleanup = cl.obs;
+  // A failed cleanup leaves records and jobs in the org: say so beside the verdict.
+  if (!cl.obs) out.cleanupFault = 'cleanup: ' + (cl.fault || cl.exception);
   if (NOT_OBSERVABLE[id]) out.notObservable = NOT_OBSERVABLE[id];
   return out;
 }
@@ -342,9 +345,11 @@ function main(argv) {
     run.result = verdict(id, key[id], run);
     raw[id] = run;
     fs.writeFileSync(a.out, JSON.stringify(raw, null, 1));
-    console.log(id, '|', run.result.verdict, '|', String(run.result.why).slice(0, 160));
+    console.log(report(id, run));
   }
 }
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same };
+const report = (id, run) => [id, run.result.verdict, String(run.result.why).slice(0, 160)].concat(run.cleanupFault ? [run.cleanupFault] : []).join(' | ');
+
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, report };
 if (require.main === module) main(process.argv.slice(2));

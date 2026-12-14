@@ -143,7 +143,30 @@ test('runCase deletes the records of every case, and aborts jobs for an async ca
       assert.match(cleanup[0], /delete Database\.query\('SELECT Id FROM \w+ WHERE CreatedDate >= 2001-02-03T04:05:06Z'\)/, id);
       assert.equal(cleanup[0].includes('System.abortJob'), async, id);
       assert.deepEqual(out.cleanup, { jobs: [] }, id);
+      assert.equal(out.cleanupFault, undefined, id);
     }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('runCase records a failed cleanup as cleanupFault, and the report line prints it beside the verdict', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-cleanup-fault-'));
+  let n = 0;
+  const exec = (args) => {
+    const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+    if (code.includes("'jobs' =>")) return envelope('', { success: false, exceptionMessage: 'System.DmlException: DELETE_FAILED', logs: '' });
+    return envelope(++n === 1 ? '{"ids":{},"start":"2001-02-03T04:05:06.000Z"}' : '{"values":{}}');
+  };
+  try {
+    const id = '01-flow-overwrites-trigger';
+    const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} });
+    assert.equal(out.cleanup, undefined);
+    assert.equal(out.cleanupFault, 'cleanup: System.DmlException: DELETE_FAILED');
+    out.result = { verdict: 'key confirmed', why: 'saved x' };
+    assert.equal(run.report(id, out), id + ' | key confirmed | saved x | cleanup: System.DmlException: DELETE_FAILED');
+    delete out.cleanupFault;
+    assert.equal(run.report(id, out), id + ' | key confirmed | saved x');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
