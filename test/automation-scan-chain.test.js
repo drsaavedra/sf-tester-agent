@@ -340,6 +340,7 @@ test('a job passed to System.schedule or System.scheduleBatch is queued, never a
     S: `public class S implements Schedulable { public void execute(SchedulableContext c) { ${w} } }`,
     B: `public class B implements Database.Batchable<SObject> { public void run() { ${w} } }`,
     N: `public class N { public static String name() { ${w} return 'n'; } }`,
+    Q: `public class Q implements Queueable { public void execute(QueueableContext c) { ${w} } }`,
   }).map(([name, s]) => [name.toLowerCase(), { name, src: s, source: `classes/${name}.cls` }]));
   const run = (body) => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, cs, 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field: 'S__c' });
   const last = (body) => { const r = run(body); const w2 = r.lastWriter; const e = r.chain.find((x) => x.component === w2.component); return `${w2.component} ${w2.stage} ${e.async ?? ''}`.trim(); };
@@ -350,4 +351,10 @@ test('a job passed to System.schedule or System.scheduleBatch is queued, never a
   assert.equal(last('new B().run();'), `ApexClass:B ${stage}`, 'the same class called outside schedule is a sync writer');
   const n = run("System.schedule(N.name(), '0 0 0 * * ?', new S());").chain.find((e) => e.component === 'ApexClass:N');
   assert.equal(`${n.stage} ${n.async ?? ''}`.trim(), stage, 'a helper building the job name runs now, in the trigger stage');
+  assert.equal(last("S job = new S(); System.schedule('n', '0 0 0 * * ?', job);"), 'ApexClass:S post-commit scheduled', 'a Schedulable passed through a variable');
+  assert.equal(last("B job; job = new B(); System.scheduleBatch(job, 'n', 5);"), 'ApexClass:B post-commit scheduled', 'a batch assigned to a variable, then scheduled');
+  assert.equal(last('Q job = new Q(); System.enqueueJob(job);'), 'ApexClass:Q post-commit queueable', 'a Queueable passed through a variable');
+  assert.equal(last("S job = new S(); System.schedule('n', '0 0 0 * * ?', other);"), `ApexClass:S ${stage}`, 'a variable that is never the job argument stays sync');
+  assert.equal(last("S Job = new S(); System.schedule('n', '0 0 0 * * ?', job);"), 'ApexClass:S post-commit scheduled', 'the variable matches without case, as Apex does');
+  assert.equal(last("Schedulable job = N.name(); System.schedule('n', '0 0 0 * * ?', job);"), `ApexClass:N ${stage}`, 'a method whose result is the job runs now');
 });

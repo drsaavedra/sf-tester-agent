@@ -133,6 +133,8 @@ const CALLOUT = /\bnew\s+Http\s*\(|\bHttpRequest\b|@future\s*\(\s*callout\s*=\s*
 const argsAt = (code, open) => { let d = 0; for (let i = open; i < code.length; i++) { if (code[i] === '(') d++; else if (code[i] === ')' && --d === 0) return code.slice(open + 1, i); } return ''; };
 // The text just before the unmatched "(" that encloses at, and which top-level argument at is in; ['', 0] when the statement starts first.
 const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 1; i >= 0; i--) { const c = code[i]; if (')]'.includes(c)) d++; else if ('(['.includes(c) && d-- === 0) return [code.slice(Math.max(0, i - 60), i), arg]; else if (!d && c === ',') arg++; else if (!d && ';{}'.includes(c)) return ['', 0]; } return ['', 0]; };
+// 'queueable' or 'scheduled' when at is the job argument: the first of enqueueJob, executeBatch and scheduleBatch, the third of schedule.
+const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); return arg === 0 && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*$/i.test(callee) ? 'queueable' : arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee) ? 'scheduled' : null; };
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
@@ -185,13 +187,11 @@ function apexFacts(code, classes) {
     if (!c) continue;
     // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob, executeBatch, schedule or scheduleBatch.
     const method = m[2] ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
-    const before = code.slice(Math.max(0, m.index - 60), m.index);
-    const queued = /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*\(\s*$/i.test(before);
-    // The job is the third argument of System.schedule and the first of System.scheduleBatch.
-    const [callee, arg] = enclosingCall(code, m.index);
-    const scheduled = arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee);
+    // X v = new X(...); then v passed as the job: the constructor is the job too.
+    const v = m[3] && (code.slice(Math.max(0, m.index - 60), m.index).match(/(\w+)\s*=\s*$/) || [])[1];
+    const job = jobAt(code, m.index) || (v && [...code.slice(m.index).matchAll(new RegExp(`\\b${v}\\b`, 'gi'))].map((u) => jobAt(code, m.index + u.index)).find(Boolean));
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(stripCode(c.src));
-    calls.push({ cls: c.name, method, at: m.index, async: queued ? 'queueable' : scheduled ? 'scheduled' : future ? 'future' : null });
+    calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null) });
   }
   return { writes, dml, limits, calls, callout: CALLOUT.test(code) };
 }
