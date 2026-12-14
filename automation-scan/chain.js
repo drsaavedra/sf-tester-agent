@@ -99,10 +99,10 @@ function chain(graph, { object, event, field, record }) {
     if (!skip('parent-rollup')) {
       // One parent save per parent object: only its last roll-up field in sort order carries the update.
       const rollups = graph.edges.filter((e) => e.kind === 'rollup_summary' && same(e.from, `CustomObject:${save.object}`)).sort((a, b) => cmp([a.to], [b.to]));
-      const parentOf = (r) => r.to.split(':')[1].split('.')[0].toLowerCase();
+      const parentOf = (r) => r.to.split(':')[1].split('.')[0];
       rollups.forEach((r, i) => {
-        const parent = r.to.split(':')[1].split('.')[0];
-        const last = !rollups.slice(i + 1).some((x) => parentOf(x) === parentOf(r));
+        const parent = parentOf(r);
+        const last = !rollups.slice(i + 1).some((x) => same(parentOf(x), parent));
         const w = { to: r.to, confidence: 'extracted' };
         items.push(entry(save, { id: r.to, type: 'RollupSummary' }, 'parent-rollup', [0, r.to], { writes: [w], dml: last ? [{ from: r.to, to: `CustomObject:${parent}`, op: 'update' }] : [] }));
       });

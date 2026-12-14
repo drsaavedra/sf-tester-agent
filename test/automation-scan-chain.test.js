@@ -103,6 +103,18 @@ test('two roll-up fields on one parent re-save the parent once, after both are w
   assert.deepEqual(r.chain.map((e) => e.cascades), [[], ['P__c update'], [], ['Q__c update']]);
 });
 
+test('roll-ups to one parent spelled in two cases re-save it once, under the spelling of the last field', () => {
+  const g = {
+    nodes: [],
+    edges: [
+      { from: 'CustomObject:C__c', to: 'Field:P__c.Total__c', kind: 'rollup_summary', confidence: 'extracted' },
+      { from: 'CustomObject:C__c', to: 'Field:p__c.Zed__c', kind: 'rollup_summary', confidence: 'extracted' },
+    ],
+  };
+  const r = chain(g, { object: 'C__c', event: 'insert', field: 'P__c.Total__c' });
+  assert.deepEqual(r.chain.filter((e) => e.type === 'RollupSummary').map((e) => e.cascades), [[], ['p__c update']]);
+});
+
 test('a workflow field update reruns the update triggers once, in step 11: the second pass writes last', () => {
   const wf = { id: 'WorkflowRule:A__c.Mark', type: 'WorkflowRule', object: 'A__c', stage: 'workflow-rules', events: ['insert', 'update'], limits: [] };
   const g = { nodes: [trig('T', 'A__c', ['before update']), wf], edges: [writes('ApexTrigger:T', 'A__c.Count__c', { ops: ['before update'] }), writes('WorkflowRule:A__c.Mark', 'A__c.Reviewed__c')] };
