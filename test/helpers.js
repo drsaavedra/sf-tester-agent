@@ -59,11 +59,13 @@ function startSession(t, creds, opts) {
 async function connectClient(t, client, transport, { end } = {}) {
   let connected = false;
   t.after(async () => {
+    let ended;
     try {
-      if (end && connected) await client.callTool({ name: 'sf_end', arguments: {} });
+      if (end && connected) ended = await client.callTool({ name: 'sf_end', arguments: {} });
     } finally {
       await client.close();
     }
+    if (ended?.isError) throw new Error('sf_end failed: ' + ended.content[0].text); // a tool error resolves, it does not throw
   });
   await client.connect(transport);
   connected = true;

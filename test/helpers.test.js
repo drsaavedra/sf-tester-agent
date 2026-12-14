@@ -112,3 +112,13 @@ test('connectClient fails the hook on a failed sf_end after a good connect, and 
   await assert.rejects(hooks[0](), /end hung/);
   assert.deepEqual(calls, ['close']);
 });
+
+// The server answers a failed sf_end with a resolved isError result, not a rejection.
+test('connectClient fails the hook on an sf_end tool error, and still closes, no org', { timeout: 30_000 }, async () => {
+  const calls = [];
+  const client = { connect: async () => {}, callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'close broke' }] }), close: async () => { calls.push('close'); } };
+  const hooks = [];
+  await connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
+  await assert.rejects(hooks[0](), /sf_end failed: close broke/);
+  assert.deepEqual(calls, ['close']);
+});
