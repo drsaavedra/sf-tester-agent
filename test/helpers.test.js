@@ -123,9 +123,17 @@ test('connectClient fails the hook on an sf_end tool error, and still closes, no
   assert.deepEqual(calls, ['close']);
 });
 
-test('connectClient keeps the sf_end error when the close fails too, no org', { timeout: 30_000 }, async () => {
-  const client = { connect: async () => {}, callTool: async () => { throw new Error('end hung'); }, close: async () => { throw new Error('close broke'); } };
-  const hooks = [];
-  await connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
-  await assert.rejects(hooks[0](), /end hung/);
-});
+for (const [kind, callTool, cause] of [
+  ['throws', async () => { throw new Error('end hung'); }, /end hung/],
+  ['resolves isError', async () => ({ isError: true, content: [{ type: 'text', text: 'end broke' }] }), /sf_end failed: end broke/],
+  ['resolves isError with no content', async () => ({ isError: true }), /sf_end failed: \{"isError":true\}/],
+]) {
+  test(`connectClient keeps the sf_end error when it ${kind} and the close fails too, no org`, { timeout: 30_000 }, async () => {
+    const calls = [];
+    const client = { connect: async () => {}, callTool, close: async () => { calls.push('close'); throw new Error('close broke'); } };
+    const hooks = [];
+    await connectClient({ after: (fn) => hooks.push(fn) }, client, 'transport', { end: true });
+    await assert.rejects(hooks[0](), cause);
+    assert.deepEqual(calls, ['close']);
+  });
+}
