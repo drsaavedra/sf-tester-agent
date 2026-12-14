@@ -2,7 +2,8 @@
 'use strict';
 
 // scan: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>
-// Reads the folder with no org connection and writes one JSON file: { chain, lastWriter, ambiguous, cycles, blindSpots }.
+// Reads the folder with no org connection and writes one JSON file: { chain, lastWriter, ambiguous, cycles, blindSpots },
+// plus { dropped, blockedBy, ignoredState } with --record.
 const fs = require('node:fs');
 const { read } = require('./read');
 const { chain } = require('./chain');

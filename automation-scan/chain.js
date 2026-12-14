@@ -1,8 +1,7 @@
 'use strict';
 
-// chain: one save of one object, ordered by stages.json, with the saves it cascades into; who writes a field last.
-// Input is read()'s graph. With a record state, criteria.js drops a flow or rule whose criteria are false; UNKNOWN stays, marked;
-// a true rule in the root save ends it and fails the whole DML (blockedBy names it: no last writer, no queued job).
+// chain: one save of read()'s graph, ordered by stages.json, with its cascaded saves; who writes a field last.
+// A record state drops false criteria (UNKNOWN stays); a true root-save rule fails the whole DML (blockedBy, no writer).
 const STAGES = require('./stages.json');
 const { flowEntry, formula, getter, UNKNOWN } = require('./criteria');
 
