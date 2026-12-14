@@ -196,6 +196,13 @@ test('a flow whose criteria are false cannot force its equal-order peers into a 
   assert.deepEqual([tie.ambiguous.map((a) => a.members.length), tie.lastWriter.component], [[3], null], 'a0 true: the tie stands');
 });
 
+test('a pair whose order flips under locale collation ties: A1 and A_', () => {
+  // Code unit and lowercase put A1 first ('1' < '_'); locale collation puts A_ first.
+  const g = { nodes: [flow('A1', 'A__c', 'after', ['insert'], 10), flow('A_', 'A__c', 'after', ['insert'], 10)], edges: [writes('Flow:A1', 'A__c.S__c'), writes('Flow:A_', 'A__c.S__c')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([r.ambiguous.map((a) => [a.rule, a.members.sort()]), r.lastWriter.component], [[['flows-equal-trigger-order', ['Flow:A1', 'Flow:A_']]], null]);
+});
+
 test('names match without case, as Apex does: a handler writing a__c.s__c is the writer of A__c.S__c', () => {
   const g = { nodes: [trig('T', 'a__c', ['after insert']), flow('F', 'A__c', 'before', ['insert'])], edges: [writes('ApexTrigger:T', 'a__c.s__c', { ops: ['after insert'] }), writes('Flow:F', 'A__c.S__c')] };
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });

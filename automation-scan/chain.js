@@ -17,9 +17,10 @@ const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === b[i]) continue; if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; return a[i] < b[i] ? -1 : 1; } return 0; };
 
 // Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
-// Equal orders run by API name ("alphabetical", case unsaid): if any pair's order flips with case, the group shares one rank.
+// Equal orders run by API name ("alphabetical", case and collation unsaid): a pair whose order flips without case or
+// under locale collation ties, and the group shares one rank.
 const flowRank = (n) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, n.id]);
-const caseFlips = (a, b) => Math.sign(cmp([a], [b])) !== Math.sign(cmp([a.toLowerCase()], [b.toLowerCase()]));
+const caseFlips = (a, b) => { const s = Math.sign(cmp([a], [b])); return s !== Math.sign(cmp([a.toLowerCase()], [b.toLowerCase()])) || s !== Math.sign(a.localeCompare(b, 'en')); };
 
 function chain(graph, { object, event, field, record }) {
   const [fObj, fName] = field.includes('.') ? field.split('.') : [object, field];
