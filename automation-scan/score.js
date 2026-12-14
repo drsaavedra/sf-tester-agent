@@ -176,14 +176,17 @@ function run(obs) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-score-'));
   const rows = [];
   const raw = {};
-  for (const [id, k] of Object.entries(key)) {
-    for (const arm of ['B1', 'B2']) {
-      const { ms, r } = runArm(id, k, arm, tmp);
-      raw[`${id} ${arm}`] = r;
-      rows.push({ case: id, cohort: k.keyed === 'after-scan' ? 'after-scan' : '01-12', arm, ms, ...score(k, r), ...withOrg({ ...k, id }, r, obs) });
+  try {
+    for (const [id, k] of Object.entries(key)) {
+      for (const arm of ['B1', 'B2']) {
+        const { ms, r } = runArm(id, k, arm, tmp);
+        raw[`${id} ${arm}`] = r;
+        rows.push({ case: id, cohort: k.keyed === 'after-scan' ? 'after-scan' : '01-12', arm, ms, ...score(k, r), ...withOrg({ ...k, id }, r, obs) });
+      }
     }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
-  fs.rmSync(tmp, { recursive: true, force: true });
   return { key, rows, raw };
 }
 

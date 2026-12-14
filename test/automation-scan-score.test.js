@@ -145,3 +145,11 @@ test('a run with org results marks a saved cycle n/a in the org columns', () => 
   assert.deepEqual([r.org.entry.slice(0, 4), r.org.closing], ['n/a:', 'n/a']);
   assert.match(rows.find((x) => x.case === '01-flow-overwrites-trigger').org.na, /no org run/);
 });
+
+test('a run that throws still removes its temp folder', (t) => {
+  const fs = require('node:fs');
+  const made = t.mock.method(fs, 'mkdtempSync');
+  const bad = new Proxy({}, { get() { throw new Error('bad org run'); } });
+  assert.throws(() => run(bad), /bad org run/);
+  assert.equal(fs.existsSync(made.mock.calls[0].result), false);
+});
