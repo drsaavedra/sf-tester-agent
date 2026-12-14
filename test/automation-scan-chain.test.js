@@ -185,3 +185,13 @@ test('a constructor call to an async class (X q = new X(); System.enqueueJob(q);
   const sync = chain({ nodes: g.nodes, edges: [{ ...g.edges[0], method: 'run' }, ...g.edges.slice(1)] }, { object: 'A__c', event: 'insert', field: 'S__c' });
   assert.deepEqual([sync.lastWriter.component, sync.lastWriter.stage], ['Flow:After', 'after-save-flows'], 'a method call on it stays sync');
 });
+
+test('two calls to one class in one trigger pass are one writer, not a tie; sync and async kinds stay apart', () => {
+  const h = { id: 'ApexClass:H', type: 'ApexClass', limits: [] };
+  const call = (extra = {}) => ({ from: 'ApexTrigger:T', to: 'ApexClass:H', kind: 'calls', method: 'm', confidence: 'inferred', ops: ['after insert'], ...extra });
+  const g = { nodes: [trig('T', 'A__c', ['after insert']), h], edges: [call(), call({ method: 'n' }), writes('ApexClass:H', 'A__c.S__c')] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([ids(r), r.ambiguous, r.lastWriter.component], [['ApexTrigger:T', 'ApexClass:H'], [], 'ApexClass:H']);
+  const both = chain({ nodes: g.nodes, edges: [...g.edges, { ...call(), kind: 'async_boundary', async: 'future' }] }, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual(ids(both), ['ApexTrigger:T', 'ApexClass:H', 'ApexClass:H'], 'a sync call and a future call are two entries');
+});
