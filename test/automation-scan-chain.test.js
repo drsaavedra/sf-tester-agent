@@ -195,3 +195,18 @@ test('two calls to one class in one trigger pass are one writer, not a tie; sync
   const both = chain({ nodes: g.nodes, edges: [...g.edges, { ...call(), kind: 'async_boundary', async: 'future' }] }, { object: 'A__c', event: 'insert', field: 'S__c' });
   assert.deepEqual(ids(both), ['ApexTrigger:T', 'ApexClass:H', 'ApexClass:H'], 'a sync call and a future call are two entries');
 });
+
+test('a validation rule that is true ends the save: no later entry, cascade or queued job, and no writer from it', () => {
+  const vr = { id: 'ValidationRule:A__c.Big', type: 'ValidationRule', object: 'A__c', stage: 'validation-rules', events: ['insert'], formula: 'Amount__c > 10', globals: [], limits: [] };
+  const job = { id: 'ApexClass:Job', type: 'ApexClass', async: true, limits: [] };
+  const g = {
+    nodes: [flow('Before', 'A__c', 'before', ['insert']), vr, trig('T', 'A__c', ['after insert']), job, flow('BAfter', 'B__c', 'after', ['update'])],
+    edges: [writes('Flow:Before', 'A__c.S__c'), writes('ApexTrigger:T', 'A__c.S__c'), dml('ApexTrigger:T', 'B__c', 'update'),
+      { from: 'ApexTrigger:T', to: 'ApexClass:Job', kind: 'calls', async: null, method: null, confidence: 'inferred', ops: ['after insert'] }, writes('ApexClass:Job', 'A__c.S__c')],
+  };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Amount__c: 20 } } });
+  assert.deepEqual(ids(r), ['Flow:Before', 'ValidationRule:A__c.Big']);
+  assert.deepEqual([r.blockedBy, r.lastWriter], ['ValidationRule:A__c.Big', null], 'the before flow wrote, but its save failed');
+  const ok = chain(g, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Amount__c: 5 } } });
+  assert.deepEqual([ok.blockedBy, ids(ok).includes('Flow:BAfter'), ok.lastWriter.component], [null, true, 'ApexClass:Job'], 'a false rule blocks nothing');
+});
