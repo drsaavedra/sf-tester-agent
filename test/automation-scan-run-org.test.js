@@ -276,6 +276,14 @@ test('verdict: a callout with no named credential is not observable, not a wrong
   assert.match(run.verdict('87', key['87-async-callout-into-own-org-loop'], r).verdict, /^not observable: no named credential/);
 });
 
+test('verdict: an async case whose cleanup failed is not observable; a sync case keeps its key verdict', () => {
+  const fault = { cleanupFault: 'cleanup: System.DmlException: DELETE_FAILED' };
+  const c09 = key['09-async-writer'];
+  assert.equal(run.verdict('09', c09, ran({ job: 1 })).verdict, 'key confirmed');
+  assert.equal(run.verdict('09', c09, ran({ job: 1 }, { run: fault })).verdict, "not observable: cleanup failed, so the case's async job state is unread");
+  assert.equal(run.verdict('06', key['06-passing-save'], ran({ trigger: 1 }, { run: fault })).verdict, 'key confirmed');
+});
+
 test('event: named rows keep the key names, since a rule may test Name', () => {
   const id = '66-partial-success-refire-static-not-reset';
   const meta = run.caseMeta(path.join(CASES, id));

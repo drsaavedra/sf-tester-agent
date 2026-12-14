@@ -218,6 +218,8 @@ function judge(c, run) {
   const named = (comp) => writers.some((w) => same(w, comp));
   const say = (v, why) => ({ verdict: v, why });
   if (run.fault) return say('not observable: runner fault', run.fault);
+  // A failed cleanup read no job rows, so an async case's failed or running jobs are unknown.
+  if (run.cleanupFault && isAsync(c)) return say("not observable: cleanup failed, so the case's async job state is unread", run.cleanupFault);
   if (run.notObservable) return say('not observable: ' + run.notObservable, '');
   const pre = preStateDiff(c, run);
   if (pre) return say('not observable: ' + pre.v, pre.why);
