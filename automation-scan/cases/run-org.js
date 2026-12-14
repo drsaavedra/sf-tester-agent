@@ -186,14 +186,16 @@ function observedValues(obs) { return obs && obs.values ? obs.values : {}; }
 // Compares what the org did with the key. Never edits the key: the verdict is a new column.
 // On update, delete and undelete the setup save runs the case's own automation first; say so when it moved the key field.
 function preStateDiff(c, run) {
-  if (c.event === 'insert' || c.field.includes('.')) return '';
+  if (c.event === 'insert' || c.field.includes('.')) return null;
   const want = (c.record[c.object] || {})[c.field];
   const change = Object.assign({}, (c.record[c.object] || {}).change, EVENT_CHANGE[c.id]);
-  if (want === undefined || c.field in change) return '';
+  if (want === undefined || c.field in change) return null;
   const rows = ((run.setup || {}).obs || {})[c.object];
+  // Over 20 rows the read-back keeps a count, first and last only, so the state is unread, never a pass.
+  if (rows && !Array.isArray(rows)) return { v: 'the setup read back more than 20 rows, so its record state is unread', why: 'count ' + rows.count };
   const got = Array.isArray(rows) ? rows.map((r) => (r[c.field] === undefined ? null : r[c.field])) : [];
   const bad = got.filter((g) => String(g) !== String(want));
-  return bad.length ? 'key state ' + c.field + ' = ' + JSON.stringify(want) + '; after setup ' + JSON.stringify(got) : '';
+  return bad.length ? { v: 'the setup save changed the record state', why: 'key state ' + c.field + ' = ' + JSON.stringify(want) + '; after setup ' + JSON.stringify(got) } : null;
 }
 
 function verdict(id, c, run) {
@@ -216,7 +218,7 @@ function judge(c, run) {
   if (run.fault) return say('not observable: runner fault', run.fault);
   if (run.notObservable) return say('not observable: ' + run.notObservable, '');
   const pre = preStateDiff(c, run);
-  if (pre) return say('not observable: the setup save changed the record state', pre);
+  if (pre) return say('not observable: ' + pre.v, pre.why);
   if (ex === 'none') return values.length === 1 && values[0] === 'trigger' && !err ? say('key confirmed', 'saved trigger, no error') : say('key wrong', 'key: saves trigger; org: ' + JSON.stringify(values) + ' ' + err);
   const want = c.check.match(/org saves '([^']+)'|sets the parent's \w+ to '([^']+)'|org saves (\d+)\.?$/);
   const reject = c.check.match(/rejects it with '([^']+)'/);

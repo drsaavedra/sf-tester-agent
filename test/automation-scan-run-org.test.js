@@ -201,6 +201,12 @@ test('verdict: a setup save that moved the key field leaves the case not observa
   assert.equal(run.verdict('11', c, Object.assign(ran({ '3.00': 1 }), { setup: setup(1) })).verdict, 'key confirmed');
 });
 
+test('verdict: a setup read past 20 rows (count, first, last) leaves the case not observable, not a pass', () => {
+  const c = key['11-workflow-refire'];
+  const big = { obs: { ScanCase11__c: { count: 21, first: [{ Count__c: 1 }], last: [{ Count__c: 1 }] } } };
+  assert.match(run.verdict('11', c, Object.assign(ran({ '3.00': 1 }), { setup: big })).verdict, /^not observable: the setup read back more than 20 rows/);
+});
+
 test('verdict: the reject message in the check confirms a blocked save', () => {
   const c = key['02-rule-blocks-cascade'];
   const r = (error) => ({ event: { obs: { values: {}, error } } });
