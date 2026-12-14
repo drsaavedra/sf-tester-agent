@@ -53,7 +53,8 @@ test('poll does not settle while a case job waits, and a read that times out twi
 });
 
 test('poll retries a transport fault once before it ends as a fault', () => {
-  for (const fail of [timedOut, () => run.parseApexRun('Error: socket hang up')]) {
+  const sfError = () => run.parseApexRun(JSON.stringify({ status: 1, name: 'RequestError', message: 'socket hang up' }));
+  for (const fail of [timedOut, () => run.parseApexRun('Error: socket hang up'), sfError]) {
     const seq = [ok({ v: 1 }), fail(), ok({ v: 1 })];
     let i = 0;
     const q = run.poll(() => seq[i++], { tries: 4, delayMs: 0, wait: () => {} });
@@ -62,14 +63,15 @@ test('poll retries a transport fault once before it ends as a fault', () => {
   }
 });
 
-test('poll ends on a compile fault or a bad SCANOBS line after one read, never retried', () => {
+test('poll ends on a compile fault, a bad SCANOBS line or an Apex exception after one read, never retried', () => {
   const bad = () => run.parseApexRun(envelope('{not json'));
+  const threw = () => run.parseApexRun(envelope('', { success: false, exceptionMessage: 'System.QueryException: x', logs: '' }));
   assert.match(bad().fault, /^bad SCANOBS: JSON/);
-  for (const fail of [noCompile, bad]) {
+  for (const fail of [noCompile, bad, threw]) {
     let n = 0;
     const q = run.poll(() => { n++; return fail(); }, { tries: 4, delayMs: 0, wait: () => {} });
     assert.equal(n, 1, 'one read');
-    assert.match(q.fault, /^read 1 of 4 failed: (compile: No such column|bad SCANOBS: JSON)/);
+    assert.match(q.fault, /^read 1 of 4 failed: (compile: No such column|bad SCANOBS: JSON|System.QueryException)/);
   }
 });
 

@@ -263,8 +263,8 @@ function apex(exec, org, code, tmp) {
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// A transport fault may pass on a second try; a compile error or a bad SCANOBS line repeats.
-const transient = (run) => /^(not JSON: |no SCANOBS: line: sf did not finish)/.test(run.fault || '');
+// A compile error, a bad SCANOBS line or an Apex exception repeats; any other failed read (a timeout, a network error) gets one retry.
+const transient = (run) => !run.exception && !(run.fault || '').startsWith('compile: ') && !(run.fault || '').startsWith('bad ' + MARK + ' JSON');
 
 // Settles on two equal reads with no case job still waiting or running; a failed read is a fault, after one retry if transient.
 function poll(read, { tries = 6, delayMs = 5000, wait = sleep } = {}) {
