@@ -5,12 +5,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, lwc, apex } = require('..');
-const { auth, env, skip, probe, localPage } = require('./helpers');
+const { lwc, apex } = require('..');
+const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 test('apex', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
   await t.test('apex.record logs the Apex call a component button makes', async () => {

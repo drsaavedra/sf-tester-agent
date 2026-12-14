@@ -5,12 +5,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, form, api, nav, discover } = require('..');
-const { auth, env, skip, record, account, probe, stamp } = require('./helpers');
+const { form, api, nav, discover } = require('..');
+const { auth, env, skip, record, account, probe, stamp, startSession } = require('./helpers');
 const A = require('../src/anchors');
 
 // No org: a page whose fetches answer a tick later, so the test sees which UI API calls were in flight together.
-test('formModel, no org: object-info waits alone only for a New form with no type chosen', async () => {
+test('formModel, no org: object-info waits alone only for a New form with no type chosen', { timeout: 30_000 }, async () => {
   const model = async (recordId, opts) => {
     const seen = [];
     let open = 0;
@@ -56,7 +56,7 @@ test('stored, no org: a datetime not on the calendar is not the instant it rolls
 });
 
 // F-tz-5: an instant on an all-day Event saves the wall date, a day early west of UTC, so it is refused unopened.
-test('setFields, no org: an all-day Event refuses Start or End as an instant', async () => {
+test('setFields, no org: an all-day Event refuses Start or End as an instant', { timeout: 30_000 }, async () => {
   const closed = {}; // no page: anything that reaches the form fails some other way
   for (const k of ['StartDateTime', 'EndDateTime']) {
     await assert.rejects(form.setFields(closed, { [k]: '2027-06-01T00:00:00Z', IsAllDayEvent: true }), { code: 'INVALID_VALUE' }, k);
@@ -113,8 +113,7 @@ test('setFields, no org: a Geolocation part is the Latitude or Longitude box of 
 });
 
 test('form types',{ skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const read = async (id, ...fields) => {
     const r = (await api.call(s, `/ui-api/records/${id}?fields=${fields.map((f) => `SfUiProbe__c.${f}`).join(',')}`)).fields;
     return fields.map((f) => r[f].value);
@@ -360,8 +359,7 @@ test('form types',{ skip, timeout: 600_000 }, async (t) => {
     const [ps] = (await api.call(s, `/query?q=${encodeURIComponent("SELECT Id FROM PermissionSet WHERE Name = 'SfUi_Typed_One'")}`, { as: 'admin' })).records;
     if (!ps) throw new Error('SfUi_Typed_One is not deployed; deploy test/fixture first');
     await record(s, st, 'PermissionSetAssignment', { AssigneeId: userId, PermissionSetId: ps.Id });
-    const p = await session.start(persona);
-    st.after(() => session.end(p));
+    const p = await startSession(st, persona);
     const types = Object.values((await api.call(p, '/ui-api/object-info/SfUiTyped__c')).recordTypeInfos).filter((r) => r.available && !r.master);
     assert.deepEqual(types.map((r) => r.name), ['Alpha Type'], 'the control: one type for this user');
     const f = await form.createRecord(p, 'SfUiTyped__c');

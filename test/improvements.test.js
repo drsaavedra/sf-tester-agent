@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { improvements } = require('..');
 
-test('improvements', async (t) => {
+test('improvements', { timeout: 30_000 }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'improvements.jsonl');
   const entry = { area: 'lookup', kind: 'broken', what: 'Lookup search shows no results for a name with an apostrophe', tried: 'sf_set_fields', evidence: 'VALUE_NOT_FOUND options []' };
 

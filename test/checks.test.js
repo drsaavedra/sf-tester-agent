@@ -161,7 +161,7 @@ const harness = (run) => {
   return { led, call: (args, extra) => checks.recorded(ledgers, () => 's1', 'sf_wait', run)(args, extra) };
 };
 
-test('recorded leaves one record after the call settles, a failure included, and rethrows the error', async () => {
+test('recorded leaves one record after the call settles, a failure included, and rethrows the error', { timeout: 30_000 }, async () => {
   const ok = harness(async () => ({ matched: { index: 0 } }));
   assert.deepEqual(await ok.call({ any: [{ text: 'a' }] }), { matched: { index: 0 } });
   assert.deepEqual(ok.led.checks.map((c) => c.pass), [true]);
@@ -173,7 +173,7 @@ test('recorded leaves one record after the call settles, a failure included, and
   assert.deepEqual(other.led.checks, []);
 });
 
-test('recorded drops the record of a cancelled call', async () => {
+test('recorded drops the record of a cancelled call', { timeout: 30_000 }, async () => {
   const h = harness(async () => ({}));
   const ac = new AbortController();
   const late = h.call({ text: 'a' }, { signal: ac.signal });
@@ -182,7 +182,7 @@ test('recorded drops the record of a cancelled call', async () => {
   assert.deepEqual(h.led.checks, []);
 });
 
-test('recorded drops the record of a call that straddled an end and a start', async () => {
+test('recorded drops the record of a call that straddled an end and a start', { timeout: 30_000 }, async () => {
   let release;
   const h = harness(() => new Promise((r) => { release = r; }));
   checks.begin(h.led, 'A');
@@ -199,7 +199,7 @@ test('recorded drops the record of a call that straddled an end and a start', as
   assert.equal(same.led.checks.length, 1);
 });
 
-test('recorded drops a late record after a rerun of the same title', async () => {
+test('recorded drops a late record after a rerun of the same title', { timeout: 30_000 }, async () => {
   let release;
   const h = harness(() => new Promise((r) => { release = r; }));
   checks.begin(h.led, 'A');
@@ -211,7 +211,7 @@ test('recorded drops a late record after a rerun of the same title', async () =>
   assert.deepEqual(h.led.checks, [], 'the same title, a new instance');
 });
 
-test('recorded does not bring back a ledger that sf_end deleted', async () => {
+test('recorded does not bring back a ledger that sf_end deleted', { timeout: 30_000 }, async () => {
   let release;
   const ledgers = new Map();
   checks.ledger(ledgers, 's1');
@@ -223,7 +223,7 @@ test('recorded does not bring back a ledger that sf_end deleted', async () => {
   assert.equal(ledgers.has('s1'), false);
 });
 
-test('recorded drops a record whose scenario ended with none started after, or began after the call did', async () => {
+test('recorded drops a record whose scenario ended with none started after, or began after the call did', { timeout: 30_000 }, async () => {
   let release;
   const gate = () => new Promise((r) => { release = r; });
   const ended = harness(gate);
@@ -241,7 +241,7 @@ test('recorded drops a record whose scenario ended with none started after, or b
   assert.deepEqual(stray.led.checks, [], 'a call made before the scenario began is not its check');
 });
 
-test('recorded makes no ledger for a session that has none', async () => {
+test('recorded makes no ledger for a session that has none', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   assert.deepEqual(await checks.recorded(ledgers, () => 'ghost', 'sf_wait', async () => ({}))({ text: 'a' }), {});
   assert.equal(ledgers.size, 0);
@@ -263,7 +263,7 @@ test('sweep drops an abandoned ledger past the idle window, open or not, and spa
   assert.deepEqual([...ledgers.keys()], ['default', 'live', 'fresh', 'kept'], 'kept is the id being started');
 });
 
-test('recorded and begin keep used current', async () => {
+test('recorded and begin keep used current', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   led.used = 0;
@@ -388,7 +388,7 @@ test('a pass on one aim does not replace a fail on another that shares the path'
   assert.equal(checks.finish(led, 'Two elements', 'PASS').verdict, 'FAIL');
 });
 
-test('a look the client cancelled is not kept as a reading', async () => {
+test('a look the client cancelled is not kept as a reading', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   const look = checks.recorded(ledgers, () => 's1', 'sf_measure', async () => ({ count: 1 }));
@@ -398,7 +398,7 @@ test('a look the client cancelled is not kept as a reading', async () => {
   assert.equal(led.readings.length, 1); // control: a look nobody cancelled is kept
 });
 
-test('a look still running when its scenario ends is not a reading of the next scenario', async () => {
+test('a look still running when its scenario ends is not a reading of the next scenario', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
   checks.begin(led, 'First');

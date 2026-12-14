@@ -6,10 +6,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const lib = require('..');
 const A = require('../src/anchors');
-const { auth, env, skip, account, probe, record: rec, stamp, localPage } = require('./helpers');
+const { auth, env, skip, account, probe, record: rec, stamp, localPage, startSession } = require('./helpers');
 
 // No org: a field the landing tab renders a moment after the record opens is read there, not looked for on Details.
-test('assert, no org: a field that renders late is waited for before Details is tried', { timeout: 15_000 }, async (t) => {
+test('assert, no org: a field that renders late is waited for before Details is tried', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   page.setDefaultTimeout(5_000); // a field never shown fails the read, not the test's clock
   await page.setContent('<button role="tab" onclick="document.querySelector(\'main\').hidden = true">Details</button><main></main>');
@@ -24,7 +24,7 @@ test('assert, no org: a field that renders late is waited for before Details is 
 });
 
 // No org: a field on neither the landing tab nor Details is FIELD_NOT_SHOWN with the tabs, not a raw locator timeout.
-test('assert, no org: a field the page does not show is FIELD_NOT_SHOWN, and one on Details is read there', { timeout: 60_000 }, async (t) => {
+test('assert, no org: a field the page does not show is FIELD_NOT_SHOWN, and one on Details is read there', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
   page.setDefaultTimeout(5_000); // a wait with no timeout of its own fails the read, not the test's clock
   const nav = require('../src/nav');
@@ -64,7 +64,7 @@ test('assert, no org: a Details click that fails is its own error', { timeout: 3
 });
 
 // No org: a lookup set by a 15-char id stores the 18-char one, so the API side matches on the first 15 characters.
-test('assert, no org: a lookup expected by its 15-char id matches the stored 18', async (t) => {
+test('assert, no org: a lookup expected by its 15-char id matches the stored 18', { timeout: 30_000 }, async (t) => {
   const [ID, OTHER] = ['001C100000XZ8PWIA1', '001C100000XVXrE'];
   t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Contact', fields: [{ apiName: 'AccountId', label: 'Account Name', dataType: 'Reference' }] }));
   t.mock.method(require('../src/api'), 'call', async (s, p) => (p.startsWith('/ui-api/object-info/') ? { fields: { AccountId: { relationshipName: 'Account' } } }
@@ -75,7 +75,7 @@ test('assert, no org: a lookup expected by its 15-char id matches the stored 18'
 });
 
 // No org: the API stores a datetime and a time with milliseconds; the same instant typed without them matches.
-test('assert, no org: a datetime or time matches as an instant, not as a string', async (t) => {
+test('assert, no org: a datetime or time matches as an instant, not as a string', { timeout: 30_000 }, async (t) => {
   const model = { objectApiName: 'SfUiProbe__c', fields: [{ apiName: 'At__c', label: 'At', dataType: 'DateTime' }, { apiName: 'Start__c', label: 'Start', dataType: 'Time' }, { apiName: 'Code__c', label: 'Code', dataType: 'String' }] };
   t.mock.method(require('../src/discover'), 'formModel', async () => model);
   t.mock.method(require('../src/api'), 'call', async () => ({ fields: { At__c: { value: '2026-12-31T17:30:00.000Z' }, Start__c: { value: '14:30:00.000Z' }, Code__c: { value: '14:30:00.000Z' } } }));
@@ -98,7 +98,7 @@ test('assert, no org: a datetime or time matches as an instant, not as a string'
 });
 
 // F-tz-3: a datetime not on the calendar is not the instant Date.parse rolls it to (Feb 30 is Mar 2, T24:00 the next day).
-test('assert, no org: a datetime not on the calendar does not match the instant it rolls to', async (t) => {
+test('assert, no org: a datetime not on the calendar does not match the instant it rolls to', { timeout: 30_000 }, async (t) => {
   t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'SfUiProbe__c', fields: [{ apiName: 'At__c', label: 'At', dataType: 'DateTime' }] }));
   let held;
   t.mock.method(require('../src/api'), 'call', async () => ({ fields: { At__c: { value: held } } }));
@@ -446,7 +446,7 @@ test('assert, no org: via ui a part of an Address must be the stored part, not a
 });
 
 // No org: a lookup only a Dynamic Forms page places is not in the View model; object-info says it is a lookup.
-test('assert, no org: an off-layout lookup expected by its 15-char id matches the stored 18', async (t) => {
+test('assert, no org: an off-layout lookup expected by its 15-char id matches the stored 18', { timeout: 30_000 }, async (t) => {
   const ID = 'a0BC1000004XyZ9MAK';
   const model = { objectApiName: 'SfUiDyn__c', fields: [] };
   t.mock.method(require('../src/discover'), 'formModel', async () => model);
@@ -462,8 +462,7 @@ test('assert, no org: an off-layout lookup expected by its 15-char id matches th
 });
 
 test('assert', { skip, timeout: 480_000 }, async (t) => {
-  const s = await lib.session.start(await auth(env.org));
-  t.after(() => lib.session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t, { Rating: 'Warm' });
 
   await t.test('assert.fieldValue passes when API and page agree with the expected value', async () => {

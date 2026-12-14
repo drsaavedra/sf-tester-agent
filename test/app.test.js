@@ -8,13 +8,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { auth, env, skip, stamp, localPage } = require('./helpers');
+const { auth, env, skip, stamp, localPage, connectClient } = require('./helpers');
 const { session } = require('..');
 
 const connect = async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }), { end: true });
   return async (name, args = {}) => {
     const r = await client.callTool({ name, arguments: args }, undefined, { timeout: 180_000 });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };

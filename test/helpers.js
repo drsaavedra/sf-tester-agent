@@ -35,14 +35,44 @@ const stamp = () => `${Date.now()}`.slice(-7);
 // pass browser for another page with a list of its own.
 async function localPage(t, browser) {
   if (!browser) {
-    browser = await require('playwright-core').chromium.launch({ channel: session.browserChannel(), headless: true });
-    t.after(() => browser.close());
+    // Close is registered before the launch resolves: a test that times out mid-launch never registers a later hook.
+    // A failed launch has no browser to close; log its cause, since a test that already timed out never reports it.
+    const launched = require('playwright-core').chromium.launch({ channel: session.browserChannel(), headless: true });
+    t.after(async () => (await launched.catch((e) => console.error('localPage launch failed: ' + e.message)))?.close());
+    browser = await launched;
   }
   const context = await browser.newContext();
   await act.recordToasts(context);
   return context.newPage();
 }
+// Ends the session a start promise resolves to, if any; resolves to that session.
+const endIfStarted = (p) => p.then((s) => s && session.end(s).then(() => s));
+// Ends the session when t ends, registered before the start resolves; creds may be a promise.
+// A failed creds or start is logged, since a timed-out test never reports it.
+function startSession(t, creds, opts) {
+  const started = Promise.resolve(creds).then((c) => session.start(c, opts));
+  t.after(() => endIfStarted(started.catch((e) => console.error('startSession creds or start failed: ' + e.message))));
+  return started;
+}
+// Connects an MCP client with its close registered first, so a test that times out mid-connect still stops the server.
+// With end, the hook calls sf_end only after a connect resolved, and a failed sf_end fails the test after the close.
+async function connectClient(t, client, transport, { end } = {}) {
+  let connected = false;
+  t.after(async () => {
+    let failed; // an sf_end that throws or resolves isError; kept over a close error
+    try {
+      const ended = end && connected && (await client.callTool({ name: 'sf_end', arguments: {} }));
+      if (ended?.isError) failed = new Error('sf_end failed: ' + (ended.content?.[0]?.text ?? JSON.stringify(ended)));
+    } catch (e) { failed = e; }
+    if (!failed) return client.close();
+    await client.close().catch((c) => console.error('client close failed: ' + c.message));
+    throw failed;
+  });
+  await client.connect(transport);
+  connected = true;
+  return client;
+}
 const account = (s, t, fields = {}) => record(s, t, 'Account', { Name: `sf-ui account ${stamp()}`, Rating: 'Warm', ...fields });
 const probe = (s, t, fields = {}) => record(s, t, 'SfUiProbe__c', { Name: `sf-ui probe ${stamp()}`, Tags__c: 'Alpha', ...fields });
 
-module.exports = { auth, env, skip, record, account, probe, stamp, localPage };
+module.exports = { auth, env, skip, record, account, probe, stamp, localPage, startSession, endIfStarted, connectClient };

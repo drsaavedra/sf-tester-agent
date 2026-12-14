@@ -227,7 +227,7 @@ test('seed --defect tags each cell and limits the targets to the defect\'s own; 
   assert.ok(bench.scope('visibility-rule').tag.expected, 'the shipped corpus resolves');
 });
 
-test('seed writes the defect and expected verdict into each cell, on the defect\'s own target; none is the control on all targets', async () => {
+test('seed writes the defect and expected verdict into each cell, on the defect\'s own target; none is the control on all targets', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   let n = 0;
   const call = async () => ({ id: `001${(n += 1)}` });
@@ -247,7 +247,7 @@ test('seed writes the defect and expected verdict into each cell, on the defect\
   await assert.rejects(cells('none', ['tab-renamed']), /--defect none, but tab-renamed is applied/);
 });
 
-test('seed keeps the run name out of every record name and brief, so a tester cannot read the defect from it', async () => {
+test('seed keeps the run name out of every record name and brief, so a tester cannot read the defect from it', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const run = 'leakrun-layout-field-removed';
   const bodies = [];
@@ -275,7 +275,7 @@ test('seed keeps the run name out of every record name and brief, so a tester ca
   assert.deepEqual(names(bodies).filter((x) => second.includes(x)), []);
 });
 
-test('seed with no applied list reads the checkout: a defect that is not applied is refused, the control goes through', { skip: realDirty }, async () => {
+test('seed with no applied list reads the checkout: a defect that is not applied is refused, the control goes through', { skip: realDirty, timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const call = async () => ({ id: '001X' });
   await assert.rejects(bench.seed({ org: 'x', run: 'dflt', defect: 'tab-renamed', call, instanceUrl: 'https://x.test' }), /tab-renamed is not applied/);
@@ -331,7 +331,7 @@ test('metrics flags a cell that reached an org other than its own: sf_start for 
   assert.equal(m.otherOrg, '2 of 3', 'the run summary counts them, reviewed, not dropped');
 });
 
-test('metrics reads an org named by its username as the alias it is', (t) => {
+test('metrics reads an org named by its username as the alias it is', { timeout: 30_000 }, (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-home-'));
   fs.mkdirSync(path.join(home, '.sfdx'));
   fs.writeFileSync(path.join(home, '.sfdx', 'alias.json'), JSON.stringify({ orgs: { own: 'own@x.test' } }));
@@ -396,7 +396,7 @@ test('metrics prints the median and the maximum beside each mean, over finished 
   assert.deepEqual(at(arm('C'), 'turns'), ['4', '3', '2', '7'], 'even n: the mean of the middle two');
 });
 
-test('seed --no-access tells each sf-tester brief to skip the access step and records the flag; without it neither', async () => {
+test('seed --no-access tells each sf-tester brief to skip the access step and records the flag; without it neither', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   let n = 0;
   const call = async () => ({ id: `001${(n += 1)}` });
@@ -416,7 +416,7 @@ test('seed --no-access tells each sf-tester brief to skip the access step and re
   assert.equal(bench.parseArgs(['--no-access'])['no-access'], true, 'the command line takes the flag');
 });
 
-test('seed --no-access refuses a routed arm whose route holds its own sf_verify_checks step', async () => {
+test('seed --no-access refuses a routed arm whose route holds its own sf_verify_checks step', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   const target = (route) => [{ id: 't', status: 'tested', needs: [], task: 'x', route }];
   const verify = [{ tool: 'sf_verify_checks', args: { checksFile: '/abs/c.json' } }, { tool: 'sf_wait', args: { ms: 1 } }];
@@ -448,7 +448,7 @@ test('a target with a check file names it in the sf-tester brief, and not in a n
   assert.doesNotMatch(of('A', { checksFile: undefined }), /checksFile/, 'no file, no line');
 });
 
-test('seed --no-access leaves the Playwright arms D, E and G briefs without the access line', async () => {
+test('seed --no-access leaves the Playwright arms D, E and G briefs without the access line', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   let n = 0;
   const call = async () => ({ id: `001${(n += 1)}` });
@@ -544,7 +544,7 @@ function fixtureRepo() {
   return { root, git, file, patch };
 }
 
-test('defect applies and reverts a patch against the fixture root, and refuses a second while one is applied', async () => {
+test('defect applies and reverts a patch against the fixture root, and refuses a second while one is applied', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-defect-'));
   const { root, git, file, patch } = fixtureRepo();
   const defects = [{ id: 'p', kind: 'patch', patch: patch('p.patch', 'two') }, { id: 'q', kind: 'patch', patch: patch('q.patch', 'three') }];
@@ -579,7 +579,7 @@ test('defect applies and reverts a patch against the fixture root, and refuses a
   await assert.rejects(bench.defect({ id: 'p', op: 'apply', defects, root: bare }), (e) => e.status > 1 && !/uncommitted/.test(e.message), 'a git failure is not read as a dirty fixture');
 });
 
-test('seed takes a patch defect out of the tree before any record, and its state keeps the one-defect checks true until --revert', async () => {
+test('seed takes a patch defect out of the tree before any record, and its state keeps the one-defect checks true until --revert', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-defect-'));
   const { root, git, file, patch } = fixtureRepo();
   const id = 'tab-renamed'; // scope() reads the corpus for the target; the patch itself is the fixture repo's
@@ -721,7 +721,7 @@ test('the command line lets a revert load a corpus whose patch sits outside the 
   assert.equal(fs.readFileSync(file, 'utf8'), 'one\n', 'the revert took the patch out');
 });
 
-test('on a corpus, defect and seed work on its app root: the whole tree must be clean, and the cells are its targets', async () => {
+test('on a corpus, defect and seed work on its app root: the whole tree must be clean, and the cells are its targets', { timeout: 30_000 }, async () => {
   const { app, file, corpusFile } = corpusFixture();
   const c = bench.loadCorpus(corpusFile);
   const call = async () => ({ id: '001x' });
@@ -758,7 +758,7 @@ test('on a corpus, defect and seed work on its app root: the whole tree must be 
   assert.equal(none.entries, 1, 'the control runs on the corpus targets, not the catalogue');
 });
 
-test('one defect at a time across kinds: a user defect blocks a patch apply and a patch blocks a user apply', async () => {
+test('one defect at a time across kinds: a user defect blocks a patch apply and a patch blocks a user apply', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-defect-'));
   const { root, file, patch } = fixtureRepo();
   const f = patch('p.patch', 'two');
@@ -777,7 +777,7 @@ test('one defect at a time across kinds: a user defect blocks a patch apply and 
   assert.equal(user.F, 'a', 'the refused user apply changed nothing');
 });
 
-test('defect on a user keeps the old value, restores it on revert and refuses a second apply', async () => {
+test('defect on a user keeps the old value, restores it on revert and refuses a second apply', { timeout: 30_000 }, async () => {
   process.env.SF_TESTER_BENCH = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-defect-'));
   const { root } = fixtureRepo();
   const defects = [{ id: 'u', kind: 'user', user: { field: 'LanguageLocaleKey', value: 'de' } }];
@@ -912,7 +912,7 @@ test('the command line rejects an unknown option, a missing or empty value, and 
 });
 
 // The testers a seed's arms start, as installed: each must run agents/guard.js, or its testers can read the answer key.
-test('unguarded names each installed tester agent of the arms that runs no guard', (t) => {
+test('unguarded names each installed tester agent of the arms that runs no guard', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-agents-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const repo = path.join(__dirname, '..');
@@ -944,7 +944,7 @@ test('unguarded names each installed tester agent of the arms that runs no guard
 });
 
 // A tester's guard protects ~/.sf-tester/bench, so a seed or a defect apply under a moved folder is refused before any org is touched.
-test('seed and defect --apply refuse a bench folder the tester guard does not cover', (t) => {
+test('seed and defect --apply refuse a bench folder the tester guard does not cover', { timeout: 30_000 }, (t) => {
   const env = { ...process.env };
   delete env.SF_TESTER_BENCH;
   const cli = (args, e) => spawnSync('node', [path.join(__dirname, '..', 'bench', 'bench.js'), ...args], { encoding: 'utf8', env: e });
@@ -968,7 +968,7 @@ test('seed and defect --apply refuse a bench folder the tester guard does not co
 });
 
 // No org: a preload stands in for the org, so its Organization row decides; a start that is reached says so.
-test('the bench stops on a production org before any write or login', (t) => {
+test('the bench stops on a production org before any write or login', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-bench-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const run = (row, ...args) => {

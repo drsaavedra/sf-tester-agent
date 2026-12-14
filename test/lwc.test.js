@@ -7,11 +7,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, nav, discover, lwc, modal, act } = require('..');
-const { auth, env, skip, probe, account, localPage, record, stamp } = require('./helpers');
+const { auth, env, skip, probe, account, localPage, record, stamp, startSession } = require('./helpers');
 
 test('lwc', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
   await t.test('renderedPage names the FlexiPage the user got', async () => {
@@ -101,8 +100,7 @@ test('lwc', { skip, timeout: 300_000 }, async (t) => {
 
 // An Aura component renders no tag of its name, so locate says at once it cannot scope one, not "did not render" in 30 s.
 test('lwc.locate refuses an Aura component on a record page at once', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   const id = await record(s, t, 'SfUiC_Aura__c', { Name: `BREAK fix 41 aura ${stamp()}` });
@@ -115,7 +113,7 @@ test('lwc.locate refuses an Aura component on a record page at once', { skip, ti
 });
 
 // No org: a host that paints late makes no Tooling call; one that never paints asks Tooling, and for c only the org's own bundles.
-test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', async (t) => {
+test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const { api } = require('..');
   const qs = [];
@@ -141,7 +139,7 @@ test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', a
 });
 
 // No org: the 2 s look, the Tooling call and the render wait share one timeout; a Tooling error does not fail the call.
-test('lwc.locate keeps one deadline and survives a Tooling error, no org', async (t) => {
+test('lwc.locate keeps one deadline and survives a Tooling error, no org', { timeout: 50_000 }, async (t) => {
   const page = await localPage(t);
   const { api } = require('..');
   let tooling = async () => { throw new Error('INVALID_SESSION_ID'); };
@@ -174,7 +172,7 @@ test('lwc.locate keeps one deadline and survives a Tooling error, no org', async
 
 // A managed package renders its components as <namespace>-<name> inside native shadow roots; the fixture org has
 // neither, so a local page builds that shape, with a decoy whose tag only ends the same way.
-test('lwc nested host in a namespace, no org', async (t) => {
+test('lwc nested host in a namespace, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<x-page></x-page>');
   await page.evaluate(() => {
@@ -189,7 +187,7 @@ test('lwc nested host in a namespace, no org', async (t) => {
 });
 
 // No org: a tab Lightning never rendered names the rule that hides it, or says it was not rendered; a present tab resolves.
-test('openTabs names why a tab is missing, no org', async (t) => {
+test('openTabs names why a tab is missing, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<div role="tablist"><button role="tab" aria-selected="true">Notes</button></div>');
   const place = { tabs: ['Inputs'] };

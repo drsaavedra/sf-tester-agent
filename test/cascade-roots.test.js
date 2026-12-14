@@ -8,7 +8,7 @@ const path = require('node:path');
 const { onSave, rootsOf } = require('../src/cascade');
 const { resolveCI } = require('../src/verify');
 
-test('onSave finds a trigger and a record-triggered flow under <package>/<folder>/main/default, beside main/default', (t) => {
+test('onSave finds a trigger and a record-triggered flow under <package>/<folder>/main/default, beside main/default', { timeout: 30_000 }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-roots-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); };
@@ -20,7 +20,7 @@ test('onSave finds a trigger and a record-triggered flow under <package>/<folder
   assert.deepEqual(rootsOf(proj, 'force-app'), ['force-app/main/default', 'force-app', 'force-app/sales/main/default']);
 });
 
-test('onSave finds a trigger and a flow in a subfolder, no org', (t) => {
+test('onSave finds a trigger and a flow in a subfolder, no org', { timeout: 30_000 }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-sub-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); };
@@ -29,7 +29,7 @@ test('onSave finds a trigger and a flow in a subfolder, no org', (t) => {
   assert.deepEqual(onSave({ root, dirs: ['force-app'], namespace: null }, 'Foo__c', resolveCI), ['flows/F', 'triggers/T']);
 });
 
-test('onSave lists a flow once when a link under flows/ points back up, and keeps a linked file, no org', (t) => {
+test('onSave lists a flow once when a link under flows/ points back up, and keeps a linked file, no org', { timeout: 30_000 }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-link-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const flows = path.join(root, 'force-app/main/default/flows');

@@ -46,7 +46,7 @@ test('a description-only placeholder with no value is refused by name; --values 
   assert.deepEqual(replay.order(PH, ['caseId', 'accountId'], { caseId: '500X' }), ['accountName', 'accountId']);
 });
 
-test('a placeholder given in --values is not made, nor anything only it would have used', async () => {
+test('a placeholder given in --values is not made, nor anything only it would have used', { timeout: 30_000 }, async () => {
   const given = { accountId: '001GIVEN', accountName: 'Given Co' };
   const names = replay.order(PH, ['accountName', 'contactName'], given);
   assert.deepEqual(names, ['contactName', 'contactId']);
@@ -61,7 +61,7 @@ test('a record given in --values without the name made with it is refused, namin
   assert.deepEqual(replay.order(PH, ['accountId'], { accountName: 'Given Co' }), ['accountId'], 'control: a given name with its record made is fine');
 });
 
-test('make fills templates, keeps non-string fields, writes a temp file, and records what it made', async (t) => {
+test('make fills templates, keeps non-string fields, writes a temp file, and records what it made', { timeout: 30_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-replay-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const calls = [];
@@ -131,7 +131,7 @@ function fake(t, { failDelete, placeholders = PH } = {}) {
 }
 const CHILD = { ...PH, childName: { about: 'a child', value: 'child {{stamp}}n{{routeIndex}}', with: ['childId'] }, childId: { about: 'that child', perRoute: true, create: { sobject: 'SfUiDyn__c', fields: { Name: '{{childName}}', Probe__c: '{{probeId}}' } } } };
 
-test('replay makes a run-wide record once, only if a route needs it, and a per-route one for each route', async (t) => {
+test('replay makes a run-wide record once, only if a route needs it, and a per-route one for each route', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const { stamp, results, cleanup } = await replay.replay({ org: 'x', file, rest, tools });
   const made = (sobject) => log.filter((l) => l.startsWith(`create ${sobject}#`)).map((l) => l.split(' ').slice(2).join(' '));
@@ -151,7 +151,7 @@ test('replay makes a run-wide record once, only if a route needs it, and a per-r
   assert.equal(made('SfUiDyn__c').filter((n) => n.startsWith('dyn ')).length, 1, 'a perRoute dynId for d@x');
 });
 
-test('cleanup deletes a route\'s records after it and the run\'s after sf_end, newest first, and reports a failed delete', async (t) => {
+test('cleanup deletes a route\'s records after it and the run\'s after sf_end, newest first, and reports a failed delete', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD, failDelete: 'SfUiProbe__c#9' });
   const reported = [];
   const { cleanup } = await replay.replay({ org: 'x', file, rest, tools, onCleanup: (c) => reported.push(c) });
@@ -172,7 +172,7 @@ const madeRoot = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-te
 const deadPid = () => { for (let pid = 99_999; ; pid -= 1) try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return pid; } };
 const files = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
 
-test('each record a run makes is on disk until it is deleted, and one whose delete failed is still there after', async (t) => {
+test('each record a run makes is on disk until it is deleted, and one whose delete failed is still there after', { timeout: 30_000 }, async (t) => {
   const madeDir = madeRoot(t);
   const mine = () => { const [n, ...more] = files(path.join(madeDir, 'x')); assert.equal(more.length, 0); assert.match(n, new RegExp(`^${process.pid}-[0-9a-f]+\\.json$`)); return path.join(madeDir, 'x', n); };
   const { file, rest, tools } = fake(t, { placeholders: CHILD, failDelete: 'SfUiProbe__c#9' });
@@ -187,7 +187,7 @@ test('each record a run makes is on disk until it is deleted, and one whose dele
   assert.deepEqual(files(path.join(cleanDir, 'x')), [], 'a run whose deletes all worked leaves no file');
 });
 
-test('the next run deletes what an ended run left before it makes anything, and leaves a live run and another org alone', async (t) => {
+test('the next run deletes what an ended run left before it makes anything, and leaves a live run and another org alone', { timeout: 30_000 }, async (t) => {
   const madeDir = madeRoot(t);
   const write = (org, pid, rows) => { fs.mkdirSync(path.join(madeDir, org), { recursive: true }); fs.writeFileSync(path.join(madeDir, org, `${pid}.json`), JSON.stringify(rows)); };
   const dead = deadPid();
@@ -205,7 +205,7 @@ test('the next run deletes what an ended run left before it makes anything, and 
   assert.ok(!log.some((l) => l.includes('SWA-live') || l.includes('SWA-other-org')));
 });
 
-test('a dead run\'s file under this process\'s pid is taken, not overwritten, and a second replay in one process takes the first one\'s', (t) => {
+test('a dead run\'s file under this process\'s pid is taken, not overwritten, and a second replay in one process takes the first one\'s', { timeout: 30_000 }, (t) => {
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
   fs.mkdirSync(dir, { recursive: true });
@@ -217,7 +217,7 @@ test('a dead run\'s file under this process\'s pid is taken, not overwritten, an
   assert.equal(files(dir).length, 1, 'only the second run\'s file is left');
 });
 
-test('a records file that does not parse or is not a list is moved aside with a warning, and the files after it are still taken', async (t) => {
+test('a records file that does not parse or is not a list is moved aside with a warning, and the files after it are still taken', { timeout: 30_000 }, async (t) => {
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
   const dead = deadPid();
@@ -234,7 +234,7 @@ test('a records file that does not parse or is not a list is moved aside with a 
   assert.deepEqual(files(dir).map((n) => n.replace(/\.\d+\.bad$/, '.N.bad')), [`${dead}-0.json.N.bad`, `${dead}-1.json.N.bad`]);
 });
 
-test('a .bad from before is kept, a file another run moved aside first is skipped, and an empty .tmp beside its file goes quietly', (t) => {
+test('a .bad from before is kept, a file another run moved aside first is skipped, and an empty .tmp beside its file goes quietly', { timeout: 30_000 }, (t) => {
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
   const dead = deadPid();
@@ -262,7 +262,7 @@ test('a .bad from before is kept, a file another run moved aside first is skippe
   assert.equal(warned.length, 1, 'no warning for a file another run moved');
 });
 
-test('a cut .tmp that is not empty, or whose file beside it is not a whole list, warns and is kept as .bad', (t) => {
+test('a cut .tmp that is not empty, or whose file beside it is not a whole list, warns and is kept as .bad', { timeout: 30_000 }, (t) => {
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
   const dead = deadPid();
@@ -282,7 +282,7 @@ test('a cut .tmp that is not empty, or whose file beside it is not a whole list,
   assert.deepEqual(files(dir).filter((n) => n.includes('.tmp.')).map((n) => n.replace(/\.\d+\.bad$/, '.N.bad')).sort(), [0, 1, 2, 3].map((i) => `${dead}-${i}.json.tmp.N.bad`));
 });
 
-test('a records file another run took first is not an error', (t) => {
+test('a records file another run took first is not an error', { timeout: 30_000 }, (t) => {
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
   fs.mkdirSync(dir, { recursive: true });
@@ -304,7 +304,7 @@ test('a records file another run took first is not an error', (t) => {
   assert.deepEqual(kept.left().map((r) => r.id), ['SWF-both-read']);
 });
 
-test('a dead run\'s .tmp records file is read beside its file, each record once, and both go', (t) => {
+test('a dead run\'s .tmp records file is read beside its file, each record once, and both go', { timeout: 30_000 }, (t) => {
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
   fs.mkdirSync(dir, { recursive: true });
@@ -316,7 +316,7 @@ test('a dead run\'s .tmp records file is read beside its file, each record once,
   assert.equal(files(dir).filter((n) => n.startsWith(path.basename(base))).length, 0);
 });
 
-test('a leftover the org no longer has (404) is counted already gone, not removed', async (t) => {
+test('a leftover the org no longer has (404) is counted already gone, not removed', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('..');
   const madeDir = madeRoot(t);
   const dir = path.join(madeDir, 'x');
@@ -332,7 +332,7 @@ test('a leftover the org no longer has (404) is counted already gone, not remove
   assert.deepEqual(files(dir), []);
 });
 
-test('a delete that fails on the network is tried once more; any other failure is not', async (t) => {
+test('a delete that fails on the network is tried once more; any other failure is not', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('..');
   const madeDir = madeRoot(t);
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
@@ -377,7 +377,7 @@ test('junit writes a route stale to remap as a failure; a sideEffects skip stays
   assert.match(xml, /name="d@x" time="0.000"><skipped message="sideEffects: mail"\/><\/testcase>/);
 });
 
-test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a red or a record left, 2 on bad usage', async (t) => {
+test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a red or a record left, 2 on bad usage', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const run = async (args, more = {}) => {
     const out = [];
@@ -412,7 +412,7 @@ test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a
   assert.match(refused.out[2], /^BAD_ARGS: no value for childName: /);
 });
 
-test('the CLI replay sends a verify step\'s relative path from the --catalogue folder, and an absolute one as it is', async (t) => {
+test('the CLI replay sends a verify step\'s relative path from the --catalogue folder, and an absolute one as it is', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t);
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   const b = all.combinations.find((e) => e.id === 'b@x');
@@ -429,7 +429,7 @@ test('the CLI replay sends a verify step\'s relative path from the --catalogue f
   assert.deepEqual(ceilings, [300_000], 'control: a route with no verify step keeps the UI ceiling');
 });
 
-test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', (t) => {
+test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-ceiling-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'grants.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'pageRequired' }] }));
@@ -475,7 +475,7 @@ function moved(t, { unread, red, stale, refuse, validity = { page: { formHash: '
   return { file, out, run, sent, checked, made: base.made, saved: () => JSON.parse(fs.readFileSync(file, 'utf8')).combinations[0].validity };
 }
 
-test('a red on a changed page prints STALE, names the change and stays a red', async (t) => {
+test('a red on a changed page prints STALE, names the change and stays a red', { timeout: 30_000 }, async (t) => {
   const m = moved(t, { red: true, stale: ['form of Probe__c'] });
   const xml = path.join(path.dirname(m.file), 'stale.xml');
   assert.equal(await m.run('--junit', xml), 1);
@@ -485,7 +485,7 @@ test('a red on a changed page prints STALE, names the change and stays a red', a
   assert.match(fs.readFileSync(xml, 'utf8'), /failures="1".*\n.*<failure message="stale \(form of Probe__c\): step 1 sf_wait: no x"/);
 });
 
-test('a route the pre-run check finds stale is skipped with its reason, and --baseline runs it', async (t) => {
+test('a route the pre-run check finds stale is skipped with its reason, and --baseline runs it', { timeout: 30_000 }, async (t) => {
   const m = moved(t, { refuse: ['FlexiPage P'] });
   const xml = path.join(path.dirname(m.file), 'remap.xml');
   assert.equal(await m.run('--junit', xml), 1, 'nothing ran, and every route is stale to remap: red, not bad usage');
@@ -504,7 +504,7 @@ test('a step value a changed page emptied is STALE too', () => {
   assert.deepEqual(replay.failure(JSON.stringify(body)), { status: 'fail', step: 1, error: body.message, stale: ['form of X'] });
 });
 
-test('a red with no change, or no baseline, stays a plain FAIL', async (t) => {
+test('a red with no change, or no baseline, stays a plain FAIL', { timeout: 30_000 }, async (t) => {
   const same = moved(t, { red: true });
   assert.equal(await same.run(), 1);
   assert.match(same.out[2], /^FAIL a@x \d+ms step 1 sf_wait: no x \(red on rerun too\)$/);
@@ -514,7 +514,7 @@ test('a red with no change, or no baseline, stays a plain FAIL', async (t) => {
   assert.match(none.out[2], /^FAIL a@x /);
 });
 
-test('a red or a green whose page read failed says so, and the red stays a FAIL', async (t) => {
+test('a red or a green whose page read failed says so, and the red stays a FAIL', { timeout: 30_000 }, async (t) => {
   const red = moved(t, { red: true, unread: ['page: boom'] });
   assert.equal(await red.run(), 1);
   assert.match(red.out[2], /^FAIL a@x \d+ms step 1 sf_wait: no x \(not read: page: boom\) \(red on rerun too\)$/);
@@ -523,7 +523,7 @@ test('a red or a green whose page read failed says so, and the red stays a FAIL'
   assert.match(green.out[2], /^PASS a@x \d+ms \(not read: page: boom\)$/);
 });
 
-test('a green on a changed page stays a pass, with a note', async (t) => {
+test('a green on a changed page stays a pass, with a note', { timeout: 30_000 }, async (t) => {
   const m = moved(t, { stale: ['app A'] });
   assert.equal(await m.run(), 0);
   assert.match(m.out[2], /^PASS a@x \d+ms \(changed since saved: app A\)$/);
@@ -531,7 +531,7 @@ test('a green on a changed page stays a pass, with a note', async (t) => {
   assert.deepEqual(m.saved(), { page: { formHash: 'old' } }, 'a replay never moves a baseline by itself');
 });
 
-test('--baseline keeps a green route\'s read and leaves a red route\'s old one', async (t) => {
+test('--baseline keeps a green route\'s read and leaves a red route\'s old one', { timeout: 30_000 }, async (t) => {
   const green = moved(t, { stale: ['app A'] });
   assert.equal(await green.run('--baseline'), 0);
   assert.deepEqual(green.saved(), { page: { formHash: 'new' } });
@@ -540,7 +540,7 @@ test('--baseline keeps a green route\'s read and leaves a red route\'s old one',
   assert.deepEqual(red.saved(), { page: { formHash: 'old' } });
 });
 
-test('--baseline replaces a part it read whole and keeps a part it missed', async (t) => {
+test('--baseline replaces a part it read whole and keeps a part it missed', { timeout: 30_000 }, async (t) => {
   const saved = { app: { name: 'A', hash: 'a1' }, page: { object: 'X', flexiPage: 'P', flexiPageHash: 'p1', formHash: 'f1' } };
   const m = moved(t, { validity: saved, read: { page: { object: 'X', formHash: 'f2' } } });
   assert.equal(await m.run('--baseline'), 0);
@@ -548,7 +548,7 @@ test('--baseline replaces a part it read whole and keeps a part it missed', asyn
   assert.match(m.out.at(-2), /^baseline 1 of 1 green routes, 1 on a record page, in /);
 });
 
-test('--baseline names the routes that kept a saved set hash the read could not give', async (t) => {
+test('--baseline names the routes that kept a saved set hash the read could not give', { timeout: 30_000 }, async (t) => {
   const m = moved(t, {});
   t.mock.method(combinations, 'baseline', () => ['a@x', 'b@x']);
   assert.equal(await m.run('--baseline'), 0);
@@ -563,13 +563,13 @@ test('--baseline names the routes that kept a saved set hash the read could not 
   assert.match(none.out.at(-2), /^baseline 1 of 1 green routes, 1 on a record page, in /, 'control: none kept says nothing');
 });
 
-test('--baseline repairs a saved value with a stray key', async (t) => {
+test('--baseline repairs a saved value with a stray key', { timeout: 30_000 }, async (t) => {
   const m = moved(t, { validity: { formHash: 'old', note: 'a hand edit' } });
   assert.equal(await m.run('--baseline'), 0);
   assert.deepEqual(m.saved(), { page: { formHash: 'new' } });
 });
 
-test('--baseline writes no file when it read nothing, and a catalogue it cannot write is an error in the report', async (t) => {
+test('--baseline writes no file when it read nothing, and a catalogue it cannot write is an error in the report', { timeout: 30_000 }, async (t) => {
   const m = moved(t, { red: true });
   const before = fs.readFileSync(m.file, 'utf8').replace(/$/, ' ');
   fs.writeFileSync(m.file, before);
@@ -585,7 +585,7 @@ test('--baseline writes no file when it read nothing, and a catalogue it cannot 
   assert.match(fs.readFileSync(xml, 'utf8'), /<error message="baseline: EACCES/);
 });
 
-test('--baseline leaves the rest of the file as it was', async (t) => {
+test('--baseline leaves the rest of the file as it was', { timeout: 30_000 }, async (t) => {
   const m = moved(t, {});
   const before = JSON.parse(fs.readFileSync(m.file, 'utf8'));
   await m.run('--baseline');
@@ -595,7 +595,7 @@ test('--baseline leaves the rest of the file as it was', async (t) => {
   assert.deepEqual(after, before);
 });
 
-test('the CLI exits 1 when one route is stale to remap and another passes, so CI shows the page change', async (t) => {
+test('the CLI exits 1 when one route is stale to remap and another passes, so CI shows the page change', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations = all.combinations.filter((e) => /^[ab]@/.test(e.id));
@@ -621,7 +621,7 @@ function twoChecked(t, check) {
   return { out, run, file };
 }
 
-test('a check that could not compare prints why beside the route, and the route still runs', async (t) => {
+test('a check that could not compare prints why beside the route, and the route still runs', { timeout: 30_000 }, async (t) => {
   const why = 'the org did not answer the check in 20 s';
   const { out, run } = twoChecked(t, async (v) => (out.some((l) => l.includes('a@x')) ? { state: 'valid' } : { state: 'unknown', unchecked: [why] }));
   assert.equal(await run(), 0);
@@ -629,7 +629,7 @@ test('a check that could not compare prints why beside the route, and the route 
   assert.match(out.find((l) => l.includes('b@x')), /^PASS b@x \d+ms$/, 'control: a route that was compared has no note');
 });
 
-test('a valid check keeps what it could not compare beside the route, bar the form read at the route\'s end', async (t) => {
+test('a valid check keeps what it could not compare beside the route, bar the form read at the route\'s end', { timeout: 30_000 }, async (t) => {
   const form = 'form of X, read where the route ends';
   const other = 'a note of its own, read where the route ends';
   const { out, run } = twoChecked(t, async () => ({ state: 'valid', unchecked: out.some((l) => l.includes('a@x')) ? [form] : [form, 'persona permission set S, saved with no hash', other] }));
@@ -638,21 +638,21 @@ test('a valid check keeps what it could not compare beside the route, bar the fo
   assert.match(out.find((l) => l.includes('b@x')), /^PASS b@x \d+ms$/, 'control: the form alone is no note');
 });
 
-test('a check that is unknown with no reason ends no replay: both routes are reported and run', async (t) => {
+test('a check that is unknown with no reason ends no replay: both routes are reported and run', { timeout: 30_000 }, async (t) => {
   const { out, run } = twoChecked(t, async () => ({ state: 'unknown' }));
   assert.equal(await run(), 0);
   assert.match(out.find((l) => l.includes('a@x')), /^PASS a@x \d+ms \(unknown\)$/);
   assert.match(out.find((l) => l.includes('b@x')), /^PASS b@x \d+ms \(unknown\)$/, 'the second route ran after the first');
 });
 
-test('two routes of a persona with no sets and nothing else to compare are both reported unknown, with why', async (t) => {
+test('two routes of a persona with no sets and nothing else to compare are both reported unknown, with why', { timeout: 30_000 }, async (t) => {
   const { validity } = require('..');
   const { out, run } = twoChecked(t, () => validity.check({}, { persona: { profile: 'P', permissionSets: [] } }));
   assert.equal(await run(), 0);
   for (const id of ['a@x', 'b@x']) assert.match(out.find((l) => l.includes(id)), new RegExp(`^PASS ${id} \\d+ms \\(unknown: nothing saved has a hash to compare\\)$`));
 });
 
-test('a bug in the check is a setup error for that route alone, and the rest of the replay runs', async (t) => {
+test('a bug in the check is a setup error for that route alone, and the rest of the replay runs', { timeout: 30_000 }, async (t) => {
   const { out, run } = twoChecked(t, async () => { if (!out.some((l) => l.includes('a@x'))) throw new TypeError('boom'); return { state: 'valid' }; });
   assert.equal(await run(), 1);
   assert.match(out.find((l) => l.includes('a@x')), /^ERROR a@x \d+ms the check threw: boom$/);
@@ -660,7 +660,7 @@ test('a bug in the check is a setup error for that route alone, and the rest of 
   assert.equal(out.at(-1), 'checked 2, passed 1, failed 0, skipped 0, errored 1');
 });
 
-test('a route the check stops reports how long the check took, on its line and in JUnit', async (t) => {
+test('a route the check stops reports how long the check took, on its line and in JUnit', { timeout: 30_000 }, async (t) => {
   const { out, run, file } = twoChecked(t, async () => { await new Promise((done) => setTimeout(done, 60)); return out.some((l) => l.includes('a@x')) ? { state: 'valid' } : { state: 'stale', stale: ['FlexiPage P'] }; });
   const xml = path.join(path.dirname(file), 'ms.xml');
   await run('--junit', xml);
@@ -669,7 +669,7 @@ test('a route the check stops reports how long the check took, on its line and i
   assert.ok(Number(fs.readFileSync(xml, 'utf8').match(/name="a@x" time="([\d.]+)"/)[1]) >= 0.05, 'and the JUnit time');
 });
 
-test('a stale check with no reason skips that route alone, and the rest of the replay runs', async (t) => {
+test('a stale check with no reason skips that route alone, and the rest of the replay runs', { timeout: 30_000 }, async (t) => {
   const { out, run } = twoChecked(t, async () => (out.some((l) => l.includes('a@x')) ? { state: 'valid' } : { state: 'stale' }));
   const code = await run();
   assert.match(out.find((l) => l.includes('a@x')), /^SKIP a@x .*stale \(no reason given\)/);
@@ -678,7 +678,7 @@ test('a stale check with no reason skips that route alone, and the rest of the r
   assert.equal(code, 1, 'a route stale to remap is red');
 });
 
-test('the CLI exits 2 when no route ran, and when SF_TESTER_COMBINATIONS names no file', async (t) => {
+test('the CLI exits 2 when no route ran, and when SF_TESTER_COMBINATIONS names no file', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const said = [];
   const run = (args) => cli.main(args, { log: () => {}, warn: (l) => said.push(l), rest, tools });
@@ -693,7 +693,7 @@ test('the CLI exits 2 when no route ran, and when SF_TESTER_COMBINATIONS names n
   assert.match(said.at(-1), /^no catalogue at \/no\/such\/catalogue.json\n/);
 });
 
-test('the CLI never falls back to the bundled fixture catalogue: it needs --catalogue or SF_TESTER_COMBINATIONS', async (t) => {
+test('the CLI never falls back to the bundled fixture catalogue: it needs --catalogue or SF_TESTER_COMBINATIONS', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const was = process.env.SF_TESTER_COMBINATIONS;
   t.after(() => { if (was === undefined) delete process.env.SF_TESTER_COMBINATIONS; else process.env.SF_TESTER_COMBINATIONS = was; });
@@ -734,7 +734,7 @@ test('failure() reads the failed step and its error from the server\'s ROUTE_STE
   assert.match(replay.failure(refused.text).error, /^BAD_ARGS: step 0 sf_wait: /);
 });
 
-test('a replay on a production org says so before its first route, and on any other org says nothing', async (t) => {
+test('a replay on a production org says so before its first route, and on any other org says nothing', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const run = async (text) => {
     const said = [];
@@ -749,7 +749,7 @@ test('a replay on a production org says so before its first route, and on any ot
   assert.equal((await run('{"session":"default"}')).includes('production org: x'), false);
 });
 
-test('a server that will not end loses no result: replay reports it and returns, the CLI counts it red', async (t) => {
+test('a server that will not end loses no result: replay reports it and returns, the CLI counts it red', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const dead = { ...tools, call: async (name, args) => { if (name === 'sf_end') throw new Error('Not connected'); return tools.call(name, args); }, close: async () => { throw new Error('already closed'); } };
   const said = [];
@@ -766,7 +766,7 @@ test('a server that will not end loses no result: replay reports it and returns,
   assert.match(fs.readFileSync(junitFile, 'utf8'), /tests="4" failures="0" errors="2"[\s\S]*<error message="sf_end: Not connected"\/>/);
 });
 
-test('the CLI prints the count and writes JUnit when replay throws, with the error as a testcase', async (t) => {
+test('the CLI prints the count and writes JUnit when replay throws, with the error as a testcase', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const refusing = { ...tools, call: async (name, args) => (name === 'sf_start' ? { isError: true, text: 'no browser' } : tools.call(name, args)) };
   const out = [];
@@ -777,7 +777,7 @@ test('the CLI prints the count and writes JUnit when replay throws, with the err
   assert.match(fs.readFileSync(junitFile, 'utf8'), /tests="1" failures="0" errors="1"[\s\S]*name="replay" time="0.000"><error message="START_FAILED: sf_start x: no browser"\/>/);
 });
 
-test('the CLI exits 2 for an --org with no auth here, as bad usage rather than a red route', async (t) => {
+test('the CLI exits 2 for an --org with no auth here, as bad usage rather than a red route', { timeout: 30_000 }, async (t) => {
   const { file, tools } = fake(t, { placeholders: CHILD });
   const { SfUiError } = require('..');
   const noAuth = (code) => ({ create: async () => { throw new SfUiError(code, 'no sf CLI alias nope has auth here'); }, remove: async () => {} });
@@ -787,7 +787,7 @@ test('the CLI exits 2 for an --org with no auth here, as bad usage rather than a
   assert.equal(await run(noAuth('API_ERROR')), 1, 'control: any other error is red');
 });
 
-test('the CLI exits 2 when the org cannot be read at connect, the same as verify, and 1 for a later API_ERROR', async (t) => {
+test('the CLI exits 2 when the org cannot be read at connect, the same as verify, and 1 for a later API_ERROR', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const { SfUiError } = require('..');
   const run = (more) => cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^a@'], { log: () => {}, warn: () => {}, tools, ...more });
@@ -797,7 +797,7 @@ test('the CLI exits 2 when the org cannot be read at connect, the same as verify
   assert.equal(await run({ rest, tools: loginAs }), 1, 'control: an API_ERROR from sf_start, after the connect, is red');
 });
 
-test('a hung auth read after a connect API_ERROR does not hold the replay process, no org', async (t) => {
+test('a hung auth read after a connect API_ERROR does not hold the replay process, no org', { timeout: 30_000 }, async (t) => {
   const { file } = fake(t, { placeholders: CHILD });
   const http = require('node:http');
   const { spawn } = require('node:child_process');
@@ -823,7 +823,7 @@ require(${JSON.stringify(path.join(__dirname, '..', 'src', 'verify'))}).defaultC
   assert.match(out, /x did not answer.*checked 0, /s, 'the error and the summary are written before the exit');
 });
 
-test('a red route runs once more: a flake passes and says so, and a red twice stays red', async (t) => {
+test('a red route runs once more: a flake passes and says so, and a red twice stays red', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   let reds = 1; // c@x is red this many times, then green
   const flaky = { ...tools, call: async (name, args) => { const got = await tools.call(name, args); return name === 'sf_run_route' && args.steps[1].args.text === 'red' && reds-- <= 0 ? { isError: false, text: '{}' } : got; } };
@@ -855,7 +855,7 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
 
 // A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
 // order, with that try's values, so neither the rerun nor the next run meets the change.
-test('a red route\'s cleanup runs after each red try with its values; nothing to undo is fine, a cleanup that fails is CLEANUP FAIL', async (t) => {
+test('a red route\'s cleanup runs after each red try with its values; nothing to undo is fine, a cleanup that fails is CLEANUP FAIL', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[2].cleanup = [{ tool: 'sf_list', args: { action: 'removeFilter', field: 'Probe Name', operator: 'contains', value: '{{probeName}}' } }]; // c@x, the red one
@@ -920,7 +920,7 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
 });
 
 // A red on a changed page gets none either: the STALE test above sends sf_run_route once.
-test('a sideEffects route and a stopped run get no rerun', async (t) => {
+test('a sideEffects route and a stopped run get no rerun', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const routes = () => log.filter((l) => l.startsWith('call sf_run_route')).length;
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -938,7 +938,7 @@ test('a sideEffects route and a stopped run get no rerun', async (t) => {
   assert.deepEqual([control.results[0].retried?.step, routes()], [1, 4], 'control: the same red reruns when not stopped and not sideEffects');
 });
 
-test('a stopped replay runs no more routes and still deletes what it made', async (t) => {
+test('a stopped replay runs no more routes and still deletes what it made', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const stop = new AbortController();
   const stopping = { ...tools, call: async (name, args) => { if (name === 'sf_run_route') stop.abort('SIGTERM'); return tools.call(name, args); } };
@@ -948,7 +948,7 @@ test('a stopped replay runs no more routes and still deletes what it made', asyn
   assert.deepEqual(log.slice(-5), ['delete SfUiProbe__c#3', 'call sf_end', 'close', 'delete Contact#2', 'delete Account#1']);
 });
 
-test('a catalogue that is not JSON is bad usage, exit 2, naming the file', async (t) => {
+test('a catalogue that is not JSON is bad usage, exit 2, naming the file', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const run = async (...more) => {
     const out = [];
@@ -963,7 +963,7 @@ test('a catalogue that is not JSON is bad usage, exit 2, naming the file', async
   }
 });
 
-test('replay refuses the verify options --matrix and --checks as it does --cascade', async (t) => {
+test('replay refuses the verify options --matrix and --checks as it does --cascade', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const run = async (...more) => {
     const out = [];
@@ -976,7 +976,7 @@ test('replay refuses the verify options --matrix and --checks as it does --casca
   }
 });
 
-test('the CLI exits 2 for --values that is not a JSON object', async (t) => {
+test('the CLI exits 2 for --values that is not a JSON object', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const values = path.join(path.dirname(file), 'values.json');
   const run = async (json) => {
@@ -987,7 +987,7 @@ test('the CLI exits 2 for --values that is not a JSON object', async (t) => {
   for (const json of ['null', '3', '"text"', '["a"]']) assert.equal(await run(json), 2, json);
 });
 
-test('the CLI runs sideEffects routes with --side-effects or SF_TESTER_REPLAY_SIDE_EFFECTS=1', async (t) => {
+test('the CLI runs sideEffects routes with --side-effects or SF_TESTER_REPLAY_SIDE_EFFECTS=1', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const was = process.env.SF_TESTER_REPLAY_SIDE_EFFECTS;
   t.after(() => { if (was === undefined) delete process.env.SF_TESTER_REPLAY_SIDE_EFFECTS; else process.env.SF_TESTER_REPLAY_SIDE_EFFECTS = was; });
@@ -1003,7 +1003,7 @@ test('the CLI runs sideEffects routes with --side-effects or SF_TESTER_REPLAY_SI
   assert.equal(await last(), 'checked 2, passed 2, failed 0, skipped 0');
 });
 
-test('routeIndex is as wide as the largest index, so at 1001 routes no probe name is a prefix of another', async (t) => {
+test('routeIndex is as wide as the largest index, so at 1001 routes no probe name is a prefix of another', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t);
   const entries = Array.from({ length: 1001 }, (_, n) => ({ id: `r${n}@x`, needs: ['probeName'], status: 'tested', route: [{ tool: 'sf_open_record', args: { recordId: '{{probeId}}' } }, { tool: 'sf_wait', args: { text: '{{probeName}}' } }] }));
   fs.writeFileSync(file, JSON.stringify({ placeholders: PH, candidates: [], combinations: entries }));
@@ -1012,7 +1012,7 @@ test('routeIndex is as wide as the largest index, so at 1001 routes no probe nam
   assert.deepEqual(names, [`p${stamp}n0100`, `p${stamp}n1000`]);
 });
 
-test('two routes whose indexes differ in the first digit rerun under different names', async (t) => {
+test('two routes whose indexes differ in the first digit rerun under different names', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t);
   const entries = Array.from({ length: 200 }, (_, n) => ({ id: `r${n}@x`, needs: ['probeName'], status: 'tested', route: [{ tool: 'sf_open_record', args: { recordId: '{{probeId}}' } }, { tool: 'sf_wait', args: { text: 'red' } }] }));
   fs.writeFileSync(file, JSON.stringify({ placeholders: PH, candidates: [], combinations: entries }));
@@ -1023,7 +1023,7 @@ test('two routes whose indexes differ in the first digit rerun under different n
 
 // signal-exit (loaded by @salesforce/core's file locks) re-raises a signal it finds no other listener for, which once
 // lost the cleanup on the org: the child here registers the same listener, then the CLI's, and signals itself.
-test('a SIGTERM with signal-exit loaded still lets the CLI clean up, print its count and exit 143', async (t) => {
+test('a SIGTERM with signal-exit loaded still lets the CLI clean up, print its count and exit 143', { timeout: 30_000 }, async (t) => {
   const { file } = fake(t, { placeholders: CHILD });
   const child = `
     const { main, stopOnSignals, CODES } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'cli.js'))});
@@ -1044,7 +1044,7 @@ test('a SIGTERM with signal-exit loaded still lets the CLI clean up, print its c
   assert.match(r.stdout, /delete Account#1\nchecked 1, passed 1, failed 0, skipped 0\n$/);
 });
 
-test('--app starts the replay in that app, and an entry with its own app restarts in it, then returns', async (t) => {
+test('--app starts the replay in that app, and an entry with its own app restarts in it, then returns', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[1].app = 'SF UI Console'; // b@x
@@ -1063,7 +1063,7 @@ test('--app starts the replay in that app, and an entry with its own app restart
 });
 
 // sf_start closes the session before it opens one, so a refused app leaves none, as the server does.
-test('an entry whose app cannot open fails alone: the next route starts a session again', async (t) => {
+test('an entry whose app cannot open fails alone: the next route starts a session again', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[0].app = 'Nope App'; // a@x
@@ -1079,7 +1079,7 @@ test('an entry whose app cannot open fails alone: the next route starts a sessio
 });
 
 // A route that fails between two app switches leaves the browser in the wrong app, so the next one restarts.
-test('a red route restarts the session before the next route, in that route\'s app, with or without --app', async (t) => {
+test('a red route restarts the session before the next route, in that route\'s app, with or without --app', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const starts = [];
   let red = 'return'; // how route a fails, on both tries: an error result, a thrown call, or a failed restart after it
@@ -1132,7 +1132,7 @@ const fakeGit = (file, files, then) => (args) => {
 
 // A renamed tab: its label at the merge base (what the routes still quote), at HEAD and on disk, unescaped and trimmed;
 // a new tab has none at the base, and a diff with no tab or app file asks git nothing.
-test('--since reads a changed tab file\'s label at the merge base, at HEAD and on disk', (t) => {
+test('--since reads a changed tab file\'s label at the merge base, at HEAD and on disk', { timeout: 30_000 }, (t) => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tabs-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const tab = 'test/fixture/force-app/main/default/tabs/X.tab-meta.xml';
@@ -1161,7 +1161,7 @@ test('--since reads a changed tab file\'s label at the merge base, at HEAD and o
 });
 
 // The wiring: a tab file in the diff selects, through the CLI, the route that opens the tab by its label at the base.
-test('--since selects the route that opens a changed tab by its old label', async (t) => {
+test('--since selects the route that opens a changed tab by its old label', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const cat = JSON.parse(fs.readFileSync(file, 'utf8'));
   cat.combinations.push({ id: 'e@x', needs: [], status: 'tested', container: 'app page', task: 'Open the tab', route: [{ tool: 'sf_open_tab', args: { tab: 'old label' } }] });
@@ -1181,7 +1181,7 @@ test('--since selects the route that opens a changed tab by its old label', asyn
 });
 
 // The wiring: the package directories come from every sfdx-project.json in the repo, under its folder.
-test('--since replays the smoke slice for a metadata change under a package directory of sfdx-project.json', async (t) => {
+test('--since replays the smoke slice for a metadata change under a package directory of sfdx-project.json', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const plan = async (files = ['force-app/main/default/lwc/myCard/myCard.js']) => {
     const out = [];
@@ -1202,7 +1202,7 @@ test('--since replays the smoke slice for a metadata change under a package dire
 });
 
 // A tracked sfdx-project.json deleted on disk is no project, not a crash.
-test('--since skips an sfdx-project.json git lists but the disk no longer has', (t) => {
+test('--since skips an sfdx-project.json git lists but the disk no longer has', { timeout: 30_000 }, (t) => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-pkgs-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   fs.writeFileSync(path.join(top, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }] }));
@@ -1210,7 +1210,7 @@ test('--since skips an sfdx-project.json git lists but the disk no longer has', 
 });
 
 // Real git: a folder name git would quote (non-ASCII) is read as it is on disk, in the diff and in ls-files.
-test('--since selects for a project in a folder whose name git quotes', async (t) => {
+test('--since selects for a project in a folder whose name git quotes', { timeout: 30_000 }, async (t) => {
   for (const dir of ['projekt', 'pr\u00f6jekt']) {
     const { file, rest, tools } = fake(t, { placeholders: CHILD });
     const top = path.dirname(file);
@@ -1231,7 +1231,7 @@ test('--since selects for a project in a folder whose name git quotes', async (t
   }
 });
 
-test('--since with a malformed sfdx-project.json is bad usage, exit 2', async (t) => {
+test('--since with a malformed sfdx-project.json is bad usage, exit 2', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   fs.writeFileSync(path.join(path.dirname(file), 'sfdx-project.json'), '{"packageDirectories":[],}');
   const out = [];
@@ -1241,7 +1241,7 @@ test('--since with a malformed sfdx-project.json is bad usage, exit 2', async (t
 });
 
 // A bad project file below the top (a template) warns and its folder takes smoke; the top one stays bad usage (above).
-test('--since skips a malformed sfdx-project.json below the repo top with a warning', async (t) => {
+test('--since skips a malformed sfdx-project.json below the repo top with a warning', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const top = path.dirname(file);
   fs.writeFileSync(path.join(top, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }] }));
@@ -1261,7 +1261,7 @@ test('--since skips a malformed sfdx-project.json below the repo top with a warn
   assert.match(out.find((l) => l.startsWith('  smoke')), /^  smoke [1-9]\d*: force-app\/main\/default\/lwc\/myCard\/myCard\.js /);
 });
 
-test('--since with an sfdx-project.json of the wrong shape is bad usage, exit 2', async (t) => {
+test('--since with an sfdx-project.json of the wrong shape is bad usage, exit 2', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   for (const json of ['null', '[]', '{"packageDirectories":{}}', '{"packageDirectories":[{"package":"x"}]}']) {
     fs.writeFileSync(path.join(path.dirname(file), 'sfdx-project.json'), json);
@@ -1271,7 +1271,7 @@ test('--since with an sfdx-project.json of the wrong shape is bad usage, exit 2'
   }
 });
 
-test('--since shows the first five files of a reason, then "and N more"', async (t) => {
+test('--since shows the first five files of a reason, then "and N more"', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => `src/${x}.js`);
   const out = [];
@@ -1280,7 +1280,7 @@ test('--since shows the first five files of a reason, then "and N more"', async 
   assert.match(out.find((l) => l.startsWith('  smoke')), /^  smoke \d+: src\/a\.js, src\/b\.js, src\/c\.js, src\/d\.js, src\/e\.js and 2 more$/);
 });
 
-test('--since replays only the routes the diff affects; none affected exits 0, and an --only that empties it exits 2', async (t) => {
+test('--since replays only the routes the diff affects; none affected exits 0, and an --only that empties it exits 2', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const now = JSON.parse(fs.readFileSync(file, 'utf8'));
   const then = { ...now, combinations: now.combinations.map((e) => (e.id === 'b@x' ? { ...e, needs: [] } : e)) };
@@ -1328,7 +1328,7 @@ test('--since replays only the routes the diff affects; none affected exits 0, a
 });
 
 // A replay runs hundreds of routes on one session, so neither its first start nor a restart may carry a tool-call budget.
-test('both of the replay\'s sf_start calls pass budget 0', async (t) => {
+test('both of the replay\'s sf_start calls pass budget 0', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[1].app = 'SF UI Console'; // b@x restarts the session
@@ -1363,7 +1363,7 @@ function personaRun(t, { persona = READER, started = {}, routes = ['b@x', 'c@x']
 }
 const steps = (log) => log.filter((l) => /^call sf_(start|login_as|run_route)/.test(l)).map((l) => l.slice(5).split(' ').slice(0, 1)[0]);
 
-test('a persona route runs as the exact match, found once, and the next route goes back to the alias user', async (t) => {
+test('a persona route runs as the exact match, found once, and the next route goes back to the alias user', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t);
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['pass', 'pass', 'pass']);
@@ -1377,7 +1377,7 @@ test('a persona route runs as the exact match, found once, and the next route go
   assert.match(r.queries[1], /WHERE Assignee.IsActive = true AND Assignee.Profile.Name = 'Read Only' AND /, 'assignments by profile, not by a list of ids');
 });
 
-test('perm sets match in any order, in the catalogue or from the org', async (t) => {
+test('perm sets match in any order, in the catalogue or from the org', { timeout: 30_000 }, async (t) => {
   const sets = [{ AssigneeId: '005b', PermissionSet: { Name: 'Z' } }, { AssigneeId: '005b', PermissionSet: { Name: 'A' } }];
   for (const permissionSets of [['A', 'Z'], ['Z', 'A']]) {
     const r = personaRun(t, { sets, persona: { ...READER, permissionSets } });
@@ -1386,7 +1386,7 @@ test('perm sets match in any order, in the catalogue or from the org', async (t)
   }
 });
 
-test('an API error in the user lookup is a setup error for one route, and the next asks again', async (t) => {
+test('an API error in the user lookup is a setup error for one route, and the next asks again', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t);
   const { run, query } = r;
   let calls = 0;
@@ -1395,7 +1395,7 @@ test('an API error in the user lookup is a setup error for one route, and the ne
   assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'pass']);
 });
 
-test('a persona with no matching user is a test setup error that names it, and the run goes on', async (t) => {
+test('a persona with no matching user is a test setup error that names it, and the run goes on', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] } });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['pass', 'error', 'error']);
@@ -1403,7 +1403,7 @@ test('a persona with no matching user is a test setup error that names it, and t
   assert.deepEqual(r.logins, []);
 });
 
-test('the CLI prints a test setup error as ERROR, counts it apart from a failure, and exits 1', async (t) => {
+test('the CLI prints a test setup error as ERROR, counts it apart from a failure, and exits 1', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t, { persona: { ...READER, permissionSets: ['Nobody'] }, routes: ['c@x'] });
   const out = [];
   const code = await cli.main(['replay', '--org', 'x', '--catalogue', r.file, '--only', '^[ac]@'], { log: (l) => out.push(l), warn: (l) => out.push(l), ...r.env });
@@ -1411,14 +1411,14 @@ test('the CLI prints a test setup error as ERROR, counts it apart from a failure
   assert.deepEqual([code, out.at(-1)], [1, 'checked 2, passed 1, failed 0, skipped 0, errored 1']);
 });
 
-test('a persona whose user is the alias user runs with no login', async (t) => {
+test('a persona whose user is the alias user runs with no login', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t, { sets: [{ AssigneeId: '005self', PermissionSet: { Name: 'Probe_Read' } }], started: { userId: '005a' }, persona: { ...READER, permissionSets: [] } });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['pass', 'pass', 'pass']);
   assert.deepEqual(r.logins, [], '005a holds no perm set and is the alias user here');
 });
 
-test('a persona route runs as the user it was saved as, unless Login As is off and the alias user matches', async (t) => {
+test('a persona route runs as the user it was saved as, unless Login As is off and the alias user matches', { timeout: 30_000 }, async (t) => {
   for (const [loginAsEnabled, logins] of [[true, [{ user: '005a' }, { user: '005a' }]], [false, []]]) {
     const r = personaRun(t, { sets: [], started: { userId: '005b', loginAsEnabled }, persona: { ...READER, permissionSets: [], userId: '005a' } });
     const { results } = await r.run();
@@ -1428,7 +1428,7 @@ test('a persona route runs as the user it was saved as, unless Login As is off a
   }
 });
 
-test('a persona route whose saved user no longer matches says who ran it, and one with no saved user says nothing', async (t) => {
+test('a persona route whose saved user no longer matches says who ran it, and one with no saved user says nothing', { timeout: 30_000 }, async (t) => {
   const gone = personaRun(t, { sets: [], started: { userId: '005b', loginAsEnabled: true }, persona: { ...READER, permissionSets: [], userId: '005z' } });
   const { results } = await gone.run();
   assert.equal(results[1].ranAs, '005b, not the saved user 005z', 'Login As on: no reason given beyond the fallback');
@@ -1439,13 +1439,13 @@ test('a persona route whose saved user no longer matches says who ran it, and on
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, ranAs: '005b, not the saved user 005a' }]), /<system-out>ran as 005b, not the saved user 005a<\/system-out>/);
 });
 
-test('the alias user wins a persona when another user sorts first', async (t) => {
+test('the alias user wins a persona when another user sorts first', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t, { sets: [], started: { userId: '005b' }, persona: { ...READER, permissionSets: [] } });
   await r.run();
   assert.deepEqual(r.logins, [], 'both hold no perm set, and 005a sorts first');
 });
 
-test('a production replay skips a persona route and picks no user', async (t) => {
+test('a production replay skips a persona route and picks no user', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t, { started: { production: true } });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['pass', 'skip', 'skip']);
@@ -1459,7 +1459,7 @@ test('a production replay skips a persona route and picks no user', async (t) =>
   assert.ok(owner.log.some((l) => l.startsWith('create Account')), 'control: a route that runs still gets its records');
 });
 
-test('a production run of only persona routes says so, not that the catalogue is wrong', async (t) => {
+test('a production run of only persona routes says so, not that the catalogue is wrong', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations = all.combinations.map((e) => (e.id === 'b@x' ? { ...e, validity: { persona: READER } } : e));
@@ -1475,7 +1475,7 @@ test('a production run of only persona routes says so, not that the catalogue is
   assert.equal(said.at(-1), 'no route ran: only persona routes, which a production run does not replay');
 });
 
-test('a failed restart after a refused login does not blame an older red route', async (t) => {
+test('a failed restart after a refused login does not blame an older red route', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations[1].validity = { persona: READER }; // b@x logs in as the reader; c@x is red in its route
@@ -1493,7 +1493,7 @@ test('a failed restart after a refused login does not blame an older red route',
   assert.equal(results[2].error, 'sf_start in app undefined: LOGIN_FAILED', 'b@x restarted after c@x\'s red, so a@x\'s restart follows b@x\'s login');
 });
 
-test('a login that fails is a setup error for that route, and the next route still runs', async (t) => {
+test('a login that fails is a setup error for that route, and the next route still runs', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t);
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   fs.copyFileSync(r.file, file);
@@ -1505,7 +1505,7 @@ test('a login that fails is a setup error for that route, and the next route sti
   assert.equal(log.filter((l) => l === 'call sf_start').length, 2, 'a failed login still restarts the next route, and a refusal before the route gets no rerun');
 });
 
-test('a login call that rejects (a timeout, not a refusal) is a setup error too', async (t) => {
+test('a login call that rejects (a timeout, not a refusal) is a setup error too', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t);
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   fs.copyFileSync(r.file, file);
@@ -1548,7 +1548,7 @@ function opsRun(t, { users = [{ Id: '005b' }], twice = false, bare = false, redO
   return { calls, log, run: () => replay.replay({ org: 'x', file, rest: { ...rest, query }, tools: { ...tools, call }, only: /^[abc]@/ }) };
 }
 
-test('a persona route whose app the alias owner lacks starts with no app and opens it as the persona', async (t) => {
+test('a persona route whose app the alias owner lacks starts with no app and opens it as the persona', { timeout: 30_000 }, async (t) => {
   const r = opsRun(t);
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => [x.id, x.status]), [['a@x', 'fail'], ['b@x', 'pass'], ['c@x', 'pass']]);
@@ -1556,52 +1556,52 @@ test('a persona route whose app the alias owner lacks starts with no app and ope
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null]]);
 });
 
-test('an app the alias owner lacked is not started again for a later persona route in it', async (t) => {
+test('an app the alias owner lacked is not started again for a later persona route in it', { timeout: 30_000 }, async (t) => {
   const r = opsRun(t, { twice: true });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['fail', 'pass', 'pass']);
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null], ['sf_login_as', 'Ops', '005b']]);
 });
 
-test('a failed app-less start reports the app it fell back from', async (t) => {
+test('a failed app-less start reports the app it fell back from', { timeout: 30_000 }, async (t) => {
   const { results } = await opsRun(t, { bare: true }).run();
   assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE.*; with no app: .*START_TIMEOUT/);
   assert.equal(results[1].status, 'error', 'the app-less start that failed is setup, whatever app it fell back from');
 });
 
-test('a session restart whose call rejects (a timeout, not a refusal) is a setup error', async (t) => {
+test('a session restart whose call rejects (a timeout, not a refusal) is a setup error', { timeout: 30_000 }, async (t) => {
   const { results } = await opsRun(t, { startRejects: true }).run();
   assert.equal(results[0].status, 'error');
   assert.match(results[0].error, /^sf_start in app Ops: RequestTimeout$/, 'it names the call that rejected');
 });
 
-test('an app-less fallback start that rejects is a setup error', async (t) => {
+test('an app-less fallback start that rejects is a setup error', { timeout: 30_000 }, async (t) => {
   const { results } = await opsRun(t, { fallbackRejects: true }).run();
   assert.equal(results[1].status, 'error');
   assert.match(results[1].error, /^sf_start in app Ops: .*APP_UNAVAILABLE.*; with no app: RequestTimeout$/);
 });
 
-test('a rerun refused before its route for a FAIL reason still keeps the first red', async (t) => {
+test('a rerun refused before its route for a FAIL reason still keeps the first red', { timeout: 30_000 }, async (t) => {
   const { results } = await opsRun(t, { redOnce: true, rerunLoginLacksApp: true }).run();
   assert.deepEqual([results[1].status, results[1].retried], ['fail', undefined]);
   assert.match(results[1].rerunRefused, /^sf_login_as for Read Only: .*APP_UNAVAILABLE/);
   assert.doesNotMatch(results[1].error, /sf_login_as/, 'the error is the first red, not the refusal');
 });
 
-test('a persona user who cannot open the app in sf_login_as is a FAIL, as the change can hide the app', async (t) => {
+test('a persona user who cannot open the app in sf_login_as is a FAIL, as the change can hide the app', { timeout: 30_000 }, async (t) => {
   const { results } = await opsRun(t, { loginLacksApp: true }).run();
   assert.equal(results[1].status, 'fail');
   assert.match(results[1].error, /^sf_login_as for Read Only: .*APP_UNAVAILABLE/);
 });
 
-test('a persona route red in its route reruns through the app-less start and sf_login_as', async (t) => {
+test('a persona route red in its route reruns through the app-less start and sf_login_as', { timeout: 30_000 }, async (t) => {
   const r = opsRun(t, { redOnce: true });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => [x.id, x.status, !!x.retried]), [['a@x', 'fail', false], ['b@x', 'pass', true], ['c@x', 'pass', false]]);
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null], ['sf_login_as', 'Ops', '005b'], ['sf_start', null]]);
 });
 
-test('a persona the alias owner holds fails at once on an app a persona route found the owner lacks', async (t) => {
+test('a persona the alias owner holds fails at once on an app a persona route found the owner lacks', { timeout: 30_000 }, async (t) => {
   const r = opsRun(t, { mixed: true });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['fail', 'pass', 'fail']);
@@ -1609,7 +1609,7 @@ test('a persona the alias owner holds fails at once on an app a persona route fo
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', null], ['sf_login_as', 'Ops', '005b']], 'no browser start for c@x');
 });
 
-test('a persona the alias owner holds still fails on an app the owner lacks: no login opens it', async (t) => {
+test('a persona the alias owner holds still fails on an app the owner lacks: no login opens it', { timeout: 30_000 }, async (t) => {
   const r = opsRun(t, { users: [{ Id: '005self' }], twice: true });
   const { results } = await r.run();
   assert.deepEqual(results.map((x) => x.status), ['fail', 'fail', 'fail'], 'c@x fails on its own app start, as b@x does');
@@ -1617,14 +1617,14 @@ test('a persona the alias owner holds still fails on an app the owner lacks: no 
   assert.deepEqual(r.calls, [['sf_start', null], ['sf_start', 'Ops'], ['sf_start', 'Ops'], ['sf_start', 'Ops']], 'no app-less start for a persona no login can open the app for');
 });
 
-test('a persona name with a quote stays one SOQL string', async (t) => {
+test('a persona name with a quote stays one SOQL string', { timeout: 30_000 }, async (t) => {
   const r = personaRun(t, { persona: { ...READER, profile: "Bob's \\ Team" } });
   await r.run();
   assert.match(r.queries[0], /Profile.Name = 'Bob\\'s \\\\ Team'/);
   assert.match(r.queries[1], /Assignee.Profile.Name = 'Bob\\'s \\\\ Team'/, 'and in the assignments');
 });
 
-test('the replay\'s own query reads every page, so a persona past one page of users or assignments is found', async (t) => {
+test('the replay\'s own query reads every page, so a persona past one page of users or assignments is found', { timeout: 30_000 }, async (t) => {
   const { api } = require('..');
   const asked = [];
   t.mock.method(api, 'call', async (s, p) => {
@@ -1635,7 +1635,7 @@ test('the replay\'s own query reads every page, so a persona past one page of us
   assert.equal(asked[1], '/query/01gx-2000');
 });
 
-test('the replay\'s own check reads an org error as unknown, so the route runs', async (t) => {
+test('the replay\'s own check reads an org error as unknown, so the route runs', { timeout: 30_000 }, async (t) => {
   const { api, SfUiError } = require('..');
   t.mock.method(api, 'call', async () => { throw new SfUiError('API_ERROR', 'the org refused'); });
   const check = (await replay.admin('x', async () => ({}))).check;
@@ -1722,7 +1722,7 @@ test('--baseline keeps the saved hash of a set the read left out, and drops a ha
   fs.rmSync(dir, { recursive: true });
 });
 
-test('a route the check finds stale costs no login and no record: it is checked first', async (t) => {
+test('a route the check finds stale costs no login and no record: it is checked first', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools, log } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
   all.combinations = all.combinations.filter((e) => e.id === 'c@x').map((e) => ({ ...e, validity: { persona: READER } })); // per-route childId

@@ -5,11 +5,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, nav, api } = require('..');
-const { auth, env, skip, account, probe, record: own, stamp, localPage } = require('./helpers');
+const { auth, env, skip, account, probe, record: own, stamp, localPage, startSession } = require('./helpers');
 
 test('nav', { skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t);
 
   await t.test('openRecord resolves the object from an id alone', async () => {
@@ -145,7 +144,7 @@ test('nav', { skip, timeout: 600_000 }, async (t) => {
 
 // F-flow-20, no org: a stub of the header and the results page. The button is "Search", then "Search: <last term>";
 // a search from a results page keeps the url and redraws main, the old rows first, the new ones 300 ms later.
-test('search twice in a row returns the second results page, no org', async (t) => {
+test('search twice in a row returns the second results page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -171,7 +170,7 @@ test('search twice in a row returns the second results page, no org', async (t) 
 
 // R10, no org: the same term again from a results page. "We searched for" and the old rows already match, so the
 // second search must wait for the redraw (500 ms after Enter) before it returns; each draw numbers its row.
-test('search the same term again waits for the results page to redraw, no org', async (t) => {
+test('search the same term again waits for the results page to redraw, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -198,7 +197,7 @@ test('search the same term again waits for the results page to redraw, no org', 
 
 // No org: a natural-language results page prints no "We searched for", only "try exact word matches"; a second search from it
 // must still return the redrawn page (step 67, measured on sfui-pool-1). Each draw numbers its row.
-test('search again from a natural-language results page returns the new results, no org', async (t) => {
+test('search again from a natural-language results page returns the new results, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -227,7 +226,7 @@ test('search again from a natural-language results page returns the new results,
 
 // Step 68, no org: a natural-language term with no rows draws only a heading "No matching records" (measured on
 // sfui-pool-1); the search returns that page, and a second search from it returns the redrawn rows.
-test('search a natural-language term with no rows returns its empty results page, no org', async (t) => {
+test('search a natural-language term with no rows returns its empty results page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -271,7 +270,7 @@ const redrawPage = `<!doctype html><html><body>
       };
     </script></body></html>`;
 
-test('search again is not held by a form error mark, no org', async (t) => {
+test('search again is not held by a form error mark, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: redrawPage }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
@@ -280,7 +279,7 @@ test('search again is not held by a form error mark, no org', async (t) => {
   assert.equal(await main.getByRole('rowheader').textContent(), 'hit BREAK mark two');
 });
 
-test('a search that fails from a results page leaves no search mark on it, no org', async (t) => {
+test('a search that fails from a results page leaves no search mark on it, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: redrawPage }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
@@ -292,7 +291,7 @@ test('a search that fails from a results page leaves no search mark on it, no or
 
 // Step 75 (D9), no org: the results page opens 800 ms after Enter and draws its row 800 ms later. Each wait alone is
 // under the 2 s timeout; the call is not, so it ends SEARCH_FAILED at the timeout.
-test('search keeps one deadline across its waits, no org', async (t) => {
+test('search keeps one deadline across its waits, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -315,7 +314,7 @@ test('search keeps one deadline across its waits, no org', async (t) => {
 
 // DK9, no org: search's clock stands still, so its waits get the whole timeout until Enter. Then 1 ms is left and the
 // results page opens 50 ms later: the floor lets the wait for it see it; without the floor it ends SEARCH_FAILED.
-test('search gives a wait that starts near its deadline the 100 ms floor, no org', async (t) => {
+test('search gives a wait that starts near its deadline the 100 ms floor, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..."></div><main></main>
@@ -341,7 +340,7 @@ test('search gives a wait that starts near its deadline the 100 ms floor, no org
 
 // E5, no org: the deadline passes between the box loop's check and its click timeout (PR 8): the check reads the
 // deadline itself, the next read 1 ms past it. floored does not throw there, where left() threw SEARCH_FAILED.
-test('search ends ACTION_NOT_AVAILABLE when its deadline passes inside the box loop, no org', async (t) => {
+test('search ends ACTION_NOT_AVAILABLE when its deadline passes inside the box loop, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="window.arm()">x</button></header>
@@ -356,7 +355,7 @@ test('search ends ACTION_NOT_AVAILABLE when its deadline passes inside the box l
 
 // DK8, no org: search's clock stands still until Enter, then jumps past the deadline. The results page opens and draws
 // 80 ms later, inside a floor grant: the call must end at its next wait, not wait on through them on the floor.
-test('search ends at its next wait once its deadline is spent, no org', async (t) => {
+test('search ends at its next wait once its deadline is spent, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..."></div><main></main>
@@ -385,7 +384,7 @@ test('search ends at its next wait once its deadline is spent, no org', async (t
 
 // No org: a results page whose old row refuses the mark. The call then waits as from an unmarked page, and its
 // SEARCH_FAILED names the failed mark.
-test('a search whose mark fails names that on its SEARCH_FAILED, no org', async (t) => {
+test('a search whose mark fails names that on its SEARCH_FAILED, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -400,7 +399,7 @@ test('a search whose mark fails names that on its SEARCH_FAILED, no org', async 
 
 // No org: a header Search button under a cover takes no click. Each try is bounded, so the call ends by its own deadline
 // and not after Playwright's 30 s default for one click.
-test('search gives up on a covered Search button by its deadline, no org', async (t) => {
+test('search gives up on a covered Search button by its deadline, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button></header><div class="forceSearchAssistantDialog"><input id="q" placeholder="Search..." hidden></div><main></main>
@@ -422,7 +421,7 @@ const headerButton = (page, over) => {
 
 // No org: two Search buttons at two clicks a second apart end AMBIGUOUS naming each, as a form's two do, not in the
 // box loop's "did not open" or Playwright's raw error. Two clicks, counted, not a wall clock a loaded runner can fail.
-test('search ends AMBIGUOUS on two Search buttons at a second look, no org', async (t) => {
+test('search ends AMBIGUOUS on two Search buttons at a second look, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
@@ -438,7 +437,7 @@ test('search ends AMBIGUOUS on two Search buttons at a second look, no org', asy
 // No org: a header redraw that shows two Search buttons for a moment (the Fable review measured 400 ms ending AMBIGUOUS
 // in 25 ms) is looked at again a second later, finds one, and searches. The redraw ends in search's own wait, not on
 // a page timer a loaded runner can outrun, so a retry without the wait meets two again.
-test('search looks again when a redraw shows two Search buttons for a moment, no org', async (t) => {
+test('search looks again when a redraw shows two Search buttons for a moment, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button><button aria-label="Search: BREAK old">y</button></header>
@@ -463,7 +462,7 @@ test('search looks again when a redraw shows two Search buttons for a moment, no
 
 // No org: two Search buttons at both clicks that count one end AMBIGUOUS with the click's lastClick naming each,
 // since controls would name the one left. The count is held where the header settles.
-test('search names two clicks that each met two Search buttons, no org', async (t) => {
+test('search names two clicks that each met two Search buttons, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
@@ -475,7 +474,7 @@ test('search names two clicks that each met two Search buttons, no org', async (
 
 // No org: clicks that alternate two Search buttons and a timeout never reach a second two in a row, so the box loop
 // ends ACTION_NOT_AVAILABLE; its lastClick still names the two the last such click met. Alternation by count.
-test('search names two Search buttons on a box that never opens, no org', async (t) => {
+test('search names two Search buttons on a box that never opens, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button><button aria-label="Search: BREAK old">y</button></header>
@@ -491,7 +490,7 @@ test('search names two Search buttons on a box that never opens, no org', async 
 
 // No org: Lightning buttons carry long SLDS class lists, so lastClick names each clashing button by its short
 // locator, not by its HTML under a length cap that cut the third (measured: 3 SLDS buttons left one unnamed).
-test('lastClick names each of three long-attribute buttons, no org', async (t) => {
+test('lastClick names each of three long-attribute buttons, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const slds = (label) => `<button class="slds-button slds-button_neutral slds-button_stretch forceActionButton uiButton--default uiButton" part="button" data-aura-rendered-by="1234:0" data-aura-class="uiButton forceActionButton" type="button" aria-label="${label}">Cancel</button>`;
   await page.setContent(`<div id="footer">${slds('Cancel one')}${slds('Cancel two')}${slds('Cancel three')}</div>`);
@@ -504,7 +503,7 @@ test('lastClick names each of three long-attribute buttons, no org', async (t) =
 
 // No org: a footer press matches by exact name, so its buttons share a name and Playwright's locator tells them apart
 // by position alone. Each keeps the start of its HTML; past 10 matches Playwright stops, and lastClick ends "...".
-test('lastClick tells same-name buttons apart and marks more than 10, no org', async (t) => {
+test('lastClick tells same-name buttons apart and marks more than 10, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const same = (n) => Array.from({ length: n }, (_, i) => `<button part="button" type="button" data-aura-rendered-by="${i + 1}:0" class="slds-button slds-button_neutral">Cancel</button>`).join('');
   const clash = async (n) => {
@@ -529,7 +528,7 @@ test('lastClick tells same-name buttons apart and marks more than 10, no org', a
 
 // No org: a click error that is neither a timeout nor two buttons is the caller's, rethrown as it is, not tried again
 // until the box loop ends ACTION_NOT_AVAILABLE.
-test('search rethrows any other click error on the Search button, no org', async (t) => {
+test('search rethrows any other click error on the Search button, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search">x</button></header>
@@ -541,7 +540,7 @@ test('search rethrows any other click error on the Search button, no org', async
 
 // D4, no org: a page's own button named exactly "Search" sits outside #oneHeader. The header button alone is pressed,
 // so the search opens the box and returns its results, not a strict-mode error.
-test('search ignores a Search button outside the header, no org', async (t) => {
+test('search ignores a Search button outside the header, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -560,7 +559,7 @@ test('search ignores a Search button outside the header, no org', async (t) => {
 
 // D4, no org: with no #oneHeader the scoped button matches nothing, so the box never opens. The evidence says the
 // header was not found, which tells a renamed header apart from a slow or covered button.
-test('search with no #oneHeader says the header was not found, no org', async (t) => {
+test('search with no #oneHeader says the header was not found, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -572,7 +571,7 @@ test('search with no #oneHeader says the header was not found, no org', async (t
 
 // No org: a page's own visible "Search..." input sits outside the search dialog. The header button is still pressed
 // and the dialog's box typed in, so the page input stays empty and the results page opens.
-test('search ignores a Search... input outside the search dialog, no org', async (t) => {
+test('search ignores a Search... input outside the search dialog, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -597,7 +596,7 @@ for (const [name, box] of [
   ['search ends SEARCH_FAILED when the box takes no typing, no org', '<input placeholder="Search..." readonly>'],
   ['search ends SEARCH_FAILED when Enter cannot be pressed in the box, no org', '<input placeholder="Search..." oninput="this.hidden = true">'],
 ]) {
-  test(name, async (t) => {
+  test(name, { timeout: 30_000 }, async (t) => {
     const page = await localPage(t);
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: typingPage(box) }));
     await page.goto('https://x.lightning.force.com/lightning/page/home');
@@ -606,7 +605,7 @@ for (const [name, box] of [
   });
 }
 
-test('search rethrows a typing error that is not a timeout, no org', async (t) => {
+test('search rethrows a typing error that is not a timeout, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: typingPage('<input type="checkbox" placeholder="Search...">') }));
   await page.goto('https://x.lightning.force.com/lightning/page/home');
@@ -620,7 +619,7 @@ for (const [wait, start, onEnter] of [
   ['a result row', 'lightning/page/home', `location.hash = '${resultsHash}x';`],
   ['the redraw', `one/one.app${resultsHash}`, ''],
 ]) {
-  test(`search rethrows a page closed during its wait for ${wait}, no org`, async (t) => {
+  test(`search rethrows a page closed during its wait for ${wait}, no org`, { timeout: 30_000 }, async (t) => {
     const page = await localPage(t);
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
       <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -635,7 +634,7 @@ for (const [wait, start, onEnter] of [
 
 // No org: only the exact heading "No matching records" settles an empty page. A longer heading that holds the words
 // (one section of a page whose rows come 500 ms later) does not, so the rows are waited for.
-test('search does not settle on a heading that only holds "No matching records", no org', async (t) => {
+test('search does not settle on a heading that only holds "No matching records", no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -656,7 +655,7 @@ test('search does not settle on a heading that only holds "No matching records",
 
 // DC4, no org: only `didn't find any matches for "<term>"` (trimmed, quotes curly or straight) settles a no-match page;
 // a section text holding the words (rows 500 ms later) does not, nor the line for "Acme Corp" when the term is Acme.
-test('search settles only on the find any matches line for its own term, no org', async (t) => {
+test('search settles only on the find any matches line for its own term, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -690,7 +689,7 @@ for (const [name, start] of [
   ['search waits for "We searched for" the part of a long term the box holds, no org',
     `one/one.app#${Buffer.from(JSON.stringify({ componentDef: 'forceSearch:searchPageDesktop' })).toString('base64')}`],
 ]) {
-  test(name, async (t) => {
+  test(name, { timeout: 30_000 }, async (t) => {
     const page = await localPage(t);
     await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
       <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -711,7 +710,7 @@ for (const [name, start] of [
 
 // DC4, no org: the find any matches line of an earlier term still marks the old page, so a natural-language redraw,
 // which prints no "We searched for", is waited for by the mark leaving.
-test('a search from a find any matches page for another term marks it, no org', async (t) => {
+test('a search from a find any matches page for another term marks it, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -729,7 +728,7 @@ test('a search from a find any matches page for another term marks it, no org', 
 });
 
 // Step 75 (D10, R10 b), no org: a results page with nothing on it before Enter cannot be marked; the SEARCH_FAILED says why.
-test('a search from an unmarked results page names why on its SEARCH_FAILED, no org', async (t) => {
+test('a search from an unmarked results page names why on its SEARCH_FAILED, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>
     <header id="oneHeader"><button aria-label="Search" onclick="q.hidden = false">x</button></header>
@@ -787,7 +786,7 @@ const stub = (refused = [], also = []) => {
 
 // A managed package's tab, typed by its API name with no namespace prefix: the one tab after <ns>__, never a guess.
 const nsTab = (name, label) => ({ ...items[1], developerName: name, label, pageReference: { ...items[1].pageReference, attributes: { apiName: name } } });
-test('pickTab finds a namespaced tab by its name without the prefix, and two namespaces are AMBIGUOUS', async (t) => {
+test('pickTab finds a namespaced tab by its name without the prefix, and two namespaces are AMBIGUOUS', { timeout: 30_000 }, async (t) => {
   const acme = nsTab('acme__Hand_Book', 'Handbook');
   assert.deepEqual(nav.pickTab([...items, acme], 'hand_book'), { name: 'acme__Hand_Book', label: 'Handbook', warning: 'hand_book has no namespace prefix; opened the tab named acme__Hand_Book' });
   assert.deepEqual(nav.pickTab([...items, acme, acme], 'Hand_Book').name, 'acme__Hand_Book', 'a tab listed twice is one tab');
@@ -809,7 +808,7 @@ test('pickTab finds a namespaced tab by its name without the prefix, and two nam
 });
 
 // An item with no apiName is no tab, and a null label is an empty one: neither throws on the open or in the pick.
-test('a nav item with no apiName or no label does not break openTab or pickTab, no org', async (t) => {
+test('a nav item with no apiName or no label does not break openTab or pickTab, no org', { timeout: 30_000 }, async (t) => {
   const real = api.call;
   t.after(() => { api.call = real; });
   const odd = [{ custom: true, label: 'Nameless', pageReference: { type: 'standard__navItemPage', attributes: {} } },
@@ -821,7 +820,7 @@ test('a nav item with no apiName or no label does not break openTab or pickTab, 
   assert.throws(() => nav.pickTab([...odd, ...items], 'Nothing'), (e) => e.code === 'TAB_UNAVAILABLE' && e.evidence.tabs.map((x) => x.name).join() === 'SfUi_NoLabel,SfUi_Inputs_App,SfUi_Vf' && e.evidence.tabs[0].label === '');
 });
 
-test('openTab returns the label from a paged list and opens a label by its name, no org', async (t) => {
+test('openTab returns the label from a paged list and opens a label by its name, no org', { timeout: 30_000 }, async (t) => {
   const real = api.call;
   t.after(() => { api.call = real; });
   const served = (fail) => async (s, path) => {
@@ -943,7 +942,7 @@ test('openTab returns the label from a paged list and opens a label by its name,
 });
 
 // A list whose first page lands after the race asks for no second page.
-test('a nav-items read that lost the race stops paging, no org', async (t) => {
+test('a nav-items read that lost the race stops paging, no org', { timeout: 30_000 }, async (t) => {
   const real = api.call;
   t.after(() => { api.call = real; });
   const paths = [];
@@ -1065,7 +1064,7 @@ test('openList takes an empty named split-view list as loaded, no org', { timeou
 
 // No org, the delta's row 7: list-info escapes column labels as it does the list's ("Start Date &amp; Time" on every
 // Event list, sfui-s4-map), so a column is found by the label the page shows.
-test('listInfo gives column labels as the page shows them, no org', async (t) => {
+test('listInfo gives column labels as the page shows them, no org', { timeout: 30_000 }, async (t) => {
   t.mock.method(api, 'call', async () => ({ label: 'Today&#39;s Agenda', displayColumns: [{ fieldApiName: 'StartDateTime', label: 'Start Date &amp; Time' }, { fieldApiName: 'Subject', label: 'Subject' }] }));
   const info = await nav.listInfo({}, 'Event', 'TodaysAgenda');
   assert.deepEqual([info.label, info.displayColumns.map((c) => c.label), info.displayColumns[0].fieldApiName], ["Today's Agenda", ['Start Date & Time', 'Subject'], 'StartDateTime']);

@@ -11,15 +11,14 @@ const path = require('node:path');
 const { session, api } = require('..');
 const { calibrate, overrides, profileName, resolvePage } = require('../src/page');
 const verify = require('../src/verify');
-const { auth, env, skip, record } = require('./helpers');
+const { auth, env, skip, record, startSession } = require('./helpers');
 const CASES = require('./page-cases');
 
 const DEF = path.join(__dirname, 'fixture', 'force-app', 'main', 'default');
 const read = (rel) => fs.readFileSync(path.join(DEF, rel), 'utf8');
 
 test('page resolver against the rendered page', { skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const rest = async (soql) => (await api.call(s, `/query?q=${encodeURIComponent(soql)}`, { as: 'admin' })).records;
   const userId = (await rest(`SELECT Id FROM User WHERE Username = '${env.user}'`))[0].Id;
   const set = (await rest("SELECT Id FROM PermissionSet WHERE Name = 'SfUi_Probe'"))[0].Id;

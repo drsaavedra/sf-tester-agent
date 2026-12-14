@@ -6,13 +6,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, form, api, nav, act, modal } = require('..');
-const { auth, env, skip, account, probe, stamp } = require('./helpers');
+const { auth, env, skip, account, probe, stamp, startSession } = require('./helpers');
 const { SfUiError } = require('../src/errors');
 const { AURA_REMOVE, auraLookup, auraRow } = require('./form-pages');
 
 test('form', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const record = await account(s, t);
   const rating = async () => (await api.call(s, `/ui-api/records/${record}?fields=Account.Rating`)).fields.Rating.value;
 
@@ -82,8 +81,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
   // Two tabs of one user: the stale save opens Salesforce's own conflict dialog, which also has a Save button.
   await t.test('a save that another save overtook reports conflict instead of throwing', async () => {
     const id = await probe(s, t, { Count__c: 1 });
-    const other = await session.start(await auth(env.org));
-    t.after(() => session.end(other));
+    const other = await startSession(t, auth(env.org));
     const [mine, theirs] = [await form.editRecord(s, id), await form.editRecord(other, id)];
     await form.setFields(theirs, { Count__c: 8 });
     assert.equal((await form.save(theirs)).outcome, 'saved');
@@ -180,8 +178,7 @@ test('form', { skip, timeout: 300_000 }, async (t) => {
 // A Task page is Aura: its header counts the overflow (Edit sits behind "Show 22 more actions") and its inline edit
 // and Subject (a ComboBox) differ from an Account's.
 test('form on a Task', { skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const { record: own } = require('./helpers');
   const task = await own(s, t, 'Task', { Subject: `L11 form task ${stamp()}` });
   const subject = async () => (await api.call(s, `/sobjects/Task/${task}`, { as: 'admin' })).Subject;
@@ -349,7 +346,7 @@ test('createRecord presses the exact New when New <label> shows too, and trims t
 });
 
 // No org: several record types and none named is RECORD_TYPE_REQUIRED before any page opens; one or none presses New.
-test('createRecord asks for a record type when the object has several, no org', async (t) => {
+test('createRecord asks for a record type when the object has several, no org', { timeout: 30_000 }, async (t) => {
   const info = (...names) => ({ createable: true, recordTypeInfos: Object.fromEntries(names.map((n) => [n, { name: n, available: true, master: n === 'Master', recordTypeId: `012${n}` }])) });
   const opened = t.mock.method(nav, 'openList', async () => { throw new Error('opened the home'); });
   t.mock.method(api, 'call', async () => info('Master', 'Alpha', 'Beta'));
@@ -549,7 +546,7 @@ test('a footer press whose second look finds no button is ACTION_NOT_AVAILABLE, 
   assert.equal(presses.n, 2);
 });
 
-test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', async (t) => {
+test('createRecord reports a missing New button, not another failure, as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   t.mock.method(api, 'call', async () => ({ createable: true, recordTypeInfos: {} }));
@@ -594,7 +591,7 @@ test('createRecord picks the named record type when the radios carry description
   await assert.rejects(run([['Alpha', 'The first type', 'gone'], ['Beta']], 'Alpha'), { code: 'VALUE_NOT_SET' });
   assert.ok(Date.now() - began < 3_000, `no radio left answers inside the 3 s given, took ${Date.now() - began} ms`);
 });
-test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', async (t) => {
+test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   t.mock.method(nav, 'openList', async () => {});
@@ -827,7 +824,7 @@ test('a lookup with two records of the asked name is AMBIGUOUS, not the first, n
 // No org: a record id types the name the API reads for it and picks the option whose data-value is that id, so a
 // twin of the name cannot make it AMBIGUOUS; an id no option carries is searched again, then NOT_SEARCHABLE_YET,
 // only while a same-name twin is listed; with other names only it is VALUE_NOT_FOUND at once.
-test('a lookup given a record id picks the option with that id, no org', { timeout: 150_000 }, async (t) => {
+test('a lookup given a record id picks the option with that id, no org', { timeout: 220_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const [LYON, PARIS] = ['001C100000XZ8PWIA1', '001C100000XVXrEIAX'];

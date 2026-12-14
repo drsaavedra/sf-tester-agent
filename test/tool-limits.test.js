@@ -15,8 +15,8 @@ let client;
 test.before(async () => {
   client = new Client({ name: 'limits', version: '0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], stderr: 'ignore' }));
-});
-test.after(() => client.close());
+}, { timeout: 30_000 }); // a hook has no timeout by default, so a server that never answers would hang the file
+test.after(() => client.close()); // registered at load, so it closes a connect that timed out too
 const answer = async (name, args) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
 
 test('sf_api refuses a path that is not a read, however it is spelled', () => {
@@ -36,7 +36,7 @@ test('every sf_api path the catalogue and the agent use stays open', () => {
     '/sobjects', '/query/01g000000000001-2000', '/queryAll?q=x', '/tooling/sobjects/Flow/301', '/limits', '/sobjects/Contact/Ext__c/a b', '/sobjects/Contact/Ext__c/caf%C3%A9', '/sobjects/Contact/Ext__c/A%2FB', '/search/?q=FIND+x']) api.assertRead(p);
 });
 
-test('every GET through api.call meets the read limit, so a tool argument cannot reach a write', async () => {
+test('every GET through api.call meets the read limit, so a tool argument cannot reach a write', { timeout: 30_000 }, async () => {
   const s = { apiVersion: '68.0', instanceUrl: 'http://127.0.0.1:9', accessToken: 't' };
   for (const obj of ['../../tooling/executeAnonymous?anonymousBody=x', '..\\..\\tooling\\executeAnonymous']) {
     await assert.rejects(api.call(s, `/ui-api/object-info/${obj}`, { as: 'admin' }), { code: 'PATH_REFUSED' }, obj);
@@ -45,7 +45,7 @@ test('every GET through api.call meets the read limit, so a tool argument cannot
   await assert.rejects(api.call(s, '/tooling/x', { method: 'POST', as: 'admin' }), (e) => e.code !== 'PATH_REFUSED', 'the replay\'s own POST is not a GET');
 });
 
-test('a page URL takes one segment from a tool argument', async () => {
+test('a page URL takes one segment from a tool argument', { timeout: 30_000 }, async () => {
   const nav = require('../src/nav');
   const s = { page: { goto: async () => { throw new Error('reached the page'); } }, origin: 'http://x' };
   for (const id of ['../../services/data/v68.0/tooling/executeAnonymous?anonymousBody=x', '001/edit', 'a?b']) await assert.rejects(nav.openRecord(s, id), { code: 'BAD_ARGS' }, id);
@@ -56,19 +56,19 @@ test('a page URL takes one segment from a tool argument', async () => {
   await assert.rejects(nav.openRecord(s, '001000000000001'), /reached the page/, 'control: an id opens');
 });
 
-test('sf_api refuses before it needs a session, so the check cannot be skipped', async () => {
+test('sf_api refuses before it needs a session, so the check cannot be skipped', { timeout: 30_000 }, async () => {
   assert.equal((await answer('sf_api', { path: '/tooling/executeAnonymous?anonymousBody=x', as: 'admin' })).code, 'PATH_REFUSED');
   assert.equal((await answer('sf_api', { path: '/query?q=x', as: 'admin' })).code, 'NO_SESSION', 'control: a read reaches the session check');
 });
 
-test('sf_verify_live refuses a blank marker before it needs a session', async () => {
+test('sf_verify_live refuses a blank marker before it needs a session', { timeout: 30_000 }, async () => {
   const r = await client.callTool({ name: 'sf_verify_live', arguments: { recordId: '001x', lwcApiName: 'p', marker: ' ' } });
   assert.doesNotMatch(r.content[0].text, /NO_SESSION/);
   assert.match(r.content[0].text, /marker/);
   assert.equal((await answer('sf_verify_live', { recordId: '001x', lwcApiName: 'p', marker: 'V21' })).code, 'NO_SESSION', 'control: a marker with a word reaches the session check');
 });
 
-test('sf_verify_checks takes an absolute check file and a ref that is no git option, before it reads the org', async () => {
+test('sf_verify_checks takes an absolute check file and a ref that is no git option, before it reads the org', { timeout: 30_000 }, async () => {
   assert.equal((await answer('sf_verify_checks', { org: 'no-such-alias', checksFile: 'verify-checks.json' })).code, 'BAD_ARGS');
   assert.equal((await answer('sf_verify_checks', { org: 'no-such-alias', checksFile: '/nowhere/verify-checks.json', since: '--output=/tmp/x' })).code, 'BAD_ARGS');
   // verify itself answers a missing file as bad usage: the tool reached it.
@@ -99,7 +99,7 @@ test('a route step cannot reach a tool outside the tester\'s tools line, nor a t
   assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
-test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', async () => {
+test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', { timeout: 30_000 }, async () => {
   for (const tool of ['sf_promote_route', 'sf_fix_improvement', 'sf_record_improvement', 'sf_save_route', 'sf_preflight']) {
     const r = await answer('sf_run_route', { steps: [{ tool, args: {} }] });
     assert.equal(r.code, 'BAD_ARGS', tool);
@@ -122,7 +122,7 @@ test('sf_run_route refuses those steps before anything runs, and lets a step thr
   assert.equal((await plan({ tool: 'sf_api', args: { path: '{{step0.url}}' } })).evidence.code, 'NO_SESSION', 'a value only a run can fill is left to the step');
 });
 
-test('no tool takes an HTTP method or a body, and only the replay writes through the API', async () => {
+test('no tool takes an HTTP method or a body, and only the replay writes through the API', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   assert.equal(listed.length, tools.length);
   assert.deepEqual(listed.filter((t) => ['method', 'body'].some((k) => k in (t.inputSchema.properties || {}))).map((t) => t.name), []);
@@ -130,7 +130,7 @@ test('no tool takes an HTTP method or a body, and only the replay writes through
   assert.deepEqual(writers.sort(), ['cascade-log.js', 'replay.js', 'session.js'], 'replay seeds its own records; session reads SecuritySettings over SOAP; cascade-log (verify --cascade, CLI only) sends a check-only validate over SOAP');
 });
 
-test('a tool that takes file paths runs behind the guard', async () => {
+test('a tool that takes file paths runs behind the guard', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const matcher = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/matcher: "([^"]*)"/)[1].split('|');
   const takesFiles = listed.filter((t) => Object.keys(t.inputSchema.properties || {}).some((k) => /path|file/i.test(k))).map((t) => t.name).sort();
@@ -165,7 +165,7 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
-test('sf_scenario names every route reason end can give', async () => {
+test('sf_scenario names every route reason end can give', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/server.js'), 'utf8');
   const reasons = [...new Set([...src.matchAll(/\bno\('([A-Z_]+)'/g)].map((m) => m[1]))];
@@ -173,7 +173,7 @@ test('sf_scenario names every route reason end can give', async () => {
   assert.deepEqual(reasons.filter((r) => !listed.find((t) => t.name === 'sf_scenario').description.includes(r)), []);
 });
 
-test('the route tools\' descriptions carry the validity and persona rules', async () => {
+test('the route tools\' descriptions carry the validity and persona rules', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
   assert.match(said('sf_combinations'), /validity/);
@@ -201,7 +201,7 @@ test('the route tools\' descriptions carry the validity and persona rules', asyn
 });
 
 // The agent and the tool both route a pure access requirement to grants and a save to runAs, and say what a grants green proves.
-test('a pure access requirement goes to grants and a save to runAs', async () => {
+test('a pure access requirement goes to grants and a save to runAs', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
   assert.match(said, /grants \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \}.*or permission .* with expect: \{ held \} \}/);
@@ -291,7 +291,7 @@ test('agent looks a quoted label up in step 0 repo only', () => {
 });
 
 // A page check ERRORs "name a recordType" on an object with active record types, so the text says when it is required.
-test('sf_verify_checks says when a page check needs a recordType', async () => {
+test('sf_verify_checks says when a page check needs a recordType', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
   assert.match(said, /pageRequired \{ object, field, recordType\? \(required when the object has active record types; without flexiPage, only when the profile's layouts are assigned by record type\), flexiPage\?/);
@@ -302,12 +302,12 @@ test('sf_verify_checks says when a page check needs a recordType', async () => {
   assert.match(said, /one shown, and one hidden when every placement of the target has a visibility rule \(its own, its action's or a container's\)/);
 });
 
-test('sf_screenshot writes only an absolute .png path', async () => {
+test('sf_screenshot writes only an absolute .png path', { timeout: 30_000 }, async () => {
   for (const p of ['/tmp/a.txt', 'a.png', '/tmp/a.png.sh']) assert.equal((await answer('sf_screenshot', { path: p })).code, 'BAD_ARGS', p);
   assert.equal((await answer('sf_screenshot', { path: '/tmp/a.png' })).code, 'NO_SESSION', 'control: a .png reaches the session check');
 });
 
-test('sf_screenshot refuses a path where a file exists, as a call and as a route step', async (t) => {
+test('sf_screenshot refuses a path where a file exists, as a call and as a route step', { timeout: 30_000 }, async (t) => {
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-shot-')), 'old.png');
   fs.writeFileSync(file, 'old');
   t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
@@ -347,7 +347,7 @@ test('agent offers verify --cascade only as the last step, in two cases', () => 
 });
 
 // sf_start fails on an unreadable Login As policy only for an alias known to hold View All Data (server.js policy catch).
-test('sf_start says which aliases start without the Login As policy', async () => {
+test('sf_start says which aliases start without the Login As policy', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_start').description;
   assert.match(said, /not known to hold View All Data \(a persona's own alias, or one whose View All Data read failed\), a failed policy read gives loginAsEnabled null/);

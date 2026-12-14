@@ -69,7 +69,7 @@ test('verify --since matches a package directory in any case, main/default in lo
   assert.equal(verify.itemOf('Force-App/Main/Default/classes/Foo.cls', proj)?.key, 'Main/Default/classes/Foo.cls', 'no supported type');
 });
 
-test('a package directory loads as the folder on disk spells it, so a class under it stays live on a case-sensitive disk', (t) => {
+test('a package directory loads as the folder on disk spells it, so a class under it stays live on a case-sensitive disk', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'not-here' }] }));
@@ -102,7 +102,7 @@ function caseSensitive(t) {
   t.mock.method(fs, 'readdirSync', (p, ...o) => { if (!exact(p)) throw gone(p); return readdirSync(p, ...o); });
 }
 
-test('a path segment takes the exact name over a differently cased one, for the package directory and under it', (t) => {
+test('a path segment takes the exact name over a differently cased one, for the package directory and under it', { timeout: 30_000 }, (t) => {
   const { dir, file } = project(t, []);
   touch(dir, [`${D}classes/Foo.cls`]);
   const { readdirSync } = fs;
@@ -114,7 +114,7 @@ test('a path segment takes the exact name over a differently cased one, for the 
   assert.equal(verify.resolveCI({ root: dir, dirs: ['force-app'] }, 'classes/Foo.cls'), path.join(dir, D, 'classes/Foo.cls'));
 });
 
-test('sf_verify_checks\' project loads its package directories as the disk spells them, as a check file\'s does', async (t) => {
+test('sf_verify_checks\' project loads its package directories as the disk spells them, as a check file\'s does', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE])]);
   const changed = [`Force-App/main/default/classes/Foo.cls`, `Force-App/main/default/${RULE}.validationRule-meta.xml`];
   touch(dir, changed);
@@ -129,7 +129,7 @@ test('a trigger is one item for its source and meta file, nested or not, keyed a
   for (const f of ['triggers/T.trigger', 'triggers/T.trigger-meta.xml', 'triggers/sub/T.trigger', 'triggers/sub/T.trigger-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'triggers/T', f);
 });
 
-test('a dead link under classes/ is no class file, and a link to a file still is, no org', (t) => {
+test('a dead link under classes/ is no class file, and a link to a file still is, no org', { timeout: 30_000 }, (t) => {
   const { dir } = project(t, []);
   touch(dir, [`${D}classes/Real.cls`]);
   fs.symlinkSync(path.join(dir, 'gone.cls'), path.join(dir, D, 'classes/Dead.cls'));
@@ -156,7 +156,7 @@ const refused = (r, file) => {
   assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
 };
 
-test('a project file that resolves into the bench key at read time is refused, no org', (t) => {
+test('a project file that resolves into the bench key at read time is refused, no org', { timeout: 30_000 }, (t) => {
   const key = benchKey(t);
   const { dir } = project(t, []);
   const imp = "import go from '@salesforce/apex/Ctl.go';";
@@ -176,7 +176,7 @@ test('a project file that resolves into the bench key at read time is refused, n
   assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 14);
 });
 
-test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', (t) => {
+test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', { timeout: 30_000 }, (t) => {
   const proj = { dirs: ['force-app'] };
   for (const f of ['classes/SfUiProbeController.cls', 'classes/SfUiProbeController.cls-meta.xml']) assert.equal(verify.itemOf(`${D}${f}`, proj).key, 'classes/SfUiProbeController', f);
   const lwc = verify.itemOf(`${D}lwc/sfUiProbe/sfUiProbe.js`, proj);
@@ -205,7 +205,7 @@ test('a class is one item for its source and meta file, an lwc file is its bundl
   assert.deepEqual([[...own.items.keys()], own.other], [['lwc/gone'], ['classes/Old']], 'a deleted class no check covers is not checkable');
 });
 
-test('BAD_CHECK names the check and the reason, exit 2, for each rule', async (t) => {
+test('BAD_CHECK names the check and the reason, exit 2, for each rule', { timeout: 30_000 }, async (t) => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.match(bad({ ...rec('a', [F_X]), kind: 'nope' }), /^a: unknown kind/);
   assert.match(bad({ ...rec('a', [F_X]), id: '' }), /no id/);
@@ -258,7 +258,7 @@ test('BAD_CHECK for a cover key with no name, of every type, no org', () => {
   assert.deepEqual(verify.badChecks({ checks: [page('p', [LAYOUT, 'flexipages/F', 'permissionsets/S', 'objects/SfUiTyped__c/fields/Size__c'])] }), [], 'control: named keys');
 });
 
-test('usage: no check file, no org, a bad ref and a production org all exit 2', async (t) => {
+test('usage: no check file, no org, a bad ref and a production org all exit 2', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('a', [RULE])]);
   assert.equal((await run(['verify', '--org', 'o'])).code, 2);
   assert.equal((await run(['verify', '--checks', file])).code, 2);
@@ -277,7 +277,7 @@ test('usage: no check file, no org, a bad ref and a production org all exit 2', 
   assert.ok(!unread.out.join('\n').includes('usage:'), 'an org fault is not a usage error');
 });
 
-test('an apex check below API 67.0 exits 2 before any deploy; a record check still runs there', async (t) => {
+test('an apex check below API 67.0 exits 2 before any deploy; a record check still runs there', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [apex('probe-ping'), rec('a', [RULE])]);
   const old = await run(['verify', '--org', 'o', '--checks', file], { connect: async () => ({ production: false, orgApiVersion: '66.0' }), sf: async () => assert.fail('ran below 67.0') });
   assert.equal(old.code, 2, old.out.join('\n'));
@@ -291,7 +291,7 @@ test('an apex check below API 67.0 exits 2 before any deploy; a record check sti
   assert.ok(ran, '--only leaving the apex check out runs the record check');
 });
 
-test('defaultConnect takes the last version /services/data/ lists, keeps the pinned version for reads and keeps the skew', async (t) => {
+test('defaultConnect takes the last version /services/data/ lists, keeps the pinned version for reads and keeps the skew', { timeout: 30_000 }, async (t) => {
   const session = require('../src/session');
   const asked = [];
   t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't', username: 'u@o' }));
@@ -305,7 +305,7 @@ test('defaultConnect takes the last version /services/data/ lists, keeps the pin
   assert.equal(s.viewAllData, null, 'a row with no PermissionsViewAllData stops nothing');
 });
 
-test('defaultConnect reads the alias\'s user\'s own View All Data; a failed read is null', async (t) => {
+test('defaultConnect reads the alias\'s user\'s own View All Data; a failed read is null', { timeout: 30_000 }, async (t) => {
   const session = require('../src/session');
   t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't', username: 'p@o' }));
   t.mock.method(session, 'latestVersion', async () => '68.0');
@@ -319,7 +319,7 @@ test('defaultConnect reads the alias\'s user\'s own View All Data; a failed read
   assert.equal((await verify.defaultConnect('o', answer(new Error('INVALID_TYPE')))).viewAllData, null);
 });
 
-test('through defaultConnect, an org answering /services/data/ with no JSON exits 2 and deploys nothing', async (t) => {
+test('through defaultConnect, an org answering /services/data/ with no JSON exits 2 and deploys nothing', { timeout: 30_000 }, async (t) => {
   const session = require('../src/session');
   const { file } = project(t, [rec('a', [RULE])]);
   t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't' }));
@@ -330,7 +330,7 @@ test('through defaultConnect, an org answering /services/data/ with no JSON exit
   assert.match(r.out[0], /^o could not be read: API_ERROR: \/services\/data\/ answered 200, not JSON/);
 });
 
-test('defaultConnect is an API_ERROR, not a TypeError, when the Organization query returns no row', async (t) => {
+test('defaultConnect is an API_ERROR, not a TypeError, when the Organization query returns no row', { timeout: 30_000 }, async (t) => {
   const session = require('../src/session');
   t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't' }));
   t.mock.method(session, 'latestVersion', async () => '68.0');
@@ -341,7 +341,7 @@ test('defaultConnect is an API_ERROR, not a TypeError, when the Organization que
 
 // The org's own test class as a namespaced org logs it: acme.SfTesterVerifyTest.c0_0 and its constructor.
 const NSLOG = [fs.readFileSync(path.join(__dirname, 'cascade-samples', 'trigger-rule-flow.log'), 'utf8').replaceAll('S4Cas_ProbeTest.fires', 'SfTesterVerifyTest.c0_0'), fs.readFileSync(path.join(__dirname, 'cascade-samples', 'control.log'), 'utf8').replaceAll('S4Cas_ProbeTest.control', 'SfTesterVerifyTest.c0_1')].join('\n').replaceAll('S4Cas_ProbeTest', 'SfTesterVerifyTest').replaceAll('|SfTesterVerifyTest.', '|acme.SfTesterVerifyTest.');
-test('a project with no namespace on a namespaced org drops its own test class, no org', async (t) => {
+test('a project with no namespace on a namespaced org drops its own test class, no org', { timeout: 30_000 }, async (t) => {
   const session = require('../src/session');
   t.mock.method(session, 'fromAlias', async () => ({ instanceUrl: 'https://x', accessToken: 't' }));
   t.mock.method(session, 'latestVersion', async () => '68.0');
@@ -365,7 +365,7 @@ test('a project with no namespace on a namespaced org drops its own test class, 
   assert.match(await ran(new Error('INVALID_FIELD')), own, 'a failed read leaves ns null and verify runs');
 });
 
-test('latestVersion is an API_ERROR, not a TypeError, when /services/data/ lists no version', async (t) => {
+test('latestVersion is an API_ERROR, not a TypeError, when /services/data/ lists no version', { timeout: 30_000 }, async (t) => {
   const session = require('../src/session');
   for (const body of [[], {}, [{}], undefined, 'not json']) {
     t.mock.method(globalThis, 'fetch', async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => { if (body === 'not json') throw new SyntaxError('Unexpected end of JSON input'); return body; } }));
@@ -374,7 +374,7 @@ test('latestVersion is an API_ERROR, not a TypeError, when /services/data/ lists
   }
 });
 
-test('--plan lists each changed item with the checks that cover it, or UNCOVERED, and runs nothing', async (t) => {
+test('--plan lists each changed item with the checks that cover it, or UNCOVERED, and runs nothing', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE]), page('size', [LAYOUT])]);
   const git = gitOf([`${D}${RULE}.validationRule-meta.xml`, `${D}objects/SfUiProbe__c/validationRules/SfUi_Other.validationRule-meta.xml`, `${D}objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml`, 'README.md']);
   const r = await run(['verify', '--plan', '--checks', file, '--since', 'main'], { git });
@@ -383,7 +383,7 @@ test('--plan lists each changed item with the checks that cover it, or UNCOVERED
   assert.ok(dir);
 });
 
-test('--since runs the checks a changed item reaches; an uncovered item is red; the last line counts', async (t) => {
+test('--since runs the checks a changed item reaches; an uncovered item is red; the last line counts', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE]), rec('other', ['objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000'])]);
   touch(dir, [`${D}${RULE}.validationRule-meta.xml`, `${D}objects/SfUiProbe__c/fields/Gone__c.field-meta.xml`]);
   const git = gitOf([`${D}${RULE}.validationRule-meta.xml`], [`${D}objects/SfUiProbe__c/fields/Gone__c.field-meta.xml`]);
@@ -395,7 +395,7 @@ test('--since runs the checks a changed item reaches; an uncovered item is red; 
   assert.equal(r.out.at(-1), 'changed 2, covered 1, uncovered 1, ran 2, passed 0, failed 0, errors 2');
 });
 
-test('nothing ran is never green; a change with no supported item is', async (t) => {
+test('nothing ran is never green; a change with no supported item is', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE])]);
   const none = await run(['verify', '--org', 'o', '--checks', project(t, []).file]);
   assert.equal(none.code, 2);
@@ -407,7 +407,7 @@ test('nothing ran is never green; a change with no supported item is', async (t)
   assert.ok(green.out.includes('not checkable yet: triggers/T'));
 });
 
-test('--only narrows what runs, not what counts as covered; --junit writes UNCOVERED as a failed case', async (t) => {
+test('--only narrows what runs, not what counts as covered; --junit writes UNCOVERED as a failed case', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE]), rec('other', [RULE])]);
   const out = path.join(dir, 'v.xml');
   touch(dir, [`${D}${RULE}.validationRule-meta.xml`, `${D}objects/SfUiProbe__c/fields/Gone__c.field-meta.xml`]);
@@ -421,7 +421,7 @@ test('--only narrows what runs, not what counts as covered; --junit writes UNCOV
   assert.match(xml, /name="other\/accepts"/, 'each error case has its own name');
 });
 
-test('a profile in the diff prints the layout-assignment limit once', async (t) => {
+test('a profile in the diff prints the layout-assignment limit once', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE])]);
   const r = await run(['verify', '--plan', '--checks', file, '--since', 'main'], { git: gitOf([`${D}profiles/A.profile-meta.xml`, `${D}profiles/B.profile-meta.xml`]) });
   assert.equal(r.out.filter((l) => /layoutAssignments/.test(l)).length, 1);
@@ -510,7 +510,7 @@ function selecting(t, extra = {}) {
 }
 
 // A change to ranlog.VALIDATE reaches the sf route; cascade-log.test.js checks the SOAP route through --cascade.
-test('the sf route takes the test level and time limit from VALIDATE', async (t) => {
+test('the sf route takes the test level and time limit from VALIDATE', { timeout: 30_000 }, async (t) => {
   const ranlog = require('../src/cascade-log');
   const was = { ...ranlog.VALIDATE };
   t.after(() => Object.assign(ranlog.VALIDATE, was));
@@ -521,7 +521,7 @@ test('the sf route takes the test level and time limit from VALIDATE', async (t)
   assert.deepEqual([a[a.indexOf('--test-level') + 1], a[a.indexOf('--wait') + 1]], ['RunLocalTests', '1']);
 });
 
-test('a validate report maps each method: pass, fail with its message, and a method in neither is ERROR', async (t) => {
+test('a validate report maps each method: pass, fail with its message, and a method in neither is ERROR', { timeout: 30_000 }, async (t) => {
   const { file, seen, sf } = selecting(t);
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
   assert.deepEqual(r.out.slice(0, 3), ['PASS count-rule rejects negative [verified]', 'PASS count-rule accepts zero [verified]', 'FAIL count-rule wrong expectation E1 CONTROL: Count cannot be negative [verified] (requirement: req count-rule)']);
@@ -536,7 +536,7 @@ test('a validate report maps each method: pass, fail with its message, and a met
   assert.match(m.out.at(-1), /passed 1, failed 1, errors 1$/);
 });
 
-test('a run prints its time per stage before the counts, and splits the validate by the deploy result\'s own dates', async (t) => {
+test('a run prints its time per stage before the counts, and splits the validate by the deploy result\'s own dates', { timeout: 30_000 }, async (t) => {
   const dated = JSON.parse(REPORT);
   Object.assign(dated.result, { createdDate: '2026-11-25T00:00:00.000Z', startDate: '2026-11-25T00:00:02.000Z', completedDate: '2026-11-25T00:00:09.000Z' });
   dated.result.details.runTestResult.totalTime = '4000.0';
@@ -560,7 +560,7 @@ test('a run prints its time per stage before the counts, and splits the validate
   assert.match(d.out.at(-2), /^time: connect \d+ ms, diff \d+ ms, generate \d+ ms, /, d.out.join('\n'));
 });
 
-test('a compile error or refused metadata makes every record case ERROR with the problem; an envelope with no job id too', async (t) => {
+test('a compile error or refused metadata makes every record case ERROR with the problem; an envelope with no job id too', { timeout: 30_000 }, async (t) => {
   const failed = sample('validate-report.json');
   failed.result.details = { componentFailures: [{ fullName: 'SfTesterVerifyTest', problem: 'Invalid type: Schema.Nope (33:25)' }] };
   const a = selecting(t, { answers: [JSON.stringify(sample('validate-compile-error.json')), JSON.stringify(failed)] });
@@ -573,7 +573,7 @@ test('a compile error or refused metadata makes every record case ERROR with the
   assert.equal(n.out.filter((l) => /ERROR count-rule .* NoDefaultEnvError: no org/.test(l)).length, 3);
 });
 
-test('with --since the payload carries every changed rule and field, covered or not, and no layout, page or other type', async (t) => {
+test('with --since the payload carries every changed rule and field, covered or not, and no layout, page or other type', { timeout: 30_000 }, async (t) => {
   const { dir, file, seen, sf } = selecting(t);
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}layouts/Unrelated-L.layout-meta.xml`, `${D}objects/SfUiProbe__c/fields/New__c.field-meta.xml`, `${D}triggers/T.trigger-meta.xml`];
   touch(dir, files);
@@ -581,7 +581,7 @@ test('with --since the payload carries every changed rule and field, covered or 
   assert.deepEqual(seen[0].files.filter((f) => /\.xml$|\.cls$/.test(f)), ['classes/SfTesterVerifyTest.cls', 'classes/SfTesterVerifyTest.cls-meta.xml', 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative.validationRule-meta.xml']);
 });
 
-test('a covered item the branch deletes fails its checks, which do not run', async (t) => {
+test('a covered item the branch deletes fails its checks, which do not run', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE]), rec('other', ['objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000'])]);
   const git = gitOf([`${D}${RULE}.validationRule-meta.xml`]);
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git, sf: async () => assert.fail('a deleted item runs no validate') });
@@ -708,7 +708,7 @@ const go = (p, o, extra = []) => {
   return run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: o.api, soap: o.soap, sf: async () => assert.fail('a page check runs no sf') });
 };
 
-test('pageRequired takes the layout from the branch first, the org otherwise, and says which', async (t) => {
+test('pageRequired takes the layout from the branch first, the org otherwise, and says which', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Required'));
   const branch = await go(p, org({ md: ORG_MD('Edit') }));
   assert.equal(branch.code, 0);
@@ -722,7 +722,7 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
   assert.equal(weak.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 1, passed 0, failed 1');
 });
 
-test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = pageProject(t, LAYOUT_XML('Required'));
   assert.equal((await go(p, org({ md: ORG_MD('Edit') }))).code, 0, 'control: the check runs with no link into the key');
@@ -731,7 +731,7 @@ test('a check whose branch file resolves into the bench key at read time is refu
   refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
 });
 
-test('pageRequired picks the record type row, else the default row, and escapes every value in a query', async (t) => {
+test('pageRequired picks the record type row, else the default row, and escapes every value in a query', { timeout: 30_000 }, async (t) => {
   const o = org({ md: ORG_MD('Required') });
   const p = pageProject(t);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
@@ -754,7 +754,7 @@ test('pageRequired picks the record type row, else the default row, and escapes 
   assert.match(miss.out[0], /^ERROR size Size__c no layout row for record type Beta_Type on SfUiTyped__c/);
 });
 
-test('pageRequired on an object whose record types are all inactive does not ask for one to be named', async (t) => {
+test('pageRequired on an object whose record types are all inactive does not ask for one to be named', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   c.checks[0].recordType = undefined;
@@ -765,7 +765,7 @@ test('pageRequired on an object whose record types are all inactive does not ask
   assert.match(live.out[0], /^ERROR size Size__c name a recordType: SfUiTyped__c has record types/, 'the control: an active type still has to be named');
 });
 
-test('pageRequired errors on a record type the object lacks, or one that is inactive', async (t) => {
+test('pageRequired errors on a record type the object lacks, or one that is inactive', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t);
   const run1 = async (o) => { o.beta = false; return (await go(p, o)).out[0]; };
   assert.match(await run1(org({ md: ORG_MD('Required') })), /^ERROR size Size__c no record type Beta_Type on SfUiTyped__c$/, 'the object has no record type at all');
@@ -774,7 +774,7 @@ test('pageRequired errors on a record type the object lacks, or one that is inac
   assert.match(await run1(org({ md: ORG_MD('Required'), typed: true })), /^PASS size Size__c /, 'the control: an active one passes');
 });
 
-test('pageRequired takes Master as no record type, and shares one RecordType query per object with the other checks', async (t) => {
+test('pageRequired takes Master as no record type, and shares one RecordType query per object with the other checks', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   const named = (id, recordType) => ({ ...c.checks[0], id, recordType });
@@ -786,7 +786,7 @@ test('pageRequired takes Master as no record type, and shares one RecordType que
   assert.equal(o.asked.filter((q) => /FROM RecordType/.test(q)).length, 1, o.asked.join('\n'));
 });
 
-test('a record type name that several rows match takes the active one, then the local one over the own namespace', async (t) => {
+test('a record type name that several rows match takes the active one, then the local one over the own namespace', { timeout: 30_000 }, async (t) => {
   const row = (Id, NamespacePrefix, IsActive) => ({ Id: `0129H000000${Id}`, DeveloperName: 'Beta_Type', NamespacePrefix, IsActive });
   const layoutRow = (id) => ({ LayoutId: `00h${id}`, Layout: { Name: id }, RecordTypeId: `0129H000000${id}QAA` });
   const pick = async (types) => {
@@ -804,7 +804,7 @@ test('a record type name that several rows match takes the active one, then the 
   assert.match(b.layout, /Id = '00hlocal'/, `${b.layout} ${b.r.out}`);
 });
 
-test('a field not on the layout is FAIL whatever the expectation says; field-level required counts', async (t) => {
+test('a field not on the layout is FAIL whatever the expectation says; field-level required counts', { timeout: 30_000 }, async (t) => {
   const o = org({ md: { layoutSections: [{ layoutColumns: [{ layoutItems: [{ field: 'Name', behavior: 'Required' }] }] }] } });
   const gone = await go(pageProject(t), o);
   assert.match(gone.out[0], /^FAIL size Size__c not on layout SF UI Typed Layout \(layout SF UI Typed Layout from org\)/);
@@ -818,7 +818,7 @@ test('a field not on the layout is FAIL whatever the expectation says; field-lev
   assert.equal(nothing.code, 1);
 });
 
-test('a check that names a flexiPage reads that page: its uiBehavior on the branch, else in the org', async (t) => {
+test('a check that names a flexiPage reads that page: its uiBehavior on the branch, else in the org', { timeout: 30_000 }, async (t) => {
   const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const org1 = org({ flexi: { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] } });
   const r = await go(p, org1);
@@ -830,7 +830,7 @@ test('a check that names a flexiPage reads that page: its uiBehavior on the bran
   assert.match(b.out[0], /^FAIL dyn Size__c required is false, the requirement says true \(page SfUi_Dyn_Typed from branch file: readonly; readable from org; the persona gets it from app; field required false from org\)/);
 });
 
-test('a flexiPage check that names a record type the object lacks, or one inactive, is an ERROR; a real one or Master passes', async (t) => {
+test('a flexiPage check that names a record type the object lacks, or one inactive, is an ERROR; a real one or Master passes', { timeout: 30_000 }, async (t) => {
   const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
   const once = (recordType, o = {}) => go(project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType }]), org({ flexi, typed: true, ...o }));
   const none = await once('No_Such_Type');
@@ -849,7 +849,7 @@ test('a flexiPage check that names a record type the object lacks, or one inacti
   assert.match(await branchRt(false), /^ERROR dyn Size__c no active record type New_RT on SfUiTyped__c/);
 });
 
-test('a page check that names its flexiPage with the own namespace prefix reads the unprefixed branch file', async (t) => {
+test('a page check that names its flexiPage with the own namespace prefix reads the unprefixed branch file', { timeout: 30_000 }, async (t) => {
   const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'ns__SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   inNamespace(p, 'ns');
   const f = path.join(p.dir, D, 'flexipages/SfUi_Dyn_Typed.flexipage-meta.xml');
@@ -858,7 +858,7 @@ test('a page check that names its flexiPage with the own namespace prefix reads 
   assert.match((await go(p, org({}))).out[0], /^PASS dyn Size__c \(page ns__SfUi_Dyn_Typed from branch file: required;/);
 });
 
-test('pageRequired on a flexiPage is an ERROR naming both pages when the persona gets another page in the app', async (t) => {
+test('pageRequired on a flexiPage is an ERROR naming both pages when the persona gets another page in the app', { timeout: 30_000 }, async (t) => {
   const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
   const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App' }]);
   // The persona's profile row sends Beta_Type to another page; the control's row sends it to the named one.
@@ -870,7 +870,7 @@ test('pageRequired on a flexiPage is an ERROR naming both pages when the persona
   assert.equal(same.out[0], 'PASS dyn Size__c (page SfUi_Dyn_Typed from org: required; readable from org; the persona gets it from appProfile) [predicted]');
 });
 
-test('pageRequired on a flexiPage is an ERROR naming the persona and the app when the persona cannot open the app; a layout check asks no app', async (t) => {
+test('pageRequired on a flexiPage is an ERROR naming the persona and the app when the persona cannot open the app; a layout check asks no app', { timeout: 30_000 }, async (t) => {
   const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
   const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   // Control: the profile's own set gives the app, so the verdict is the page's.
@@ -908,7 +908,8 @@ test('every fixture componentVisible persona holds a branch set that makes its a
 
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
 const ORG = process.env.SF_TESTER_ORG;
-const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed' };
+// Two validates per test: most run one, and the rest of verify is unmeasured on an org; a test that runs more passes its own.
+const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: require('./live').liveTimeout(2) };
 const FIXTURE_DIR = path.join(__dirname, 'fixture');
 
 test('verify on the fixture with no --since is all green', live, async () => {
@@ -1063,7 +1064,7 @@ const groupClass = (group) => [{ id: 'group-class-access', kind: 'classAccess', 
 const SET_FILE = 'permissionsets/SfUi_Probe.permissionset-meta.xml';
 const CLASS_GRANT = '    <classAccesses><apexClass>SfUiProbeController</apexClass><enabled>true</enabled></classAccesses>\n';
 
-test('red and green proof: a group member set is covered and read from the branch; a muted group\'s muting set takes its grant away', live, async (t) => {
+test('red and green proof: a group member set is covered and read from the branch; a muted group\'s muting set takes its grant away', { ...live, timeout: require('./live').liveTimeout(5) }, async (t) => {
   const green = await changed(t, (at) => rewrite(at(SET_FILE), '<label>SF UI Probe</label>', '<description>An edited probe set</description>\n    <label>SF UI Probe</label>'), [], groupClass('SfUi_Probe_Group'));
   assert.equal(green.code, 0, green.out.join('\n'));
   assert.ok(green.out.includes('PASS group-class-access SfUiProbeController (branch permission set SfUi_Probe in group SfUi_Probe_Group; class API 66.0 from branch) [predicted]'), green.out.join('\n'));
@@ -1137,7 +1138,7 @@ test('red proof: a changed validation rule no check covers is UNCOVERED', live, 
   assert.ok(r.out.includes('UNCOVERED objects/SfUiProbe__c/validationRules/SfUi_Brand_New'), r.out.join('\n'));
 });
 
-test('an UNCOVERED item alone makes the run red, with every selected check passing', async (t) => {
+test('an UNCOVERED item alone makes the run red, with every selected check passing', { timeout: 30_000 }, async (t) => {
   const two = rec('count-rule', [RULE], { cases: THREE.cases.slice(0, 2) });
   const { dir, file } = project(t, [two]);
   const sf = async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT);
@@ -1148,7 +1149,7 @@ test('an UNCOVERED item alone makes the run red, with every selected check passi
   assert.equal(r.code, 1);
 });
 
-test('a package path written ./force-app, force-app/ or with a backslash still matches git paths', (t) => {
+test('a package path written ./force-app, force-app/ or with a backslash still matches git paths', { timeout: 30_000 }, (t) => {
   for (const written of ['./force-app', 'force-app/', 'force-app\\', '.\\force-app\\', './force-app//']) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -1159,7 +1160,7 @@ test('a package path written ./force-app, force-app/ or with a backslash still m
   }
 });
 
-test('an sfdx-project.json of the wrong shape is bad usage; one with no packageDirectories has none', (t) => {
+test('an sfdx-project.json of the wrong shape is bad usage; one with no packageDirectories has none', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'sfdx-project.json');
@@ -1171,7 +1172,7 @@ test('an sfdx-project.json of the wrong shape is bad usage; one with no packageD
   assert.deepEqual(verify.readProject(file).dirs, [], 'control: no key');
 });
 
-test('--only that filters out every check covering a changed item prints NOT RUN for it and counts it, not red', async (t) => {
+test('--only that filters out every check covering a changed item prints NOT RUN for it and counts it, not red', { timeout: 30_000 }, async (t) => {
   const due = 'objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000';
   const { dir, file } = project(t, [rec('count-rule', [RULE], { cases: THREE.cases.slice(0, 2) }), rec('due-rule', [due], { cases: THREE.cases.slice(0, 2) })]);
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}${due}.validationRule-meta.xml`];
@@ -1184,7 +1185,7 @@ test('--only that filters out every check covering a changed item prints NOT RUN
   assert.equal(r.code, 0);
 });
 
-test('pageRequired fails a field the persona cannot read, from the profile set, named sets and a group\'s own set', async (t) => {
+test('pageRequired fails a field the persona cannot read, from the profile set, named sets and a group\'s own set', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Required'));
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   c.checks[0].persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
@@ -1218,14 +1219,14 @@ test('pageRequired fails a field the persona cannot read, from the profile set, 
   assert.ok(asked.asked.some((q) => /FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix != null AND IsOwnedByProfile = false$/.test(q)), 'no dead Type filter: ' + asked.asked.join('\n'));
 });
 
-test('pageRequired reads a compound field\'s part by its compound\'s row', async (t) => {
+test('pageRequired reads a compound field\'s part by its compound\'s row', { timeout: 30_000 }, async (t) => {
   const o = org({ readable: ['Whole__c'], describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false, compoundFieldName: 'Whole__c' } });
   const r = await go(pageProject(t, LAYOUT_XML('Required')), o);
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.ok(o.asked.some((q) => q.includes("Field = 'SfUiTyped__c.Whole__c'")), o.asked.join('\n'));
 });
 
-test('a field with no permissions to set is always readable, and a branch-added required field too', async (t) => {
+test('a field with no permissions to set is always readable, and a branch-added required field too', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Required'));
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   c.checks[0].persona = { profile: 'Standard Platform User', permissionSets: [] };
@@ -1237,7 +1238,7 @@ test('a field with no permissions to set is always readable, and a branch-added 
   assert.equal((await go(added, org({ readable: false, describe: { name: 'Other__c' } }))).code, 0);
 });
 
-test('a namespaced custom object is looked up by DeveloperName and NamespacePrefix, a plain one with a null prefix', async (t) => {
+test('a namespaced custom object is looked up by DeveloperName and NamespacePrefix, a plain one with a null prefix', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   for (const [object, want] of [['ns__My_Obj__c', "DeveloperName = 'My_Obj' AND NamespacePrefix = 'ns' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1"], ['SfUiTyped__c', "DeveloperName = 'SfUiTyped' AND NamespacePrefix = null ORDER BY NamespacePrefix NULLS FIRST LIMIT 1"]]) {
@@ -1249,7 +1250,7 @@ test('a namespaced custom object is looked up by DeveloperName and NamespacePref
   }
 });
 
-test('an item moved between package directories is not deleted: only an item with every changed path deleted is', async (t) => {
+test('an item moved between package directories is not deleted: only an item with every changed path deleted is', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE], { cases: THREE.cases.slice(0, 2) })]);
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'other' }], sourceApiVersion: '66.0' }));
   touch(dir, [`${D}${RULE}.validationRule-meta.xml`]);
@@ -1259,7 +1260,7 @@ test('an item moved between package directories is not deleted: only an item wit
   assert.equal(r.out.at(-1), 'changed 1, covered 1, uncovered 0, ran 2, passed 2, failed 0');
 });
 
-test('a branch field file of type MasterDetail counts as required on the form', async (t) => {
+test('a branch field file of type MasterDetail counts as required on the form', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Edit'), '<CustomField><type>MasterDetail</type></CustomField>');
   const r = await go(p, org());
   assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/);
@@ -1282,7 +1283,7 @@ test('BAD_CHECK for a date that does not round-trip, a datetime on one, and an i
   for (const ok of [{ date: '2024-02-29' }, { datetime: '2026-01-31T10:00:00Z' }, { datetime: '2026-01-31T10:00+01:00' }, { datetime: '2026-01-31T23:59:59.999Z' }, 9007199254740991, 1.5, 0, -7]) assert.equal(bad(ok), undefined, JSON.stringify(ok));
 });
 
-test('a field matches a layout or page item in any case, and a layout item with no behavior reads as Edit', async (t) => {
+test('a field matches a layout or page item in any case, and a layout item with no behavior reads as Edit', { timeout: 30_000 }, async (t) => {
   const lower = await go(pageProject(t, LAYOUT_XML('Required').replace('Size__c', 'size__C')), org());
   assert.equal(lower.out[0], 'PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org) [predicted]');
   const none = '<Layout><layoutSections><layoutColumns><layoutItems><field>Size__c</field></layoutItems></layoutColumns></layoutSections></Layout>';
@@ -1293,7 +1294,7 @@ test('a field matches a layout or page item in any case, and a layout item with 
   assert.match(fromOrg.out[0], /^FAIL size Size__c required is false.*org: Edit/);
 });
 
-test('a malformed sfdx-project.json is bad usage, exit 2, not a crash', async (t) => {
+test('a malformed sfdx-project.json is bad usage, exit 2, not a crash', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('a', [RULE])]);
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), '{ "packageDirectories": [');
   const r = await run(['verify', '--org', 'o', '--checks', file]);
@@ -1316,7 +1317,7 @@ test('BAD_CHECK for two cases with one name, and for a recordType or flexiPage t
   assert.equal(bad(page('p', [F_X])), undefined);
 });
 
-test('two deleted items of one check have different case names, and replay.junit keeps its own suite and error name', async (t) => {
+test('two deleted items of one check have different case names, and replay.junit keeps its own suite and error name', { timeout: 30_000 }, async (t) => {
   const due = 'objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000';
   const { file } = project(t, [rec('both', [RULE, due])]);
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}${RULE}.validationRule-meta.xml`, `${D}${due}.validationRule-meta.xml`]), sf: async () => assert.fail('no validate') });
@@ -1326,7 +1327,7 @@ test('two deleted items of one check have different case names, and replay.junit
   assert.match(xml, /<testcase classname="sf-tester.replay" name="replay" time="0.000"><error message="boom"\/>/);
 });
 
-test('a parse error on verify prints the verify usage, and on replay the replay usage', async () => {
+test('a parse error on verify prints the verify usage, and on replay the replay usage', { timeout: 30_000 }, async () => {
   const v = await run(['verify', '--nope']);
   assert.equal(v.code, 2);
   assert.match(v.out.at(-1), /\nusage: sf-tester verify /);
@@ -1334,7 +1335,7 @@ test('a parse error on verify prints the verify usage, and on replay the replay 
   assert.match(r.out.at(-1), /\nusage: sf-tester replay /);
 });
 
-test('the stop signal reaches sf, and a stopped validate removes the temp folder', async (t) => {
+test('the stop signal reaches sf, and a stopped validate removes the temp folder', { timeout: 30_000 }, async (t) => {
   const ac = new AbortController();
   const { file } = project(t, [THREE]);
   let got;
@@ -1356,7 +1357,7 @@ test('the stop signal reaches sf, and a stopped validate removes the temp folder
   assert.ok(Date.now() - t0 < 5000);
 });
 
-test('a FlexiPage check does not look up the custom object, which only a layout needs', async (t) => {
+test('a FlexiPage check does not look up the custom object, which only a layout needs', { timeout: 30_000 }, async (t) => {
   const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const o = org({ flexi: { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] } });
   assert.equal((await go(p, o)).code, 0);
@@ -1370,7 +1371,7 @@ test('BAD_CHECK for an expect.error that is not a string, on a case that saves o
   assert.equal(bad(1, undefined), undefined);
 });
 
-test('a persona or object that cannot be built is ERROR, not a failed requirement', async (t) => {
+test('a persona or object that cannot be built is ERROR, not a failed requirement', { timeout: 30_000 }, async (t) => {
   const { apex } = verify.generate([{ ...THREE, persona: { profile: 'P', permissionSets: ['S'] } }]);
   assert.match(apex, /if \(ns == null && groups\.isEmpty\(\)\) \{\s*Set<String> named = new Set<String>\(\);\s*for \(PermissionSet m : \[SELECT NamespacePrefix FROM PermissionSet WHERE Name = :nm AND NamespacePrefix != null AND IsOwnedByProfile = false WITH SYSTEM_MODE\]\) named\.add\(m\.NamespacePrefix \+ '__' \+ nm\);\s*for \(PermissionSetGroup m : \[SELECT NamespacePrefix FROM PermissionSetGroup WHERE DeveloperName = :nm AND NamespacePrefix != null WITH SYSTEM_MODE\]\) named\.add/, 'the generated persona names each managed set or group back once');
   assert.match(apex, /if \(groups\.isEmpty\(\)\) System\.assert\(\[SELECT Id FROM MutingPermissionSet WHERE DeveloperName = :nm WITH SYSTEM_MODE LIMIT 1\]\.isEmpty\(\), .*it is a muting set, name its group'\);/, 'the generated persona names a muting set as one');
@@ -1382,7 +1383,7 @@ test('a persona or object that cannot be built is ERROR, not a failed requiremen
   assert.ok(!r.out.some((l) => l.startsWith('FAIL')));
 });
 
-test('--only that leaves a single changed item with nothing to run is green with NOT RUN, not exit 2', async (t) => {
+test('--only that leaves a single changed item with nothing to run is green with NOT RUN, not exit 2', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE]), rec('zzz', ['objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000'])]);
   const files = [`${D}${RULE}.validationRule-meta.xml`];
   touch(dir, files);
@@ -1392,7 +1393,7 @@ test('--only that leaves a single changed item with nothing to run is green with
   assert.equal(r.out.at(-1), 'changed 1, covered 1, uncovered 0, ran 0, passed 0, failed 0, not run 1');
 });
 
-test('a check that covers a deleted item and a live one is dropped; the live item is NOT RUN unless another check covers it', async (t) => {
+test('a check that covers a deleted item and a live one is dropped; the live item is NOT RUN unless another check covers it', { timeout: 30_000 }, async (t) => {
   const due = 'objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000';
   const both = rec('both', [RULE, due], { cases: THREE.cases.slice(0, 2) });
   const { dir, file } = project(t, [both, rec('rule-only', [RULE], { cases: THREE.cases.slice(0, 2) })]);
@@ -1409,7 +1410,7 @@ test('a check that covers a deleted item and a live one is dropped; the live ite
   assert.equal(r.code, 1);
 });
 
-test('a describe 404: a FlexiPage check carries on from the branch, a layout check needs the object deployed, a wrong name is ERROR', async (t) => {
+test('a describe 404: a FlexiPage check carries on from the branch, a layout check needs the object deployed, a wrong name is ERROR', { timeout: 30_000 }, async (t) => {
   const o404 = (extra = {}) => { const o = org({ noObject: true, ...extra }); const was = o.api.call; o.api.call = async (s, p) => { if (p.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return was(s, p); }; return o; };
   const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const put = (p, rel, text) => { const f = path.join(p.dir, D, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
@@ -1442,7 +1443,7 @@ function flsProject(t, grant) {
   return p;
 }
 
-test('a branch permission set decides for itself: a field the branch adds and grants is readable, one it drops is not', async (t) => {
+test('a branch permission set decides for itself: a field the branch adds and grants is readable, one it drops is not', { timeout: 30_000 }, async (t) => {
   const granted = org({ readable: false, describe: { name: 'Other__c' } });
   const ok = await go(flsProject(t, true), granted);
   assert.match(ok.out[0], /^PASS size Size__c \(.*readable from branch permission set SfUi_Probe\)/);
@@ -1454,7 +1455,7 @@ test('a branch permission set decides for itself: a field the branch adds and gr
   assert.ok(!dropped.asked.some((q) => /FROM PermissionSet WHERE Name/.test(q)), 'the set is not looked up in the org');
 });
 
-test('the branch field file decides whether FLS applies: required exempts it, dropping required does not, whatever the describe says', async (t) => {
+test('the branch field file decides whether FLS applies: required exempts it, dropping required does not, whatever the describe says', { timeout: 30_000 }, async (t) => {
   const exemptByBranch = org({ readable: false, describe: { name: 'Size__c', permissionable: true } });
   const yes = await go(pageProject(t, LAYOUT_XML('Required'), '<CustomField><required>true</required></CustomField>'), exemptByBranch);
   assert.equal(yes.code, 0, yes.out.join('\n'));
@@ -1464,7 +1465,7 @@ test('the branch field file decides whether FLS applies: required exempts it, dr
   assert.match(no.out[0], /cannot read Size__c/);
 });
 
-test('an unprefixed name filters on a null prefix, or null or the project namespace, and takes the unprefixed row first; a prefixed one filters on its prefix', async (t) => {
+test('an unprefixed name filters on a null prefix, or null or the project namespace, and takes the unprefixed row first; a prefixed one filters on its prefix', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, undefined, undefined);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   c.checks[0].persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'pk__Grp'] };
@@ -1488,7 +1489,7 @@ test('an unprefixed name filters on a null prefix, or null or the project namesp
   assert.ok(own.asked.some((q) => /FROM CustomObject WHERE DeveloperName = 'SfUiTyped' AND \(NamespacePrefix = null OR NamespacePrefix = 'pk'\) ORDER BY/.test(q)), own.asked.join('\n'));
 });
 
-test('a group\'s component rows follow the name rule: an unprefixed name takes no prefix or the project\'s, never another package\'s', async (t) => {
+test('a group\'s component rows follow the name rule: an unprefixed name takes no prefix or the project\'s, never another package\'s', { timeout: 30_000 }, async (t) => {
   const rowsAs = (ns, ownNs) => {
     const p = grpCheck(t, true);
     if (ownNs) inNamespace(p, ownNs);
@@ -1503,7 +1504,7 @@ test('a group\'s component rows follow the name rule: an unprefixed name takes n
   assert.ok(!(await rowsAs('pk', 'pk')).out.some((l) => l.startsWith('UNCOVERED')), 'control: the project\'s own group');
 });
 
-test('coverage reads member names only: a group file\'s from the file, every org name in one component query, no id lookup', async (t) => {
+test('coverage reads member names only: a group file\'s from the file, every org name in one component query, no id lookup', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('g', { covers: ['classes/SfUiProbeController', 'permissionsets/SfUi_Probe'], persona: { profile: 'Standard Platform User', permissionSets: ['A', 'B', 'C', 'D', 'Grp'] } })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CLS('SfUiProbeController', true));
   put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['M1', 'M2', 'M3', 'M4', 'M5']));
@@ -1527,7 +1528,7 @@ const SET_CLS = (cls, enabled = true) => `<PermissionSet><classAccesses><apexCla
 const put = (p, rel, text) => { const f = path.join(p.dir, D, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const goc = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a class check runs no sf') });
 
-test('classAccess: a branch permission set that grants the class passes without asking the org', async (t) => {
+test('classAccess: a branch permission set that grants the class passes without asking the org', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CLS('sfuiprobecontroller'));
   const o = org({ apexClass: CLS });
@@ -1536,7 +1537,7 @@ test('classAccess: a branch permission set that grants the class passes without 
   assert.ok(!o.asked.some((q) => /FROM SetupEntityAccess/.test(q)), 'the org is not asked');
 });
 
-test('classAccess: a branch set present without the grant fails although the org grants it (the stripped-grants defect)', async (t) => {
+test('classAccess: a branch set present without the grant fails although the org grants it (the stripped-grants defect)', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><label>x</label></PermissionSet>');
   const o = org({ apexClass: CLS, grantedBy: ['0PSnamed'] });
@@ -1549,7 +1550,7 @@ test('classAccess: a branch set present without the grant fails although the org
   assert.ok(!o.asked.some((q) => /FROM PermissionSet WHERE Name/.test(q)), 'the set is not looked up in the org');
 });
 
-test('classAccess: the profile grants in the org; an org group grants through its own set, muting applied; a direct set beside it still grants', async (t) => {
+test('classAccess: the profile grants in the org; an org group grants through its own set, muting applied; a direct set beside it still grants', { timeout: 30_000 }, async (t) => {
   const prof = await goc(project(t, [klass('c', { persona: { profile: 'System Administrator', permissionSets: [] } })]), org({ apexClass: CLS, grantedBy: ['0PSprofile'] }));
   assert.match(prof.out[0], /^PASS c SfUiProbeController \(org; class API 66.0 from org\)/);
   const grp = (sets, o) => goc(project(t, [klass('g', { persona: { profile: 'Standard Platform User', permissionSets: sets } })]), o);
@@ -1573,7 +1574,7 @@ const grpCheck = (t, grant, extra = {}) => {
 };
 const since = (p, o, extra = []) => run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main', ...extra], { api: o.api, git: gitOf([MEMBER]), sf: async () => assert.fail('a class check runs no sf') });
 
-test('a member set of a group the persona names is covered, and judged from its branch file, not the group\'s org set', async (t) => {
+test('a member set of a group the persona names is covered, and judged from its branch file, not the group\'s org set', { timeout: 30_000 }, async (t) => {
   // The org's copy grants, through the group's own set and the member's: the branch's drop decides.
   const o = org({ apexClass: CLS, groupSet: true, members: [['Grp', 'SfUi_Probe'], ['Grp', 'Other']], grantedBy: ['0PSnamed', '0PSm0'] });
   const r = await since(grpCheck(t, false), o);
@@ -1588,7 +1589,7 @@ test('a member set of a group the persona names is covered, and judged from its 
   assert.match((await goc(grpCheck(t, null), orgSet)).out[0], /^PASS g SfUiProbeController \(org; /);
 });
 
-test('a set in a group the persona does not name stays uncovered; a failed member read is exit 2', async (t) => {
+test('a set in a group the persona does not name stays uncovered; a failed member read is exit 2', { timeout: 30_000 }, async (t) => {
   const r = await since(grpCheck(t, true), org({ apexClass: CLS, groupSet: true, members: [['Other', 'SfUi_Probe']] }));
   assert.ok(r.out.includes('UNCOVERED permissionsets/SfUi_Probe: g cover it but do not read it'), r.out.join('\n'));
   // The same reason in JUnit; a key no check names in covers has none.
@@ -1605,7 +1606,7 @@ test('a set in a group the persona does not name stays uncovered; a failed membe
   assert.deepEqual([down.code, down.out[0]], [2, 'x could not be read: API_ERROR: GET /query answered 503']);
 });
 
-test('a group\'s muting set takes away its members\' grant: from its branch file, else the org by its 0QM id; per reason', async (t) => {
+test('a group\'s muting set takes away its members\' grant: from its branch file, else the org by its 0QM id; per reason', { timeout: 30_000 }, async (t) => {
   const MUTE = 'mutingpermissionsets/Mute.mutingpermissionset-meta.xml';
   const grp = (members, grantedBy, extra = {}) => org({ apexClass: CLS, groupSet: true, members, grantedBy, ...extra });
   // The org's muting set mutes the class the branch member grants.
@@ -1632,7 +1633,7 @@ test('a group\'s muting set takes away its members\' grant: from its branch file
   assert.match((await goc(both, grp([['Grp', 'SfUi_Probe'], ['Grp', null]], []))).out[0], /^PASS g SfUiProbeController \(branch permission set SfUi_Probe in group Grp, Author Apex; /);
 });
 
-test('group members are asked only for a check covering a changed permission set: no --since, or another change, asks nothing', async (t) => {
+test('group members are asked only for a check covering a changed permission set: no --since, or another change, asks nothing', { timeout: 30_000 }, async (t) => {
   const o = org({ apexClass: CLS, grantedBy: ['0PSnamed'] });
   const call = o.api.call;
   o.api.call = async (x, q) => (/PermissionSetGroupComponent/.test(decodeURIComponent(q)) ? Promise.reject(new SfUiError('API_ERROR', 'GET /query answered 503')) : call(x, q));
@@ -1649,7 +1650,7 @@ test('group members are asked only for a check covering a changed permission set
 // A group file on the branch, holding the named sets and muting sets.
 const GROUP_FILE = (sets, mutes = []) => `<PermissionSetGroup>${sets.map((n) => `<permissionSets>${n}</permissionSets>`).join('')}${mutes.map((n) => `<mutingPermissionSets>${n}</mutingPermissionSets>`).join('')}<label>G</label></PermissionSetGroup>`;
 
-test('a group file on the branch decides the group\'s members and muting, over the org\'s components', async (t) => {
+test('a group file on the branch decides the group\'s members and muting, over the org\'s components', { timeout: 30_000 }, async (t) => {
   // The branch takes SfUi_Probe out of the group the org has it in: no longer covered, and its grant no longer counts.
   const out = grpCheck(t, true);
   put(out, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['Other']));
@@ -1678,7 +1679,7 @@ test('a group file on the branch decides the group\'s members and muting, over t
   assert.match((await goc(gone, org({ apexClass: CLS, setFound: false }))).out[0], /^ERROR g SfUiProbeController group Grp on the branch holds Nowhere, which is neither on the branch nor in the org/);
 });
 
-test('coverage and grants read a group\'s members once, by one name rule: the unprefixed group before the project namespace\'s', async (t) => {
+test('coverage and grants read a group\'s members once, by one name rule: the unprefixed group before the project namespace\'s', { timeout: 30_000 }, async (t) => {
   const p = grpCheck(t, true, { covers: ['classes/SfUiProbeController', 'permissionsets/SfUi_Probe', 'permissionsets/B'] });
   inNamespace(p, 'pk');
   put(p, 'permissionsets/B.permissionset-meta.xml', SET_CLS('Nothing'));
@@ -1696,7 +1697,7 @@ test('coverage and grants read a group\'s members once, by one name rule: the un
   assert.match(reads[0], /WHERE PermissionSetGroup\.DeveloperName IN \('Grp'\)$/);
 });
 
-test('a failed component query is not kept: a later read of the same group asks the org again', async (t) => {
+test('a failed component query is not kept: a later read of the same group asks the org again', { timeout: 30_000 }, async (t) => {
   const p = project(t, ['g1', 'g2'].map((id) => klass(id, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })));
   const o = org({ apexClass: CLS, groupSet: true, members: [['Grp', 'SfUi_Probe']], grantedBy: ['0PSnamed'] });
   const call = o.api.call;
@@ -1708,7 +1709,7 @@ test('a failed component query is not kept: a later read of the same group asks 
   assert.equal(n, 2, 'the second read asks again');
 });
 
-test('a branch group file\'s org members are looked up once per run, however many checks name the group', async (t) => {
+test('a branch group file\'s org members are looked up once per run, however many checks name the group', { timeout: 30_000 }, async (t) => {
   const p = project(t, ['g1', 'g2'].map((id) => klass(id, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })));
   put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['Other']));
   const o = org({ apexClass: CLS, grantedBy: ['0PSnamed'] });
@@ -1717,12 +1718,12 @@ test('a branch group file\'s org members are looked up once per run, however man
   assert.equal(o.asked.filter((q) => /FROM PermissionSet WHERE Name = 'Other'/.test(q)).length, 1, o.asked.join('\n'));
 });
 
-test('--plan names a group member key as dropped, and says it reads no org', async (t) => {
+test('--plan names a group member key as dropped, and says it reads no org', { timeout: 30_000 }, async (t) => {
   const r = await run(['verify', '--plan', '--checks', grpCheck(t, true).file]);
   assert.ok(r.out.includes('NOTE g: covers permissionsets/SfUi_Probe, which it does not read, so it covers nothing (--plan reads no org, so a member of a permission set group the persona names is not known)'), r.out.join('\n'));
 });
 
-test('classAccess: Author Apex on the profile, an org set or a branch set reaches the class without a class grant', async (t) => {
+test('classAccess: Author Apex on the profile, an org set or a branch set reaches the class without a class grant', { timeout: 30_000 }, async (t) => {
   const prof = await goc(project(t, [klass('c')]), org({ apexClass: CLS, authorApex: ['0PSprofile'] }));
   assert.equal(prof.out[0], 'PASS c SfUiProbeController (org, Author Apex; class API 66.0 from org) [verified]');
   assert.match((await goc(project(t, [klass('c')]), org({ apexClass: CLS, authorApex: ['0PSnamed'] }))).out[0], /^PASS c .*\(org, Author Apex;/);
@@ -1737,7 +1738,7 @@ test('classAccess: Author Apex on the profile, an org set or a branch set reache
   assert.match(not.out[0], /^FAIL n SfUiProbeController .* can call SfUiProbeController, the requirement says not \(org, Author Apex;/);
 });
 
-test('classAccess asks for Author Apex only when class access does not grant, outside a group', async (t) => {
+test('classAccess asks for Author Apex only when class access does not grant, outside a group', { timeout: 30_000 }, async (t) => {
   const authorAsked = async (grantedBy) => {
     const o = org({ apexClass: CLS, grantedBy, authorApex: ['0PSprofile'] });
     const r = await goc(project(t, [klass('g', { persona: { profile: 'Standard Platform User', permissionSets: [] } })]), o);
@@ -1748,7 +1749,7 @@ test('classAccess asks for Author Apex only when class access does not grant, ou
   assert.equal(await authorAsked([]), 1, 'control: no class access, so Author Apex decides');
 });
 
-test('classAccess: a misspelt set after a granting group or branch set is still an ERROR', async (t) => {
+test('classAccess: a misspelt set after a granting group or branch set is still an ERROR', { timeout: 30_000 }, async (t) => {
   const two = (sets) => project(t, [klass('c', { persona: { profile: 'Standard Platform User', permissionSets: sets } })]);
   const typo = (o) => { const call = o.api.call; o.api.call = async (x, q) => (/FROM PermissionSet WHERE Name = 'Typo'/.test(decodeURIComponent(q)) ? { records: [] } : call(x, q)); return o; };
   const grp = await goc(two(['Grp', 'Typo']), typo(org({ apexClass: CLS, groupSet: true, grantedBy: ['0PSnamed'] })));
@@ -1760,7 +1761,7 @@ test('classAccess: a misspelt set after a granting group or branch set is still 
   assert.match((await goc(two(['Grp']), org({ apexClass: CLS, groupSet: true, grantedBy: ['0PSnamed'] }))).out[0], /^PASS c SfUiProbeController \(org;/, 'control: the group alone grants');
 });
 
-test('classAccess: a class in neither the org nor the branch is an ERROR; a misspelt profile is an ERROR; a class only the branch holds can be granted by a branch set', async (t) => {
+test('classAccess: a class in neither the org nor the branch is an ERROR; a misspelt profile is an ERROR; a class only the branch holds can be granted by a branch set', { timeout: 30_000 }, async (t) => {
   const none = await goc(project(t, [klass('c')]), org({}));
   assert.match(none.out[0], /^ERROR c SfUiProbeController no Apex class SfUiProbeController/);
   assert.equal(none.code, 1);
@@ -1773,7 +1774,7 @@ test('classAccess: a class in neither the org nor the branch is an ERROR; a miss
   assert.match((await goc(p, org({}))).out[0], /^PASS c SfUiProbeController \(branch permission set SfUi_Probe; class API 67.0 from branch\)/);
 });
 
-test('a classAccess check whose branch class meta file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+test('a classAccess check whose branch class meta file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = project(t, [klass('c')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController {}');
@@ -1785,7 +1786,7 @@ test('a classAccess check whose branch class meta file resolves into the bench k
   refused(await goc(p, org({})), meta);
 });
 
-test('classAccess walks the classes folder once per file kind for a class with no own prefix', async (t) => {
+test('classAccess walks the classes folder once per file kind for a class with no own prefix', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'classes/Other.cls', 'public class Other {}');
   const walks = [];
@@ -1796,7 +1797,7 @@ test('classAccess walks the classes folder once per file kind for a class with n
   assert.equal(walks.length, 2, walks.join('\n'));
 });
 
-test('classAccess finds a nested class and its API version on the branch', async (t) => {
+test('classAccess finds a nested class and its API version on the branch', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'classes/services/SfUiProbeController.cls', 'public class SfUiProbeController {}');
   put(p, 'classes/services/SfUiProbeController.cls-meta.xml', '<ApexClass><apiVersion>68.0</apiVersion></ApexClass>');
@@ -1804,7 +1805,7 @@ test('classAccess finds a nested class and its API version on the branch', async
   assert.match((await goc(p, org({}))).out[0], /^PASS c SfUiProbeController \(branch permission set SfUi_Probe; class API 68.0 from branch\)/);
 });
 
-test('classAccess takes the exact-case class file over a differently cased one, found at any depth', async (t) => {
+test('classAccess takes the exact-case class file over a differently cased one, found at any depth', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'classes/a/sfuiprobecontroller.cls-meta.xml', '<ApexClass><apiVersion>50.0</apiVersion></ApexClass>');
   put(p, 'classes/b/c/SfUiProbeController.cls-meta.xml', '<ApexClass><apiVersion>69.0</apiVersion></ApexClass>');
@@ -1812,7 +1813,7 @@ test('classAccess takes the exact-case class file over a differently cased one, 
   assert.match((await goc(p, org({}))).out[0], /class API 69.0 from branch\)/);
 });
 
-test('classAccess: expect.access false is a requirement, and a grant fails it; the detail always carries the API version', async (t) => {
+test('classAccess: expect.access false is a requirement, and a grant fails it; the detail always carries the API version', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { expect: { access: false }, persona: { profile: 'Standard Platform User', permissionSets: [] } })]);
   const denied = await goc(p, org({ apexClass: CLS }));
   assert.match(denied.out[0], /^PASS c .*class API 66.0 from org\)/);
@@ -1822,7 +1823,7 @@ test('classAccess: expect.access false is a requirement, and a grant fails it; t
   assert.match(granted.out[0], /\(requirement: req c\)$/);
 });
 
-test('classAccess without a class takes the entry classes the covered bundles import, ns.Class.method as ns__Class', async (t) => {
+test('classAccess without a class takes the entry classes the covered bundles import, ns.Class.method as ns__Class', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { class: undefined, covers: ['lwc/a'] }), klass('d', { class: undefined, covers: ['lwc/b'] })]);
   put(p, 'lwc/b/b.js', "import q from '@salesforce/apex/Fourth.go';");
   put(p, 'lwc/a/a.js', "import x from '@salesforce/apex/First.go';\nimport y from '@salesforce/apex/pk.Second.go';\nimport z from '@salesforce/apex/First.other';");
@@ -1834,7 +1835,7 @@ test('classAccess without a class takes the entry classes the covered bundles im
   assert.ok(o.asked.some((q) => /FROM ApexClass WHERE Name = 'First' AND NamespacePrefix = null ORDER BY/.test(q)));
 });
 
-test('classAccess reads .ts files and apexContinuation imports, and skips commented-out ones', async (t) => {
+test('classAccess reads .ts files and apexContinuation imports, and skips commented-out ones', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { class: undefined, covers: ['lwc/a'] })]);
   put(p, 'lwc/a/a.ts', "import x from '@salesforce/apex/FromTs.go';\n  // import o from '@salesforce/apex/Old.go';");
   put(p, 'lwc/a/a.js', "import y from '@salesforce/apexContinuation/Cont.go';");
@@ -1850,7 +1851,7 @@ test('classAccess reads .ts files and apexContinuation imports, and skips commen
   assert.deepEqual(out.sort(), ['ERROR', 'FAIL'], 'one 503 errors one class, not the next, in either order');
 });
 
-test('an unprefixed class is looked up with no prefix, or the project namespace when it has one', async (t) => {
+test('an unprefixed class is looked up with no prefix, or the project namespace when it has one', { timeout: 30_000 }, async (t) => {
   const o = org({ apexClass: CLS });
   await goc(project(t, [klass('c')]), o);
   assert.ok(o.asked.some((q) => /FROM ApexClass WHERE Name = 'SfUiProbeController' AND NamespacePrefix = null ORDER BY/.test(q)), o.asked.join('\n'));
@@ -1861,7 +1862,7 @@ test('an unprefixed class is looked up with no prefix, or the project namespace 
   assert.ok(o2.asked.some((q) => /Name = 'SfUiProbeController' AND \(NamespacePrefix = null OR NamespacePrefix = 'ns'\) ORDER BY/.test(q)), o2.asked.join('\n'));
 });
 
-test('a project in namespace ns reads a branch set granting Cls as granting ns__Cls', async (t) => {
+test('a project in namespace ns reads a branch set granting Cls as granting ns__Cls', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { class: 'ns__Cls' })]);
   fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CLS('Cls'));
@@ -1872,7 +1873,7 @@ test('a project in namespace ns reads a branch set granting Cls as granting ns__
   assert.match((await goc(other, org({ apexClass: CLS }))).out[0], /^FAIL c other__Cls/, 'the unprefixed name stands for ns__ only in the project namespace');
 });
 
-test('a stop partway through a classless check lists the unrun classes as skipped stopped/<check>/<class> cases', async (t) => {
+test('a stop partway through a classless check lists the unrun classes as skipped stopped/<check>/<class> cases', { timeout: 30_000 }, async (t) => {
   const ac = new AbortController();
   const p = project(t, [klass('c', { class: undefined, covers: ['lwc/a'] }), klass('d', { class: undefined, covers: ['lwc/b'] }), klass('e', { class: undefined, covers: ['lwc/none'] })]);
   put(p, 'lwc/b/b.js', "import q from '@salesforce/apex/Fourth.go';");
@@ -1893,7 +1894,7 @@ test('a stop partway through a classless check lists the unrun classes as skippe
   assert.match(xml, /skipped="4"/);
 });
 
-test('--since runs a covered class with no @AuraEnabled and a covered bundle that lost its last import, and does not exit 0 on nothing', async (t) => {
+test('--since runs a covered class with no @AuraEnabled and a covered bundle that lost its last import, and does not exit 0 on nothing', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { covers: ['classes/Rest'], class: 'Rest' })]);
   put(p, 'classes/Rest.cls', '@RestResource(urlMapping=\'/x\') global class Rest { @HttpGet global static String get() { return \'\'; } }');
   const git = gitOf([`${D}classes/Rest.cls`]);
@@ -1908,7 +1909,7 @@ test('--since runs a covered class with no @AuraEnabled and a covered bundle tha
   assert.ok(lost.out.some((l) => /^ERROR d d no class, and no covered lwc bundle imports Apex/.test(l)), lost.out.join('\n'));
 });
 
-test('a class moved into a subfolder is not deleted, and a bundle with no .js, .ts or .html left is gone', (t) => {
+test('a class moved into a subfolder is not deleted, and a bundle with no .js, .ts or .html left is gone', { timeout: 30_000 }, (t) => {
   const { dir } = project(t, []);
   const p = { root: dir, dirs: ['force-app'] };
   put({ dir }, 'classes/services/Moved.cls', 'public class Moved { @AuraEnabled public static void go() {} }');
@@ -1923,7 +1924,7 @@ test('a class moved into a subfolder is not deleted, and a bundle with no .js, .
   assert.equal(del('lwc/live'), false);
 });
 
-test('a bundle is gone only when no package directory holds it with code: an earlier code-less folder does not hide the live one', (t) => {
+test('a bundle is gone only when no package directory holds it with code: an earlier code-less folder does not hide the live one', { timeout: 30_000 }, (t) => {
   const { dir } = project(t, []);
   const p = { root: dir, dirs: ['first', 'force-app'] };
   fs.mkdirSync(path.join(dir, 'first/main/default/lwc/x'), { recursive: true });
@@ -1933,7 +1934,7 @@ test('a bundle is gone only when no package directory holds it with code: an ear
   assert.deepEqual([[...got.items.keys()], [...got.gone]], [['lwc/x'], []], 'the bundle is live in the later directory');
 });
 
-test('a class is live-checkable only with an @AuraEnabled method: not a DTO property, not a commented-out annotation', (t) => {
+test('a class is live-checkable only with an @AuraEnabled method: not a DTO property, not a commented-out annotation', { timeout: 30_000 }, (t) => {
   const { dir } = project(t, []);
   const p = { root: dir, dirs: ['force-app'] };
   const src = { Method: 'public with sharing class A { @AuraEnabled(cacheable=true) public static String go() { return null; } }', Dto: 'public class D { @AuraEnabled public String name; @AuraEnabled public Integer n { get; set; } }',
@@ -1946,7 +1947,7 @@ test('a class is live-checkable only with an @AuraEnabled method: not a DTO prop
   assert.deepEqual(got.other.sort(), ['classes/Block', 'classes/Dto', 'classes/DtoThenMethod', 'classes/Line']);
 });
 
-test('classAccess BAD_CHECK is shape only: no class and no lwc key, a non-boolean expect.access, a bad class name, no object needed', async (t) => {
+test('classAccess BAD_CHECK is shape only: no class and no lwc key, a non-boolean expect.access, a bad class name, no object needed', { timeout: 30_000 }, async (t) => {
   const bad = (c) => verify.badChecks({ checks: [c] })[0];
   assert.match(bad(klass('a', { class: undefined, covers: ['classes/X'] })), /^a: no class, and covers names no lwc bundle/);
   assert.equal(bad(klass('a', { class: undefined, covers: ['lwc/plain'] })), undefined, 'a bundle the branch may have changed is not a shape error');
@@ -1960,7 +1961,7 @@ test('classAccess BAD_CHECK is shape only: no class and no lwc key, a non-boolea
   assert.match(r.out[0], /^BAD_CHECK z: no class, and covers names no lwc bundle/);
 });
 
-test('--plan notes a classless check whose bundles import no Apex, and exits 0', async (t) => {
+test('--plan notes a classless check whose bundles import no Apex, and exits 0', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { class: undefined, covers: ['lwc/a'] }), klass('d', { class: undefined, covers: ['lwc/b'] }), klass('e', { covers: ['lwc/b'] }), klass('f', { class: undefined, covers: ['lwc/b', 'lwc/gone'] })]);
   put(p, 'lwc/a/a.js', "import x from '@salesforce/apex/First.go';");
   put(p, 'lwc/b/b.js', "import { LightningElement } from 'lwc';");
@@ -1970,7 +1971,7 @@ test('--plan notes a classless check whose bundles import no Apex, and exits 0',
   assert.ok(!r.out.some((l) => /^NOTE [cef]: no covered lwc bundle/.test(l)), 'c imports Apex, e names its class, f covers a deleted bundle and FAILs as deleted');
 });
 
-test('a classless check whose bundle is deleted or has no Apex import is an ERROR result, not exit 2', async (t) => {
+test('a classless check whose bundle is deleted or has no Apex import is an ERROR result, not exit 2', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { class: undefined, covers: ['lwc/plain'] })]);
   const r = await goc(p, org({}));
   assert.equal(r.code, 1);
@@ -1989,7 +1990,7 @@ const VOID = 'computed void: the connecting user is not known, so the admin cont
 const BEFORE = "the org's computed access is about the org before the deploy";
 const EXEMPT = 'computed void: not permissionable, no field-level security to compare';
 
-test('grants: a persona\'s profile is read once per run, however many checks and verbs ask and in any case; a failed read is asked again', async (t) => {
+test('grants: a persona\'s profile is read once per run, however many checks and verbs ask and in any case; a failed read is asked again', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('a', { read: true, edit: true }), grants('b', { read: true }, { persona: { profile: 'standard platform user', permissionSets: ['SfUi_Probe'] } })]);
   const o = org({ objectGrants: ['Read', 'Edit'] });
   const r = await gog(p, o);
@@ -2020,7 +2021,7 @@ test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, 
   assert.match(bad(grants('a', { read: true }, { object: undefined })), /^a: no object/);
 });
 
-test('--since selects a grants check through the field or custom permission it names, not an object or other permission check', async (t) => {
+test('--since selects a grants check through the field or custom permission it names, not an object or other permission check', { timeout: 30_000 }, async (t) => {
   const PERM = 'customPermissions/Probe_Perm';
   const checks = [grants('fg', { read: true }, { field: 'X__c', covers: [F_X] }), grants('og', { read: true }, { covers: [F_X] }),
     grants('pc', { held: true }, { object: undefined, permission: 'Probe_Perm', covers: [PERM] }), grants('po', { held: true }, { object: undefined, permission: 'Other_Perm', covers: [PERM] })];
@@ -2030,7 +2031,7 @@ test('--since selects a grants check through the field or custom permission it n
   assert.equal(out.at(-1), 'would run: fg, pc');
 });
 
-test('grants: each verb from the branch permission set file, the org not asked; the pass says it proves the grant, not a save', async (t) => {
+test('grants: each verb from the branch permission set file, the org not asked; the pass says it proves the grant, not a save', { timeout: 30_000 }, async (t) => {
   for (const [verb, tag] of [['read', 'allowRead'], ['create', 'allowCreate'], ['edit', 'allowEdit'], ['delete', 'allowDelete']]) {
     const p = project(t, [grants('g', { [verb]: true })]);
     put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ [tag]: true }));
@@ -2049,7 +2050,7 @@ test('grants: each verb from the branch permission set file, the org not asked; 
   }
 });
 
-test('a grants check whose branch permission set file resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+test('a grants check whose branch permission set file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = project(t, [grants('g', { read: true })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
@@ -2059,7 +2060,7 @@ test('a grants check whose branch permission set file resolves into the bench ke
   refused(await gog(p, org({ objectGrants: [] })), set);
 });
 
-test('grants: Modify All on the object grants read, edit and delete in the branch file, View All grants read only', async (t) => {
+test('grants: Modify All on the object grants read, edit and delete in the branch file, View All grants read only', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true, create: false, edit: true, delete: true })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ modifyAllRecords: true }));
   const r = await gog(p, org({ objectGrants: [] }));
@@ -2070,7 +2071,7 @@ test('grants: Modify All on the object grants read, edit and delete in the branc
   assert.equal((await gog(v, org({ objectGrants: [] }))).code, 0);
 });
 
-test('grants: each verb from the org ObjectPermissions column when no branch file holds the set', async (t) => {
+test('grants: each verb from the org ObjectPermissions column when no branch file holds the set', { timeout: 30_000 }, async (t) => {
   for (const verb of ['Read', 'Create', 'Edit', 'Delete']) {
     const p = project(t, [grants('g', { [verb.toLowerCase()]: true })]);
     const o = org({ objectGrants: [verb] });
@@ -2083,7 +2084,7 @@ test('grants: each verb from the org ObjectPermissions column when no branch fil
   }
 });
 
-test('grants: the object verbs are read together, their lines in expect\'s order, the object row query asked once', async (t) => {
+test('grants: the object verbs are read together, their lines in expect\'s order, the object row query asked once', { timeout: 30_000 }, async (t) => {
   const o = org({ objectGrants: [] });
   const call = o.api.call;
   let open = 0;
@@ -2095,7 +2096,7 @@ test('grants: the object verbs are read together, their lines in expect\'s order
   assert.equal(o.asked.filter((q) => q === "SELECT Id FROM ObjectPermissions WHERE SobjectType = 'SfUiProbe__c' LIMIT 1").length, 1);
 });
 
-test('grants: expect false is a requirement, and a held grant fails it', async (t) => {
+test('grants: expect false is a requirement, and a held grant fails it', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { delete: false })]);
   const r = await gog(p, org({ objectGrants: ['Delete'] }));
   assert.equal(r.code, 1);
@@ -2103,7 +2104,7 @@ test('grants: expect false is a requirement, and a held grant fails it', async (
   assert.match((await gog(p, org({ objectGrants: [] }))).out[0], /^PASS g delete SfUiProbe__c /);
 });
 
-test('grants: a group muting set mutes only the permission it names, so muting View All leaves read', async (t) => {
+test('grants: a group muting set mutes only the permission it names, so muting View All leaves read', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
   put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe'], ['Mute']));
@@ -2123,7 +2124,7 @@ const byId = (o, holds) => {
   return o;
 };
 
-test('grants: an org group with Status Updated answers from its own set, muting applied', async (t) => {
+test('grants: an org group with Status Updated answers from its own set, muting applied', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grpGrants('g', { read: true })]);
   const r = await gog(p, byId(org({ groupSet: true, members: [['Grp', 'Other']] }), ['0PSnamed']));
   assert.match(r.out[0], /^PASS g read SfUiProbe__c \(org; /, r.out.join('\n'));
@@ -2141,7 +2142,7 @@ const bySet = (o, holds, fieldHolds = holds) => {
 };
 const SESSION_FLAG = 'session-based source: valid only in the session that activates it';
 
-test('grants: a yes only an org session-based set gives is NEEDS BROWSER naming the set; another source, or a no, is unchanged', async (t) => {
+test('grants: a yes only an org session-based set gives is NEEDS BROWSER naming the set; another source, or a no, is unchanged', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true })]);
   const o = bySet(org({ sessionSets: ['SfUi_Probe'] }), ['0PSnamed']);
   const r = await gog(p, o);
@@ -2163,7 +2164,7 @@ test('grants: a yes only an org session-based set gives is NEEDS BROWSER naming 
   assert.match((await gog(grp, bySet(org({ groupSet: true, members: [['Grp', 'Other']] }), ['0PSnamed']))).out[0], /^PASS g read /, 'control: a regular group');
 });
 
-test('grants: a field read only a session-based set gives is NEEDS BROWSER', async (t) => {
+test('grants: a field read only a session-based set gives is NEEDS BROWSER', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true }, { field: 'F__c' })]);
   const describe = { name: 'F__c', permissionable: true, updateable: true, createable: true };
   const r = await gog(p, bySet(org({ sessionSets: ['SfUi_Probe'], describe }), ['0PSnamed']));
@@ -2178,7 +2179,7 @@ test('grants: a field read only a session-based set gives is NEEDS BROWSER', asy
   assert.match(byVaf.out[0], /^PASS g read SfUiProbe__c.F__c \(branch permission set Vaf, View All Fields; /, byVaf.out.join('\n'));
 });
 
-test('grants: a branch set or group file with hasActivationRequired true is NEEDS BROWSER, predicted; a session set inside a regular group grants without activation', async (t) => {
+test('grants: a branch set or group file with hasActivationRequired true is NEEDS BROWSER, predicted; a session set inside a regular group grants without activation', { timeout: 30_000 }, async (t) => {
   const SESSION_SET = OBJ_SET({ allowRead: true }).replace('<PermissionSet>', '<PermissionSet><hasActivationRequired>true</hasActivationRequired>');
   const p = project(t, [grants('g', { read: true })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SESSION_SET);
@@ -2196,7 +2197,7 @@ test('grants: a branch set or group file with hasActivationRequired true is NEED
   assert.match((await gog(g, org({ objectGrants: [] }))).out[0], /^PASS g read SfUiProbe__c \(branch permission set SfUi_Probe in group Grp; /, 'a session set in a regular group');
 });
 
-test('grants: an org group whose Status is not Updated gives no answer, an ERROR that names the status', async (t) => {
+test('grants: an org group whose Status is not Updated gives no answer, an ERROR that names the status', { timeout: 30_000 }, async (t) => {
   for (const status of ['Outdated', 'Updating', 'Failed']) {
     // Its own set holds no row, so read it anyway and a stale group would pass expect read false.
     const p = project(t, [grpGrants('g', { read: false })]);
@@ -2212,7 +2213,7 @@ const NO_ROWS = (o) => new RegExp(`^ERROR g ${o} no permission set in the org ho
 const gone = (o) => { const call = o.api.call; o.api.call = async (s, q) => { if (q.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return call(s, q); }; return o; };
 
 // 11b W3: a persona alias reads an org filtered by its own access, so a missing object was a wrong cause.
-test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALIAS naming the user, not a missing object', async (t) => {
+test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALIAS naming the user, not a missing object', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true })]);
   const as = (viewAllData) => {
     const o = gone(org({ objectGrants: [], objectRows: false }));
@@ -2226,7 +2227,7 @@ test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALI
   assert.match((await as(null)).out[0], /^ERROR g SfUiProbe__c no object/, 'a failed View All Data read stops nothing');
 });
 
-test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', async (t) => {
+test('grants: an object neither the org nor the branch holds is an ERROR, not a FAIL', { timeout: 30_000 }, async (t) => {
   const o = gone(org({ objectGrants: [], objectRows: false }));
   const p = project(t, [grants('g', { read: true })]);
   const r = await gog(p, o);
@@ -2237,7 +2238,7 @@ test('grants: an object neither the org nor the branch holds is an ERROR, not a 
   assert.match((await gog(p, o)).out[0], /^PASS g read SfUiProbe__c \(branch permission set SfUi_Probe; /, 'control: an object the branch adds, granted by a branch set');
 });
 
-test('grants: an object no org set holds a row for (Task) is an ERROR, never a verdict', async (t) => {
+test('grants: an object no org set holds a row for (Task) is an ERROR, never a verdict', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: false }, { object: 'Task' })]);
   const r = await gog(p, org({ objectGrants: [], objectRows: false, objectName: 'Task' }));
   assert.notEqual(r.code, 0, r.out.join('\n'));
@@ -2245,14 +2246,14 @@ test('grants: an object no org set holds a row for (Task) is an ERROR, never a v
   assert.match((await gog(p, org({ objectGrants: [], objectName: 'Task' }))).out[0], /^PASS g read Task \(org; /, 'control: an org set holds a row for it');
 });
 
-test('grants: an object only on the branch, its persona sets all in the org, is an ERROR', async (t) => {
+test('grants: an object only on the branch, its persona sets all in the org, is an ERROR', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: false })]);
   put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
   const r = await gog(p, gone(org({ objectGrants: [], objectRows: false })));
   assert.match(r.out[0], NO_ROWS('SfUiProbe__c'), r.out.join('\n'));
 });
 
-test('grants: a group muting set row alone does not decide the object, so no org row is still an ERROR', async (t) => {
+test('grants: a group muting set row alone does not decide the object, so no org row is still an ERROR', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: false }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet/>');
   put(p, 'permissionsetgroups/Grp.permissionsetgroup-meta.xml', GROUP_FILE(['SfUi_Probe'], ['Mute']));
@@ -2261,7 +2262,7 @@ test('grants: a group muting set row alone does not decide the object, so no org
   assert.match(r.out[0], NO_ROWS('SfUiProbe__c'), r.out.join('\n'));
 });
 
-test('grants: a persona branch set row for the object decides it, though no org set holds one', async (t) => {
+test('grants: a persona branch set row for the object decides it, though no org set holds one', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true })]);
   put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: false }));
@@ -2284,14 +2285,14 @@ test('grants on a field BAD_CHECK: field is a plain API name, and expect asks re
 });
 
 // A field the describe lacks has no describe row: its branch file decides, and nothing reads the row's updateable.
-test('grants edit on a branch-only required field the describe lacks gives an answer, not a TypeError', async (t) => {
+test('grants edit on a branch-only required field the describe lacks gives an answer, not a TypeError', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { edit: true }, { field: 'Size' })]);
   put(p, 'objects/SfUiProbe__c/fields/Size.field-meta.xml', '<CustomField><required>true</required></CustomField>');
   const r = await gog(p, org({ describe: [], objectGrants: ['Edit'] }));
   assert.match(r.out[0], /^PASS g edit SfUiProbe__c\.Size \(not permissionable, /, r.out.join('\n'));
 });
 
-test('grants on a field takes the describe\'s exact name over a namespaced one listed first', async (t) => {
+test('grants on a field takes the describe\'s exact name over a namespaced one listed first', { timeout: 30_000 }, async (t) => {
   const o = org({ describe: [{ name: 'pkg__Size__c', permissionable: true }, SIZE_F], fieldGrants: ['Read'] });
   const r = await gog(project(t, [fgrants('g', { read: true })]), o);
   assert.match(r.out[0], /^PASS g read SfUiProbe__c\.Size__c /, r.out.join('\n'));
@@ -2299,7 +2300,7 @@ test('grants on a field takes the describe\'s exact name over a namespaced one l
   assert.ok(asked.length && asked.every((q) => q.includes("Field = 'SfUiProbe__c.Size__c'")), asked.join('\n'));
 });
 
-test('grants on a field: read from readable or editable, edit from editable only, in the branch file', async (t) => {
+test('grants on a field: read from readable or editable, edit from editable only, in the branch file', { timeout: 30_000 }, async (t) => {
   const go = async (readable, editable, expect) => {
     const p = project(t, [fgrants('g', expect)]);
     put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FLD_SET(readable, editable));
@@ -2314,7 +2315,7 @@ test('grants on a field: read from readable or editable, edit from editable only
   assert.match((await go(false, false, { read: true })).out[0], /^FAIL g read SfUiProbe__c.Size__c .* cannot read/, 'neither tag grants read');
 });
 
-test('grants on a field: a group muting row takes Read only when it mutes readable and editable', async (t) => {
+test('grants on a field: a group muting row takes Read only when it mutes readable and editable', { timeout: 30_000 }, async (t) => {
   const go = async (readable, editable, expect) => {
     const p = project(t, [fgrants('g', expect, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
     put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FLD_SET(true, true));
@@ -2328,7 +2329,7 @@ test('grants on a field: a group muting row takes Read only when it mutes readab
   assert.match((await go(false, true, { edit: true })).out[0], /^FAIL g edit SfUiProbe__c.Size__c .* cannot edit/, 'control: muting editable takes edit away');
 });
 
-test('grants on a field: read and edit from the org FieldPermissions columns when no branch file holds the set', async (t) => {
+test('grants on a field: read and edit from the org FieldPermissions columns when no branch file holds the set', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true, edit: true })]);
   const o = org({ describe: SIZE_F, fieldGrants: ['Read'] });
   const r = await gog(p, o);
@@ -2339,7 +2340,7 @@ test('grants on a field: read and edit from the org FieldPermissions columns whe
   assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: ['Edit'] }))).out[0], /^FAIL g read /, 'the Read column alone answers read');
 });
 
-test('grants on a field: a not-permissionable field has no row and counts as granted; the persona still resolves', async (t) => {
+test('grants on a field: a not-permissionable field has no row and counts as granted; the persona still resolves', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true, edit: true })]);
   const r = await gog(p, org({ describe: { name: 'Size__c', permissionable: false, updateable: true, createable: true }, fieldGrants: [] }));
   assert.equal(r.code, 0, r.out.join('\n'));
@@ -2351,7 +2352,7 @@ test('grants on a field: a not-permissionable field has no row and counts as gra
   assert.match((await gog(p, org({ describe: { name: 'Size__c', permissionable: false }, noProfile: true }))).out[0], /^ERROR g .*no profile Standard Platform User/, 'a misspelt profile does not pass behind the rule');
 });
 
-test('grants on a field: edit of a not-permissionable field needs the describe to call it updateable or createable', async (t) => {
+test('grants on a field: edit of a not-permissionable field needs the describe to call it updateable or createable', { timeout: 30_000 }, async (t) => {
   const created = (expect) => project(t, [fgrants('g', expect, { field: 'CreatedDate' })]);
   const CREATED = { name: 'CreatedDate', permissionable: false, updateable: false, createable: false };
   const r = await gog(created({ read: true, edit: false }), org({ describe: CREATED, fieldGrants: [] }));
@@ -2372,7 +2373,7 @@ test('grants on a field: edit of a not-permissionable field needs the describe t
   assert.equal((await gog(p, org({ describe: { name: 'Size__c', permissionable: true, updateable: false, createable: false }, fieldGrants: [] }))).code, 0, 'the branch file says first');
 });
 
-test('grants on a field: a field verb needs its object verb, and the FAIL names the object permission', async (t) => {
+test('grants on a field: a field verb needs its object verb, and the FAIL names the object permission', { timeout: 30_000 }, async (t) => {
   // Name is not permissionable, so no field-level security applies: the object read alone decides.
   const NAME = { name: 'Name', permissionable: false, updateable: true, createable: true };
   const named = project(t, [fgrants('g', { read: true }, { field: 'Name' })]);
@@ -2403,7 +2404,7 @@ test('grants on a field, live: Account.CreatedDate is not permissionable and not
   assert.equal(r.out[1], `PASS created edit Account.CreatedDate (not permissionable, and the describe says the field is neither updateable nor createable; ${NOTE}; ${EXEMPT}) [verified]`, r.out.join('\n'));
 });
 
-test('grants on a field: a compound field\'s part reads its compound\'s row, unless a branch set holds a row for the part', async (t) => {
+test('grants on a field: a compound field\'s part reads its compound\'s row, unless a branch set holds a row for the part', { timeout: 30_000 }, async (t) => {
   const CITY = { name: 'BillingCity', permissionable: true, compoundFieldName: 'BillingAddress' };
   const city = (expect) => fgrants('g', expect, { object: 'Account', field: 'BillingCity' });
   const o = org({ describe: CITY, readable: ['BillingAddress'] });
@@ -2430,12 +2431,12 @@ test('grants on a field, live: Account.BillingCity has no row of its own, so Sta
   assert.match(r.out[0], /^PASS city read Account.BillingCity \(org; /, r.out.join('\n'));
 });
 
-test('grants on a field: a field neither the org nor the branch holds is an ERROR', async (t) => {
+test('grants on a field: a field neither the org nor the branch holds is an ERROR', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true }, { field: 'Gone__c' })]);
   assert.match((await gog(p, org({ describe: SIZE_F, fieldGrants: ['Read'] }))).out[0], /^ERROR g SfUiProbe__c.Gone__c no field Gone__c on SfUiProbe__c in the org or on the branch/);
 });
 
-test('grants on a field: a field only on the branch, its persona sets all in the org, is an ERROR', async (t) => {
+test('grants on a field: a field only on the branch, its persona sets all in the org, is an ERROR', { timeout: 30_000 }, async (t) => {
   const go = async (expect, set) => {
     const p = project(t, [fgrants('g', expect)]);
     put(p, 'objects/SfUiProbe__c/fields/Size__c.field-meta.xml', '<CustomField><type>Text</type></CustomField>');
@@ -2504,7 +2505,7 @@ test('grants on a permission BAD_CHECK: no object, a plain permission name, expe
   assert.match(bad(grants('a', { read: true }, { object: undefined, permission: 'ViewSetup' })), /^a: expect.held must be true or false, and alone/);
 });
 
-test('grants on a custom permission: the branch set file decides, else SetupEntityAccess in the org', async (t) => {
+test('grants on a custom permission: the branch set file decides, else SetupEntityAccess in the org', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm'));
   const o = porg();
@@ -2525,14 +2526,14 @@ test('grants on a custom permission: the branch set file decides, else SetupEnti
   assert.match(held.out[0], /^FAIL g held SfUi_Gate_Perm Standard Platform User \+ SfUi_Probe holds SfUi_Gate_Perm, the requirement says not/, held.out.join('\n'));
 });
 
-test('grants on a custom permission the branch adds: its file makes it custom, and an org without it holds it nowhere', async (t) => {
+test('grants on a custom permission the branch adds: its file makes it custom, and an org without it holds it nowhere', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'New_Perm', false)]);
   put(p, 'customPermissions/New_Perm.customPermission-meta.xml', '<CustomPermission><label>n</label></CustomPermission>');
   const r = await gog(p, porg({ cps: [], cols: [] }));
   assert.equal(r.out[0], `PASS g held New_Perm (org; ${PNOTE}) [predicted]`, r.out.join('\n'));
 });
 
-test('grants on a user permission: the branch set file decides, else the set column in the org', async (t) => {
+test('grants on a user permission: the branch set file decides, else the set column in the org', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'ViewSetup', true)]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', USER_SET('ViewSetup'));
   assert.equal((await gog(p, porg())).out[0], `PASS g held ViewSetup (branch permission set SfUi_Probe; ${PNOTE}) [predicted]`);
@@ -2547,7 +2548,7 @@ test('grants on a user permission: the branch set file decides, else the set col
 
 // ---- a grants FAIL names the sets that would grant what the persona lacks ----
 const BY_ASK = /IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/;
-test('grants FAIL names the branch sets that grant the verb, and the org is not asked who grants', async (t) => {
+test('grants FAIL names the branch sets that grant the verb, and the org is not asked who grants', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { edit: true })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
   put(p, 'permissionsets/SfUi_Probe_Edit.permissionset-meta.xml', OBJ_SET({ allowRead: true, allowEdit: true }));
@@ -2558,7 +2559,7 @@ test('grants FAIL names the branch sets that grant the verb, and the org is not 
   assert.ok(!o.asked.some((q) => BY_ASK.test(q)), o.asked.join('\n'));
 });
 
-test('grants FAIL with no branch set that grants names up to five org sets, custom first, less the sets the branch holds', async (t) => {
+test('grants FAIL with no branch set that grants names up to five org sets, custom first, less the sets the branch holds', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { delete: true })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
   const o = org({ objectGrants: [], grantors: ['Org_A', 'SfUi_Probe', 'Org_B'] });
@@ -2569,7 +2570,7 @@ test('grants FAIL with no branch set that grants names up to five org sets, cust
   assert.match((await gog(p, org({ objectGrants: [], grantors: 'fail' }))).out[0], /^FAIL g delete SfUiProbe__c .* cannot delete SfUiProbe__c; granted by: the org lookup failed: lookup down \(org; /);
 });
 
-test('grants FAIL for an unexpected object grant names the persona\'s own profile or set that holds it', async (t) => {
+test('grants FAIL for an unexpected object grant names the persona\'s own profile or set that holds it', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { edit: false })]);
   const o = org({ objectGrants: ['Edit'] });
   const r = await gog(p, o);
@@ -2589,7 +2590,7 @@ test('grants FAIL for an unexpected object grant names the persona\'s own profil
   assert.ok(!b.asked.some((q) => /Parent\.IsOwnedByProfile, /.test(q)), b.asked.join('\n'));
 });
 
-test('grants asks who grants only for a FAIL where the persona lacks the grant', async (t) => {
+test('grants asks who grants only for a FAIL where the persona lacks the grant', { timeout: 30_000 }, async (t) => {
   const pass = org({ objectGrants: ['Read'], grantors: ['Org_A'] });
   assert.equal((await gog(project(t, [grants('g', { read: true })]), pass)).code, 0);
   const over = org({ objectGrants: ['Delete'], grantors: ['Org_A'] });
@@ -2604,7 +2605,7 @@ test('grants asks who grants only for a FAIL where the persona lacks the grant',
   assert.deepEqual([pass, over, lack, field, perm].map((o) => o.asked.filter((q) => BY_ASK.test(q)).length), [0, 0, 1, 0, 0]);
 });
 
-test('grants on a field FAIL names the sets that grant the field, or the object when the object is what is missing', async (t) => {
+test('grants on a field FAIL names the sets that grant the field, or the object when the object is what is missing', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { edit: true })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', FLD_SET(true, false));
   put(p, 'permissionsets/SfUi_Probe_Edit.permissionset-meta.xml', FLD_SET(true, true));
@@ -2619,7 +2620,7 @@ test('grants on a field FAIL names the sets that grant the field, or the object 
   assert.ok(f.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM FieldPermissions WHERE SobjectType = 'SfUiProbe__c' AND Field = 'SfUiProbe__c.Size__c' AND PermissionsEdit = true AND Parent.IsOwnedByProfile = false AND Parent.Type != 'Group' ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), f.asked.join('\n'));
 });
 
-test('grants on a permission FAIL names the sets that hold it: a branch set for a custom one, org sets by SetupEntityAccess or the set column', async (t) => {
+test('grants on a permission FAIL names the sets that hold it: a branch set for a custom one, org sets by SetupEntityAccess or the set column', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm', false));
   put(p, 'permissionsets/SfUi_Gate_Full.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm'));
@@ -2632,7 +2633,7 @@ test('grants on a permission FAIL names the sets that hold it: a branch set for 
   assert.ok(u.asked.includes("SELECT Name, NamespacePrefix FROM PermissionSet WHERE PermissionsViewSetup = true AND IsOwnedByProfile = false AND Type != 'Group' ORDER BY IsCustom DESC, Name LIMIT 5"), u.asked.join('\n'));
 });
 
-test('grants on a permission neither the org nor the branch knows is an ERROR, even when it asks held false', async (t) => {
+test('grants on a permission neither the org nor the branch knows is an ERROR, even when it asks held false', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'ViewSetpu', false)]);
   const r = await gog(p, porg());
   assert.equal(r.code, 1);
@@ -2640,7 +2641,7 @@ test('grants on a permission neither the org nor the branch knows is an ERROR, e
   assert.equal((await gog(project(t, [pgrants('g', 'ViewSetup', false)]), porg())).code, 0, 'control: a real column, not held');
 });
 
-test('grants on a permission: a describe that fails is not kept, so the next check in the run asks again', async (t) => {
+test('grants on a permission: a describe that fails is not kept, so the next check in the run asks again', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('a', 'ViewSetup', false), pgrants('b', 'ViewSetup', false)]);
   const o = porg();
   const call = o.api.call;
@@ -2663,7 +2664,7 @@ test('grants on a permission, live: Standard User holds View Setup, not Modify A
 });
 
 // ---- grants with no ordinary row: Modify All Data, View All Data, View All Fields ----
-test('grants: Modify All Data grants every object verb with no object row, from the org or a branch set', async (t) => {
+test('grants: Modify All Data grants every object verb with no object row, from the org or a branch set', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true, create: true, edit: true, delete: true })]);
   const r = await gog(p, org({ objectGrants: [], allData: 'modify' }));
   assert.equal(r.code, 0, r.out.join('\n'));
@@ -2677,7 +2678,7 @@ test('grants: Modify All Data grants every object verb with no object row, from 
   assert.match(no.out[0], /^FAIL g delete SfUiProbe__c .* can delete SfUiProbe__c, the requirement says not/, no.out.join('\n'));
 });
 
-test('grants: View All Data grants object read only', async (t) => {
+test('grants: View All Data grants object read only', { timeout: 30_000 }, async (t) => {
   const r = await gog(project(t, [grants('g', { read: true, edit: false, delete: false })]), org({ objectGrants: [], allData: 'view' }));
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[0], `PASS g read SfUiProbe__c (org, View All Data; ${NOTE}; ${VOID}) [verified]`);
@@ -2685,12 +2686,12 @@ test('grants: View All Data grants object read only', async (t) => {
   assert.match(red.out[0], /^FAIL g edit SfUiProbe__c .* cannot edit/, red.out.join('\n'));
 });
 
-test('grants on a field: Modify All Data and View All Data do not override field-level security', async (t) => {
+test('grants on a field: Modify All Data and View All Data do not override field-level security', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: false, edit: false })]);
   for (const allData of ['modify', 'view']) assert.equal((await gog(p, org({ describe: SIZE_F, fieldGrants: [], allData }))).code, 0, allData);
 });
 
-test('grants on a field: View All Fields on the object in a branch set grants read of its fields, not edit', async (t) => {
+test('grants on a field: View All Fields on the object in a branch set grants read of its fields, not edit', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true, edit: false })]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true, viewAllFields: true }));
   const r = await gog(p, org({ describe: SIZE_F, fieldGrants: [] }));
@@ -2723,7 +2724,7 @@ const ADMIN = '005ADM';
 const ALL = [1, 1, 1, 1];
 const go1a = (p, o, s = { tokenUserId: ADMIN }) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, connect: async () => ({ production: false, orgApiVersion: '68.0', ...s }), sf: async () => assert.fail('a grants check runs no sf') });
 
-test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared answer: agree keeps the verdict, a split is NEEDS BROWSER', async (t) => {
+test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared answer: agree keeps the verdict, a split is NEEDS BROWSER', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true, edit: false })]);
   const agree = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': [1, 0, 0, 0], [ADMIN]: ALL } });
   const r = await go1a(p, agree);
@@ -2744,7 +2745,7 @@ test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared a
   assert.match((await go1a(p, named, { username: 'admin@x' })).out[0], /computed agrees\) \[verified\]$/);
 });
 
-test('grants Tier 1a: a failed admin control sends the later PASS cells of that object to the page, not another object; no row, no persona user and a failed read are void, never a red', async (t) => {
+test('grants Tier 1a: a failed admin control sends the later PASS cells of that object to the page, not another object; no row, no persona user and a failed read are void, never a red', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('a', { read: true }), grants('a2', { edit: true }), grants('b', { read: true }, { object: 'Other__c' })]);
   // The admin's own row on SfUiProbe__c lacks delete where the admin's describe has it: the computed read cannot vouch, so a PASS is the page's.
   // Other__c (entity 01I1) has a clean admin row: its computed read still runs (ruling 8, per read).
@@ -2779,7 +2780,7 @@ test('grants Tier 1a: a failed admin control sends the later PASS cells of that 
   assert.match((await go1a(one, down)).out[0], /^PASS g read SfUiProbe__c \(org; .*computed void: API_ERROR: uea down\) \[verified\]$/);
 });
 
-test('grants Tier 1a: a stop during the computed read is STOPPED and a bug in it is an ERROR, never a void note', async (t) => {
+test('grants Tier 1a: a stop during the computed read is STOPPED and a bug in it is an ERROR, never a void note', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true })]);
   // The stop lands while the user's row is read; a read given the signal rejects with its reason.
   const ac = new AbortController();
@@ -2806,7 +2807,7 @@ test('grants Tier 1a: a stop during the computed read is STOPPED and a bug in it
   assert.match((await go1a(p, bug)).out[0], /^ERROR g .*boom/);
 });
 
-test('grants Tier 1a: a field reads UserFieldAccess by its FieldDefinition DurableId; a custom field the admin cannot read by CustomField\'s 15-char id', async (t) => {
+test('grants Tier 1a: a field reads UserFieldAccess by its FieldDefinition DurableId; a custom field the admin cannot read by CustomField\'s 15-char id', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true, edit: true })]);
   const o = computedOrg(org({ describe: { ...SIZE_F, createable: true, updateable: true }, fieldGrants: ['Read', 'Edit'] }), { ufa: { '005A': [1, 1, 0], [ADMIN]: [1, 1, 1] }, uea: { '005A': ALL, [ADMIN]: ALL } });
   const r = await go1a(p, o);
@@ -2836,7 +2837,7 @@ test('grants Tier 1a: a field reads UserFieldAccess by its FieldDefinition Durab
   assert.match((await go1a(project(t, [grants('g', { read: true })]), noEntity)).out[0], /computed void: no EntityDefinition row for SfUiProbe__c\) \[verified\]$/);
 });
 
-test('grants Tier 1a: sf_preflight\'s named user that the persona read does not find is void, not another user\'s row', async (t) => {
+test('grants Tier 1a: sf_preflight\'s named user that the persona read does not find is void, not another user\'s row', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true })]);
   const checks = JSON.parse(fs.readFileSync(p.file, 'utf8')).checks;
   const ctx = (o, self) => ({ s: { tokenUserId: ADMIN }, api: o.api, proj: { root: p.dir, dirs: [], namespace: null }, self, unrun: [], time: {} });
@@ -2868,7 +2869,7 @@ const controlOrg = ({ hidden = 0, open = 1, size = [1, 1, 1], down = false, noRo
 };
 const CONTROLS = { controls: { deny: 'Hidden__c', allow: 'Open__c' } };
 
-test('grants Tier 1a: persona controls that pass drop the "no persona control" flag', async (t) => {
+test('grants Tier 1a: persona controls that pass drop the "no persona control" flag', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true }, CONTROLS)]);
   const o = controlOrg();
   assert.equal((await go1a(p, o)).out[0], `PASS g read SfUiProbe__c.Size__c (org; ${NOTE}; computed agrees) [verified]`);
@@ -2877,7 +2878,7 @@ test('grants Tier 1a: persona controls that pass drop the "no persona control" f
   assert.match((await go1a(p, controlOrg({ size: [0, 1, 1] }))).out[0], /^NEEDS BROWSER g read SfUiProbe__c.Size__c declared yes, computed no \(UserFieldAccess IsAccessible for user-005A@x\): read \/ui-api\/object-info\/SfUiProbe__c with sf_api as=user after sf_login_as/);
 });
 
-test('grants Tier 1a: a failed persona control sends a declared PASS to the page and leaves a declared FAIL final, never a split', async (t) => {
+test('grants Tier 1a: a failed persona control sends a declared PASS to the page and leaves a declared FAIL final, never a split', { timeout: 30_000 }, async (t) => {
   const p = project(t, [fgrants('g', { read: true }, CONTROLS)]);
   const VOID = 'computed void: not determinable at the tiers this user has: failed persona control';
   // The persona reads the deny field: the computed read cannot vouch, so the declared PASS is the page's (ruling 8), not "computed agrees".
@@ -2910,7 +2911,7 @@ test('grants controls BAD_CHECK: a field check only, deny and allow as plain API
   assert.match(bad(grants('a', { read: true }, { controls: { deny: 'Hidden__c' } })), /^a: controls is/, 'an object check');
 });
 
-test('grants Tier 1a: a branch answer and a session-based yes read no computed row', async (t) => {
+test('grants Tier 1a: a branch answer and a session-based yes read no computed row', { timeout: 30_000 }, async (t) => {
   const b = project(t, [grants('g', { read: true })]);
   put(b, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
   const o = computedOrg(org({ objectGrants: [] }), { uea: { '005A': [0, 0, 0, 0], [ADMIN]: ALL } });
@@ -2965,7 +2966,7 @@ test('grants, live: no org set holds a row for Task, so read for Standard User i
   assert.match(r.out[0], NO_ROWS('Task'), r.out.join('\n'));
 });
 
-test('classAccess puts every SOQL value through sq', async (t) => {
+test('classAccess puts every SOQL value through sq', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c', { class: 'ns__Cls', persona: { profile: "O'Brien\\", permissionSets: ["Se'x"] } })]);
   const o = org({ apexClass: CLS });
   await goc(p, o);
@@ -2975,7 +2976,7 @@ test('classAccess puts every SOQL value through sq', async (t) => {
   assert.match(q, /FROM ApexClass WHERE Name = 'Cls' AND NamespacePrefix = 'ns'/);
 });
 
-test('selecting on a changed class or set runs the classAccess check that covers it', async (t) => {
+test('selecting on a changed class or set runs the classAccess check that covers it', { timeout: 30_000 }, async (t) => {
   const { file, dir } = project(t, [klass('c')]);
   touch(dir, [`${D}classes/SfUiProbeController.cls-meta.xml`]);
   put({ dir }, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static void ping() {} }');
@@ -2983,7 +2984,7 @@ test('selecting on a changed class or set runs the classAccess check that covers
   assert.equal(r.out.at(-1), 'changed 1, covered 1, uncovered 0, ran 1, passed 1, failed 0', r.out.join('\n'));
 });
 
-test('the generated class deploys at the org\'s latest API version, whatever the project\'s', async (t) => {
+test('the generated class deploys at the org\'s latest API version, whatever the project\'s', { timeout: 30_000 }, async (t) => {
   for (const [written, orgApiVersion] of [['50.0', '68.0'], ['66.0', '68.0'], ['69.0', '68.0'], [undefined, '68.0'], ['66.0', '69.0']]) {
     const { dir, file } = project(t, [THREE]);
     fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }], sourceApiVersion: written }));
@@ -2993,7 +2994,7 @@ test('the generated class deploys at the org\'s latest API version, whatever the
   }
 });
 
-test('the deployed persona() carries the project namespace', async (t) => {
+test('the deployed persona() carries the project namespace', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [THREE]);
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'pk', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
   let seen;
@@ -3001,7 +3002,7 @@ test('the deployed persona() carries the project namespace', async (t) => {
   assert.ok(seen.includes("String projNs = 'pk';"), seen);
 });
 
-test('a deleted covered item fails its checks whatever --only filters out', async (t) => {
+test('a deleted covered item fails its checks whatever --only filters out', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE]), rec('other', ['objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000'])]);
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main', '--only', '^other$'], { git: gitOf([`${D}${RULE}.validationRule-meta.xml`]), sf: async () => assert.fail('nothing runs') });
   assert.ok(r.out.some((l) => l.startsWith(`FAIL count-rule ${RULE} deleted on the branch`)), r.out.join('\n'));
@@ -3010,7 +3011,7 @@ test('a deleted covered item fails its checks whatever --only filters out', asyn
   assert.equal(r.code, 1);
 });
 
-test('an --only that matches no check id in the file is a typo, exit 2; one that matches checks no change reaches is not', async (t) => {
+test('an --only that matches no check id in the file is a typo, exit 2; one that matches checks no change reaches is not', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE])]);
   const typo = await run(['verify', '--org', 'o', '--checks', file, '--only', 'cuont']);
   assert.equal(typo.code, 2);
@@ -3019,7 +3020,7 @@ test('an --only that matches no check id in the file is a typo, exit 2; one that
   assert.equal(plan.code, 2);
 });
 
-test('after a stop signal the next kind of check and the next page check do not start', async (t) => {
+test('after a stop signal the next kind of check and the next page check do not start', { timeout: 30_000 }, async (t) => {
   const ac = new AbortController();
   const two = [page('p1', [F_X]), page('p2', [F_Y])];
   const { file } = project(t, [THREE, ...two]);
@@ -3037,7 +3038,7 @@ test('after a stop signal the next kind of check and the next page check do not 
   assert.equal(r2.out.filter((l) => /^(PASS|FAIL|ERROR) p\d/.test(l)).length, 1, r2.out.join('\n'));
 });
 
-test('a signal already aborted starts no validate', async (t) => {
+test('a signal already aborted starts no validate', { timeout: 30_000 }, async (t) => {
   const ac = new AbortController();
   ac.abort();
   const { file } = project(t, [THREE]);
@@ -3046,7 +3047,7 @@ test('a signal already aborted starts no validate', async (t) => {
   assert.equal(called, false);
 });
 
-test('--junit writes each NOT RUN item as a skipped case named notrun/<key>', async (t) => {
+test('--junit writes each NOT RUN item as a skipped case named notrun/<key>', { timeout: 30_000 }, async (t) => {
   const due = 'objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000';
   const { dir, file } = project(t, [rec('count-rule', [RULE], { cases: THREE.cases.slice(0, 2) }), rec('due-rule', [due], { cases: THREE.cases.slice(0, 2) })]);
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}${due}.validationRule-meta.xml`];
@@ -3058,13 +3059,13 @@ test('--junit writes each NOT RUN item as a skipped case named notrun/<key>', as
   assert.match(xml, /skipped="1"/);
 });
 
-test('a parse error with verify after the options prints the verify usage', async () => {
+test('a parse error with verify after the options prints the verify usage', { timeout: 30_000 }, async () => {
   const v = await run(['--org', 'x', 'verify', '--bogus']);
   assert.equal(v.code, 2);
   assert.match(v.out.at(-1), /\nusage: sf-tester verify /);
 });
 
-test('a branch field file is found in any case', async (t) => {
+test('a branch field file is found in any case', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Edit'));
   const f = path.join(p.dir, D, 'objects/SfUiTyped__c/fields/size__C.field-meta.xml');
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -3073,7 +3074,7 @@ test('a branch field file is found in any case', async (t) => {
   assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/, r.out.join('\n'));
 });
 
-test('a standard field with a file on the branch keeps its exemption and its required state from the org', async (t) => {
+test('a standard field with a file on the branch keeps its exemption and its required state from the org', { timeout: 30_000 }, async (t) => {
   const LAYOUT_NAME = '<Layout><layoutSections><layoutColumns><layoutItems><behavior>Edit</behavior><field>Name</field></layoutItems></layoutColumns></layoutSections></Layout>';
   const p = pageProject(t, LAYOUT_NAME);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
@@ -3088,7 +3089,7 @@ test('a standard field with a file on the branch keeps its exemption and its req
   assert.ok(!o.asked.some((q) => /FROM FieldPermissions/.test(q)));
 });
 
-test('in a namespaced org the FieldPermissions and RecordType queries use the describe\'s prefixed names', async (t) => {
+test('in a namespaced org the FieldPermissions and RecordType queries use the describe\'s prefixed names', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t);
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   c.checks[0].persona = { profile: 'Standard Platform User', permissionSets: [] };
@@ -3099,19 +3100,19 @@ test('in a namespaced org the FieldPermissions and RecordType queries use the de
   assert.ok(o.asked.some((q) => q.includes("FROM RecordType WHERE SobjectType = 'ns__SfUiTyped__c'")));
 });
 
-test('a misspelt profile is ERROR even when a branch permission set grants the field', async (t) => {
+test('a misspelt profile is ERROR even when a branch permission set grants the field', { timeout: 30_000 }, async (t) => {
   const r = await go(flsProject(t, true), org({ noProfile: true, describe: { name: 'Other__c' } }));
   assert.match(r.out[0], /^ERROR size Size__c no profile Standard Platform User in the org/);
 });
 
-test('a field the org lacks that no branch permission set grants is ERROR, not a failed read', async (t) => {
+test('a field the org lacks that no branch permission set grants is ERROR, not a failed read', { timeout: 30_000 }, async (t) => {
   const o = org({ readable: false, describe: { name: 'Other__c' } });
   const r = await go(flsProject(t, false), o);
   assert.match(r.out[0], /^ERROR size Size__c read access to Size__c is not checkable: the org lacks the field and no permission set on the branch grants it/);
   assert.equal(r.code, 1);
 });
 
-test('an unprefixed permission set file stands for ns__Name only in the project\'s own namespace', async (t) => {
+test('an unprefixed permission set file stands for ns__Name only in the project\'s own namespace', { timeout: 30_000 }, async (t) => {
   const asNamed = (namespace) => {
     const p = flsProject(t, true);
     const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
@@ -3126,13 +3127,13 @@ test('an unprefixed permission set file stands for ns__Name only in the project\
   assert.match(other.out[0], /^ERROR size Size__c read access to Size__c is not checkable/, other.out.join('\n'));
 });
 
-test('an option value of verify does not pick the verify usage for a replay call', async () => {
+test('an option value of verify does not pick the verify usage for a replay call', { timeout: 30_000 }, async () => {
   const r = await run(['replay', '--only', 'verify', '--bogus']);
   assert.equal(r.code, 2);
   assert.match(r.out.at(-1), /\nusage: sf-tester replay /);
 });
 
-test('every branch lookup matches its path in any case: layout, permission set, FlexiPage, field folder and object folder', async (t) => {
+test('every branch lookup matches its path in any case: layout, permission set, FlexiPage, field folder and object folder', { timeout: 30_000 }, async (t) => {
   const put = (p, rel, text) => { const f = path.join(p.dir, D, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
   const p = project(t, [page('size', [LAYOUT])]);
   put(p, 'LAYOUTS/sfuityped__c-sf ui typed layout.layout-meta.xml', LAYOUT_XML('Required'));
@@ -3151,7 +3152,7 @@ test('every branch lookup matches its path in any case: layout, permission set, 
   assert.ok(!o.asked.some((q) => /FROM FlexiPage/.test(q)));
 });
 
-test('after a stop the JUnit file lists each runnable check with no result as a skipped stopped/<id> case', async (t) => {
+test('after a stop the JUnit file lists each runnable check with no result as a skipped stopped/<id> case', { timeout: 30_000 }, async (t) => {
   const ac = new AbortController();
   const { dir, file } = project(t, [THREE, page('p1', [F_X]), page('p2', [F_Y])]);
   const out = path.join(dir, 'v.xml');
@@ -3232,7 +3233,7 @@ test('the apex generator emits act_c<i>, the runAs call, the try/catch and both 
 
 const REPORT_OF = (ok, bad) => JSON.stringify({ status: 0, result: { status: Object.keys(bad).length ? 'Failed' : 'Succeeded', details: { runTestResult: { successes: ok.map((methodName) => ({ methodName })), failures: Object.entries(bad).map(([methodName, message]) => ({ methodName, message: `System.AssertException: Assertion Failed: ${message}` })) } } } });
 
-test('record and apex checks share one class and one validate, and each apex case maps back with its own verdict', async (t) => {
+test('record and apex checks share one class and one validate, and each apex case maps back with its own verdict', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE]), apex('probe-ping')]);
   const seen = [];
   const sf = async (args, { cwd }) => {
@@ -3255,7 +3256,7 @@ test('record and apex checks share one class and one validate, and each apex cas
   assert.equal(o.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 2, passed 2, failed 0');
 });
 
-test('with --since the payload carries every changed class and the branch tests that name one, and --tests lists them', async (t) => {
+test('with --since the payload carries every changed class and the branch tests that name one, and --tests lists them', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [apex('probe-ping'), rec('count-rule', [RULE])]);
   const files = [`${D}classes/SfUiProbeController.cls`, `${D}classes/Other.cls`, `${D}${RULE}.validationRule-meta.xml`, `${D}classes/Gone.cls`, `${D}classes/ChangedTest.cls`];
   touch(dir, [...files.slice(0, 3), `${D}classes/SfUiProbeController.cls-meta.xml`, `${D}classes/Other.cls-meta.xml`]);
@@ -3288,7 +3289,7 @@ test('with --since the payload carries every changed class and the branch tests 
   assert.equal(plain[0][1].filter((x) => x === '--tests').length, 1);
 });
 
-test('an apex check that covers an @AuraEnabled class also gets a generated classAccess check; a plain class gets none', async (t) => {
+test('an apex check that covers an @AuraEnabled class also gets a generated classAccess check; a plain class gets none', { timeout: 30_000 }, async (t) => {
   const sf = async (a) => (a[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c0_1'], {}));
   const once = async (checks, src) => {
     const p = project(t, checks);
@@ -3364,7 +3365,7 @@ test('green control: a comment edit in SfUiProbeController stays green', live, a
   assert.ok(r.out.some((l) => l.startsWith('PASS probe-ping returns pong')), r.out.join('\n'));
 });
 
-test('a validate that ended Failed with every method passed is ERROR, naming the status and the coverage warning', async (t) => {
+test('a validate that ended Failed with every method passed is ERROR, naming the status and the coverage warning', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [apex('probe-ping')]);
   const cov = JSON.stringify(sample('validate-coverage-warning.json'));
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf: async (a) => (a[2] === 'validate' ? OK_ENVELOPE : cov) });
@@ -3381,7 +3382,7 @@ test('a validate that ended Failed with every method passed is ERROR, naming the
   assert.equal(ok.code, 0, ok.out.join('\n'));
 });
 
-test('--since reads a change under <package>/<folder>/main/default/: the item, the payload and the branch file', async (t) => {
+test('--since reads a change under <package>/<folder>/main/default/: the item, the payload and the branch file', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [rec('count-rule', [RULE])]);
   const f = `force-app/sales/main/default/${RULE}.validationRule-meta.xml`;
   touch(dir, [f]);
@@ -3395,7 +3396,7 @@ test('--since reads a change under <package>/<folder>/main/default/: the item, t
   assert.deepEqual(seen.slice(0, 1), [true], 'the changed rule is in the validate payload');
 });
 
-test('a record check on a rule whose formula reads ISNEW, ISCHANGED or PRIORVALUE says it is insert only; text outside the formula and a plain rule get no note', async (t) => {
+test('a record check on a rule whose formula reads ISNEW, ISCHANGED or PRIORVALUE says it is insert only; text outside the formula and a plain rule get no note', { timeout: 30_000 }, async (t) => {
   const sf = async (a) => (a[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c0_1'], {}));
   const once = async (formula, around = '') => {
     const p = project(t, [rec('count-rule', [RULE])]);
@@ -3410,7 +3411,7 @@ test('a record check on a rule whose formula reads ISNEW, ISCHANGED or PRIORVALU
   assert.deepEqual(await once('Count__c &lt; 0'), ['PASS count-rule rejects [verified]', 'PASS count-rule accepts [verified]'], 'control: a plain rule');
 });
 
-test('the report step keeps a stop\'s or a code bug\'s own message; only the org or the CLI failing there is "did not answer"', async (t) => {
+test('the report step keeps a stop\'s or a code bug\'s own message; only the org or the CLI failing there is "did not answer"', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE])]);
   const once = async (err, ac) => (await run(['verify', '--org', 'o', '--checks', file], { signal: ac?.signal, sf: async (a) => { if (a[2] === 'validate') return OK_ENVELOPE; ac?.abort(); throw err; } })).out[0];
   assert.match(await once(new TypeError('x is not a function')), /^ERROR count-rule rejects x is not a function \(/);
@@ -3418,7 +3419,7 @@ test('the report step keeps a stop\'s or a code bug\'s own message; only the org
   assert.match(await once(new Error('sf: socket hang up')), /^ERROR count-rule rejects report 0Af9H000009Y79xSAC did not answer: sf: socket hang up/, 'control: a fault');
 });
 
-test('a carried repo test that fails is a row of its own beside the case rows, which stand; a Failed validate is never green', async (t) => {
+test('a carried repo test that fails is a row of its own beside the case rows, which stand; a Failed validate is never green', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE])]);
   // As the org answered on sfui-s4-cascade: Failed, the generated methods in successes, the carried test in failures.
   const rep = (failures, successes = ['c0_0', 'c0_1'], status = failures.length ? 'Failed' : 'Succeeded') => JSON.stringify({ status: 0, result: { status, details: { runTestResult: { numTestsRun: 3, successes: successes.map((methodName) => ({ name: 'SfTesterVerifyTest', methodName })), failures } } } });
@@ -3466,7 +3467,7 @@ test('red proof: eight uncovered methods leave SfUiProbeController under 75% and
   assert.ok(mine.every((l) => l.startsWith('ERROR ') && /ended Failed: .*coverage/i.test(l)), out);
 });
 
-test('a compile error in one act names that check; the others say the class did not compile because of it', async (t) => {
+test('a compile error in one act names that check; the others say the class did not compile because of it', { timeout: 30_000 }, async (t) => {
   const bad = apex('broken', { act: 'Integer x = 1;\nreturn Nope.call(); // BROKEN\n' });
   const { file } = project(t, [rec('count-rule', [RULE]), apex('fine'), bad]);
   let src = '';
@@ -3481,7 +3482,7 @@ test('a compile error in one act names that check; the others say the class did 
   assert.ok(!r.out.some((l) => /^ERROR (count-rule|fine) .*Variable does not exist/.test(l)), 'the compiler message stays on the check that caused it');
 });
 
-test('a generated classAccess check needs the act to name the class, and yields to an identical check of the user', async (t) => {
+test('a generated classAccess check needs the act to name the class, and yields to an identical check of the user', { timeout: 30_000 }, async (t) => {
   const AURA = (n) => `public class ${n} { @AuraEnabled public static String ping(Id i) { return null; } }`;
   const sf = async (a) => (a[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c0_1'], {}));
   const generated = async (checks) => {
@@ -3508,7 +3509,7 @@ test('a generated classAccess check needs the act to name the class, and yields 
   assert.match(verify.badChecks({ checks: [klass('probe-ping/classAccess')] })[0], /^probe-ping\/classAccess: an id cannot hold a slash/);
 });
 
-test('generated classAccess checks are STOPPED and skipped in JUnit after a stop, and --plan lists them and the carried classes', async (t) => {
+test('generated classAccess checks are STOPPED and skipped in JUnit after a stop, and --plan lists them and the carried classes', { timeout: 30_000 }, async (t) => {
   const ac = new AbortController();
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
@@ -3553,7 +3554,7 @@ test('recordAccess BAD_CHECK: match of plain fields and values, expect of read, 
   assert.match(bad(rec('r', ['objects/SfUiProbe__c/SfUiProbe__c'])), /^r: a record check cannot cover objects\/SfUiProbe__c\/SfUiProbe__c/, 'only recordAccess covers an object file');
 });
 
-test('recordAccess reads the one matched record for the persona\'s user: pass, fail, and an ERROR for 0 or 2 records or no user, no org', async (t) => {
+test('recordAccess reads the one matched record for the persona\'s user: pass, fail, and an ERROR for 0 or 2 records or no user, no org', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true, edit: false })]);
   const o = org({ access: [URA(true)] });
   const pass = await gora(p, o);
@@ -3576,7 +3577,7 @@ test('recordAccess reads the one matched record for the persona\'s user: pass, f
 // URA ignores restriction rules (Help; box 1 part 3 measured the false pass): a yes under a restriction rule on the object
 // that the user does not bypass is the browser's; a no stays final (choice 15). A scoping rule restricts no access (finding C).
 const RRULE = (TargetEntity, EnforcementType = 'Restrict', DeveloperName = 'R_Open') => ({ DeveloperName, TargetEntity, EnforcementType });
-test('recordAccess: a yes under an active restriction rule on the object is NEEDS BROWSER unless the user bypasses it; a scoping rule only is named; a no stays final', async (t) => {
+test('recordAccess: a yes under an active restriction rule on the object is NEEDS BROWSER unless the user bypasses it; a scoping rule only is named; a no stays final', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const o = org({ access: [URA(true)], rules: [RRULE('SfUiPrivate__c'), RRULE('Other__c', 'Scoping', 'S_Other')] });
   const r = await gora(p, o);
@@ -3616,7 +3617,7 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
 });
 
-test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no is unchanged and asks nothing', async (t) => {
+test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no is unchanged and asks nothing', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
   const r = await gora(p, o);
@@ -3633,7 +3634,7 @@ test('recordAccess: a yes for a user who holds a session-based set or group is N
   assert.match(unexpected.out[0], /^FAIL ra .* read is true, the requirement says false/, unexpected.out.join('\n'));
 });
 
-test('recordAccess: a refused rule read is "not read: can apply", and the rules are read once a run', async (t) => {
+test('recordAccess: a refused rule read is "not read: can apply", and the rules are read once a run', { timeout: 30_000 }, async (t) => {
   const r = await gora(project(t, [ra('ra', { read: true })]), org({ access: [URA(true)], rules: 'fail' }));
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.match(r.out[0], /^NEEDS BROWSER ra .*restriction rules not read \(.*RestrictionRule.*\): can apply\)/);
@@ -3663,7 +3664,7 @@ const ticking = async (t, p) => {
   return p;
 };
 
-test('recordAccess: a rule read that fails other than 400 is that check\'s ERROR, not cached; the next check reads again', async (t) => {
+test('recordAccess: a rule read that fails other than 400 is that check\'s ERROR, not cached; the next check reads again', { timeout: 30_000 }, async (t) => {
   const o = org({ access: [URA(true)], rules: [] });
   let n = 0;
   // Two 503s: the paged read's one retry takes the first.
@@ -3675,7 +3676,7 @@ test('recordAccess: a rule read that fails other than 400 is that check\'s ERROR
   assert.equal(o.asked.filter((x) => /FROM RestrictionRule/.test(x)).length, 1, 'the 503 is not cached: b reads the rules again');
 });
 
-test('recordAccess with timeoutMs reads again every 500 ms until the answer matches or the time ends; without it, one read', async (t) => {
+test('recordAccess with timeoutMs reads again every 500 ms until the answer matches or the time ends; without it, one read', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const naps = [];
   const sleep = async (ms) => { naps.push(ms); };
@@ -3694,7 +3695,7 @@ test('recordAccess with timeoutMs reads again every 500 ms until the answer matc
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 3);
 });
 
-test('recordAccess finds the persona\'s user by set names as other verify lookups do, case aside', async (t) => {
+test('recordAccess finds the persona\'s user by set names as other verify lookups do, case aside', { timeout: 30_000 }, async (t) => {
   const c = ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['sfui_probe'] } });
   const r = await gora(project(t, [c]), org({ access: [URA(true)] }));
   assert.match(r.out[0], /^PASS ra .*user-005A@x/, r.out.join('\n'));
@@ -3702,7 +3703,7 @@ test('recordAccess finds the persona\'s user by set names as other verify lookup
   assert.match(other.out[0], /^ERROR ra .*NO_PERSONA_USER/, 'control: another set name finds no user');
 });
 
-test('verify reads every page of an org query: a persona user on the second page of users is found', async (t) => {
+test('verify reads every page of an org query: a persona user on the second page of users is found', { timeout: 30_000 }, async (t) => {
   const o = org({ access: [URA(true)] });
   const call = o.api.call;
   o.api.call = async (s, p) => {
@@ -3714,7 +3715,7 @@ test('verify reads every page of an org query: a persona user on the second page
   assert.ok(o.asked.includes('/query/01gNEXT-2000'), 'the next page is asked by its path under the version root');
 });
 
-test('verify retries a blip on a later page once, and a second blip is the check\'s ERROR', async (t) => {
+test('verify retries a blip on a later page once, and a second blip is the check\'s ERROR', { timeout: 30_000 }, async (t) => {
   const run = async (blips) => {
     const o = org({ access: [URA(true)] });
     const call = o.api.call;
@@ -3733,7 +3734,7 @@ test('verify retries a blip on a later page once, and a second blip is the check
   assert.equal(twice.asks, 2, 'one retry, not more');
 });
 
-test('recordAccess pairs the persona\'s sets with the user\'s one to one, the project namespace aside', async (t) => {
+test('recordAccess pairs the persona\'s sets with the user\'s one to one, the project namespace aside', { timeout: 30_000 }, async (t) => {
   const run1 = async (sets, held) => {
     const p = project(t, [ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: sets } })]);
     fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
@@ -3745,7 +3746,7 @@ test('recordAccess pairs the persona\'s sets with the user\'s one to one, the pr
   assert.match(await run1(['SfUi_Probe', 'ns__SfUi_Probe'], ['ns__SfUi_Probe', 'SfUi_Probe']), /^PASS ra /, 'two names, two assignments');
 });
 
-test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', async (t) => {
+test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', { timeout: 30_000 }, async (t) => {
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.
   let clock = 0;
@@ -3755,7 +3756,7 @@ test('recordAccess stops reading when the clock passes timeoutMs, though naps ar
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 2);
 });
 
-test('recordAccess stopped while it waits gives no answer and is listed STOPPED; a stop after the time ended keeps the FAIL', async (t) => {
+test('recordAccess stopped while it waits gives no answer and is listed STOPPED; a stop after the time ended keeps the FAIL', { timeout: 30_000 }, async (t) => {
   const stopIn = () => { const ac = new AbortController(); return { signal: ac.signal, sleep: async () => { ac.abort(); } }; };
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   const r = await gora(q, org({ access: [URA(false)] }), stopIn());
@@ -3767,7 +3768,7 @@ test('recordAccess stopped while it waits gives no answer and is listed STOPPED;
   assert.match(once.out[0], /^FAIL ra /, 'control: with no time left the one read is the answer');
 });
 
-test('a recordAccess check covers its own object\'s changed sharing rule; any other sharing or object file stays not checkable yet', async (t) => {
+test('a recordAccess check covers its own object\'s changed sharing rule; any other sharing or object file stays not checkable yet', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true }, { covers: [SHARE, 'sharingRules/Case'] })]);
   const git = gitOf([`${D}${SHARE}.sharingRules-meta.xml`, `${D}sharingRules/Case.sharingRules-meta.xml`, `${D}sharingRules/Account.sharingRules-meta.xml`, `${D}objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml`, `${D}objects/SfUiPrivate__c/listViews/All.listView-meta.xml`]);
   const plan = await run(['verify', '--plan', '--checks', p.file, '--since', 'main'], { git });
@@ -3794,7 +3795,7 @@ const RULE_FILE = `${SHARE}.sharingRules-meta.xml`;
 const OBJECT_FILE = 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml';
 const DIFFERS = (k) => `ERROR ra SfUiPrivate__c ${k} on the branch differs from the org: deploy the sharing change, then run again`;
 
-test('recordAccess with a changed sharing rule answers when the org holds the same rules, and is an ERROR while it differs', async (t) => {
+test('recordAccess with a changed sharing rule answers when the org holds the same rules, and is an ERROR while it differs', { timeout: 30_000 }, async (t) => {
   const same = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES });
   assert.match(same.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, same.out.join('\n'));
   assert.equal(same.code, 0);
@@ -3817,7 +3818,7 @@ test('recordAccess with a changed sharing rule answers when the org holds the sa
   assert.ok(down.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c SOAP 500: down')), down.out.join('\n'));
 });
 
-test('recordAccess: a sharing rules file with only whitespace inside holds no rules, as an org with none does', async (t) => {
+test('recordAccess: a sharing rules file with only whitespace inside holds no rules, as an org with none does', { timeout: 30_000 }, async (t) => {
   const none = soapRules('<SharingRules></SharingRules>');
   const blank = await sharedRun(t, { [RULE_FILE]: '<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">\n    \n</SharingRules>' }, { soap: none });
   assert.match(blank.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, blank.out.join('\n'));
@@ -3825,7 +3826,7 @@ test('recordAccess: a sharing rules file with only whitespace inside holds no ru
   assert.ok(rule.out.some((l) => l.startsWith(DIFFERS(SHARE))), `control: a rule the org lacks differs\n${rule.out.join('\n')}`);
 });
 
-test('recordAccess sharing: each key the branch rule sets must hold its value in the org; a key only the org sets, or an empty one, is no difference', async (t) => {
+test('recordAccess sharing: each key the branch rule sets must hold its value in the org; a key only the org sets, or an empty one, is no difference', { timeout: 30_000 }, async (t) => {
   const verdict = (r) => r.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l));
   // The org sends a nil booleanFilter and a key a newer API version adds; the branch leaves both out, or sets the filter empty.
   const orgMore = PRIVATE_RULES.replace('<accessLevel>', '<booleanFilter xsi:nil="true"/><newerKey>x</newerKey><accessLevel>');
@@ -3853,7 +3854,7 @@ test('recordAccess sharing: each key the branch rule sets must hold its value in
   assert.ok(renamed.out.some((l) => l.startsWith(DIFFERS(SHARE))), renamed.out.join('\n'));
 });
 
-test('recordAccess sharing: a rule only the org holds is named, as a deploy never removes it', async (t) => {
+test('recordAccess sharing: a rule only the org holds is named, as a deploy never removes it', { timeout: 30_000 }, async (t) => {
   const old = '<sharingOwnerRules><fullName>SfUi_Old</fullName><accessLevel>Read</accessLevel></sharingOwnerRules>';
   const extra = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { orgRules: PRIVATE_RULES.replace('</SharingRules>', `${old}</SharingRules>`) });
   const line = `ERROR ra SfUiPrivate__c ${SHARE}: the org holds SfUi_Old, which the branch file lacks: a destructive deploy removes it, then run again`;
@@ -3863,7 +3864,7 @@ test('recordAccess sharing: a rule only the org holds is named, as a deploy neve
   assert.ok(both.out.some((l) => l.startsWith(`${DIFFERS(SHARE)}; ${SHARE}: the org holds SfUi_Old`)), both.out.join('\n'));
 });
 
-test('recordAccess sharing: the org reads carry the run\'s signal, and a stop during one lists the check STOPPED', async (t) => {
+test('recordAccess sharing: the org reads carry the run\'s signal, and a stop during one lists the check STOPPED', { timeout: 30_000 }, async (t) => {
   // The SOAP read gets the signal, stops the run and rejects as a cut-short fetch does.
   const ac = new AbortController();
   const soap = async (s, body, o) => { assert.equal(o?.signal, ac.signal); ac.abort(); throw new Error('This operation was aborted'); };
@@ -3879,7 +3880,7 @@ test('recordAccess sharing: the org reads carry the run\'s signal, and a stop du
   assert.deepEqual(seen, [['/sobjects/SfUiPrivate__c/describe', true], ['/query', true], ['/tooling/query', true]], 'the restriction rule read last');
 });
 
-test('recordAccess sharing: checks covering one key read it once a run', async (t) => {
+test('recordAccess sharing: checks covering one key read it once a run', { timeout: 30_000 }, async (t) => {
   const both = [SHARE, 'objects/SfUiPrivate__c/SfUiPrivate__c'];
   const p = project(t, ['ra', 'rb'].map((id) => ra(id, { read: true }, { covers: both })));
   for (const rel of [RULE_FILE, OBJECT_FILE]) put(p, rel, rel === RULE_FILE ? PRIVATE_RULES : PRIVATE_OBJECT);
@@ -3897,7 +3898,7 @@ test('recordAccess sharing: checks covering one key read it once a run', async (
   assert.deepEqual(again.out.filter((l) => /^(PASS|FAIL|ERROR) r[ab] /.test(l)).map((l) => l.split(' ').slice(0, 2).join(' ')), ['ERROR ra', 'PASS rb'], again.out.join('\n'));
 });
 
-test('recordAccess with a changed object file compares only its sharing models with the org', async (t) => {
+test('recordAccess with a changed object file compares only its sharing models with the org', { timeout: 30_000 }, async (t) => {
   const label = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT.replace('<label>SF UI Private<', '<label>Renamed<') });
   assert.match(label.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra SfUiPrivate__c .*\[verified\]$/, label.out.join('\n'));
   const internal = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { models: ['ReadWrite', 'Private'] });
@@ -3909,7 +3910,7 @@ test('recordAccess with a changed object file compares only its sharing models w
   assert.match(bare.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, bare.out.join('\n'));
 });
 
-test('recordAccess sharing: the object\'s models are read by the describe\'s qualified name; no EntityDefinition row is its own ERROR', async (t) => {
+test('recordAccess sharing: the object\'s models are read by the describe\'s qualified name; no EntityDefinition row is its own ERROR', { timeout: 30_000 }, async (t) => {
   // In a namespaced org the describe names ns__SfUiPrivate__c, and only that name has a row.
   const ns = await sharedRun(t, { [OBJECT_FILE]: PRIVATE_OBJECT }, { objectName: 'ns__SfUiPrivate__c' });
   assert.match(ns.out.find((l) => /^(PASS|FAIL|ERROR) ra /.test(l)), /^PASS ra /, ns.out.join('\n'));
@@ -3931,13 +3932,13 @@ async function compileRun(t, failures) {
   return run(['verify', '--org', 'o', '--checks', file], { sf });
 }
 
-test('a compile failure in another component is never blamed on an act, even on a line inside one', async (t) => {
+test('a compile failure in another component is never blamed on an act, even on a line inside one', { timeout: 30_000 }, async (t) => {
   const r = await compileRun(t, (at) => [{ fullName: 'OrderController', componentType: 'ApexClass', lineNumber: at, problem: 'Nope in a carried class' }]);
   assert.equal(r.out.filter((l) => /^ERROR \S+ .*OrderController: Nope in a carried class/.test(l)).length, 6, r.out.join('\n'));
   assert.ok(!r.out.some((l) => /did not compile because of check/.test(l)), r.out.join('\n'));
 });
 
-test('two compile errors in one act, or one with only a (line:col) in its text, still name that act', async (t) => {
+test('two compile errors in one act, or one with only a (line:col) in its text, still name that act', { timeout: 30_000 }, async (t) => {
   const two = await compileRun(t, (at) => [{ fullName: 'SfTesterVerifyTest', lineNumber: at, problem: 'First' }, { fullName: 'SfTesterVerifyTest', lineNumber: at, problem: 'Second' }]);
   assert.ok(two.out.some((l) => /^ERROR broken returns pong .*First; SfTesterVerifyTest: Second/.test(l)), two.out.join('\n'));
   assert.equal(two.out.filter((l) => /^ERROR (count-rule|fine) .*did not compile because of check broken$/.test(l.replace(/ \(requirement.*/, ''))).length, 4, two.out.join('\n'));
@@ -3956,7 +3957,7 @@ test('an act line range is recorded while the class is built, even when an act h
   assert.equal(lines[acts[1].to - 1], '    }', 'the range ends on the closing brace');
 });
 
-test('the generated classAccess check yields only to a user check that runs, in a run and in --plan', async (t) => {
+test('the generated classAccess check yields only to a user check that runs, in a run and in --plan', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping'), klass('mine')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
   const sf = async (a) => (a[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c0_1'], {}));
@@ -3969,7 +3970,7 @@ test('the generated classAccess check yields only to a user check that runs, in 
   assert.ok(!all.out.some((l) => /probe-ping\/classAccess/.test(l)), 'both selected: the user check stands in');
 });
 
-test('the classAccess dedupe compares class names in any case', async (t) => {
+test('the classAccess dedupe compares class names in any case', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping'), klass('mine', { class: 'sfUiProbeController' })]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
   const plan = await run(['verify', '--checks', p.file, '--plan']);
@@ -3989,14 +3990,14 @@ test('a classes/ cover key must end in a plain API name, so no pattern text reac
   assert.deepEqual(verify.badChecks({ checks: [apex('a', { covers: ['classes/sub/ns__Foo_1'] })] }), []);
 });
 
-test('a covered class in a subfolder still gets its generated classAccess check', async (t) => {
+test('a covered class in a subfolder still gets its generated classAccess check', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/controllers/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
   const plan = await run(['verify', '--checks', p.file, '--plan']);
   assert.equal(plan.out.at(-1), 'would run: probe-ping, probe-ping/classAccess SfUiProbeController', plan.out.join('\n'));
 });
 
-test('--plan carries classes only for a runnable record or apex check, leaves out deleted ones, and lists no generated check for a check that will not run', async (t) => {
+test('--plan carries classes only for a runnable record or apex check, leaves out deleted ones, and lists no generated check for a check that will not run', { timeout: 30_000 }, async (t) => {
   const AURA = 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }';
   const files = [`${D}classes/SfUiProbeController.cls`, `${D}classes/Gone.cls`];
   const plan = async (checks) => { const p = project(t, checks); put(p, 'classes/SfUiProbeController.cls', AURA); return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(files) })).out; };
@@ -4010,7 +4011,7 @@ test('--plan carries classes only for a runnable record or apex check, leaves ou
   assert.ok(!gone.some((l) => l.startsWith('would carry')), gone.join('\n'));
 });
 
-test('a changed class no check covers and no test names is carried all the same: a covered class may call it', async (t) => {
+test('a changed class no check covers and no test names is carried all the same: a covered class may call it', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return Helper.same(); } }');
   put(p, 'classes/Helper.cls', 'public class Helper { public static String same() { return null; } }');
@@ -4020,7 +4021,7 @@ test('a changed class no check covers and no test names is carried all the same:
   assert.ok(!plan.out.some((l) => /left out of the validate/.test(l)), plan.out.join('\n'));
 });
 
-test('a deleted class pulls in no test: the run and --plan carry the same classes', async (t) => {
+test('a deleted class pulls in no test: the run and --plan carry the same classes', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
   put(p, 'classes/GoneTest.cls', '@IsTest private class GoneTest { @IsTest static void t() { Gone.go(); } }');
@@ -4035,7 +4036,7 @@ test('a deleted class pulls in no test: the run and --plan carry the same classe
   assert.ok(!none.out.some((l) => l.startsWith('would carry')), none.out.join('\n'));
 });
 
-test('the generated classAccess check also yields to a classless user check whose bundle imports the class, and to a persona that differs only in profile case', async (t) => {
+test('the generated classAccess check also yields to a classless user check whose bundle imports the class, and to a persona that differs only in profile case', { timeout: 30_000 }, async (t) => {
   const AURA = 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }';
   const plan = async (user) => {
     const p = project(t, [apex('probe-ping'), user]);
@@ -4056,7 +4057,7 @@ test('the generated classAccess check also yields to a classless user check whos
   assert.equal((await run(['verify', '--checks', ns.file, '--plan'])).out.at(-1), 'would run: probe-ping, mine', 'a namespaced bundle import');
 });
 
-test('a compile failure names the generated class by a namespaced fullName or by fileName alone', async (t) => {
+test('a compile failure names the generated class by a namespaced fullName or by fileName alone', { timeout: 30_000 }, async (t) => {
   for (const named of [{ fullName: 'ns__SfTesterVerifyTest' }, { fileName: 'classes/SfTesterVerifyTest.cls', componentType: 'ApexClass' }, { fileName: 'force-app\\main\\default\\classes\\SfTesterVerifyTest.cls', componentType: 'ApexClass' }]) {
     const r = await compileRun(t, (at) => [{ ...named, lineNumber: at, problem: 'Variable does not exist: Nope' }]);
     assert.ok(r.out.some((l) => /^ERROR fine returns pong .*did not compile because of check broken/.test(l)), `${JSON.stringify(named)}\n${r.out.join('\n')}`);
@@ -4075,7 +4076,7 @@ test('an apex case name with a slash is BAD_CHECK, so a result id cannot match a
 const GATED = fs.readFileSync(path.join(__dirname, 'fixture', D, 'flexipages', 'SfUi_Dyn_Gated_Page.flexipage-meta.xml'), 'utf8');
 const vis = (id, extra = {}) => ({ id, kind: 'componentVisible', requirement: `req ${id}`, covers: ['flexipages/SfUi_Dyn_Gated_Page'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiDyn__c', flexiPage: 'SfUi_Dyn_Gated_Page', component: 'c:sfUiMore', app: 'SfUi_App',
   cases: [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }], ...extra });
-test('a FlexiPage, a layout or a class key the check does not read covers nothing: --plan names it UNCOVERED', async (t) => {
+test('a FlexiPage, a layout or a class key the check does not read covers nothing: --plan names it UNCOVERED', { timeout: 30_000 }, async (t) => {
   const fp = (n) => `flexipages/${n}`;
   const p = project(t, [vis('v', { covers: [fp('SfUi_Dyn_Gated_Page'), fp('Other_Page')] }),
     { ...page('pr', [fp('P_Page'), LAYOUT, fp('Q_Page')]), flexiPage: 'P_Page', app: 'SfUi_App' }, page('lay', [LAYOUT, fp('R_Page')]),
@@ -4118,7 +4119,7 @@ test('componentVisible: BAD_CHECK without a shown case, a plain page name, a boo
   assert.match(bad(vis('a', { covers: ['classes/X'] })), /^a: a componentVisible check cannot cover classes\/X/);
 });
 
-test('componentVisible: the component and its tab rule decide, and a granted custom permission is read from the branch set', async (t) => {
+test('componentVisible: the component and its tab rule decide, and a granted custom permission is read from the branch set', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('v')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
@@ -4134,7 +4135,7 @@ test('componentVisible: the component and its tab rule decide, and a granted cus
   assert.match(c.out[0], /c:sfUiMore is hidden, the requirement says shown/);
 });
 
-test('a componentVisible check whose branch FlexiPage resolves into the bench key at read time is refused, not an ERROR line, no org', async (t) => {
+test('a componentVisible check whose branch FlexiPage resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = project(t, [vis('v')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
@@ -4145,7 +4146,7 @@ test('a componentVisible check whose branch FlexiPage resolves into the bench ke
   refused(await gov(p), flexi);
 });
 
-test('componentVisible: a set without the custom permission hides the component, and enabled false is no grant', async (t) => {
+test('componentVisible: a set without the custom permission hides the component, and enabled false is no grant', { timeout: 30_000 }, async (t) => {
   for (const set of ['<PermissionSet><label>x</label></PermissionSet>', SET_CP('SfUi_See_More', false)]) {
     const p = project(t, [vis('n')]);
     put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
@@ -4156,7 +4157,7 @@ test('componentVisible: a set without the custom permission hides the component,
   }
 });
 
-test('componentVisible: a case may grant a custom permission the persona lacks, as a what-if', async (t) => {
+test('componentVisible: a case may grant a custom permission the persona lacks, as a what-if', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('w', { cases: [{ name: 'granted', record: { Level__c: 'High', Note__c: 'open' }, customPermissions: { SfUi_See_More: true }, expect: { visible: true } }, { name: 'not granted', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: false } }] })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><label>x</label></PermissionSet>');
@@ -4164,7 +4165,7 @@ test('componentVisible: a case may grant a custom permission the persona lacks, 
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS w granted', 'PASS w not granted'], r.out.join('\n'));
 });
 
-test('componentVisible: a null what-if is no what-if', async (t) => {
+test('componentVisible: a null what-if is no what-if', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('v', { cases: [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, customPermissions: null, standardPermissions: null, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }] })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
@@ -4172,7 +4173,7 @@ test('componentVisible: a null what-if is no what-if', async (t) => {
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS v shown', 'PASS v hidden'], r.out.join('\n'));
 });
 
-test('componentVisible: a what-if names a permission in any case', async (t) => {
+test('componentVisible: a what-if names a permission in any case', { timeout: 30_000 }, async (t) => {
   const open = { Level__c: 'High', Note__c: 'open' };
   const p = project(t, [vis('w', { cases: [{ name: 'lower', record: open, customPermissions: { sfui_see_more: true }, expect: { visible: true } }, { name: 'none', record: open, expect: { visible: false } }] })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
@@ -4181,7 +4182,7 @@ test('componentVisible: a what-if names a permission in any case', async (t) => 
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS w lower', 'PASS w none'], r.out.join('\n'));
 });
 
-test('componentVisible: an input the case leaves out is a NEEDS BROWSER hand-off: exit 0, never a pass', async (t) => {
+test('componentVisible: an input the case leaves out is a NEEDS BROWSER hand-off: exit 0, never a pass', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('u', { cases: [{ name: 'no record', expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low' }, expect: { visible: false } }] })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
@@ -4205,7 +4206,7 @@ test('componentVisible: an input the case leaves out is a NEEDS BROWSER hand-off
   assert.match(r.out[1], /^PASS u hidden/);
 });
 
-test('verify reports its counts, and takes parsed checks with their project root as it takes the file', async (t) => {
+test('verify reports its counts, and takes parsed checks with their project root as it takes the file', { timeout: 30_000 }, async (t) => {
   const checks = [vis('u', { cases: [{ name: 'no record', expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low' }, expect: { visible: false } }] })];
   const p = project(t, checks);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
@@ -4225,7 +4226,7 @@ test('verify reports its counts, and takes parsed checks with their project root
   assert.equal(JSON.stringify(checks), before);
 });
 
-test('componentVisible: a custom permission the branch adds is read from the branch set, though the org has no row for it', async (t) => {
+test('componentVisible: a custom permission the branch adds is read from the branch set, though the org has no row for it', { timeout: 30_000 }, async (t) => {
   const NEW = GATED.replace('SfUi_See_More', 'New_Perm');
   const mk = (set) => {
     const p = project(t, [vis('n')]);
@@ -4250,7 +4251,7 @@ test('componentVisible: a custom permission the branch adds is read from the bra
 // The project's own namespace, as sfdx-project.json holds it.
 const inNamespace = (p, namespace) => fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0', namespace }));
 
-test('componentVisible: in the project\'s own namespace, a permission or app file on the branch is found without its prefix', async (t) => {
+test('componentVisible: in the project\'s own namespace, a permission or app file on the branch is found without its prefix', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('n', { app: 'ns__SfUi_App' })]);
   inNamespace(p, 'ns');
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED.replace('SfUi_See_More', 'ns__New_Perm'));
@@ -4264,7 +4265,7 @@ test('componentVisible: in the project\'s own namespace, a permission or app fil
   assert.match(r.out[0], /^FAIL n shown /, `on the branch, in no set: not held, not an ERROR: ${r.out.join('\n')}`);
 });
 
-test('componentVisible: in the project\'s own namespace, a branch set that grants the permission by its unprefixed name is read as a grant', async (t) => {
+test('componentVisible: in the project\'s own namespace, a branch set that grants the permission by its unprefixed name is read as a grant', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('n')]);
   inNamespace(p, 'ns');
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED.replace('SfUi_See_More', 'ns__SfUi_See_More'));
@@ -4273,7 +4274,7 @@ test('componentVisible: in the project\'s own namespace, a branch set that grant
   assert.match(r.out[0], /^PASS n shown /, r.out.join('\n'));
 });
 
-test('componentVisible: a component not placed, or placed twice, is an ERROR', async (t) => {
+test('componentVisible: a component not placed, or placed twice, is an ERROR', { timeout: 30_000 }, async (t) => {
   const missing = project(t, [vis('m', { component: 'c:nope' })]);
   put(missing, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   assert.match((await gov(missing)).out[0], /^ERROR m m c:nope is not placed on SfUi_Dyn_Gated_Page/);
@@ -4282,7 +4283,7 @@ test('componentVisible: a component not placed, or placed twice, is an ERROR', a
   assert.match((await gov(twice)).out[0], /^ERROR d d c:sfUiMore is placed 2 times/);
 });
 
-test('componentVisible: a persona that cannot open the app is an ERROR per case naming the persona and the app; one that can keeps its verdict', async (t) => {
+test('componentVisible: a persona that cannot open the app is an ERROR per case naming the persona and the app; one that can keeps its verdict', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('v')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
@@ -4320,7 +4321,7 @@ test('componentVisible: a persona that cannot open the app is an ERROR per case 
   assert.match((await gov(svc, org({ grantedBy: [], appSets: [] }))).out[0], /^PASS s shown /);
 });
 
-test('componentVisible: a console app also needs Lightning Console User; any other app does not ask for it', async (t) => {
+test('componentVisible: a console app also needs Lightning Console User; any other app does not ask for it', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('v')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
@@ -4378,7 +4379,7 @@ test('componentVisible: a console app also needs Lightning Console User; any oth
   assert.match((await gov(full, org(svc))).out[0], /^ERROR f shown .* cannot open console app standard__LightningService/);
 });
 
-test('componentVisible: the app answer is read once per persona and app in a run', async (t) => {
+test('componentVisible: the app answer is read once per persona and app in a run', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('a'), vis('b'), vis('c', { app: 'SfUi_B' })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
@@ -4406,14 +4407,14 @@ test('componentVisible: the app answer is read once per persona and app in a run
   assert.match(again.out.find((l) => l.startsWith('PASS b ') || l.startsWith('ERROR b ')), /^PASS b shown/, again.out.join('\n'));
 });
 
-test('matrix: a persona that cannot open the app is an ERROR line, and the matrix goes on, red', async (t) => {
+test('matrix: a persona that cannot open the app is an ERROR line, and the matrix goes on, red', { timeout: 30_000 }, async (t) => {
   const r = await mat(matrixProject(t, [vis('a'), vis('b', { persona: readPersona })]), org({ grantedBy: [], appSets: [] }));
   assert.equal(r.code, 1, r.out.join('\n'));
   assert.deepEqual(r.out.slice(1, 3), ['Standard Platform User + SfUi_Probe: ERROR Standard Platform User + SfUi_Probe cannot open app SfUi_App: its profile and permission sets give no visibility of it', 'Standard Platform User + SfUi_Probe_Read: ERROR Standard Platform User + SfUi_Probe_Read cannot open app SfUi_App: its profile and permission sets give no visibility of it'], r.out.join('\n'));
   assert.match(r.out.at(-1), /^matrix 1 component\(s\), 0 cells, 0 UNKNOWN, 2 ERROR/);
 });
 
-test('componentVisible: a standard permission is read from the set\'s column, and a name that is not one is refused', async (t) => {
+test('componentVisible: a standard permission is read from the set\'s column, and a name that is not one is refused', { timeout: 30_000 }, async (t) => {
   const rule = (name) => GATED.replace('{!$Permission.CustomPermission.SfUi_See_More}', `{!$Permission.StandardPermission.${name}}`);
   const cases = [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }];
   const run1 = async (name, std) => {
@@ -4428,7 +4429,7 @@ test('componentVisible: a standard permission is read from the set\'s column, an
   assert.match((await run1('View_Setup', true)).out[0], /^ERROR s s .*not a standard permission name/);
 });
 
-test('componentVisible and pageRequired: a group\'s muting set takes away a standard permission and a field read its member grants', async (t) => {
+test('componentVisible and pageRequired: a group\'s muting set takes away a standard permission and a field read its member grants', { timeout: 30_000 }, async (t) => {
   const rule = GATED.replace('{!$Permission.CustomPermission.SfUi_See_More}', '{!$Permission.StandardPermission.ViewSetup}');
   const cases = [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }];
   const std = async (muted) => {
@@ -4458,7 +4459,7 @@ test('componentVisible and pageRequired: a group\'s muting set takes away a stan
   assert.match((await page(() => '<MutingPermissionSet/>')).out[0], /^PASS size Size__c .*readable from branch permission set SfUi_Probe in group Grp\)/, 'control: nothing muted');
 });
 
-test('a muting set takes away Read only by its read flag: muted Edit, View All or Modify All leaves Read, and its row alone decides nothing', async (t) => {
+test('a muting set takes away Read only by its read flag: muted Edit, View All or Modify All leaves Read, and its row alone decides nothing', { timeout: 30_000 }, async (t) => {
   const FLS = (edit, read) => `<fieldPermissions><editable>${edit}</editable><field>SfUiTyped__c.Size__c</field><readable>${read}</readable></fieldPermissions>`;
   const field = (mute) => {
     const p = pageProject(t, LAYOUT_XML('Required'));
@@ -4496,7 +4497,7 @@ test('a muting set takes away Read only by its read flag: muted Edit, View All o
   assert.match(await unknown('<MutingPermissionSet/>'), /^NEEDS BROWSER t high UNKNOWN/, 'control: empty muting file');
 });
 
-test('a record type only the branch adds: a FlexiPage and a componentVisible check agree, a layout check says why it cannot', async (t) => {
+test('a record type only the branch adds: a FlexiPage and a componentVisible check agree, a layout check says why it cannot', { timeout: 30_000 }, async (t) => {
   const RT = (active) => `<RecordType><active>${active}</active><label>New</label></RecordType>`;
   const vis = async (active) => {
     const p = project(t, [gateCheck('r', { recordType: 'New_RT' })]);
@@ -4515,7 +4516,7 @@ test('a record type only the branch adds: a FlexiPage and a componentVisible che
   assert.match((await go(p, org({ typed: true }))).out[0], /^ERROR size Size__c New_RT is on the branch only; the layout assignment is read from the org's profile/);
 });
 
-test('a group with no members grants nothing and is no ERROR, from the org or from a branch group file', async (t) => {
+test('a group with no members grants nothing and is no ERROR, from the org or from a branch group file', { timeout: 30_000 }, async (t) => {
   const empty = await goc(grpCheck(t, null), org({ apexClass: CLS, groupSet: true, members: [] }));
   assert.match(empty.out[0], /^FAIL g SfUiProbeController Standard Platform User \+ Grp cannot call/, empty.out.join('\n'));
   assert.match((await goc(grpCheck(t, null), org({ apexClass: CLS, groupSet: true, members: [], grantedBy: ['0PSnamed'] }))).out[0], /^PASS g /, 'control: its own set grants');
@@ -4525,7 +4526,7 @@ test('a group with no members grants nothing and is no ERROR, from the org or fr
   assert.match((await goc(filed, org({ apexClass: CLS, groupSet: true, members: [], grantedBy: ['0PSnamed'] }))).out[0], /^FAIL g SfUiProbeController .* cannot call/, 'the branch file decides, over the org set that would grant');
 });
 
-test('componentVisible: a permission the second placement of a field reads is fetched for it', async (t) => {
+test('componentVisible: a permission the second placement of a field reads is fetched for it', { timeout: 30_000 }, async (t) => {
   const second = '<itemInstances>\n            <fieldInstance>\n                <fieldItem>Record.Note__c</fieldItem>\n                <identifier>RecordNoteField2</identifier>\n                <visibilityRule><criteria><leftValue>{!$Permission.StandardPermission.ViewSetup}</leftValue><operator>EQUAL</operator><rightValue>true</rightValue></criteria></visibilityRule>\n            </fieldInstance>\n        </itemInstances>\n        <name>Facet-gate-col1</name>';
   const cases = [{ name: 'low', record: { Level__c: 'Low', Note__c: 'n' }, expect: { visible: true } }, { name: 'section', record: { Level__c: 'High', Note__c: 'y' }, expect: { visible: false } }];
   const once = async (held) => {
@@ -4555,7 +4556,7 @@ const matrixProject = (t, checks, bundle) => {
 };
 const readPersona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe_Read'] };
 
-test('matrix: every persona of the checks against every state, whatever each expects', async (t) => {
+test('matrix: every persona of the checks against every state, whatever each expects', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, [vis('a'), vis('b', { persona: readPersona })]);
   const r = await mat(p);
   assert.equal(r.code, 0, r.out.join('\n'));
@@ -4568,19 +4569,19 @@ test('matrix: every persona of the checks against every state, whatever each exp
 });
 
 // The matrix lists states, not a check's arms: a ruled target with a shown case alone still gets its cells.
-test('matrix: a check with only a shown case on a ruled target gives cells, not an ERROR', async (t) => {
+test('matrix: a check with only a shown case on a ruled target gives cells, not an ERROR', { timeout: 30_000 }, async (t) => {
   const r = await mat(matrixProject(t, [vis('a', { cases: [vis('a').cases[0]] })]));
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.deepEqual(r.out, ['matrix SfUi_App SfUi_Dyn_Gated_Page c:sfUiMore: shown', 'Standard Platform User + SfUi_Probe: shown', 'matrix 1 component(s), 1 cells, 0 UNKNOWN']);
 });
 
-test('matrix: checks that differ in app or recordType are separate groups, each resolved in its own app', async (t) => {
+test('matrix: checks that differ in app or recordType are separate groups, each resolved in its own app', { timeout: 30_000 }, async (t) => {
   const r = await matx(matrixProject(t, [vis('a', { recordType: 'Beta_Type' }), vis('b', { app: 'SfUi_B', recordType: 'Beta_Type' }), vis('c', { recordType: 'Alpha_Type' })]), [], {}, { typed: ['Beta_Type', 'Alpha_Type'] });
   assert.match(r.out.at(-1), /^matrix 3 component\(s\), 6 cells/, r.out.join('\n'));
   assert.equal(r.out.filter((l) => /^matrix SfUi/.test(l)).length, 3, r.out.join('\n'));
 });
 
-test('matrix: a state the rule cannot settle is UNKNOWN and counted, and no componentVisible check is bad usage', async (t) => {
+test('matrix: a state the rule cannot settle is UNKNOWN and counted, and no componentVisible check is bad usage', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, [vis('a', { cases: [{ name: 'no record', expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low' }, expect: { visible: false } }] })]);
   const r = await mat(p);
   assert.deepEqual(r.out.slice(1), ['Standard Platform User + SfUi_Probe: UNKNOWN | hidden', 'matrix 1 component(s), 2 cells, 1 UNKNOWN']);
@@ -4589,7 +4590,7 @@ test('matrix: a state the rule cannot settle is UNKNOWN and counted, and no comp
   assert.match(none.out[0], /^no componentVisible check to build a matrix from/);
 });
 
-test('matrix: a static customPermission gate in the bundle is added per persona, a mixed one is NOT_STATIC', async (t) => {
+test('matrix: a static customPermission gate in the bundle is added per persona, a mixed one is NOT_STATIC', { timeout: 30_000 }, async (t) => {
   const js = (body) => ({ js: `import has from '@salesforce/customPermission/SfUi_See_More';\nexport default class C {\n${body}\n}`, html: '<template><p lwc:if={show}></p></template>' });
   const plain = await mat(matrixProject(t, [vis('a'), vis('b', { persona: readPersona })], js('get show() { return has; }')));
   assert.equal(plain.out.at(-2), 'lwc gate SfUi_See_More: Standard Platform User + SfUi_Probe shown | Standard Platform User + SfUi_Probe_Read hidden', plain.out.join('\n'));
@@ -4597,7 +4598,7 @@ test('matrix: a static customPermission gate in the bundle is added per persona,
   assert.match(mixed.out.at(-2), /^NOT_STATIC lwc gate SfUi_See_More: .*mixes/, mixed.out.join('\n'));
 });
 
-test('matrix: two states with one name but different records are two columns, and a negated gate flips shown and hidden', async (t) => {
+test('matrix: two states with one name but different records are two columns, and a negated gate flips shown and hidden', { timeout: 30_000 }, async (t) => {
   const other = vis('b', { cases: [{ name: 'shown', record: { Level__c: 'Mid', Note__c: 'open' }, expect: { visible: false } }, { name: 'x', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }] });
   const r = await mat(matrixProject(t, [vis('a'), other]));
   assert.equal(r.out[0], 'matrix SfUi_App SfUi_Dyn_Gated_Page c:sfUiMore: shown | hidden | shown (2)');
@@ -4618,7 +4619,7 @@ const gateRun = async (t, c, page = GATE) => {
 };
 
 // sf_preflight asks whether a component shows, so its one shown case needs no hidden arm (ctx.arms false).
-test('componentVisible: a caller that sets arms false gets a verdict on a ruled target from a shown case alone', async (t) => {
+test('componentVisible: a caller that sets arms false gets a verdict on a ruled target from a shown case alone', { timeout: 30_000 }, async (t) => {
   const p = project(t, [gateCheck('d', { cases: [{ name: 'any', record: { Level__c: 'High' }, expect: { visible: true } }] })]);
   put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
   const ctx = (arms) => ({ s: { production: false, orgApiVersion: '68.0' }, api: govApi(org({ grantedBy: [] })), proj: verify.loadProject(p.file), unrun: [], time: {}, ...(arms === false && { arms }) });
@@ -4629,7 +4630,7 @@ test('componentVisible: a caller that sets arms false gets a verdict on a ruled 
   assert.equal(got.status, 'pass', JSON.stringify(got));
 });
 
-test('componentVisible: a dynamic action follows its own rule, an action with no rule shows, an action not in the list is an ERROR', async (t) => {
+test('componentVisible: a dynamic action follows its own rule, an action with no rule shows, an action not in the list is an ERROR', { timeout: 30_000 }, async (t) => {
   const r = await gateRun(t, gateCheck('a'));
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS a high', 'PASS a low'], r.out.join('\n'));
   assert.match(r.out[0], /action Delete: \{!Record.Level__c\} EQUAL High/);
@@ -4638,7 +4639,7 @@ test('componentVisible: a dynamic action follows its own rule, an action with no
   assert.match((await gateRun(t, gateCheck('m', { action: 'Nope' }))).out[0], /^ERROR m m Nope is not one of the dynamic actions/);
 });
 
-test('componentVisible: a target with no rule runs on a shown case alone; a target with a rule still needs a hidden case', async (t) => {
+test('componentVisible: a target with no rule runs on a shown case alone; a target with a rule still needs a hidden case', { timeout: 30_000 }, async (t) => {
   const one = [{ name: 'any', record: { Level__c: 'Low' }, expect: { visible: true } }];
   const edit = await gateRun(t, gateCheck('e', { action: 'Edit', cases: one }));
   assert.equal(edit.code, 0, edit.out.join('\n'));
@@ -4661,14 +4662,14 @@ test('componentVisible: a target with no rule runs on a shown case alone; a targ
   assert.match(blind.out[0], /^FAIL b any .*Edit on force:highlightsPanel is hidden, the requirement says shown/);
 });
 
-test('componentVisible: an action hidden from every persona is red whichever way the expectation is read', async (t) => {
+test('componentVisible: an action hidden from every persona is red whichever way the expectation is read', { timeout: 30_000 }, async (t) => {
   const never = GATE.replace('<rightValue>High</rightValue>', '<rightValue>Nobody</rightValue>');
   const r = await gateRun(t, gateCheck('n'), never);
   assert.equal(r.code, 1);
   assert.match(r.out[0], /^FAIL n high .*Delete on force:highlightsPanel is hidden, the requirement says shown/);
 });
 
-test('componentVisible: a field instance follows its rule and its containers\' rules; a blank right value reads as null', async (t) => {
+test('componentVisible: a field instance follows its rule and its containers\' rules; a blank right value reads as null', { timeout: 30_000 }, async (t) => {
   const f = (id, field, cases) => gateRun(t, gateCheck(id, { component: undefined, action: undefined, field, cases }));
   const note = await f('f', 'Note__c', [{ name: 'high', record: { Level__c: 'High', Note__c: null }, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Note__c: null }, expect: { visible: false } }, { name: 'section rule', record: { Level__c: 'High', Note__c: 'y' }, expect: { visible: false } }]);
   assert.deepEqual(note.out.slice(0, 3).map((l) => l.split(' (')[0]), ['PASS f high', 'PASS f low', 'PASS f section rule'], note.out.join('\n'));
@@ -4677,7 +4678,7 @@ test('componentVisible: a field instance follows its rule and its containers\' r
   assert.deepEqual(clone.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS c empty', 'PASS c set'], clone.out.join('\n'));
 });
 
-test('componentVisible: a field check reads the exact name over a namespaced one listed first, in the describe and in the Tooling list', async (t) => {
+test('componentVisible: a field check reads the exact name over a namespaced one listed first, in the describe and in the Tooling list', { timeout: 30_000 }, async (t) => {
   const p = project(t, [gateCheck('f', { component: undefined, action: undefined, field: 'Size__c', cases: [{ name: 'high', record: { Level__c: 'High', Size__c: null }, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Size__c: null }, expect: { visible: false } }] })]);
   put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE.replaceAll('Note__c', 'Size__c'));
   // Only the exact field (and the rule's Level__c) is readable, so reading pkg__Size__c would hide it.
@@ -4711,19 +4712,19 @@ const HIGH_NOTE = { Level__c: 'High', Note__c: null };
 // The org's describe of SfUiGate__c: both fields are permissionable.
 const GATE_FIELDS = ['Level__c', 'Note__c'].map((name) => ({ name, permissionable: true }));
 
-test('componentVisible: a persona with no read on the object sees nothing of the page, whatever the rules say', async (t) => {
+test('componentVisible: a persona with no read on the object sees nothing of the page, whatever the rules say', { timeout: 30_000 }, async (t) => {
   const r = await flsRun(t, gateCheck('o', { cases: [{ name: 'high', record: HIGH_NOTE, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Note__c: null }, expect: { visible: false } }] }), org({ objectReadable: false }));
   assert.match(r.out[0], /^FAIL o high .*Delete on force:highlightsPanel is hidden, the requirement says shown.*persona cannot read SfUiGate__c/, r.out.join('\n'));
   assert.match(r.out[1], /^PASS o low/);
 });
 
-test('componentVisible: an object no permission set holds a row for (Task, Event, User) is UNKNOWN, not hidden', async (t) => {
+test('componentVisible: an object no permission set holds a row for (Task, Event, User) is UNKNOWN, not hidden', { timeout: 30_000 }, async (t) => {
   const r = await flsRun(t, gateCheck('t'), org({ objectReadable: false, objectRows: false }));
   assert.match(r.out[0], /^NEEDS BROWSER t high /, r.out.join('\n'));
   assert.equal(r.code, 0);
 });
 
-test('componentVisible: a branch set row that grants no read does not decide an object the org holds no row for', async (t) => {
+test('componentVisible: a branch set row that grants no read does not decide an object the org holds no row for', { timeout: 30_000 }, async (t) => {
   const p = project(t, [gateCheck('t', { persona: { profile: 'System Administrator', permissionSets: ['SfUi_Probe'] } })]);
   put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><objectPermissions><allowCreate>false</allowCreate><allowRead>false</allowRead><object>SfUiGate__c</object></objectPermissions></PermissionSet>');
@@ -4740,12 +4741,12 @@ const newObject = (t, profile) => {
   return p;
 };
 
-test('componentVisible: a branch set row that denies read decides an object the branch defines, though the org holds no row for it', async (t) => {
+test('componentVisible: a branch set row that denies read decides an object the branch defines, though the org holds no row for it', { timeout: 30_000 }, async (t) => {
   const r = await gov(newObject(t, 'Standard User'), org({ objectReadable: false, objectRows: false }));
   assert.match(r.out[0], /^FAIL t high .*persona cannot read SfUiGate__c/, r.out.join('\n'));
 });
 
-test('componentVisible: a profile with View All Data or Modify All Data is not hidden from a new object by a set row that denies read', async (t) => {
+test('componentVisible: a profile with View All Data or Modify All Data is not hidden from a new object by a set row that denies read', { timeout: 30_000 }, async (t) => {
   for (const allData of ['view', 'modify']) {
     const r = await gov(newObject(t, 'System Administrator'), org({ objectReadable: false, objectRows: false, allData }));
     assert.match(r.out[0], /^NEEDS BROWSER t high /, `${allData}: ${r.out.join('\n')}`);
@@ -4762,33 +4763,33 @@ const nsGate = (t, set, o) => {
 };
 const NS_APP = { actionOverrides: [view('SfUi_Gate_Record_Page', 'ns__SfUiGate__c')], profileActionOverrides: [] };
 
-test('componentVisible: in the project\'s own namespace, a branch set that grants read by the unprefixed object name is a grant', async (t) => {
+test('componentVisible: in the project\'s own namespace, a branch set that grants read by the unprefixed object name is a grant', { timeout: 30_000 }, async (t) => {
   const grant = '<PermissionSet><objectPermissions><allowRead>true</allowRead><object>SfUiGate__c</object></objectPermissions></PermissionSet>';
   const r = await nsGate(t, grant, org({ objectReadable: false, readable: true, describe: GATE_FIELDS, objectName: 'ns__SfUiGate__c', appMd: NS_APP }));
   assert.match(r.out[0], /^PASS t high /, r.out.join('\n'));
 });
 
-test('componentVisible: in the project\'s own namespace, a branch set that grants a field by its unprefixed object name is a grant', async (t) => {
+test('componentVisible: in the project\'s own namespace, a branch set that grants a field by its unprefixed object name is a grant', { timeout: 30_000 }, async (t) => {
   const grant = '<PermissionSet><objectPermissions><allowRead>true</allowRead><object>SfUiGate__c</object></objectPermissions><fieldPermissions><editable>false</editable><field>SfUiGate__c.Level__c</field><readable>true</readable></fieldPermissions></PermissionSet>';
   const r = await nsGate(t, grant, org({ objectReadable: false, readable: false, describe: GATE_FIELDS, objectName: 'ns__SfUiGate__c', appMd: NS_APP }));
   assert.match(r.out[0], /^PASS t high /, r.out.join('\n'));
 });
 
-test('componentVisible: the object grant is asked of the describe\'s name, which a namespaced org prefixes', async (t) => {
+test('componentVisible: the object grant is asked of the describe\'s name, which a namespaced org prefixes', { timeout: 30_000 }, async (t) => {
   const o = org({ readable: true, describe: GATE_FIELDS, objectName: 'ns__SfUiGate__c' });
   const r = await flsRun(t, gateCheck('n'), o);
   assert.match(r.out[0], /^PASS n high/, r.out.join('\n'));
   assert.ok(o.asked.some((q) => q.includes("FROM ObjectPermissions WHERE SobjectType = 'ns__SfUiGate__c'")), o.asked.join('\n'));
 });
 
-test('componentVisible: the object is described once per verdict, not once for the page and again for access', async (t) => {
+test('componentVisible: the object is described once per verdict, not once for the page and again for access', { timeout: 30_000 }, async (t) => {
   const o = org({ readable: true, describe: GATE_FIELDS });
   const r = await flsRun(t, gateCheck('d'), o);
   assert.match(r.out[0], /^PASS d high/, r.out.join('\n'));
   assert.equal(o.asked.filter((q) => q.startsWith('/sobjects/')).length, 1, o.asked.join('\n'));
 });
 
-test('componentVisible: an administrator with no FLS on the rule\'s field loses the action', async (t) => {
+test('componentVisible: an administrator with no FLS on the rule\'s field loses the action', { timeout: 30_000 }, async (t) => {
   const cases = [{ name: 'high', record: HIGH_NOTE, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Note__c: null }, expect: { visible: false } }];
   const withFls = await flsRun(t, gateCheck('a', { cases }), org({ readable: true, describe: GATE_FIELDS }));
   assert.deepEqual(withFls.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS a high', 'PASS a low'], withFls.out.join('\n'));
@@ -4797,7 +4798,7 @@ test('componentVisible: an administrator with no FLS on the rule\'s field loses 
   assert.equal(without.code, 1);
 });
 
-test('componentVisible: a field with no FLS for the persona is hidden, and a path across objects is UNKNOWN', async (t) => {
+test('componentVisible: a field with no FLS for the persona is hidden, and a path across objects is UNKNOWN', { timeout: 30_000 }, async (t) => {
   const f = (readable, cases) => flsRun(t, gateCheck('f', { component: undefined, action: undefined, field: 'Note__c', cases }), org({ readable, describe: GATE_FIELDS }));
   const cases = [{ name: 'high', record: HIGH_NOTE, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Note__c: null }, expect: { visible: false } }];
   assert.match((await f(['Level__c'], cases)).out[0], /^FAIL f high Note__c is hidden, the requirement says shown/);
@@ -4811,7 +4812,7 @@ test('componentVisible: a field with no FLS for the persona is hidden, and a pat
   assert.match((await gov(p)).out[0], /^NEEDS BROWSER x a /);
 });
 
-test('componentVisible: a field placed twice shows where either placement shows, and a component placed twice stays an ERROR', async (t) => {
+test('componentVisible: a field placed twice shows where either placement shows, and a component placed twice stays an ERROR', { timeout: 30_000 }, async (t) => {
   // The second Note__c placement shows on Note__c = z, where the first (Level__c NE Low) hides it.
   const second = '<itemInstances>\n            <fieldInstance>\n                <fieldItem>Record.Note__c</fieldItem>\n                <identifier>RecordNoteField2</identifier>\n                <visibilityRule><criteria><leftValue>{!Record.Note__c}</leftValue><operator>EQUAL</operator><rightValue>z</rightValue></criteria></visibilityRule>\n            </fieldInstance>\n        </itemInstances>\n        <name>Facet-gate-col1</name>';
   const twice = GATE.replace('<name>Facet-gate-col1</name>', second);
@@ -4835,7 +4836,7 @@ test('componentVisible: a field placed twice shows where either placement shows,
   assert.match((await gov(comp)).out[0], /^ERROR c c force:highlightsPanel is placed 2 times .*name its identifier/);
 });
 
-test('componentVisible: a field the org lacks and no set grants is UNKNOWN, never read as hidden', async (t) => {
+test('componentVisible: a field the org lacks and no set grants is UNKNOWN, never read as hidden', { timeout: 30_000 }, async (t) => {
   const r = await flsRun(t, gateCheck('n'), org({ readable: false }));
   assert.match(r.out[0], /^NEEDS BROWSER n high /, r.out.join('\n'));
   assert.equal(r.code, 0);
@@ -4852,7 +4853,7 @@ const withApp = (t, c, { app = FX('applications/SfUi_App.app-meta.xml'), object 
 };
 const landing = (extra) => gateCheck('p', { app: 'SfUi_App', persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Gate_Access'] }, ...extra });
 
-test('componentVisible: with an app named, the persona\'s resolved page is the one the check reads', async (t) => {
+test('componentVisible: with an app named, the persona\'s resolved page is the one the check reads', { timeout: 30_000 }, async (t) => {
   const r = await gov(withApp(t, landing()), org({ readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^PASS p high \(page SfUi_Gate_Record_Page from org; branch file;/, r.out.join('\n'));
   const other = await gov(withApp(t, landing({ flexiPage: 'SfUi_Dyn_Gated_Page' })));
@@ -4860,14 +4861,14 @@ test('componentVisible: with an app named, the persona\'s resolved page is the o
   assert.equal(other.code, 1);
 });
 
-test('componentVisible: in the project\'s own namespace, the object file is found for an object the check names with its prefix', async (t) => {
+test('componentVisible: in the project\'s own namespace, the object file is found for an object the check names with its prefix', { timeout: 30_000 }, async (t) => {
   const p = withApp(t, landing({ object: 'ns__SfUiGate__c' }));
   inNamespace(p, 'ns');
   const r = await gov(p, org({ readable: true, describe: GATE_FIELDS, objectName: 'ns__SfUiGate__c' }));
   assert.match(r.out[0], /^PASS p high \(page SfUi_Gate_Record_Page from org; branch file;/, r.out.join('\n'));
 });
 
-test('componentVisible: the resolved page matches the check\'s page in another case or with the own namespace prefix', async (t) => {
+test('componentVisible: the resolved page matches the check\'s page in another case or with the own namespace prefix', { timeout: 30_000 }, async (t) => {
   for (const content of ['ns__SfUi_Gate_Record_Page', 'sfui_gate_record_page']) {
     const p = project(t, [gateCheck('p')]);
     inNamespace(p, 'ns');
@@ -4878,7 +4879,7 @@ test('componentVisible: the resolved page matches the check\'s page in another c
   }
 });
 
-test('componentVisible: a check that names its page with the own namespace prefix loads the unprefixed branch file, or asks the org for the bare name', async (t) => {
+test('componentVisible: a check that names its page with the own namespace prefix loads the unprefixed branch file, or asks the org for the bare name', { timeout: 30_000 }, async (t) => {
   const check = () => gateCheck('p', { flexiPage: 'ns__SfUi_Gate_Record_Page' });
   const appMd = { actionOverrides: [view('SfUi_Gate_Record_Page', 'SfUiGate__c')], profileActionOverrides: [] };
   const onBranch = project(t, [check()]);
@@ -4893,7 +4894,7 @@ test('componentVisible: a check that names its page with the own namespace prefi
   assert.ok(o.asked.some((q) => q.includes("FROM FlexiPage WHERE DeveloperName = 'SfUi_Gate_Record_Page' AND NamespacePrefix = 'ns'")), o.asked.join('\n'));
 });
 
-test('componentVisible: in the project\'s own namespace, a profile row for a prefixed record type decides for the check\'s bare name', async (t) => {
+test('componentVisible: in the project\'s own namespace, a profile row for a prefixed record type decides for the check\'s bare name', { timeout: 30_000 }, async (t) => {
   const p = project(t, [gateCheck('p', { object: 'ns__SfUiGate__c', recordType: 'Beta_Type' })]);
   inNamespace(p, 'ns');
   put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
@@ -4902,21 +4903,21 @@ test('componentVisible: in the project\'s own namespace, a profile row for a pre
   assert.match(r.out[0], /^PASS p high \(page SfUi_Gate_Record_Page from appProfile;/, r.out.join('\n'));
 });
 
-test('componentVisible: the persona\'s Profile comes from the org, so a standard profile picks its own row', async (t) => {
+test('componentVisible: the persona\'s Profile comes from the org, so a standard profile picks its own row', { timeout: 30_000 }, async (t) => {
   const typed = (profileFullName) => gov(withApp(t, landing({ object: 'SfUiTyped__c', recordType: 'Beta_Type', flexiPage: 'SfUi_Typed_App_Page' }), { object: 'SfUiTyped__c' }), org({ profileFullName, typed: true }));
   const r = await typed('StandardAul');
   assert.match(r.out[0], /^ERROR p p .*\(profile StandardAul\) gets SfUi_Typed_AppRtProfile_Page \(appProfile\) for SfUiTyped__c Beta_Type in SfUi_App, not SfUi_Typed_App_Page/, r.out.join('\n'));
   assert.match((await typed(null)).out[0], /^ERROR p p no profile Standard Platform User in the org/);
 });
 
-test('componentVisible: the app\'s assignments come from the org when the branch has no app file, as Tooling JSON', async (t) => {
+test('componentVisible: the app\'s assignments come from the org when the branch has no app file, as Tooling JSON', { timeout: 30_000 }, async (t) => {
   const appMd = { actionOverrides: [{ actionName: 'View', type: 'Flexipage', content: 'SfUi_Dyn_Gated_Page', formFactor: 'Large', pageOrSobjectType: 'SfUiGate__c' }], profileActionOverrides: [] };
   const r = await gov(withApp(t, landing(), { app: null }), org({ appMd, readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^ERROR p p .*gets SfUi_Dyn_Gated_Page \(app\) for SfUiGate__c in SfUi_App, not SfUi_Gate_Record_Page/, r.out.join('\n'));
   assert.match((await gov(withApp(t, landing(), { app: null }), org({ appMd: null }))).out[0], /^ERROR p p no app SfUi_App on the branch or in the org/);
 });
 
-test('componentVisible: a standard object needs no object file when the app decides the page; when the app does not, the org\'s default does', async (t) => {
+test('componentVisible: a standard object needs no object file when the app decides the page; when the app does not, the org\'s default does', { timeout: 30_000 }, async (t) => {
   const appXml = (rows) => `<CustomApplication>${rows}</CustomApplication>`;
   const row = '<actionOverrides><actionName>View</actionName><content>SfUi_Gate_Record_Page</content><formFactor>Large</formFactor><pageOrSobjectType>Account</pageOrSobjectType><type>Flexipage</type></actionOverrides>';
   const account = (app) => {
@@ -4930,7 +4931,7 @@ test('componentVisible: a standard object needs no object file when the app deci
   assert.match((await gov(account(''), o())).out[0], /^ERROR p p .*gets Lightning's own page \(none\) for Account in SfUi_App, not SfUi_Gate_Record_Page/, 'no app row: the org\'s Account, here with no View, decides');
 });
 
-test('componentVisible: an app row spelled with the namespace, or in another case, still matches the check\'s object and profile', async (t) => {
+test('componentVisible: an app row spelled with the namespace, or in another case, still matches the check\'s object and profile', { timeout: 30_000 }, async (t) => {
   const row = { actionName: 'View', type: 'Flexipage', content: 'SfUi_Gate_Record_Page', formFactor: 'Large', pageOrSobjectType: 'ns__SfUiGate__c' };
   const appMd = { actionOverrides: [row], profileActionOverrides: [] };
   const r = await gov(withApp(t, landing(), { app: null }), org({ appMd, objectName: 'ns__SfUiGate__c', readable: true, describe: GATE_FIELDS }));
@@ -4939,7 +4940,7 @@ test('componentVisible: an app row spelled with the namespace, or in another cas
   assert.match(lower.out[0], /^PASS p high \(page SfUi_Gate_Record_Page from app;/, lower.out.join('\n'));
 });
 
-test('componentVisible: the org lookups of an app and a FlexiPage take the unprefixed row first', async (t) => {
+test('componentVisible: the org lookups of an app and a FlexiPage take the unprefixed row first', { timeout: 30_000 }, async (t) => {
   const p = project(t, [landing()]);
   inNamespace(p, 'ns');
   const appMd = { actionOverrides: [view('SfUi_Gate_Record_Page', 'SfUiGate__c')], profileActionOverrides: [] };
@@ -4950,7 +4951,7 @@ test('componentVisible: the org lookups of an app and a FlexiPage take the unpre
   assert.ok(has(/FROM FlexiPage WHERE DeveloperName = 'SfUi_Gate_Record_Page' AND \(NamespacePrefix = null OR NamespacePrefix = 'ns'\) ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/), o.asked.join('\n'));
 });
 
-test('componentVisible: the object\'s org default page is read by readMetadata, the unprefixed name first, and decides the page', async (t) => {
+test('componentVisible: the object\'s org default page is read by readMetadata, the unprefixed name first, and decides the page', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('d')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   const noApp = { actionOverrides: [], profileActionOverrides: [] };
@@ -4975,7 +4976,7 @@ test('componentVisible: the object\'s org default page is read by readMetadata, 
   assert.ok(!prefixed.out.some((l) => /^ERROR /.test(l)), prefixed.out.join('\n'));
 });
 
-test('componentVisible: a standard object\'s org default page is read by readMetadata under its own name', async (t) => {
+test('componentVisible: a standard object\'s org default page is read by readMetadata under its own name', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('d', { object: 'Account' })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   inNamespace(p, 'ns');
@@ -4989,7 +4990,7 @@ test('componentVisible: a standard object\'s org default page is read by readMet
   assert.match(none.out.join('\n'), /^ERROR d .*the page assignment of Account is not readable: no object file on the branch, and none in the org/m);
 });
 
-test('componentVisible: an object\'s org default page is read once per run, however many checks need it', async (t) => {
+test('componentVisible: an object\'s org default page is read once per run, however many checks need it', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('d'), vis('e')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   const o = org({ grantedBy: [], appMd: { actionOverrides: [], profileActionOverrides: [] }, objectViews: [['SfUi_Dyn_Gated_Page']] });
@@ -4998,7 +4999,7 @@ test('componentVisible: an object\'s org default page is read once per run, howe
   assert.equal(o.asked.filter((q) => q.includes('<met:readMetadata>')).length, 1);
 });
 
-test('componentVisible: a standard app by its bare developer name is read from the org\'s standard row', async (t) => {
+test('componentVisible: a standard app by its bare developer name is read from the org\'s standard row', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('d', { app: 'LightningSales' })]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   // The persona opens the standard app, so only the page lookup is under test.
@@ -5010,7 +5011,7 @@ test('componentVisible: a standard app by its bare developer name is read from t
   assert.ok(!r.out.some((l) => /^ERROR /.test(l)), r.out.join('\n'));
 });
 
-test('componentVisible: the org lookup of a custom permission takes the unprefixed row first', async (t) => {
+test('componentVisible: the org lookup of a custom permission takes the unprefixed row first', { timeout: 30_000 }, async (t) => {
   const p = project(t, [vis('d')]);
   put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED);
   const o = org({ grantedBy: [] });
@@ -5018,37 +5019,37 @@ test('componentVisible: the org lookup of a custom permission takes the unprefix
   assert.ok(o.asked.some((q) => /FROM CustomPermission WHERE DeveloperName = 'SfUi_See_More' AND NamespacePrefix = null ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/.test(q)), o.asked.join('\n'));
 });
 
-test('componentVisible: an object with record types needs a recordType, as a layout check does', async (t) => {
+test('componentVisible: an object with record types needs a recordType, as a layout check does', { timeout: 30_000 }, async (t) => {
   const r = await gov(withApp(t, landing()), org({ typed: true }));
   assert.match(r.out[0], /^ERROR p p name a recordType: SfUiGate__c has record types/, r.out.join('\n'));
   assert.match((await gov(withApp(t, landing({ recordType: 'Beta_Type' })), org({ typed: true, readable: true, describe: GATE_FIELDS }))).out[0], /^PASS p high/, 'a named recordType passes the guard');
   assert.match((await gov(withApp(t, landing()), org({ readable: true, describe: GATE_FIELDS }))).out[0], /^PASS p high/, 'an object without record types needs none');
 });
 
-test('componentVisible: a recordType the object does not have is an ERROR, not a fall-through to the app default', async (t) => {
+test('componentVisible: a recordType the object does not have is an ERROR, not a fall-through to the app default', { timeout: 30_000 }, async (t) => {
   const r = await gov(withApp(t, landing({ recordType: 'Beta_Typo' })), org({ typed: true, readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^ERROR p p no record type Beta_Typo on SfUiGate__c/, r.out.join('\n'));
   assert.equal(r.code, 1);
 });
 
-test('componentVisible: a recordType that exists but is inactive is an ERROR', async (t) => {
+test('componentVisible: a recordType that exists but is inactive is an ERROR', { timeout: 30_000 }, async (t) => {
   const r = await gov(withApp(t, landing({ recordType: 'Beta_Type' })), org({ typed: true, typeActive: false, readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^ERROR p p no active record type Beta_Type on SfUiGate__c/, r.out.join('\n'));
 });
 
-test('componentVisible: Master is a valid recordType although it has no RecordType row', async (t) => {
+test('componentVisible: Master is a valid recordType although it has no RecordType row', { timeout: 30_000 }, async (t) => {
   const r = await gov(withApp(t, landing({ recordType: 'Master' })), org({ typed: true, readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^PASS p high /, r.out.join('\n'));
 });
 
-test('componentVisible: Master finds the profile row that has no record type, on an object that has one', async (t) => {
+test('componentVisible: Master finds the profile row that has no record type, on an object that has one', { timeout: 30_000 }, async (t) => {
   const appMd = { actionOverrides: [], profileActionOverrides: [{ ...view('SfUi_Gate_Record_Page', 'SfUiTyped__c'), profile: 'StandardAul' }] };
   const p = withApp(t, landing({ object: 'SfUiTyped__c', recordType: 'Master', app: 'SfUi_App' }), { app: null, object: 'SfUiTyped__c' });
   const r = await gov(p, org({ appMd, readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^PASS p high \(page SfUi_Gate_Record_Page from appProfile;/, r.out.join('\n'));
 });
 
-test('componentVisible: both record type guards share one query per object across the verdicts of a run', async (t) => {
+test('componentVisible: both record type guards share one query per object across the verdicts of a run', { timeout: 30_000 }, async (t) => {
   const p = withApp(t, landing({ recordType: 'Beta_Type' }));
   const file = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   file.checks.push({ ...file.checks[0], id: 'q' });
@@ -5059,7 +5060,7 @@ test('componentVisible: both record type guards share one query per object acros
   assert.equal(o.asked.filter((q) => /FROM RecordType/.test(q)).length, 1, o.asked.join('\n'));
 });
 
-test('componentVisible: a failed record type query is not kept, so the next check asks again', async (t) => {
+test('componentVisible: a failed record type query is not kept, so the next check asks again', { timeout: 30_000 }, async (t) => {
   const p = withApp(t, landing({ recordType: 'Beta_Type' }));
   const file = JSON.parse(fs.readFileSync(p.file, 'utf8'));
   file.checks.push({ ...file.checks[0], id: 'q' });
@@ -5073,7 +5074,7 @@ test('componentVisible: a failed record type query is not kept, so the next chec
   assert.match(r.out[1], /^PASS q high /, r.out.join('\n'));
 });
 
-test('componentVisible: an object whose record types are all inactive needs no recordType named', async (t) => {
+test('componentVisible: an object whose record types are all inactive needs no recordType named', { timeout: 30_000 }, async (t) => {
   const r = await gov(withApp(t, landing()), org({ typed: true, typeActive: false, readable: true, describe: GATE_FIELDS }));
   assert.match(r.out[0], /^PASS p high/, r.out.join('\n'));
 });
@@ -5104,7 +5105,7 @@ const matx = (p, extra = [], more = {}, orgOpts = {}) => {
   return run(['verify', '--org', 'x', '--checks', p.file, '--matrix', ...extra], { api: o.api, sf: async () => assert.fail('a matrix runs no sf'), ...more });
 };
 
-test('matrix: --plan with --matrix is bad usage, and an apex check below API 67.0 leaves the matrix alone with a note', async (t) => {
+test('matrix: --plan with --matrix is bad usage, and an apex check below API 67.0 leaves the matrix alone with a note', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, [vis('a'), apex('x')]);
   const both = await matx(p, ['--plan']);
   assert.equal(both.code, 2);
@@ -5117,7 +5118,7 @@ test('matrix: --plan with --matrix is bad usage, and an apex check below API 67.
   assert.equal(plain.code, 2, 'the same file without --matrix is still refused below 67.0');
 });
 
-test('matrix: two states with one name get two cell ids, so a report keeps both verdicts', async (t) => {
+test('matrix: two states with one name get two cell ids, so a report keeps both verdicts', { timeout: 30_000 }, async (t) => {
   const other = vis('b', { cases: [{ name: 'shown', record: { Level__c: 'Mid', Note__c: 'open' }, expect: { visible: false } }, { name: 'other', record: { Level__c: 'Mid', Note__c: 'x' }, expect: { visible: true } }] });
   const p = matrixProject(t, [vis('a'), other]);
   const out = path.join(p.dir, 'm.xml');
@@ -5127,7 +5128,7 @@ test('matrix: two states with one name get two cell ids, so a report keeps both 
   assert.equal(new Set(names).size, names.length);
 });
 
-test('matrix: a numbered state name never repeats a name an author typed or an earlier state took', async (t) => {
+test('matrix: a numbered state name never repeats a name an author typed or an earlier state took', { timeout: 30_000 }, async (t) => {
   const state = (name, Level__c, Note__c, visible) => ({ name, record: { Level__c, Note__c }, expect: { visible } });
   const b = vis('b', { cases: [state('shown', 'Mid', 'open', false), state('b on', 'Mid', 'x', true)] });
   const c = vis('c', { cases: [state('shown (2)', 'Mid', 'y', true), state('c off', 'Low', 'y', false)] });
@@ -5140,7 +5141,7 @@ test('matrix: a numbered state name never repeats a name an author typed or an e
   assert.equal(new Set(names).size, names.length, names.join(' | '));
 });
 
-test('matrix: --junit writes a case per cell, UNKNOWN skipped, and a stop signal ends the matrix red', async (t) => {
+test('matrix: --junit writes a case per cell, UNKNOWN skipped, and a stop signal ends the matrix red', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, [vis('a', { cases: [{ name: 'no record', expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low' }, expect: { visible: false } }] })]);
   const out = path.join(p.dir, 'm.xml');
   const r = await matx(p, ['--junit', out]);
@@ -5156,7 +5157,7 @@ test('matrix: --junit writes a case per cell, UNKNOWN skipped, and a stop signal
   assert.ok(!stopped.out.some((l) => /^Standard Platform User/.test(l)), 'no persona was read after the stop');
 });
 
-test('matrix: a persona the org cannot read is an ERROR line and the matrix goes on, red', async (t) => {
+test('matrix: a persona the org cannot read is an ERROR line and the matrix goes on, red', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, [vis('a'), vis('b', { persona: { profile: 'No Such Profile', permissionSets: [] } })]);
   const o = org({ grantedBy: [] });
   const call = o.api.call;
@@ -5168,7 +5169,7 @@ test('matrix: a persona the org cannot read is an ERROR line and the matrix goes
   assert.equal(r.code, 1);
 });
 
-test('matrix: blocks that read a permission both ways get one line each, and a component named by identifier says the scan was skipped', async (t) => {
+test('matrix: blocks that read a permission both ways get one line each, and a component named by identifier says the scan was skipped', { timeout: 30_000 }, async (t) => {
   const both = { js: "import has from '@salesforce/customPermission/SfUi_See_More';\nexport default class C {\nget show() { return has; }\nget hide() { return !has; }\n}", html: '<template><p lwc:if={show}></p><p lwc:if={hide}></p></template>' };
   const r = await matx(matrixProject(t, [vis('a')], both));
   assert.deepEqual(r.out.slice(-3), ['lwc gate SfUi_See_More (blocks shown when held): Standard Platform User + SfUi_Probe shown', 'lwc gate SfUi_See_More (blocks shown when not held): Standard Platform User + SfUi_Probe hidden', 'matrix 1 component(s), 2 cells, 0 UNKNOWN'], r.out.join('\n'));
@@ -5177,12 +5178,12 @@ test('matrix: blocks that read a permission both ways get one line each, and a c
   assert.ok(!byId.out.some((l) => /^lwc gate SfUi_See_More/.test(l)));
 });
 
-test('componentVisible: a field the describe leaves out but Tooling lists is one the persona cannot read, not one the org lacks', async (t) => {
+test('componentVisible: a field the describe leaves out but Tooling lists is one the persona cannot read, not one the org lacks', { timeout: 30_000 }, async (t) => {
   const r = await flsRun(t, gateCheck('d'), org({ readable: ['Note__c'], describe: [{ name: 'Note__c', permissionable: true }], fieldDefs: ['level__C', 'Note__c'] }));
   assert.match(r.out[0], /^FAIL d high .*Delete on force:highlightsPanel is hidden.*persona cannot read Level__c/i, r.out.join('\n'));
 });
 
-test('componentVisible: the field definitions are asked of the describe\'s object name, which a namespaced org prefixes', async (t) => {
+test('componentVisible: the field definitions are asked of the describe\'s object name, which a namespaced org prefixes', { timeout: 30_000 }, async (t) => {
   const o = org({ readable: ['Note__c'], describe: [{ name: 'Note__c', permissionable: true }], fieldDefs: ['level__C', 'Note__c'], objectName: 'ns__SfUiGate__c' });
   const r = await flsRun(t, gateCheck('d'), o);
   assert.match(r.out[0], /^FAIL d high .*persona cannot read Level__c/i, r.out.join('\n'));
@@ -5197,7 +5198,7 @@ const sinceProject = (t, extra = {}) => {
   return p;
 };
 
-test('a standard or foreign component is not scanned as the local bundle that shares its bare name', async (t) => {
+test('a standard or foreign component is not scanned as the local bundle that shares its bare name', { timeout: 30_000 }, async (t) => {
   const gates = (component, namespace) => {
     const p = matrixProject(t, [vis('a', { component })], { js: GATE_JS, html: '<template><p lwc:if={show}></p></template>' });
     put(p, 'flexipages/SfUi_Dyn_Gated_Page.flexipage-meta.xml', GATED.replace('c:sfUiMore', component));
@@ -5210,7 +5211,7 @@ test('a standard or foreign component is not scanned as the local bundle that sh
   assert.doesNotMatch((await gates('other:sfUiMore', 'ns')).out[0], /lwc gates/, 'another package\'s');
 });
 
-test('--since: a change to the bundle of a componentVisible check, or to a permission the bundle imports, selects that check', async (t) => {
+test('--since: a change to the bundle of a componentVisible check, or to a permission the bundle imports, selects that check', { timeout: 30_000 }, async (t) => {
   const p = sinceProject(t);
   touch(p.dir, [`${D}lwc/other/other.js`]);
   const since = (...changed) => gov(p, undefined, ['--since', 'main'], { git: gitOf(changed.map((f) => `${D}${f}`)) });
@@ -5225,7 +5226,7 @@ test('--since: a change to the bundle of a componentVisible check, or to a permi
   assert.match(unrelated.out.at(-2), /^time: .*diff \d+ ms, total \d+ ms$/, 'a run that checks nothing still says where its time went');
 });
 
-test('--since: deleting the custom permission a covered bundle imports fails the check that selects it', async (t) => {
+test('--since: deleting the custom permission a covered bundle imports fails the check that selects it', { timeout: 30_000 }, async (t) => {
   const p = sinceProject(t);
   const gone = 'customPermissions/SfUi_See_More.customPermission-meta.xml';
   fs.rmSync(path.join(p.dir, D, gone));
@@ -5234,7 +5235,7 @@ test('--since: deleting the custom permission a covered bundle imports fails the
   assert.equal(r.code, 1);
 });
 
-test('--since: the Apex imports of a bundle are read once per run, however many checks ask', async (t) => {
+test('--since: the Apex imports of a bundle are read once per run, however many checks ask', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, ['a', 'b', 'c'].map((id) => vis(id)), { js: GATE_JS, html: '<template><p lwc:if={show}></p></template>' });
   put(p, 'customPermissions/SfUi_See_More.customPermission-meta.xml', '<CustomPermission><label>x</label></CustomPermission>');
   // Only the Apex scan reads every .js file of a bundle, so a helper file counts its scans.
@@ -5251,7 +5252,7 @@ test('--since: the Apex imports of a bundle are read once per run, however many 
   assert.equal(scans, 1);
 });
 
-test('--since: an own-namespace permission the bundle imports with its prefix is selected by its unprefixed file', async (t) => {
+test('--since: an own-namespace permission the bundle imports with its prefix is selected by its unprefixed file', { timeout: 30_000 }, async (t) => {
   const p = matrixProject(t, [vis('a')], { js: GATE_JS.replace('customPermission/SfUi_See_More', 'customPermission/ns__SfUi_See_More'), html: '<template><p lwc:if={show}></p></template>' });
   inNamespace(p, 'ns');
   put(p, 'customPermissions/SfUi_See_More.customPermission-meta.xml', '<CustomPermission><label>x</label></CustomPermission>');
@@ -5260,7 +5261,7 @@ test('--since: an own-namespace permission the bundle imports with its prefix is
   assert.match(r.out.at(-1), /^changed 1, covered 1, uncovered 0, ran 2/, r.out.join('\n'));
 });
 
-test('--since: a componentVisible check selects a bundle that imports Apex, but does not cover its class-access gap', async (t) => {
+test('--since: a componentVisible check selects a bundle that imports Apex, but does not cover its class-access gap', { timeout: 30_000 }, async (t) => {
   const js = `import go from '@salesforce/apex/SfUiProbeController.ping';\n${GATE_JS}`;
   const p = matrixProject(t, [vis('a')], { js, html: '<template><p lwc:if={show}></p></template>' });
   put(p, 'customPermissions/SfUi_See_More.customPermission-meta.xml', '<CustomPermission><label>x</label></CustomPermission>');
@@ -5274,7 +5275,7 @@ test('--since: a componentVisible check selects a bundle that imports Apex, but 
   assert.ok(only.out.includes('NOTE cascade --only leaves out what no selected check covers: lwc/sfUiMore'), only.out.join('\n'));
 });
 
-test('componentVisible: a field the persona cannot read counts as null in the kinds of rule calibrated, and is UNKNOWN in any other', async (t) => {
+test('componentVisible: a field the persona cannot read counts as null in the kinds of rule calibrated, and is UNKNOWN in any other', { timeout: 30_000 }, async (t) => {
   const cases = [{ name: 'high', record: HIGH_NOTE, expect: { visible: true } }, { name: 'low', record: { Level__c: 'Low', Note__c: null }, expect: { visible: false } }];
   // Note__c unreadable: the tab's rule reads it, and so does the component's rule, both calibrated kinds.
   const noNote = org({ readable: ['Level__c'], describe: GATE_FIELDS });
@@ -5291,7 +5292,7 @@ test('componentVisible: a field the persona cannot read counts as null in the ki
   assert.match((await gov(q, org({ readable: true, describe: GATE_FIELDS }))).out[0], /^PASS f high /);
 });
 
-test('componentVisible: a tab\'s rule on an unreadable field is null whether the tab holds a component or an action, and a section\'s stays UNKNOWN', async (t) => {
+test('componentVisible: a tab\'s rule on an unreadable field is null whether the tab holds a component or an action, and a section\'s stays UNKNOWN', { timeout: 30_000 }, async (t) => {
   const rule = '<visibilityRule><criteria><leftValue>{!Record.Note__c}</leftValue><operator>NE</operator><rightValue>closed</rightValue></criteria></visibilityRule>';
   const panel = '<componentInstance><componentInstanceProperties><name>actionNames</name><valueList><valueListItems><value>Delete</value></valueListItems></valueList></componentInstanceProperties><componentName>force:highlightsPanel</componentName><identifier>panel</identifier></componentInstance>';
   const page = (container) => `<FlexiPage><flexiPageRegions><itemInstances>${panel}</itemInstances><name>body</name><type>Facet</type></flexiPageRegions><flexiPageRegions><itemInstances><componentInstance><componentInstanceProperties><name>body</name><value>body</value></componentInstanceProperties><componentName>${container}</componentName><identifier>box</identifier>${rule}</componentInstance></itemInstances><name>main</name><type>Region</type></flexiPageRegions></FlexiPage>`;
@@ -5308,7 +5309,7 @@ test('componentVisible: a tab\'s rule on an unreadable field is null whether the
   assert.match((await run1('flexipage:fieldSection')).out[0], /^NEEDS BROWSER a open /, 'a section was never measured');
 });
 
-test('componentVisible: a field target the org lacks is UNKNOWN, and a field with no FLS to set (Name) is always readable', async (t) => {
+test('componentVisible: a field target the org lacks is UNKNOWN, and a field with no FLS to set (Name) is always readable', { timeout: 30_000 }, async (t) => {
   const f = await flsRun(t, gateCheck('u', { component: undefined, action: undefined, field: 'Level__c', cases: [{ name: 'high', record: HIGH_NOTE, expect: { visible: true } }, { name: 'low', record: HIGH_NOTE, expect: { visible: false } }] }), org({ readable: ['Note__c'], describe: [{ name: 'Note__c', permissionable: true }] }));
   assert.match(f.out[0], /^NEEDS BROWSER u high /, 'a field the page lists, the org lacks and no set grants');
   const byName = GATE.replace(/\{!Record\.Level__c\}/g, '{!Record.Name}');
@@ -5318,7 +5319,7 @@ test('componentVisible: a field target the org lacks is UNKNOWN, and a field wit
   assert.deepEqual(r.out.slice(0, 2).map((l) => l.split(' (')[0]), ['PASS n high', 'PASS n low'], r.out.join('\n'));
 });
 
-test('matrix: a stop between groups, or between personas, reads nothing more', async (t) => {
+test('matrix: a stop between groups, or between personas, reads nothing more', { timeout: 30_000 }, async (t) => {
   const other = vis('b', { component: 'c:nope' });
   const stopAfterFirstQuery = (p) => {
     const ac = new AbortController();
@@ -5345,7 +5346,7 @@ async function coverPlan(t, checks, changed, ns) {
 }
 const SIZE = 'objects/SfUiTyped__c/fields/Size__c';
 
-test('a pageRequired check covers the field it reads, not another, and matches a namespaced name', async (t) => {
+test('a pageRequired check covers the field it reads, not another, and matches a namespaced name', { timeout: 30_000 }, async (t) => {
   const other = await coverPlan(t, [{ ...page('p', [SIZE]), field: 'Other__c' }], [`${SIZE}.field-meta.xml`]);
   assert.ok(other.includes(`${SIZE} UNCOVERED`), other.join('\n'));
   const own = await coverPlan(t, [page('p', [SIZE])], [`${SIZE}.field-meta.xml`]);
@@ -5354,7 +5355,7 @@ test('a pageRequired check covers the field it reads, not another, and matches a
   assert.ok(ns.includes(`${SIZE} p`), ns.join('\n'));
 });
 
-test('a check covers a permission set its persona holds, not another, and matches a namespaced name', async (t) => {
+test('a check covers a permission set its persona holds, not another, and matches a namespaced name', { timeout: 30_000 }, async (t) => {
   const PS = 'permissionsets/SfUi_Probe';
   const none = { profile: 'Standard Platform User', permissionSets: ['SfUi_Other'] };
   const other = await coverPlan(t, [klass('k', { covers: ['classes/SfUiProbeController', PS], persona: none })], [`${PS}.permissionset-meta.xml`]);
@@ -5365,7 +5366,7 @@ test('a check covers a permission set its persona holds, not another, and matche
   assert.ok(ns.includes(`${PS} k`), ns.join('\n'));
 });
 
-test('a classAccess check naming its class covers that class, not another or a bundle of another class, and matches a namespaced name', async (t) => {
+test('a classAccess check naming its class covers that class, not another or a bundle of another class, and matches a namespaced name', { timeout: 30_000 }, async (t) => {
   const other = await coverPlan(t, [klass('k', { class: 'Elsewhere', covers: ['classes/SfUiProbeController'] })], ['classes/SfUiProbeController.cls']);
   assert.ok(other.includes('classes/SfUiProbeController UNCOVERED'), other.join('\n'));
   const bundle = await coverPlan(t, [klass('k', { covers: ['classes/SfUiProbeController', 'lwc/probe'] })], ['lwc/probe/probe.js']);
@@ -5376,14 +5377,14 @@ test('a classAccess check naming its class covers that class, not another or a b
   assert.ok(ns.includes('classes/SfUiProbeController k'), ns.join('\n'));
 });
 
-test('a cover key with no item name is BAD_CHECK, not a crash', async (t) => {
+test('a cover key with no item name is BAD_CHECK, not a crash', { timeout: 30_000 }, async (t) => {
   const p = project(t, [page('p', ['objects/SfUiTyped__c/fields']), klass('k', { covers: ['classes/SfUiProbeController', 'permissionsets'] })]);
   const r = await run(['verify', '--checks', p.file, '--plan']);
   assert.equal(r.code, 2, r.out.join('\n'));
   assert.deepEqual(r.out.join('\n').split('\n').filter((l) => l.startsWith('BAD_CHECK')), ['BAD_CHECK p: objects/SfUiTyped__c/fields: a cover key must end in the name of an item', 'BAD_CHECK k: permissionsets: a cover key must end in the name of an item']);
 });
 
-test('a classAccess check naming its class still covers a bundle whose Apex imports are all that class', async (t) => {
+test('a classAccess check naming its class still covers a bundle whose Apex imports are all that class', { timeout: 30_000 }, async (t) => {
   const dir = fixtureCopy(t, 'verify-bundle-');
   const git = (...a) => require('node:child_process').execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
   git('init', '-q');
@@ -5401,25 +5402,25 @@ test('a classAccess check naming its class still covers a bundle whose Apex impo
   assert.ok(mixed.includes('lwc/sfUiProbe UNCOVERED'), mixed.join('\n'));
 });
 
-test('a field named after the project namespace is matched whole, as the permission read does', async (t) => {
+test('a field named after the project namespace is matched whole, as the permission read does', { timeout: 30_000 }, async (t) => {
   const key = 'objects/SfUiTyped__c/fields/Region__c';
   const out = await coverPlan(t, [{ ...page('p', [key]), field: 'region__Region__c' }], [`${key}.field-meta.xml`], 'region');
   assert.ok(out.includes(`${key} p`), out.join('\n'));
 });
 
-test('a field cover key must name the check\'s object as well as its field', async (t) => {
+test('a field cover key must name the check\'s object as well as its field', { timeout: 30_000 }, async (t) => {
   const out = await coverPlan(t, [{ ...page('p', [SIZE]), object: 'Other__c' }], [`${SIZE}.field-meta.xml`]);
   assert.ok(out.includes(`${SIZE} UNCOVERED`), out.join('\n'));
 });
 
-test('--since selects a check by the keys it reads, so a key it does not read selects nothing', async (t) => {
+test('--since selects a check by the keys it reads, so a key it does not read selects nothing', { timeout: 30_000 }, async (t) => {
   const stray = await coverPlan(t, [{ ...page('p', [SIZE]), field: 'Other__c' }], [`${SIZE}.field-meta.xml`]);
   assert.ok(stray.includes('would run: nothing'), stray.join('\n'));
   const own = await coverPlan(t, [page('p', [SIZE])], [`${SIZE}.field-meta.xml`]);
   assert.ok(own.includes('would run: p'), own.join('\n'));
 });
 
-test('a deleted item fails the check that reads it, and one it does not read is not checkable', async (t) => {
+test('a deleted item fails the check that reads it, and one it does not read is not checkable', { timeout: 30_000 }, async (t) => {
   const key = 'classes/SfUiProbeController';
   const deleted = async (checks) => {
     const { file } = project(t, checks);
@@ -5431,13 +5432,13 @@ test('a deleted item fails the check that reads it, and one it does not read is 
   assert.ok(!other.out.some((l) => /deleted on the branch/.test(l)), other.out.join('\n'));
 });
 
-test('a deleted bundle still fails a classAccess check that names its class', async (t) => {
+test('a deleted bundle still fails a classAccess check that names its class', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [klass('k', { covers: ['lwc/sfUiProbe'] })]);
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}lwc/sfUiProbe/sfUiProbe.js`]), sf: async () => assert.fail('a deleted item runs no validate') });
   assert.ok(r.out.some((l) => l.startsWith('FAIL k lwc/sfUiProbe deleted on the branch')), r.out.join('\n'));
 });
 
-test('a classless classAccess check and a record check still cover by type', async (t) => {
+test('a classless classAccess check and a record check still cover by type', { timeout: 30_000 }, async (t) => {
   const bundle = await coverPlan(t, [klass('k', { class: undefined, covers: ['lwc/probe'] })], ['lwc/probe/probe.js']);
   assert.ok(bundle.includes('lwc/probe k'), bundle.join('\n'));
   const field = await coverPlan(t, [rec('r', [F_X])], [`${F_X}.field-meta.xml`]);
@@ -5453,7 +5454,7 @@ test('sameName: a missing name matches nothing, no org', () => {
   assert.equal(verify.sameName('ns', 'ns__Size__c', 'size__c'), true, 'control: the namespace stripped and the case ignored');
 });
 
-test('a .git or node_modules folder under a metadata folder is not walked, no org', (t) => {
+test('a .git or node_modules folder under a metadata folder is not walked, no org', { timeout: 30_000 }, (t) => {
   const { dir } = project(t, []);
   touch(dir, [`${D}classes/sub/Kept.cls`, `${D}classes/node_modules/Dep.cls`, `${D}classes/.git/Git.cls`]);
   const proj = { root: dir, dirs: ['force-app'] };
@@ -5464,7 +5465,7 @@ test('a .git or node_modules folder under a metadata folder is not walked, no or
 
 // The evidence tag: [verified] when the org or runAs answered, [predicted] when a branch file or metadata worked it out.
 const TAG = /\[(verified|predicted)\]/;
-test('evidence: a grants or classAccess answer is verified from the org and predicted when a branch file took part', async (t) => {
+test('evidence: a grants or classAccess answer is verified from the org and predicted when a branch file took part', { timeout: 30_000 }, async (t) => {
   assert.match((await gog(project(t, [grants('g', { read: true })]), org({ objectGrants: ['Read'] }))).out[0], /^PASS g read SfUiProbe__c \(org; .*\) \[verified\]$/);
   const b = project(t, [grants('g', { read: true })]);
   put(b, 'permissionsets/SfUi_Probe.permissionset-meta.xml', OBJ_SET({ allowRead: true }));
@@ -5485,7 +5486,7 @@ test('evidence: a grants or classAccess answer is verified from the org and pred
   assert.match((await goc(only, org({}))).out[0], /^FAIL c SfUiProbeController .* cannot call SfUiProbeController \(org; class API 67\.0 from branch\) \[predicted\] \(requirement: req c\)$/);
 });
 
-test('evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisible answer is predicted and names its evaluator match', async (t) => {
+test('evidence: an ERROR or a NEEDS BROWSER line carries no tag; a componentVisible answer is predicted and names its evaluator match', { timeout: 30_000 }, async (t) => {
   const err = await gog(project(t, [grants('g', { read: false }, { object: 'Task' })]), org({ objectGrants: [], objectRows: false, objectName: 'Task' }));
   assert.match(err.out[0], /^ERROR g /);
   assert.doesNotMatch(err.out[0], TAG);
@@ -5541,14 +5542,14 @@ test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are require
   assert.match(bad(fa('a', { persona: { permissionSets: [] } })), /^a: no persona.profile/);
 });
 
-test('--since: a flowAccess check reads its own flow only', async (t) => {
+test('--since: a flowAccess check reads its own flow only', { timeout: 30_000 }, async (t) => {
   const out = await coverPlan(t, [fa('f', { covers: [`flows/${FA}`, 'flows/Other_Flow'] })], [`flows/${FA}.flow-meta.xml`, 'flows/Other_Flow.flow-meta.xml']);
   assert.ok(out.includes('flows/Other_Flow UNCOVERED'), out.join('\n'));
   assert.ok(out.includes('NOTE f: covers flows/Other_Flow, which it does not read, so it covers nothing'), out.join('\n'));
   assert.ok(out.includes(`flows/${FA} f`), out.join('\n'));
 });
 
-test('--since: a flowAccess check reads a field only where its flow reads the data, in a data element on that object', async (t) => {
+test('--since: a flowAccess check reads a field only where its flow reads the data, in a data element on that object', { timeout: 30_000 }, async (t) => {
   const F = 'objects/SfUiProbe__c/fields/';
   const changed = [`${F}Kind__c.field-meta.xml`, `${F}Count__c.field-meta.xml`, `${F}Name.field-meta.xml`, `${F}Size__c.field-meta.xml`, `${F}Other__c.field-meta.xml`, 'objects/Account/fields/Kind__c.field-meta.xml'].map((k) => `${D}${k}`);
   const plan = async (mode, expect = { run: true }, status = 'Active') => {
@@ -5573,7 +5574,7 @@ test('--since: a flowAccess check reads a field only where its flow reads the da
   }
 });
 
-test('flowAccess: a restricted flow a branch set enables passes, its data granted, the screens handed to the browser; a Name field needs no row', async (t) => {
+test('flowAccess: a restricted flow a branch set enables passes, its data granted, the screens handed to the browser; a Name field needs no row', { timeout: 30_000 }, async (t) => {
   const o = faOrg();
   const r = await gofa(faProject(t, fa('f')), o);
   assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
@@ -5585,7 +5586,7 @@ test('flowAccess: a restricted flow a branch set enables passes, its data grante
   assert.deepEqual(runFlow, [], 'a restricted flow does not ask Run Flows');
 });
 
-test('flowAccess: a restricted flow no set enables fails on expect.run true, and passes on expect.run false', async (t) => {
+test('flowAccess: a restricted flow no set enables fails on expect.run true, and passes on expect.run false', { timeout: 30_000 }, async (t) => {
   const r = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })));
   assert.equal(r.code, 1, r.out.join('\n'));
   assert.equal(r.out[0], `FAIL f ${FA} run Standard Platform User + SfUi_Probe cannot run ${FA}; no set in the branch or the org grants it (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted] (requirement: req f)`, r.out.join('\n'));
@@ -5593,7 +5594,7 @@ test('flowAccess: a restricted flow no set enables fails on expect.run true, and
   assert.match(off.out[0], new RegExp(`^PASS f ${FA} run \\(org; `), off.out.join('\n'));
 });
 
-test('flowAccess: a persona that cannot run the flow gets no data lines, and the run line says so', async (t) => {
+test('flowAccess: a persona that cannot run the flow gets no data lines, and the run line says so', { timeout: 30_000 }, async (t) => {
   // The set cannot read Kind__c, so a data line would fail if the data were read.
   const off = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ flow: false, kind: false })));
   assert.equal(off.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; ${NO_DATA}; ${RUN_NOTE}) [predicted]`, off.out.join('\n'));
@@ -5607,20 +5608,20 @@ test('flowAccess: a persona that cannot run the flow gets no data lines, and the
   assert.ok(on.out.some((l) => l.startsWith(`FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read`)), on.out.join('\n'));
 });
 
-test('flowAccess: a persona that must not run the flow but can gets the run FAIL and no data lines', async (t) => {
+test('flowAccess: a persona that must not run the flow but can gets the run FAIL and no data lines', { timeout: 30_000 }, async (t) => {
   const r = await gofa(faProject(t, fa('f', { expect: { run: false } }), FA_FLOW(), FA_SET({ kind: false })));
   assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* can run ${FA}, the requirement says not`), r.out.join('\n'));
   assert.ok(!r.out.some((l) => / Get_Kind | data \(/.test(l)), r.out.join('\n'));
 });
 
-test('flowAccess: the screens are handed to the browser only when the persona should run the flow and can', async (t) => {
+test('flowAccess: the screens are handed to the browser only when the persona should run the flow and can', { timeout: 30_000 }, async (t) => {
   const screens = (r) => r.out.some((l) => l.startsWith(`NEEDS BROWSER f ${FA} screens`));
   assert.equal(screens(await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false })))), false, 'cannot run, should');
   assert.equal(screens(await gofa(faProject(t, fa('f', { expect: { run: false } })))), false, 'can run, must not');
   assert.equal(screens(await gofa(faProject(t, fa('f')))), true, 'control: can run, should');
 });
 
-test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', async (t) => {
+test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a set with no branch file, verified', { timeout: 30_000 }, async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   const r = await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
   assert.equal(r.out[0], `PASS f ${FA} run (org; ${DEFAULT_CTX}; the org's active version matches the branch flow; ${RUN_NOTE}) [verified]`, r.out.join('\n'));
@@ -5638,7 +5639,7 @@ test('flowAccess: the org\'s SetupEntityAccess decides a restricted flow for a s
   assert.match(gone.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; no set in the branch grants it, and the org does not hold the flow \\(org; .*\\) \\[predicted\\]`), gone.out.join('\n'));
 });
 
-test('flowAccess: a restricted flow only the branch holds names the branch sets that enable it in a fail', async (t) => {
+test('flowAccess: a restricted flow only the branch holds names the branch sets that enable it in a fail', { timeout: 30_000 }, async (t) => {
   const p = faProject(t, fa('f'), FA_FLOW(), FA_SET({ flow: false }));
   put(p, 'permissionsets/SfUi_X_Access.permissionset-meta.xml', `<PermissionSet><flowAccesses><enabled>true</enabled><flow>${FA}</flow></flowAccesses></PermissionSet>`);
   const o = faOrg({ flowDef: null });
@@ -5651,7 +5652,7 @@ test('flowAccess: a restricted flow only the branch holds names the branch sets 
   assert.ok(!none.asked.some((x) => /FROM SetupEntityAccess/.test(x)), none.asked.join('\n'));
 });
 
-test('flowAccess: its own org reads and its describe carry the run\'s stop signal', async (t) => {
+test('flowAccess: its own org reads and its describe carry the run\'s stop signal', { timeout: 30_000 }, async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   const call = o.api.call;
   const carried = [];
@@ -5662,7 +5663,7 @@ test('flowAccess: its own org reads and its describe carry the run\'s stop signa
   for (const want of ['FROM FlowDefinitionView', 'FROM SetupEntityAccess', '/tooling/query', '/sobjects/SfUiProbe__c/describe']) assert.ok(carried.some((q) => q.includes(want)), `${want}: ${carried.join('\n')}`);
 });
 
-test('flowAccess: a stop mid-check gives no ERROR line, and the run lists the check STOPPED', async (t) => {
+test('flowAccess: a stop mid-check gives no ERROR line, and the run lists the check STOPPED', { timeout: 30_000 }, async (t) => {
   // at: the read the stop cuts short, in flowData (the describe) or before it (FlowDefinitionView).
   const stopAt = async (at) => {
     const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
@@ -5678,7 +5679,7 @@ test('flowAccess: a stop mid-check gives no ERROR line, and the run lists the ch
   }
 });
 
-test('flowAccess: a stop during a grant read, which carries no signal, gives no lines for the check', async (t) => {
+test('flowAccess: a stop during a grant read, which carries no signal, gives no lines for the check', { timeout: 30_000 }, async (t) => {
   // The grant read still answers; the stop lands while it runs. Two elements: the next one ends the check; one: the loop's end does.
   for (const [at, body] of [['FROM FieldPermissions', undefined], ['FROM ObjectPermissions', undefined], ['FROM FieldPermissions', FA_GET], ['FROM ObjectPermissions', FA_UPD]]) {
     const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
@@ -5691,7 +5692,7 @@ test('flowAccess: a stop during a grant read, which carries no signal, gives no 
   }
 });
 
-test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', async (t) => {
+test('flowAccess: the flow\'s DurableId is the local row first, as its sibling lookups order it', { timeout: 30_000 }, async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] });
   await gofa(faProject(t, fa('f'), FA_FLOW(), null), o);
   const def = o.asked.filter((q) => /FROM FlowDefinitionView/.test(q));
@@ -5699,7 +5700,7 @@ test('flowAccess: the flow\'s DurableId is the local row first, as its sibling l
   assert.match(def[0], /ORDER BY NamespacePrefix NULLS FIRST LIMIT 1$/, def[0]);
 });
 
-test('flowAccess: the run line is verified only when the org\'s active version matches the branch flow on restrict and runInMode', async (t) => {
+test('flowAccess: the run line is verified only when the org\'s active version matches the branch flow on restrict and runInMode', { timeout: 30_000 }, async (t) => {
   const grant = { grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'] };
   const line = async (extra, flow = FA_FLOW()) => {
     const o = faOrg({ ...grant, ...extra });
@@ -5723,7 +5724,7 @@ test('flowAccess: the run line is verified only when the org\'s active version m
   assert.ok(!o.asked.some((q) => /FROM Flow WHERE|FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
 });
 
-test('flowAccess: a branch flow whose status is not Active runs for no one, quoting Help; an Active one runs as before', async (t) => {
+test('flowAccess: a branch flow whose status is not Active runs for no one, quoting Help; an Active one runs as before', { timeout: 30_000 }, async (t) => {
   const quote = '(Help, flow_distribute_internal_action: "The flow must be active. If you later deactivate the flow, the action doesn\'t appear at runtime.")';
   // The org holds no active version, so no one runs the flow.
   const none = faOrg({ activeVersion: null });
@@ -5747,7 +5748,7 @@ test('flowAccess: a branch flow whose status is not Active runs for no one, quot
   assert.ok(!o.asked.some((q) => /FROM FlowDefinitionView/.test(q)), o.asked.join('\n'));
 });
 
-test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
+test('flowAccess: an unrestricted flow needs Run Flows', { timeout: 30_000 }, async (t) => {
   const flow = FA_FLOW({ restricted: false });
   const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, runFlow: true })));
   assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
@@ -5757,7 +5758,7 @@ test('flowAccess: an unrestricted flow needs Run Flows', async (t) => {
   assert.match(org1.out[0], new RegExp(`^PASS f ${FA} run \\(org; .*\\) \\[verified\\]`), org1.out.join('\n'));
 });
 
-test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set or the org', async (t) => {
+test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set or the org', { timeout: 30_000 }, async (t) => {
   const flow = FA_FLOW({ restricted: false });
   const r = await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false, manageFlow: true })));
   assert.equal(r.out[0], `PASS f ${FA} run (branch permission set SfUi_Probe, Manage Flow; ${DEFAULT_CTX}; ${RUN_NOTE}) [predicted]`, r.out.join('\n'));
@@ -5773,7 +5774,7 @@ test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set 
   assert.ok(red.asked.some((q) => q.includes('FROM PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true) AND IsOwnedByProfile = false')), red.asked.join('\n'));
 });
 
-test('flowAccess: each runInMode gives its context sentence; only the user modes read the data', async (t) => {
+test('flowAccess: each runInMode gives its context sentence; only the user modes read the data', { timeout: 30_000 }, async (t) => {
   const modes = [
     ['DefaultMode', DEFAULT_CTX, true], [null, DEFAULT_CTX, true],
     ['UserMode', 'runs in user context and enforces user permissions, even under a system-context caller', true],
@@ -5790,7 +5791,7 @@ test('flowAccess: each runInMode gives its context sentence; only the user modes
   }
 });
 
-test('flowAccess data: a Get field the persona cannot read fails, an Update object it cannot edit fails, an Update field it cannot edit is handed off', async (t) => {
+test('flowAccess data: a Get field the persona cannot read fails, an Update object it cannot edit fails, an Update field it cannot edit is handed off', { timeout: 30_000 }, async (t) => {
   const get = await gofa(faProject(t, fa('f'), FA_FLOW(), FA_SET({ kind: false })));
   assert.equal(get.code, 1);
   assert.equal(get.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, get.out.join('\n'));
@@ -5805,7 +5806,7 @@ test('flowAccess data: a Get field the persona cannot read fails, an Update obje
   assert.deepEqual(vars.out.slice(1, 3), [`NEEDS BROWSER f ${FA} Get_All all fields stores all fields: not measured (requirement: req f)`, `NEEDS BROWSER f ${FA} Save_Var object from a variable: not read (requirement: req f)`], vars.out.join('\n'));
 });
 
-test('flowAccess data: Create and Delete need their object verb, a Get its object read; View All Fields reads a field; a field nobody can write is handed off', async (t) => {
+test('flowAccess data: Create and Delete need their object verb, a Get its object read; View All Fields reads a field; a field nobody can write is handed off', { timeout: 30_000 }, async (t) => {
   const el = (tag, name, extra = '') => `<${tag}><name>${name}</name><object>SfUiProbe__c</object>${extra}</${tag}>`;
   const body = el('recordCreates', 'Add_Probe') + el('recordDeletes', 'Drop_Probe');
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
@@ -5820,7 +5821,7 @@ test('flowAccess data: Create and Delete need their object verb, a Get its objec
   assert.equal(lock.out[1], `NEEDS BROWSER f ${FA} Set_Auto SfUiProbe__c.Auto__c cannot edit SfUiProbe__c.Auto__c: not permissionable, and the describe says the field is not updateable (requirement: req f)`, lock.out.join('\n'));
 });
 
-test('flowAccess data: a not-permissionable field an Update sets must be updateable, one a Create sets createable', async (t) => {
+test('flowAccess data: a not-permissionable field an Update sets must be updateable, one a Create sets createable', { timeout: 30_000 }, async (t) => {
   const el = (tag, name) => `<${tag}><name>${name}</name><inputAssignments><field>Parent__c</field></inputAssignments><object>SfUiProbe__c</object></${tag}>`;
   const set = FA_SET().replace('<allowEdit>', '<allowCreate>true</allowCreate><allowEdit>');
   const go1 = async (tag, flags) => (await gofa(faProject(t, fa('f'), FA_FLOW({ body: el(tag, 'Set_Parent') }), set), faOrg({ describe: [...FA_DESCRIBE, { name: 'Parent__c', permissionable: false, ...flags }] }))).out[1];
@@ -5831,7 +5832,7 @@ test('flowAccess data: a not-permissionable field an Update sets must be updatea
   assert.equal(await go1('recordCreates', { createable: true, updateable: false }), FA_DATA);
 });
 
-test('flowAccess data: a not-permissionable field the describe locks reads no grant once the run resolved the persona', async (t) => {
+test('flowAccess data: a not-permissionable field the describe locks reads no grant once the run resolved the persona', { timeout: 30_000 }, async (t) => {
   const o = faOrg({ grantedBy: ['0PSnamed'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], describe: [...FA_DESCRIBE, { name: 'Auto__c', permissionable: false, updateable: false, createable: false }] });
   const body = FA_UPD.replace('</inputAssignments>', '</inputAssignments><inputAssignments><field>Auto__c</field></inputAssignments>');
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body }), null), o);
@@ -5842,7 +5843,7 @@ test('flowAccess data: a not-permissionable field the describe locks reads no gr
   assert.ok(!rows.some((q) => q.includes(".Auto__c'")), rows.join('\n'));
 });
 
-test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', async (t) => {
+test('flowAccess data: an element that cannot be read is an ERROR line, and the run line and other elements still print', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_Odd</name><object>Bad-Obj</object></recordLookups><recordLookups><name>Get_Missing</name><object>SfUiProbe__c</object><queriedFields>Missing__c</queriedFields></recordLookups>' + FA_UPD;
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
   assert.match(r.out[0], new RegExp(`^PASS f ${FA} run `), r.out.join('\n'));
@@ -5850,13 +5851,13 @@ test('flowAccess data: an element that cannot be read is an ERROR line, and the 
   assert.match(r.out[3], new RegExp(`^NEEDS BROWSER f ${FA} screens`), 'Set_Count is granted, so no line, and the screens still print: ' + r.out.join('\n'));
 });
 
-test('flowAccess data: a line names the element by its own name, not a processMetadataValues name inside it', async (t) => {
+test('flowAccess data: a line names the element by its own name, not a processMetadataValues name inside it', { timeout: 30_000 }, async (t) => {
   const meta = FA_GET.replace('<recordLookups>', '<recordLookups><processMetadataValues><name>evaluationType</name><value><stringValue>always</stringValue></value></processMetadataValues>');
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: meta }), FA_SET({ kind: false })));
   assert.equal(r.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, r.out.join('\n'));
 });
 
-test('flowAccess data: a Get\'s Id is granted for read, even for an object only the branch holds', async (t) => {
+test('flowAccess data: a Get\'s Id is granted for read, even for an object only the branch holds', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_New</name><object>SfUiProbe__c</object><queriedFields>Id</queriedFields><queriedFields>Kind__c</queriedFields></recordLookups>';
   const p = faProject(t, fa('f'), FA_FLOW({ body }), FA_SET({ kind: false }));
   put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName><type>Text</type></CustomField>');
@@ -5865,7 +5866,7 @@ test('flowAccess data: a Get\'s Id is granted for read, even for an object only 
     `NEEDS BROWSER f ${FA} screens what the screens show and save needs a browser (requirement: req f)`], r.out.join('\n'));
 });
 
-test('flowAccess data: a filter or sort on a standard field of an object only the branch holds is granted, not an ERROR', async (t) => {
+test('flowAccess data: a filter or sort on a standard field of an object only the branch holds is granted, not an ERROR', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_New</name><filters><field>OwnerId</field></filters><object>SfUiProbe__c</object><queriedFields>Id</queriedFields><sortField>CreatedDate</sortField></recordLookups>'
     + '<recordUpdates><name>Set_Mine</name><filters><field>OwnerId</field></filters><inputAssignments><field>Count__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
   const p = faProject(t, fa('f'), FA_FLOW({ body }));
@@ -5875,7 +5876,7 @@ test('flowAccess data: a filter or sort on a standard field of an object only th
   assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
 });
 
-test('flowAccess data: a Create or Update that sets a standard field of an object only the branch holds is handed off, not granted or an ERROR', async (t) => {
+test('flowAccess data: a Create or Update that sets a standard field of an object only the branch holds is handed off, not granted or an ERROR', { timeout: 30_000 }, async (t) => {
   const body = '<recordCreates><name>Add_New</name><inputAssignments><field>Name</field></inputAssignments><inputAssignments><field>CreatedDate</field></inputAssignments><object>SfUiProbe__c</object></recordCreates>'
     + '<recordUpdates><name>Set_Name</name><filters><field>Id</field></filters><filters><field>OwnerId</field></filters><inputAssignments><field>Name</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
   const set = FA_SET().replace('<allowEdit>', '<allowCreate>true</allowCreate><allowEdit>');
@@ -5888,7 +5889,7 @@ test('flowAccess data: a Create or Update that sets a standard field of an objec
   assert.ok(!r.out.some((l) => /OwnerId|^ERROR/.test(l)), r.out.join('\n'));
 });
 
-test('flowAccess data: a compound part on an object only the branch holds is handed off for read, edit and a filter, never granted', async (t) => {
+test('flowAccess data: a compound part on an object only the branch holds is handed off for read, edit and a filter, never granted', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_Geo</name><filters><field>Geo__Longitude__s</field></filters><object>SfUiProbe__c</object><queriedFields>Geo__Latitude__s</queriedFields></recordLookups>'
     + '<recordUpdates><name>Set_Geo</name><filters><field>Id</field></filters><inputAssignments><field>Geo__Latitude__s</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
   const p = faProject(t, fa('f'), FA_FLOW({ body }));
@@ -5900,7 +5901,7 @@ test('flowAccess data: a compound part on an object only the branch holds is han
   assert.equal(r.out[3], why('Set_Geo', 'Geo__Latitude__s'), `edit: ${r.out.join('\n')}`);
 });
 
-test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', async (t) => {
+test('flowAccess data: a filter or sort field the persona cannot read is handed off, once per field an element reads', { timeout: 30_000 }, async (t) => {
   const get = (name, extra) => `<recordLookups><name>${name}</name><object>SfUiProbe__c</object>${extra}</recordLookups>`;
   const body = get('Get_Filter', '<filters><field>Kind__c</field><operator>EqualTo</operator></filters><queriedFields>Name</queriedFields><sortField>Count__c</sortField>')
     + get('Get_Sort', '<queriedFields>Name</queriedFields><sortField>Kind__c</sortField>')
@@ -5914,7 +5915,7 @@ test('flowAccess data: a filter or sort field the persona cannot read is handed 
   assert.equal((await gofa(faProject(t, fa('f'), FA_FLOW({ body })))).out[1], FA_DATA);
 });
 
-test('flowAccess data: each finding on one element has its own line name, so its own result id', async (t) => {
+test('flowAccess data: each finding on one element has its own line name, so its own result id', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_Two</name><object>SfUiProbe__c</object><queriedFields>Kind__c</queriedFields><queriedFields>Count__c</queriedFields></recordLookups>'
     + '<recordUpdates><name>Set_Kind</name><filters><field>Kind__c</field></filters><inputAssignments><field>Kind__c</field></inputAssignments><object>SfUiProbe__c</object></recordUpdates>';
   const set = FA_SET({ kind: false, count: false }).replace('<field>SfUiProbe__c.Count__c</field><readable>true</readable>', '<field>SfUiProbe__c.Count__c</field><readable>false</readable>');
@@ -5935,26 +5936,26 @@ test('flowAccess data: each finding on one element has its own line name, so its
   }
 });
 
-test('flowAccess data: a flow with no data element says it read no grant, not that every grant is held', async (t) => {
+test('flowAccess data: a flow with no data element says it read no grant, not that every grant is held', { timeout: 30_000 }, async (t) => {
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body: '<screens><name>Only_Screen</name></screens>' })));
   assert.equal(r.out[1], `PASS f ${FA} data (no Get, Create, Update or Delete element, so no object or field grant was read; subflows and actions are not read) [predicted]`, r.out.join('\n'));
   // Control: a flow with granted data elements keeps the every-grant line.
   assert.equal((await gofa(faProject(t, fa('f')))).out[1], FA_DATA);
 });
 
-test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', async (t) => {
+test('flowAccess data: an object in neither the org nor the branch is an ERROR that names it', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_Typo</name><object>SfUiProbo__c</object><queriedFields>Id</queriedFields></recordLookups>';
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })), faOrg({ describe404: true, objectRows: false }));
   assert.equal(r.out[1], `ERROR f ${FA} Get_Typo no object SfUiProbo__c in the org or on the branch (requirement: req f)`, r.out.join('\n'));
 });
 
-test('flowAccess: a branch set\'s flowAccesses row with enabled false does not enable the flow', async (t) => {
+test('flowAccess: a branch set\'s flowAccesses row with enabled false does not enable the flow', { timeout: 30_000 }, async (t) => {
   const off = FA_SET().replace('<enabled>true</enabled><flow>', '<enabled>false</enabled><flow>');
   const r = await gofa(faProject(t, fa('f'), FA_FLOW(), off));
   assert.match(r.out[0], new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}; `), r.out.join('\n'));
 });
 
-test('flowAccess data: a field the org lacks and no branch set holds a row for is an ERROR, not a fail', async (t) => {
+test('flowAccess data: a field the org lacks and no branch set holds a row for is an ERROR, not a fail', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_New</name><object>SfUiProbe__c</object><queriedFields>New__c</queriedFields></recordLookups>';
   const p = faProject(t, fa('f'), FA_FLOW({ body }));
   put(p, 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', '<CustomField><fullName>New__c</fullName><type>Text</type></CustomField>');
@@ -5962,13 +5963,13 @@ test('flowAccess data: a field the org lacks and no branch set holds a row for i
   assert.equal(r.out[1], `ERROR f ${FA} Get_New read access to SfUiProbe__c.New__c is not checkable: the org lacks the field and no permission set on the branch holds a row for it (requirement: req f)`, r.out.join('\n'));
 });
 
-test('flowAccess data: a Get that stores its output automatically and lists its fields reads those fields, with no hand-off', async (t) => {
+test('flowAccess data: a Get that stores its output automatically and lists its fields reads those fields, with no hand-off', { timeout: 30_000 }, async (t) => {
   const body = '<recordLookups><name>Get_Kind</name><object>SfUiProbe__c</object><queriedFields>Kind__c</queriedFields><storeOutputAutomatically>true</storeOutputAutomatically></recordLookups>';
   const r = await gofa(faProject(t, fa('f'), FA_FLOW({ body })));
   assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
 });
 
-test('flowAccess data: each object keeps its own permission-row memo', async (t) => {
+test('flowAccess data: each object keeps its own permission-row memo', { timeout: 30_000 }, async (t) => {
   // The org grants nothing; SfUiProbe__c has permission rows, Task none, so only Task has no answer.
   const o = faOrg({ grantedBy: ['0PSnamed'] });
   const call = o.api.call;
@@ -5979,7 +5980,7 @@ test('flowAccess data: each object keeps its own permission-row memo', async (t)
     `ERROR f ${FA} Get_Task no permission set in the org holds a row for Task, so permission rows do not decide its access: no answer (requirement: req f)`], r.out.join('\n'));
 });
 
-test('flowAccess data: an object\'s describe is read once per run, and a failed one is asked again by the next check', async (t) => {
+test('flowAccess data: an object\'s describe is read once per run, and a failed one is asked again by the next check', { timeout: 30_000 }, async (t) => {
   const o = faOrg();
   const call = o.api.call;
   let fail = 1, reads = 0;
@@ -5993,7 +5994,7 @@ test('flowAccess data: an object\'s describe is read once per run, and a failed 
   assert.equal(reads, 2, 'the failed read, then one read for b and c');
 });
 
-test('a flowAccess check whose flow file, or a field file one element reads, resolves into the bench key at read time is refused, not an ERROR line', async (t) => {
+test('a flowAccess check whose flow file, or a field file one element reads, resolves into the bench key at read time is refused, not an ERROR line', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = faProject(t, fa('f'));
   put(p, 'objects/SfUiProbe__c/fields/Kind__c.field-meta.xml', '<CustomField><fullName>Kind__c</fullName></CustomField>');
@@ -6008,7 +6009,7 @@ test('a flowAccess check whose flow file, or a field file one element reads, res
   refused(await gofa(q), flow);
 });
 
-test('flowAccess: no branch flow file, or a flow that is not a screen flow, is an ERROR', async (t) => {
+test('flowAccess: no branch flow file, or a flow that is not a screen flow, is an ERROR', { timeout: 30_000 }, async (t) => {
   const none = await gofa(faProject(t, fa('f'), null));
   assert.equal(none.out[0], `ERROR f ${FA} flowAccess reads the flow from the branch: no flows/${FA}.flow-meta.xml (requirement: req f)`, none.out.join('\n'));
   const auto = await gofa(faProject(t, fa('f'), FA_FLOW({ type: 'AutoLaunchedFlow' })));
@@ -6034,7 +6035,7 @@ test('evidence: every RUNNERS kind has a test that pins its tag', () => {
   for (const [kind, title] of Object.entries(TAG_TESTED)) assert.ok(src.includes(`test('${title.replace(/'/g, "\\'")}',`), `${kind}: no test titled ${title}`);
 });
 
-test('evidence: an org yes beside a branch set that does not grant is verified; a no it took part in, or an object side from a branch file, is predicted', async (t) => {
+test('evidence: an org yes beside a branch set that does not grant is verified; a no it took part in, or an object side from a branch file, is predicted', { timeout: 30_000 }, async (t) => {
   const bare = (p) => put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><label>x</label></PermissionSet>');
   const g = project(t, [grants('g', { read: true })]);
   bare(g);
@@ -6079,14 +6080,14 @@ const pkOrg = (o, found = true) => {
 };
 const pkProject = (p) => { inNamespace(p, 'pk'); return p; };
 
-test('namespaced project: recordAccess queries the prefixed object and match fields a bare name resolves to', async (t) => {
+test('namespaced project: recordAccess queries the prefixed object and match fields a bare name resolves to', { timeout: 30_000 }, async (t) => {
   const o = pkOrg(org({ access: [URA(true)], objectName: 'pk__SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'pk__Shared__c' }] }));
   const r = await gora(pkProject(project(t, [ra('ra', { read: true })])), o);
   assert.match(r.out[0], /^PASS ra SfUiPrivate__c a0T000000000000 /, r.out.join('\n'));
   assert.ok(o.seen.some((q) => q.includes("SELECT Id FROM pk__SfUiPrivate__c WHERE Name = 'Shared' AND pk__Shared__c = true")), o.seen.join('\n'));
 });
 
-test('namespaced project: a grants field check reads the org through the prefixed object, not "the org lacks the field"', async (t) => {
+test('namespaced project: a grants field check reads the org through the prefixed object, not "the org lacks the field"', { timeout: 30_000 }, async (t) => {
   const p = pkProject(project(t, [grants('g', { read: true }, { field: 'Size__c', covers: ['permissionsets/SfUi_Probe'] })]));
   // The package source names the object bare, as the client's branch does.
   put(p, 'objects/SfUiProbe__c/SfUiProbe__c.object-meta.xml', '<CustomObject/>');
@@ -6096,12 +6097,12 @@ test('namespaced project: a grants field check reads the org through the prefixe
   assert.ok(o.seen.some((q) => /FROM FieldPermissions/.test(q) && q.includes("'pk__SfUiProbe__c.pk__Size__c'")), o.seen.join('\n'));
 });
 
-test('namespaced project: pageRequired finds the prefixed object instead of "check the name"', async (t) => {
+test('namespaced project: pageRequired finds the prefixed object instead of "check the name"', { timeout: 30_000 }, async (t) => {
   const r = await go(pkProject(pageProject(t)), pkOrg(org({ md: ORG_MD('Required'), objectName: 'pk__SfUiTyped__c' })));
   assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from org: Required/, r.out.join('\n'));
 });
 
-test('namespaced project: the page a persona gets is read with the prefixed object\'s record types', async (t) => {
+test('namespaced project: the page a persona gets is read with the prefixed object\'s record types', { timeout: 30_000 }, async (t) => {
   const flexi = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] };
   const p = pkProject(project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Beta_Type' }]));
   // The pageCheck describe is routed too; personaPage's own describe is what this test reads.
@@ -6112,12 +6113,12 @@ test('namespaced project: the page a persona gets is read with the prefixed obje
   assert.ok(o.seen.some((q) => q.includes("FROM RecordType WHERE SobjectType = 'pk__SfUiTyped__c'")), o.seen.join('\n'));
 });
 
-test('namespaced project: flowAccess data reads the prefixed object\'s describe', async (t) => {
+test('namespaced project: flowAccess data reads the prefixed object\'s describe', { timeout: 30_000 }, async (t) => {
   const r = await gofa(pkProject(faProject(t, fa('f'))), pkOrg(faOrg({ objectName: 'pk__SfUiProbe__c' })));
   assert.equal(r.out[1], FA_DATA, r.out.join('\n'));
 });
 
-test('namespaced project: a name neither form finds keeps today\'s answer, after asking both', async (t) => {
+test('namespaced project: a name neither form finds keeps today\'s answer, after asking both', { timeout: 30_000 }, async (t) => {
   const o = pkOrg(org(), false);
   const r = await gog(pkProject(project(t, [grants('g', { read: true })])), o);
   assert.match(r.out[0], /^ERROR g SfUiProbe__c no object SfUiProbe__c in the org or on the branch/, r.out.join('\n'));
@@ -6131,7 +6132,7 @@ test('namespaced project: a name neither form finds keeps today\'s answer, after
 });
 
 // Another package's ns__Shared__c is not the match's Shared__c: only the project's own prefix resolves a bare name.
-test('recordAccess: a bare match field resolves only to the project namespace, never another package\'s field', async (t) => {
+test('recordAccess: a bare match field resolves only to the project namespace, never another package\'s field', { timeout: 30_000 }, async (t) => {
   const plain = org({ access: [URA(true)], objectName: 'SfUiPrivate__c', describe: [{ name: 'Name' }, { name: 'otherpkg__Shared__c' }] });
   await gora(project(t, [ra('ra', { read: true })]), plain);
   assert.ok(plain.asked.some((q) => q.includes("FROM SfUiPrivate__c WHERE Name = 'Shared' AND Shared__c = true")), plain.asked.join('\n'));
@@ -6145,7 +6146,7 @@ test('recordAccess: a bare match field resolves only to the project namespace, n
 });
 
 // The missing hidden arm is known once the page's rules are: no permission or access read is spent on it.
-test('componentVisible: a ruled target with no hidden case is an ERROR before any access read', async (t) => {
+test('componentVisible: a ruled target with no hidden case is an ERROR before any access read', { timeout: 30_000 }, async (t) => {
   const p = project(t, [gateCheck('d', { cases: [{ name: 'any', record: { Level__c: 'Low' }, expect: { visible: true } }] })]);
   put(p, 'flexipages/SfUi_Gate_Record_Page.flexipage-meta.xml', GATE);
   const o = org({ grantedBy: [] });

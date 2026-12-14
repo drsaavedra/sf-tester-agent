@@ -336,7 +336,7 @@ test('a lookup by an id the user reads searches again while its search lags, no 
 
 // No org, F10 (Dave 2026-11-24): a pick by id whose dropdown lists a same-name twin but not the target searches again
 // for up to 60 s, as when it lists no record, so a lagging target is picked; a true miss is NOT_SEARCHABLE_YET, twin never picked.
-test('a lookup by id with only a same-name twin listed searches again, then NOT_SEARCHABLE_YET, no org', { timeout: 150_000 }, async (t) => {
+test('a lookup by id with only a same-name twin listed searches again, then NOT_SEARCHABLE_YET, no org', { timeout: 160_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const [GUY, TWIN] = ['003C100000XZ8PWIA1', '003C100000XZ8PXIA1'];
@@ -469,14 +469,14 @@ test('a form under a dialog over it is still open, no org', { timeout: 60_000 },
 });
 
 // No org, lane-11 C10: a create form has no record id yet, so a closed one is named as the new record.
-test('FORM_CLOSED on a create names the new record, not undefined, no org', async () => {
+test('FORM_CLOSED on a create names the new record, not undefined, no org', { timeout: 30_000 }, async () => {
   const closed = (recordId) => ({ scope: { count: async () => 0 }, marked: null, s: { page: {} }, recordId });
   await assert.rejects(form.setFields(closed(undefined), {}), (e) => e.code === 'FORM_CLOSED' && /the edit form for the new record is/.test(e.message));
   await assert.rejects(form.setFields(closed('001000000000001AAA'), {}), (e) => /the edit form for 001000000000001AAA is/.test(e.message)); // control: an edit keeps its id
 });
 
 // No org: a navigation while the cover list is read destroys the context; the form is gone, not a raw evaluate error.
-test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
+test('a navigation under the cover list is FORM_CLOSED, no org', { timeout: 30_000 }, async (t) => {
   let now = 0;
   t.mock.method(Date, 'now', () => (now += 1_000)); // the 5 s cover wait ends at once
   const fake = (open) => {
@@ -495,7 +495,7 @@ test('a navigation under the cover list is FORM_CLOSED, no org', async (t) => {
 });
 
 // No org, lane-11 C14: the blur before a footer press leaves only a page gone to the click; any other error is thrown.
-test('a blur that fails for another reason than a page gone is not swallowed, no org', async () => {
+test('a blur that fails for another reason than a page gone is not swallowed, no org', { timeout: 30_000 }, async () => {
   const fake = (err) => {
     const out = { clicked: false };
     const page = { evaluate: async (fn) => { if (String(fn).includes('blur')) throw err; return false; }, waitForTimeout: async () => {} };

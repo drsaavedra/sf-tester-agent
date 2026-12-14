@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { auth, env, skip } = require('./helpers');
+const { auth, env, skip, connectClient } = require('./helpers');
 
 // ISO UTC to the millisecond, as new Date().toISOString() writes it.
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -20,8 +20,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
   // The improvements log goes to a temporary file, never the real one in the home folder.
   const improvementsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'improvements.jsonl');
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: improvementsFile } }));
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: improvementsFile } }), { end: true });
   // The server runs its own browser, so the record comes from a plain REST call with the admin token.
   const admin = await auth(env.org);
   const rest = (p, init = {}) => fetch(`${admin.instanceUrl}/services/data/v60.0${p}`, { ...init, headers: { Authorization: `Bearer ${admin.accessToken}`, 'Content-Type': 'application/json' } });
@@ -317,8 +316,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
 // A session the cap evicts frees its ledger, unless a scenario is open on it.
 test('server, cap eviction frees an idle session\'s ledger and keeps an open scenario\'s', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_MAX_SESSIONS: '2', SF_TESTER_CAP_IDLE_MS: '1' } }));
-  t.after(() => client.close());
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_MAX_SESSIONS: '2', SF_TESTER_CAP_IDLE_MS: '1' } }));
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name, arguments: args });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
@@ -347,8 +345,7 @@ test('server, cap eviction frees an idle session\'s ledger and keeps an open sce
 // The idle sweep that runs at the next sf_start frees the ledger of a session nobody ended.
 test('server, cap eviction: the idle sweep frees a ledger too', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IDLE_MS: '1' } }));
-  t.after(() => client.close());
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IDLE_MS: '1' } }));
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name, arguments: args });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
@@ -364,8 +361,7 @@ test('server, cap eviction: the idle sweep frees a ledger too', { skip, timeout:
 // the sweep that runs in the same sf_start, and goes only after a window with no browser.
 test('server, cap eviction: an idle close keeps an open scenario\'s ledger for the window', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IDLE_MS: '2000' } }));
-  t.after(() => client.close());
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IDLE_MS: '2000' } }));
   const call = async (name, args = {}) => {
     const r = await client.callTool({ name, arguments: args });
     return { isError: !!r.isError, body: JSON.parse(r.content[0].text) };
@@ -422,11 +418,11 @@ test('server, sf_fill on an open edit form joins the save value check', { skip, 
   fs.writeFileSync(spy, `const form = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'form.js'))}); const real = form.filled;
 form.filled = (f, ...a) => { real(f, ...a); require('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify({ label: a[0], set: Object.keys(f.set || {}) }) + '\\n'); };`);
   const client = new Client({ name: 'sf-ui-test', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['--require', spy, path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'improvements.jsonl') } }));
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['--require', spy, path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'improvements.jsonl') } }), { end: true });
   const admin = await auth(env.org);
   const rest = (p, init = {}) => fetch(`${admin.instanceUrl}/services/data/v60.0${p}`, { ...init, headers: { Authorization: `Bearer ${admin.accessToken}`, 'Content-Type': 'application/json' } });
   const { id: record } = await (await rest('/sobjects/Account', { method: 'POST', body: JSON.stringify({ Name: `sf-ui fill ${Date.now()}` }) })).json();
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); await rest(`/sobjects/Account/${record}`, { method: 'DELETE' }); });
+  t.after(() => rest(`/sobjects/Account/${record}`, { method: 'DELETE' }));
   const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return { isError: !!r.isError, body: JSON.parse(r.content[0].text) }; };
   assert.equal((await call('sf_start', { org: env.org })).isError, false);
   assert.equal((await call('sf_edit_record', { recordId: record })).isError, false);
@@ -440,8 +436,7 @@ form.filled = (f, ...a) => { real(f, ...a); require('fs').appendFileSync(${JSON.
 test('every result and coded error says when the call started and ended', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-test', version: '0' });
   const improvementsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-')), 'improvements.jsonl');
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: improvementsFile } }));
-  t.after(() => client.close());
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: improvementsFile } }));
   const before = new Date().toISOString();
   const ok = await client.callTool({ name: 'sf_improvements', arguments: {} });
   const failed = await client.callTool({ name: 'sf_whoami', arguments: {} });
@@ -456,10 +451,10 @@ test('the server exit code names the signal that stopped it', { timeout: 30_000 
   // SIGINT under a client is the client's to act on: the test below.
   for (const [stop, code] of [['SIGTERM', 143], ['SIGHUP', 129], ['stdin', 0]]) {
     const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] });
+    // Registered before the connect, so a hung connect or a server that ignores the signal fails the test, not outlives it.
+    t.after(() => { const c = transport._process; if (c && c.exitCode === null && c.signalCode === null) c.kill('SIGKILL'); });
     await new Client({ name: 'sf-ui-test', version: '0' }).connect(transport); // its handlers are installed once it answers
     const child = transport._process;
-    // A server that ignores the signal must fail the test, not hang it or outlive it.
-    t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
     const exited = new Promise((resolve) => child.once('exit', (c, sig) => resolve([c, sig])));
     if (stop === 'stdin') child.stdin.end(); else child.kill(stop);
     assert.deepEqual(await exited, [code, null], stop);
@@ -477,10 +472,15 @@ test('the skew is the server clock minus this one', () => {
 
 // No org: a Ctrl-C reaches the replay's server child too; under a client it keeps running the route in work, and ends
 // when the client closes its stdin. SIGTERM still ends it at once (the control).
-test('the server under a client outlives a SIGINT and ends when its stdin closes', { timeout: 30_000 }, async () => {
+test('the server under a client outlives a SIGINT and ends when its stdin closes', { timeout: 30_000 }, async (t) => {
   const { spawn } = require('node:child_process');
   const { once } = require('node:events');
-  const start = () => spawn(process.execPath, [require('node:path').join(__dirname, '..', 'src', 'server.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const start = () => {
+    const c = spawn(process.execPath, [require('node:path').join(__dirname, '..', 'src', 'server.js')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    // Registered at the spawn, so a failed assert or a timeout still ends the child.
+    t.after(() => { if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL'); });
+    return c;
+  };
   const child = start();
   await new Promise((r) => setTimeout(r, 1_500)); // its handlers are set once it has loaded
   child.kill('SIGINT');
@@ -522,8 +522,7 @@ lib.api.call = async (s, p, opts) => {
 };
 `);
   const client = new Client({ name: 'sf-api-names', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', pre, path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'i.jsonl') } }));
-  t.after(() => client.close());
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', pre, path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'i.jsonl') } }));
   const call = async (name, args = {}) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
   await call('sf_start', { org: 'stub' });
   let seen = 0;

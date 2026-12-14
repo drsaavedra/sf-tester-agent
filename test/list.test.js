@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, nav, modal, api } = require('..');
 const list = require('../src/list');
-const { auth, env, skip, probe, record, stamp } = require('./helpers');
+const { auth, env, skip, probe, record, stamp, startSession } = require('./helpers');
 
 const plain = (r) => JSON.parse(JSON.stringify(r)); // a result as its JSON shows it, without its at moments
 
@@ -26,14 +26,13 @@ test('counts reads items and selected rows from the status line, no org', () => 
   assert.deepEqual(list.counts('2 items selected'), { selected: 2, items: null, more: false });
 });
 
-test('run refuses a missing argument and one the action does not take, before any page read, no org', async () => {
+test('run refuses a missing argument and one the action does not take, before any page read, no org', { timeout: 30_000 }, async () => {
   await assert.rejects(list.run({}, 'sort', {}), (e) => e.code === 'BAD_ARGS' && e.evidence.missing[0] === 'column');
   await assert.rejects(list.run({}, 'delete', { row: 'x', column: 'Kind' }), (e) => e.code === 'BAD_ARGS' && e.evidence.extra[0] === 'column');
 });
 
 test('list', { skip, timeout: 600_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const p = `sfuicombo lane8 ${stamp()}`; // sfuicombo: the Kanban Probes list holds only those names
   const [a, b, c] = [await probe(s, t, { Name: `${p} a`, Kind__c: 'Fruit' }), await probe(s, t, { Name: `${p} b`, Kind__c: 'Tool' }), await probe(s, t, { Name: `${p} c`, Kind__c: 'Fruit' })];
   await nav.openList(s, 'SfUiProbe__c', 'All');

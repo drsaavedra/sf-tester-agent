@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, discover, action, act, api, modal } = require('..');
-const { auth, env, skip, probe, localPage, record, account, stamp } = require('./helpers');
+const { auth, env, skip, probe, localPage, record, account, stamp, startSession } = require('./helpers');
 
 // No org: a Developer Edition org draws the panel's quick actions as buttons, then again with them in the menu (the
 // nightly reds from 2026-10-25 on). The button never settles until the test says so, and the open menu covers it.
@@ -147,7 +147,7 @@ test('press counts only strict clicks in a row as AMBIGUOUS, no org', { timeout:
 });
 
 // No browser: a new document has no flag, so the URL decides between a click that navigated and a reload that was not ours.
-test('arrived reads a missing flag by whether the URL moved', async () => {
+test('arrived reads a missing flag by whether the URL moved', { timeout: 30_000 }, async () => {
   const page = (said, url) => ({ evaluate: async () => said, url: () => url });
   assert.equal(await action.arrived(page(undefined, 'https://b'), 'https://a'), true);
   assert.equal(await action.arrived(page(undefined, 'https://a'), 'https://a'), false);
@@ -183,8 +183,7 @@ test('press still says ACTION_NOT_AVAILABLE for an action in neither place', { t
 });
 
 test('action', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
 
   await t.test('discover.actions lists the record page actions with API name, label and type', async () => {
@@ -235,8 +234,7 @@ test('action', { skip, timeout: 300_000 }, async (t) => {
 // On a Dynamic Actions page (the break fixture's gate and Account pages) the panel's own list and rules decide, not the
 // layout's: measured on sfui-s4-flow, the gate record at Level 3 with a Note shows Edit only.
 test('discover.actions lists a Dynamic Actions page\'s actions, as its ribbon shows them', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const ribbon = async () => {
     const bar = s.page.locator('records-highlights2');
     const more = bar.getByRole('button', { name: action.MORE });
@@ -298,8 +296,7 @@ test('modal.find with body waits for the form, not the frame and its footer, no 
 
 // The repro on the component fixture (sfui-s4-flow): the snapshot sf_launch_action returns holds the form.
 test('launch returns Change Owner and Change Record Type with their forms', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   const id = await record(s, t, 'SfUiC_Item__c', { Name: `BREAK fix launch ${stamp()}` });

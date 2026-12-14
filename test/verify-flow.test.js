@@ -103,7 +103,7 @@ test('flowPlan reads the kind from the flow file: autolaunched, record-triggered
   assert.match(verify.flowPlan(FLOW('', { start: `${RECORD_START('Create', 'RecordAfterSave')}<scheduledPaths><pathType>AsyncAfterCommit</pathType></scheduledPaths>` })).hand, /^a flow with an asynchronous or scheduled path: /);
 });
 
-test('flowCheck generates the apex a flow needs: createInterview for an autolaunched flow, an insert and a read back for a record-triggered one', (t) => {
+test('flowCheck generates the apex a flow needs: createInterview for an autolaunched flow, an insert and a read back for a record-triggered one', { timeout: 30_000 }, (t) => {
   const a = project(t, [], { F_Auto: FLOW(''), F_Rec: FLOW('', { start: RECORD_START('Create') }) });
   const proj = verify.loadProject(a.file);
   const got = verify.flowCheck(auto('a'), proj, new Map());
@@ -124,7 +124,7 @@ test('flowCheck generates the apex a flow needs: createInterview for an autolaun
   assert.match(verify.generate([mixed.apex]).apex, /act_c0\(Map<String,Object> input\)/);
 });
 
-test('flowCheck names the namespace to createInterview: the project\'s, else none; a flow name with __ is BAD_CHECK', (t) => {
+test('flowCheck names the namespace to createInterview: the project\'s, else none; a flow name with __ is BAD_CHECK', { timeout: 30_000 }, (t) => {
   const p = project(t, [], { F_Auto: FLOW('') });
   const proj = verify.loadProject(p.file);
   const act = (c, pr) => verify.flowCheck(c, pr, new Map()).apex.act;
@@ -133,7 +133,7 @@ test('flowCheck names the namespace to createInterview: the project\'s, else non
   assert.match(verify.badChecks({ checks: [auto('a', { flow: 'pkg__F_Auto', covers: ['flows/pkg__F_Auto'] })] })[0], /^a: flow must be the API name without a namespace/);
 });
 
-test('flowCheck with a record: made in system mode before the flow, its id is recordId, the fields are read back as record.<Field>', async (t) => {
+test('flowCheck with a record: made in system mode before the flow, its id is recordId, the fields are read back as record.<Field>', { timeout: 30_000 }, async (t) => {
   const p = project(t, [], { F_Auto: FLOW(''), F_Rec: FLOW('', { start: RECORD_START('Create') }) });
   const proj = verify.loadProject(p.file);
   const chk = auto('a', { object: 'S4Fix_Item__c', cases: [{ name: 'stamps', input: { text: 'a' }, record: { Name: 'i' }, expect: { record: { Result__c: 'stamped:a' } } }, { name: 'blank', input: { text: '' }, expect: { throws: 'Text is required' } }, { name: 'out too', record: { Name: 'j' }, expect: { returns: { out: 1 }, record: { Result__c: null } } }] });
@@ -155,7 +155,7 @@ test('flowCheck with a record: made in system mode before the flow, its id is re
   assert.match(planned.out.join('\n'), /^BAD_CHECK r: flows\/F_Rec saves its own record/m);
 });
 
-test('flowCheck refuses a record case on a record-triggered flow without a project, no org', (t) => {
+test('flowCheck refuses a record case on a record-triggered flow without a project, no org', { timeout: 30_000 }, (t) => {
   const p = project(t, [], { F_Auto: FLOW(''), F_Rec: FLOW('', { start: RECORD_START('Create') }) });
   const proj = verify.loadProject(p.file);
   const cases = [{ name: 'a', record: { Name: 'a' }, expect: { record: { F__c: 1 } } }, { name: 'b', expect: { throws: 't' } }];
@@ -167,7 +167,7 @@ test('flowCheck refuses a record case on a record-triggered flow without a proje
   assert.equal(verify.flowCheck(rec('r'), proj, new Map()).apex.kind, 'apex', 'control: a record-triggered flow with no record case');
 });
 
-test('a trigger object that is not a plain API name is an ERROR and never reaches the generated Apex', (t) => {
+test('a trigger object that is not a plain API name is an ERROR and never reaches the generated Apex', { timeout: 30_000 }, (t) => {
   const odd = "Acc'); delete [SELECT Id FROM Account]; //";
   const p = project(t, [], { F_Rec: FLOW('', { start: RECORD_START('Create').replace('SfUiDyn__c', odd) }) });
   assert.match(verify.flowPlan(FLOW('', { start: RECORD_START('Create').replace('SfUiDyn__c', odd) })).error, /^the flow's trigger object "Acc'\); delete .* is not a plain API name/);
@@ -176,7 +176,7 @@ test('a trigger object that is not a plain API name is an ERROR and never reache
   assert.equal(got.apex, undefined, 'no Apex is generated');
 });
 
-test('flowCheck: a flow the project lacks, and a changed flow the branch leaves Draft, are ERRORs that run nothing', (t) => {
+test('flowCheck: a flow the project lacks, and a changed flow the branch leaves Draft, are ERRORs that run nothing', { timeout: 30_000 }, (t) => {
   const p = project(t, [], { F_Auto: FLOW('', { status: 'Draft' }) });
   const proj = verify.loadProject(p.file);
   assert.match(verify.flowCheck(rec('r'), proj, new Map()).error, /^no flows\/F_Rec\.flow-meta\.xml in the project/);
@@ -188,7 +188,7 @@ test('flowCheck: a flow the project lacks, and a changed flow the branch leaves 
   assert.match(verify.flowCheck(auto('a'), verify.loadProject(none.file), new Map([['flows/F_Auto', []]])).error, /has no status \(it deploys as Draft\) on the branch, so this check is stale/);
 });
 
-test('with --since a changed flow selects the checks covering it, goes in the payload, and its cases run as apex in one validate', async (t) => {
+test('with --since a changed flow selects the checks covering it, goes in the payload, and its cases run as apex in one validate', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto'), rec('flow-rec')], { F_Auto: FLOW(''), F_Rec: FLOW('', { start: RECORD_START('Create') }) });
   const { seen, sf } = validating([ENVELOPE, REPORT(['c0_0', 'c0_1', 'c1_0', 'c1_1'])]);
   const files = [`${D}flows/F_Auto.flow-meta.xml`, `${D}flows/F_Rec.flow-meta.xml`];
@@ -203,7 +203,7 @@ test('with --since a changed flow selects the checks covering it, goes in the pa
   assert.equal(fs.existsSync(seen[0].cwd), false, 'the temp payload folder is removed after the run');
 });
 
-test('the payload carries a changed autolaunched or on-create record-triggered flow, whether or not a check runs it; a screen or scheduled flow stays out', async (t) => {
+test('the payload carries a changed autolaunched or on-create record-triggered flow, whether or not a check runs it; a screen or scheduled flow stays out', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto')], { F_Auto: FLOW(''), F_Uncovered: FLOW(''), F_Screen: FLOW('', { type: 'Flow' }), F_Sched: FLOW('', { start: '<triggerType>Scheduled</triggerType>' }) });
   const { seen, sf } = validating([ENVELOPE, REPORT(['c0_0', 'c0_1'])]);
   const files = ['F_Auto', 'F_Uncovered', 'F_Screen', 'F_Sched'].map((n) => `${D}flows/${n}.flow-meta.xml`);
@@ -211,7 +211,7 @@ test('the payload carries a changed autolaunched or on-create record-triggered f
   assert.deepEqual(seen[0].files.filter((f) => /flow-meta\.xml$/.test(f)), ['flows/F_Auto.flow-meta.xml', 'flows/F_Uncovered.flow-meta.xml'], 'the autolaunched flows are in, covered or not; the screen and scheduled flows are out');
 });
 
-test('a changed on-create record flow with an async path goes in the payload beside a record check, since its immediate path runs on the insert', async (t) => {
+test('a changed on-create record flow with an async path goes in the payload beside a record check, since its immediate path runs on the insert', { timeout: 30_000 }, async (t) => {
   const RULE = 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative';
   const check = { id: 'count-rule', kind: 'record', requirement: 'req', covers: [RULE], persona: PERSONA, object: 'SfUiProbe__c',
     cases: [{ name: 'rejects', fields: { Name: 'v', Count__c: -1 }, expect: { saves: false, error: 'Count cannot be negative' } }, { name: 'accepts', fields: { Name: 'v', Count__c: 0 }, expect: { saves: true } }] };
@@ -225,7 +225,7 @@ test('a changed on-create record flow with an async path goes in the payload bes
   assert.deepEqual(seen[0].files.filter((f) => /flow-meta\.xml$/.test(f)), ['flows/F_Async.flow-meta.xml'], 'the flow is in the payload');
 });
 
-test('a changed flow no check covers is UNCOVERED, red; a flow check is selected only by its own flow or invocable', async (t) => {
+test('a changed flow no check covers is UNCOVERED, red; a flow check is selected only by its own flow or invocable', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto', { covers: ['flows/F_Auto', 'classes/S4Fix_Action'] })], { F_Auto: FLOW(''), F_Other: FLOW('') });
   const none = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}flows/F_Other.flow-meta.xml`]) });
   assert.equal(none.code, 1, none.out.join('\n'));
@@ -237,7 +237,7 @@ test('a changed flow no check covers is UNCOVERED, red; a flow check is selected
   assert.ok(plan.out.includes('would run: flow-auto'), plan.out.join('\n'));
 });
 
-test('a screen flow, and a flow of a kind verify cannot run, hand off: NEEDS BROWSER, exit 0, no validate, never PASS', async (t) => {
+test('a screen flow, and a flow of a kind verify cannot run, hand off: NEEDS BROWSER, exit 0, no validate, never PASS', { timeout: 30_000 }, async (t) => {
   const screen = auto('flow-screen', { covers: ['flows/F_Screen'], flow: 'F_Screen' });
   const upd = rec('flow-upd', { covers: ['flows/F_Upd'], flow: 'F_Upd' });
   const { file } = project(t, [screen, upd], { F_Screen: FLOW('', { type: 'Flow' }), F_Upd: FLOW('', { start: RECORD_START('Update') }) });
@@ -253,7 +253,7 @@ test('a screen flow, and a flow of a kind verify cannot run, hand off: NEEDS BRO
   assert.match(fs.readFileSync(junit, 'utf8'), /<skipped/, 'a hand-off is skipped in JUnit, not a pass');
 });
 
-test('a check on a flow verify hands off needs no cases; a runnable flow, or one the project lacks, still needs two', async (t) => {
+test('a check on a flow verify hands off needs no cases; a runnable flow, or one the project lacks, still needs two', { timeout: 30_000 }, async (t) => {
   const none = (id, flow) => { const c = auto(id, { covers: [`flows/${flow}`], flow }); delete c.cases; return c; };
   const { file } = project(t, [none('flow-screen', 'F_Screen')], { F_Screen: FLOW('', { type: 'Flow' }), F_Auto: FLOW('') });
   const r = await run(['verify', '--org', 'o', '--checks', file]);
@@ -273,7 +273,7 @@ test('sf_verify_checks names every flow kind verify hands off, and that the flow
   for (const words of ['whose file is in the project', 'a screen flow', 'a later path or a Wait', 'triggered only on update or delete', 'another process type']) assert.ok(flow.includes(words), `${words}: ${flow}`);
 });
 
-test('a hand-off beside a runnable flow check: the runnable one still validates, the hand-off is counted and not passed', async (t) => {
+test('a hand-off beside a runnable flow check: the runnable one still validates, the hand-off is counted and not passed', { timeout: 30_000 }, async (t) => {
   const screen = auto('flow-screen', { covers: ['flows/F_Screen'], flow: 'F_Screen' });
   const { file } = project(t, [screen, auto('flow-auto')], { F_Screen: FLOW('', { type: 'Flow' }), F_Auto: FLOW('') });
   const { seen, sf } = validating([ENVELOPE, REPORT(['c0_0', 'c0_1'])]);
@@ -283,7 +283,7 @@ test('a hand-off beside a runnable flow check: the runnable one still validates,
   assert.equal(r.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 3, passed 2, failed 0, needs browser 1');
 });
 
-test('a changed flow left Draft on the branch is an ERROR with its reason and runs no validate', async (t) => {
+test('a changed flow left Draft on the branch is an ERROR with its reason and runs no validate', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('', { status: 'Draft' }) });
   const r = await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([`${D}flows/F_Auto.flow-meta.xml`]) });
   assert.equal(r.code, 1, r.out.join('\n'));
@@ -292,7 +292,7 @@ test('a changed flow left Draft on the branch is an ERROR with its reason and ru
 });
 
 // A flow in a subfolder of flows/ is the same item as the cascade names it (flows/<name>), and its check reads it.
-test('a changed flow left Draft in a subfolder of flows/ is the same ERROR, no org', async (t) => {
+test('a changed flow left Draft in a subfolder of flows/ is the same ERROR, no org', { timeout: 30_000 }, async (t) => {
   const { dir, file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('', { status: 'Draft' }) });
   fs.mkdirSync(path.join(dir, D, 'flows', 'sales'));
   fs.renameSync(path.join(dir, D, 'flows', 'F_Auto.flow-meta.xml'), path.join(dir, D, 'flows', 'sales', 'F_Auto.flow-meta.xml'));
@@ -302,7 +302,7 @@ test('a changed flow left Draft in a subfolder of flows/ is the same ERROR, no o
   assert.ok(r.out.some((l) => /^ERROR flow-auto F_Auto flows\/F_Auto has status Draft on the branch, so this check is stale/.test(l)), r.out.join('\n'));
 });
 
-test('a failing flow case reports what the flow returned against what the check expects', async (t) => {
+test('a failing flow case reports what the flow returned against what the check expects', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('') });
   const { sf } = validating([ENVELOPE, REPORT(['c0_1'], { c0_0: 'expected {"out_msg":"hello bob"}, got {"out_msg":"bye bob"}' })]);
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
@@ -310,7 +310,7 @@ test('a failing flow case reports what the flow returned against what the check 
   assert.ok(r.out.some((l) => l.startsWith('FAIL flow-auto greets expected {"out_msg":"hello bob"}, got {"out_msg":"bye bob"}')), r.out.join('\n'));
 });
 
-test('the system-access note goes on a PASS or FAIL of an autolaunched check, not on an ERROR where the flow never ran', async (t) => {
+test('the system-access note goes on a PASS or FAIL of an autolaunched check, not on an ERROR where the flow never ran', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('') });
   const failed = validating([JSON.stringify({ name: 'DeployFailed', message: 'boom' })]);
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf: failed.sf });
@@ -323,14 +323,14 @@ test('the system-access note goes on a PASS or FAIL of an autolaunched check, no
   assert.ok(q.out.includes('PASS flow-auto no name (the flow ran with system access, not the persona\'s) [verified]'), 'a pass keeps the note: ' + q.out.join('\n'));
 });
 
-test('a flow check needs API 67.0 like an apex check: exit 2 before any deploy', async (t) => {
+test('a flow check needs API 67.0 like an apex check: exit 2 before any deploy', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [auto('flow-auto')], { F_Auto: FLOW('') });
   const r = await run(['verify', '--org', 'o', '--checks', file], { connect: async () => ({ production: false, orgApiVersion: '66.0' }) });
   assert.equal(r.code, 2, r.out.join('\n'));
   assert.match(r.out.join('\n'), /apex checks need 67\.0 or later/);
 });
 
-test('below API 67.0 a flow check that only hands off or errors is no apex run: it reports, it does not exit 2', async (t) => {
+test('below API 67.0 a flow check that only hands off or errors is no apex run: it reports, it does not exit 2', { timeout: 30_000 }, async (t) => {
   const old = { connect: async () => ({ production: false, orgApiVersion: '66.0' }) };
   const screen = auto('flow-screen', { covers: ['flows/F_Screen'], flow: 'F_Screen' });
   const handoff = project(t, [screen], { F_Screen: FLOW('', { type: 'Flow' }) });
@@ -345,7 +345,8 @@ test('below API 67.0 a flow check that only hands off or errors is no apex run: 
 
 // ---- against an org: SF_TESTER_ORG names a scratch org with test/fixture deployed; these are skipped without it ----
 const ORG = process.env.SF_TESTER_ORG;
-const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed' };
+// Two validates per test: most run one, and the rest of verify is unmeasured on an org; a test that runs more passes its own.
+const live = { skip: !ORG && 'set SF_TESTER_ORG to a scratch org with test/fixture deployed', timeout: require('./live').liveTimeout(2) };
 const FIXTURE_DIR = path.join(__dirname, 'fixture');
 const ONLY = '^(s4-auto-flow|s4-item-flow|bump-screen-flow)$';
 

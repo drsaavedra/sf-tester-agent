@@ -12,7 +12,7 @@ const { session } = require('..');
 
 const noSf = (() => { try { session.sfCore(); return false; } catch { return 'the sf CLI is not installed'; } })();
 
-test('fromAlias', { skip: noSf }, async (t) => {
+test('fromAlias', { skip: noSf, timeout: 30_000 }, async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-home-'));
   const sfdx = path.join(home, '.sfdx');
   const aliases = (orgs) => fs.writeFileSync(path.join(sfdx, 'alias.json'), JSON.stringify({ orgs }));
@@ -73,7 +73,7 @@ test('sfCore finds the sf CLI\'s own core on PATH without a shell, and says what
 
 // The CLI's own core throws at load on Node below 22.10 (webidl.util.markAsUncloneable): a coded error names the Node,
 // and blames it only when it is below sf-tester's floor, 24; on a Node above, the load error is the cause.
-test('sfCore turns a core that throws at load into a coded error naming the running Node', (t) => {
+test('sfCore turns a core that throws at load into a coded error naming the running Node', { timeout: 30_000 }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-cli-'));
   const pkg = path.join(root, 'cli');
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });

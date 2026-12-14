@@ -7,9 +7,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { api, discover, session } = require('..');
-const { auth, env, skip } = require('./helpers');
+const { auth, env, skip, startSession } = require('./helpers');
 
-test('objectContext merges access across permission sets, lets a required field follow the object, and lists what runs on save', async (t) => {
+test('objectContext merges access across permission sets, lets a required field follow the object, and lists what runs on save', { timeout: 30_000 }, async (t) => {
   const [real, realAlias] = [api.call, session.aliasUsername];
   t.after(() => { api.call = real; session.aliasUsername = realAlias; });
   session.aliasUsername = async (a) => a; // no sf CLI here: a username is its own alias
@@ -57,7 +57,7 @@ test('objectContext merges access across permission sets, lets a required field 
 });
 
 // No org: a grant on the second page of rows counts, as the org pages field permissions at 2,000 rows.
-test('objectContext reads every page of a query', async (t) => {
+test('objectContext reads every page of a query', { timeout: 30_000 }, async (t) => {
   const real = api.call;
   t.after(() => { api.call = real; });
   const paths = [];
@@ -77,7 +77,7 @@ test('objectContext reads every page of a query', async (t) => {
 
 // No org: a field the admin has no permission on is missing from its object-info and from the data API's EntityParticle
 // (measured, sfui-pool-2 SfUiTierB__c); Tooling lists it, so a persona's field list and a named field still reach it.
-test('objectContext lists a field the admin cannot read, from Tooling', async (t) => {
+test('objectContext lists a field the admin cannot read, from Tooling', { timeout: 30_000 }, async (t) => {
   const real = api.call;
   t.after(() => { api.call = real; });
   api.call = async (s, p) => {
@@ -101,7 +101,7 @@ test('objectContext lists a field the admin cannot read, from Tooling', async (t
 
 // No org: a persona alias's token may be refused Tooling EntityParticle (400 INVALID_TYPE, as 11b W2 measured for
 // ValidationRule): the field list is "not read" and falls back to the data API's set, so grants still classify.
-test('objectContext from a persona alias reports a Tooling field list it cannot read, and keeps the data API set', async (t) => {
+test('objectContext from a persona alias reports a Tooling field list it cannot read, and keeps the data API set', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('../src/errors');
   const real = api.call;
   t.after(() => { api.call = real; });
@@ -125,7 +125,7 @@ test('objectContext from a persona alias reports a Tooling field list it cannot 
 });
 
 // No org: the paging is validity's, so a blip on a query (a 503 on the Tooling trigger read) is tried once more.
-test('objectContext retries a query that failed with a 5xx once', async (t) => {
+test('objectContext retries a query that failed with a 5xx once', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('../src/errors');
   const real = api.call;
   t.after(() => { api.call = real; });
@@ -146,7 +146,7 @@ test('objectContext retries a query that failed with a 5xx once', async (t) => {
 
 // No org: a persona alias's token (no View All Data) may not read Tooling ValidationRule or ApexTrigger (11b W2): each is
 // "not read" and the access and flows still answer; an admin's session, or one whose flag is unread, still throws.
-test('objectContext from a persona alias reports the parts its token cannot read as not read, and answers the rest', async (t) => {
+test('objectContext from a persona alias reports the parts its token cannot read as not read, and answers the rest', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('../src/errors');
   const real = api.call;
   t.after(() => { api.call = real; });
@@ -178,7 +178,7 @@ test('objectContext from a persona alias reports the parts its token cannot read
 });
 
 // No org: in a persona session only a 400 is "not read"; a 503 (after validity's one retry) on a Tooling read still fails.
-test('objectContext from a persona alias fails on a Tooling read that answers 503, not "not read"', async (t) => {
+test('objectContext from a persona alias fails on a Tooling read that answers 503, not "not read"', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('../src/errors');
   const real = api.call;
   t.after(() => { api.call = real; });
@@ -195,7 +195,7 @@ test('objectContext from a persona alias fails on a Tooling read that answers 50
   await assert.rejects(discover.objectContext(persona, 'Account', { fields: ['Phone'] }), (e) => e.code === 'API_ERROR' && e.evidence.status === 503, 'an onSave part');
 });
 
-test('userId takes a User Id, a username or an sf CLI alias, and refuses a user the org does not have', async (t) => {
+test('userId takes a User Id, a username or an sf CLI alias, and refuses a user the org does not have', { timeout: 30_000 }, async (t) => {
   const [realCall, realAlias] = [api.call, session.aliasUsername];
   t.after(() => { api.call = realCall; session.aliasUsername = realAlias; });
   session.aliasUsername = async (a) => (a === 'qa-alias' ? 'qa@x' : a);
@@ -212,8 +212,7 @@ test('userId takes a User Id, a username or an sf CLI alias, and refuses a user 
 });
 
 test('objectContext on the fixture: the read-only persona cannot edit Count, the admin can, and the validation rule is listed', { skip, timeout: 120_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const [persona] = (await api.call(s, `/query?q=${encodeURIComponent("SELECT Id FROM User WHERE FirstName = 'Probe' AND LastName = 'Platform' AND IsActive = true LIMIT 1")}`, { as: 'admin' })).records;
   const ctx = await discover.objectContext(s, 'SfUiProbe__c', { users: [persona.Id, s.tokenUserId], fields: ['Count__c', 'Name', 'CreatedDate'] });
   assert.deepEqual(ctx.access[persona.Id].fields.Count__c, { read: true, edit: false }, JSON.stringify(ctx.access[persona.Id]));

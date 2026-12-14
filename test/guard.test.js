@@ -159,7 +159,7 @@ test('a Grep or Glob may not search the key, nor a folder that holds it', () => 
 });
 
 // Its root, searched from elsewhere, so only the guard's worktree list can see the bench inside it.
-test('a search over another worktree of the repo is refused', (t) => {
+test('a search over another worktree of the repo is refused', { timeout: 30_000 }, (t) => {
   const wt = path.join(tmp, 'wt');
   execFileSync('git', ['-C', REPO, 'worktree', 'add', '--detach', wt, 'HEAD'], { stdio: 'ignore' });
   t.after(() => execFileSync('git', ['-C', REPO, 'worktree', 'remove', '--force', wt], { stdio: 'ignore' }));
@@ -423,7 +423,7 @@ test('a route step that uploads is judged like the upload itself', () => {
   allowed('mcp__sf-tester__constructor', {}); // a tool name is not looked up on the prototype
 });
 
-test('a route step that runs sf_verify_checks is judged like the call, and a relative path is refused', (t) => {
+test('a route step that runs sf_verify_checks is judged like the call, and a relative path is refused', { timeout: 30_000 }, (t) => {
   const route = (args) => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool: 'sf_verify_checks', args }] });
   const fixture = path.join(REPO, 'test', 'fixture');
   for (const [tool, key] of [['mcp__sf-tester__sf_run_route', 'steps'], ['mcp__sf-tester__sf_save_route', 'route']]) {

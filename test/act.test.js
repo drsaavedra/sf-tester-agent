@@ -6,11 +6,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
-const { auth, env, skip, record, probe, account, stamp, localPage } = require('./helpers');
+const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const run = stamp();
   const rows = [`sf-ui row 1 ${run}`, `sf-ui row 10 ${run}`];
   for (const Name of rows) await probe(s, t, { Name });
@@ -574,8 +573,7 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
 // The repro on the component fixture: the second force:editRecord or force:createRecord panel on the Aura template
 // record page draws under an aria-hidden div.viewport, so getByRole('dialog') finds none (F-fixtures-26).
 test('modal.find reads and clicks in the Edit dialog an Aura template record page hides', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_Aura_Home').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_Aura_Home');
   const name = `BREAK fix 38 aura ${stamp()}`;
@@ -599,8 +597,7 @@ test('modal.find reads and clicks in the Edit dialog an Aura template record pag
 
 // The repro on the component fixture: LightningAlert and LightningConfirm on the Aura Calls tab, read and closed as modals.
 test('modal.open reads a LightningAlert and a LightningConfirm, and a click inside closes each', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   await nav.openTab(s, 'SfUiC_Aura_Calls');
@@ -892,7 +889,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   const toast = (p, title) => p.evaluate((x) => window.dispatchEvent(new CustomEvent('force:showToast', { detail: { type: 'error', title: x } })), title);
   const later = (p, ms, js) => p.evaluate(([m, j]) => setTimeout(() => { eval(j); window.doneAt = Date.now(); }, m), [ms, js]);
 
-  await t.test('the second condition holding first is matched, and seen is when it showed', async () => {
+  await t.test('the second condition holding first is matched, and seen is when it showed', { timeout: 30_000 }, async () => {
     const p = await page();
     await later(p, 700, "document.querySelector('main').append('second text')");
     const start = new Date().toISOString();
@@ -904,7 +901,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     assert.ok(Date.parse(r[AT].seen) >= doneAt && Date.parse(r[AT].seen) - doneAt < 500, JSON.stringify({ doneAt, seen: r[AT].seen }));
   });
 
-  await t.test('a gone condition holds only once the text has left', async () => {
+  await t.test('a gone condition holds only once the text has left', { timeout: 30_000 }, async () => {
     const p = await page('<main><p>Processing</p></main>');
     await later(p, 300, "document.querySelector('p').remove()");
     const r = await act.waitFor(p.locator('body'), { any: [{ text: 'never there' }, { text: 'Processing', gone: true }] });
@@ -913,7 +910,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   });
 
   // The toast shows 300 to 600 ms, gone long before the text at 1500 ms; the page was never armed before the wait.
-  await t.test('a toast that came and went during the wait is matched before a later text', async () => {
+  await t.test('a toast that came and went during the wait is matched before a later text', { timeout: 30_000 }, async () => {
     const p = await page();
     await later(p, 300, "window.dispatchEvent(new CustomEvent('force:showToast', { detail: { type: 'error', title: 'Document Scan Error' } }))");
     await later(p, 1500, "document.querySelector('main').append('Fields filled')");
@@ -924,7 +921,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
 
   // An action arms (clears) the recorder, so its toast is matched even if it was raised before the wait began,
   // and a toast from the action before it is not.
-  await t.test('a toast since the last action matches; one from before that action does not', async () => {
+  await t.test('a toast since the last action matches; one from before that action does not', { timeout: 30_000 }, async () => {
     const p = await page();
     await act.armToasts(p);
     await toast(p, 'Old error');
@@ -936,7 +933,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   });
 
   // The list is kept in Node, so a full document load between the toast and the wait does not drop it.
-  await t.test('a toast raised before a reload still matches after it', async () => {
+  await t.test('a toast raised before a reload still matches after it', { timeout: 30_000 }, async () => {
     const p = await page();
     await p.goto('data:text/html,<main>loaded</main>');
     await act.armToasts(p);
@@ -949,14 +946,14 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   });
 
   // A page script, a quick action or a fill raises a toast with no click before it: recorded all the same.
-  await t.test('a toast with no click, save or upload before it is recorded', async () => {
+  await t.test('a toast with no click, save or upload before it is recorded', { timeout: 30_000 }, async () => {
     const p = await page();
     await toast(p, 'Unprompted');
     assert.deepEqual((await act.toasts(p, { timeout: 2_000 })).map((x) => x.title), ['Unprompted']);
   });
 
   // As a text condition matches: case and runs of whitespace are ignored.
-  await t.test('a toast matches whatever its case and spacing', async () => {
+  await t.test('a toast matches whatever its case and spacing', { timeout: 30_000 }, async () => {
     const p = await page();
     await toast(p, 'Document  Scan\nERROR');
     const r = await act.waitFor(p.locator('body'), { any: [{ toast: ' scan error' }], timeout: 1_000 });
@@ -965,7 +962,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
 
   // Real navigations from a local server (Chrome blocks a page sending itself to a data: URL). /next shows
   // "arrived"; /loop shows "marker" and reloads every 120 ms, so the text is never gone for two polls in a row.
-  await t.test('a wait keeps waiting across a navigation, and a closed page fails at once', async () => {
+  await t.test('a wait keeps waiting across a navigation, and a closed page fails at once', { timeout: 30_000 }, async () => {
     const send = { '/': '<main>before</main><script>setTimeout(() => { location.href = "/next"; }, 300)</script>',
       '/next': '<main>arrived</main>', '/loop': '<main>marker</main><script>setTimeout(() => location.reload(), 120)</script>' };
     const server = require('node:http').createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(send[q.url] || ''); }).listen(0);
@@ -988,7 +985,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
 
   // A scope whose count follows a script, so a swap's lone zero lands on a known poll: 1,0,1,0 never holds gone,
   // and 1,1,0,0 holds it with seen at the first zero.
-  await t.test('gone holds only on two zero counts in a row, seen at the first', async () => {
+  await t.test('gone holds only on two zero counts in a row, seen at the first', { timeout: 30_000 }, async () => {
     const scripted = (counts, polls) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
       getByText: () => ({ locator: () => ({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }), // a painted copy
         count: async () => { polls.push(Date.now()); return counts[polls.length - 1] ?? counts.at(-1); } }) }) });
@@ -1111,7 +1108,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   });
 
   // Both hold on the first poll, in either order: the lower index wins.
-  await t.test('a tie goes to the lower index', async () => {
+  await t.test('a tie goes to the lower index', { timeout: 30_000 }, async () => {
     const p = await page('<main>Done</main>');
     await toast(p, 'Saved');
     const [toastFirst, textFirst] = [[{ toast: 'Saved' }, { text: 'Done' }], [{ text: 'Done' }, { toast: 'Saved' }]];
@@ -1119,7 +1116,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     assert.deepEqual((await act.waitFor(p.locator('body'), { any: textFirst, timeout: 1_000 })).matched, { index: 0, text: 'Done' });
   });
 
-  await t.test('no conditions, one with neither text nor toast, or a gone toast is BAD_ARGS', async () => {
+  await t.test('no conditions, one with neither text nor toast, or a gone toast is BAD_ARGS', { timeout: 30_000 }, async () => {
     const p = await page();
     for (const any of [[], [{}], [{ gone: true }], [{ text: 'x' }, {}]]) {
       await assert.rejects(act.waitFor(p.locator('body'), { any, timeout: 300 }), { code: 'BAD_ARGS' }, JSON.stringify(any));
@@ -1129,7 +1126,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await assert.rejects(act.waitFor(p.locator('body'), { any: [{ text: 'x' }], gone: true, timeout: 300 }), { code: 'BAD_ARGS' }, 'a top-level gone beside any');
   });
 
-  await t.test('TIMEOUT names every condition and carries the toasts', async () => {
+  await t.test('TIMEOUT names every condition and carries the toasts', { timeout: 30_000 }, async () => {
     const p = await page('<main><p>still here</p></main>');
     await act.armToasts(p);
     await toast(p, 'Unrelated');
@@ -1142,14 +1139,14 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   });
 
   // Playwright read 0 as no limit; here it is one check, so a text that is not there yet fails at once.
-  await t.test('timeout 0 checks once', async () => {
+  await t.test('timeout 0 checks once', { timeout: 30_000 }, async () => {
     const p = await page('<main>here now</main>');
     assert.equal(Object.keys(await act.waitFor(p.locator('body'), { text: 'here now', timeout: 0 })).length, 0);
     const outcome = act.waitFor(p.locator('body'), { any: [{ text: 'not yet' }], timeout: 0 }).then(() => 'held', (e) => e.code);
     assert.equal(await Promise.race([outcome, new Promise((r) => setTimeout(() => r('still waiting'), 2_000))]), 'TIMEOUT');
   });
 
-  await t.test('a single text call returns and fails as before, with no matched or toasts', async () => {
+  await t.test('a single text call returns and fails as before, with no matched or toasts', { timeout: 30_000 }, async () => {
     const p = await page('<main>here now</main>');
     const r = await act.waitFor(p.locator('body'), { text: 'here now' });
     assert.deepEqual([Object.keys(r), Object.getOwnPropertySymbols(r)], [[], [AT]]);
@@ -1160,7 +1157,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
 
 // act.hover on a local page: a hover colour, a tooltip shown only while the mouse is over its wrapper, and a focus
 // outline; the control for each is the same reading before the hover, or after a hover without focus.
-test('act hover, no org', async (t) => {
+test('act hover, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent(`<style>button.h:hover{background:rgb(255,0,0)} button.h:focus{outline:3px solid rgb(0,0,255)}
     .tip{display:none} .wrap:hover .tip{display:block} a.v{outline:none} a.v:focus-visible{outline:2px dashed rgb(0,128,0)}</style>
@@ -1312,8 +1309,7 @@ test('a cell aimed by its own role with row and column is that cell, no org', { 
 
 // The repro on the component fixture: the Aura page's tree grid and datatable both have "SFUIC Amount".
 test('a column label shared by a tree grid and a datatable aims in the row\'s table', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   await nav.openTab(s, 'SfUiC_Aura_Nav');
@@ -1390,7 +1386,7 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
   const clean = '<main><p style="position:relative">Size chosen: Large</p></main>';
   const text = 'Size chosen: Large';
 
-  await t.test('covered text rejects TEXT_COVERED naming what covers it', async () => {
+  await t.test('covered text rejects TEXT_COVERED naming what covers it', { timeout: 30_000 }, async () => {
     const p = await page(covered);
     const e = await act.waitFor(p.locator('body'), { text, timeout: 500 }).then(() => null, (x) => x);
     assert.equal(e?.code, 'TEXT_COVERED', String(e));
@@ -1399,14 +1395,14 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
     assert.match(e.message, /"Size chosen: Large" is on the page but covered by span$/);
   });
 
-  await t.test('covered text in an aria-hidden subtree is not weighed (pinned)', async () => {
+  await t.test('covered text in an aria-hidden subtree is not weighed (pinned)', { timeout: 30_000 }, async () => {
     const p = await page('<main><p style="position:relative"><b aria-hidden="true">Size chosen: </b><b aria-hidden="true">Large</b><span style="position:absolute;inset:0;background:#fff"></span></p></main>');
     await act.waitFor(p.locator('body'), { text, timeout: 500 });
   });
 
   // The fixture's utility bar: text under a fixed bottom bar at this scroll is shown once scrolled to; a fixed layer
   // over the whole window still covers it after the scroll.
-  await t.test('text under a fixed bar is shown once scrolled to; a fixed layer over the window still covers it', async () => {
+  await t.test('text under a fixed bar is shown once scrolled to; a fixed layer over the window still covers it', { timeout: 30_000 }, async () => {
     const under = `<main style="height:3000px"><p style="position:absolute;top:calc(100vh - 30px);margin:0">${text}</p></main>`;
     const bar = '<footer style="position:fixed;bottom:0;left:0;right:0;height:60px;background:#fff">To Do List</footer>';
     const p = await page(under + bar);
@@ -1432,19 +1428,19 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
   });
 
   // Scrolled sideways, the text sits under a fixed side rail; centring it clears the rail as a user's scroll would.
-  await t.test('text under a fixed side rail is shown once centred sideways', async () => {
+  await t.test('text under a fixed side rail is shown once centred sideways', { timeout: 30_000 }, async () => {
     const p = await page(`<main style="width:3000px;height:100px"><p style="position:absolute;left:1500px;top:20px;margin:0">${text}</p></main><aside style="position:fixed;left:0;top:0;bottom:0;width:200px;background:#fff"></aside>`);
     await p.evaluate(() => window.scrollTo(1400, 0));
     await act.waitFor(p.locator('body'), { text, timeout: 1_000 });
   });
 
-  await t.test('any: covered text rejects TEXT_COVERED when no condition held', async () => {
+  await t.test('any: covered text rejects TEXT_COVERED when no condition held', { timeout: 30_000 }, async () => {
     const p = await page(covered);
     await assert.rejects(act.waitFor(p.locator('body'), { any: [{ toast: 'x' }, { text }], timeout: 500 }), (e) => e.code === 'TEXT_COVERED' && e.evidence.covered.length === 1 && e.evidence.covered[0].index === 1);
   });
 
   // The tool promises the conditions and the toasts raised so far on any miss; a goto keeps the toast recorder, setContent drops it.
-  await t.test('any: TEXT_COVERED carries the conditions and the toasts, as TIMEOUT does', async () => {
+  await t.test('any: TEXT_COVERED carries the conditions and the toasts, as TIMEOUT does', { timeout: 30_000 }, async () => {
     const p = await localPage(t, browser);
     await p.goto(`data:text/html,${encodeURIComponent(covered)}`);
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('force:showToast', { detail: { type: 'info', title: 'Unrelated' } })));
@@ -1456,20 +1452,20 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
     assert.equal('conditions' in single.evidence, false, 'a single text keeps its evidence as it was');
   });
 
-  await t.test('a match with one text covered and one shown counts as shown', async () => {
+  await t.test('a match with one text covered and one shown counts as shown', { timeout: 30_000 }, async () => {
     const p = await page('<main><p>Size chosen: <b style="position:relative">Large<span style="position:absolute;inset:0;background:#fff"></span></b></p></main>');
     await act.waitFor(p.locator('body'), { text, timeout: 500 });
   });
 
   // The 4th copy is the only one a user sees; the first three sit under overlays.
-  await t.test('a shown 4th copy of the text holds when the first three are covered', async () => {
+  await t.test('a shown 4th copy of the text holds when the first three are covered', { timeout: 30_000 }, async () => {
     const one = '<p style="position:relative;margin:0">Size chosen: Large<span style="position:absolute;inset:0;background:#fff"></span></p>';
     const p = await page(`<main>${one.repeat(3)}<p style="margin:0">Size chosen: Large</p></main>`);
     await act.waitFor(p.locator('body'), { text, timeout: 1_000 });
   });
 
   // Ten covered copies, each read slow: the wait reads the first, then only while it has time, and the rest are unread.
-  await t.test('no copy is read past the wait\'s deadline', async (st) => {
+  await t.test('no copy is read past the wait\'s deadline', { timeout: 30_000 }, async (st) => {
     const one = '<p style="position:relative;margin:0">Size chosen: Large<span style="position:absolute;inset:0;background:#fff"></span></p>';
     const p = await page(`<main>${one.repeat(10)}</main>`);
     await p.evaluate(() => {
@@ -1486,7 +1482,7 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
   });
 
   // Copy 0 is covered and its read outlasts the deadline, so copy 1 (shown) is never read: that is not "all copies covered".
-  await t.test('a copy left unread at the deadline is coverUnchecked, not TEXT_COVERED', async () => {
+  await t.test('a copy left unread at the deadline is coverUnchecked, not TEXT_COVERED', { timeout: 30_000 }, async () => {
     const one = '<p style="position:relative;margin:0">Size chosen: Large<span style="position:absolute;inset:0;background:#fff"></span></p>';
     const p = await page(`<main>${one}<p style="margin:0">Size chosen: Large</p></main>`);
     await p.evaluate(() => {
@@ -1499,7 +1495,7 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
   });
 
   // Both copies read covered on the first poll; the last poll is cut after copy 0 at the deadline: the earlier covers stand.
-  await t.test('a poll cut at the deadline keeps the covers an earlier complete poll proved', async (st) => {
+  await t.test('a poll cut at the deadline keeps the covers an earlier complete poll proved', { timeout: 30_000 }, async (st) => {
     const one = '<p style="position:relative;margin:0">Size chosen: Large<span style="position:absolute;inset:0;background:#fff"></span></p>';
     const p = await page(`<main>${one.repeat(2)}</main>`);
     const proto = Object.getPrototypeOf(p.locator('body'));
@@ -1515,21 +1511,21 @@ test('waitFor does not take covered text as shown, no org', { timeout: 60_000 },
     assert.equal(r?.code, 'TEXT_COVERED', String(r?.coverUnchecked ?? r));
   });
 
-  await t.test('a host whose shadow root cannot list layers is weighed as itself, not an error', async () => {
+  await t.test('a host whose shadow root cannot list layers is weighed as itself, not an error', { timeout: 30_000 }, async () => {
     const p = await page('<main><div style="position:relative"><p>Size chosen: Large</p><x-odd style="position:absolute;inset:0"></x-odd></div></main>');
     await p.evaluate(() => Object.defineProperty(document.querySelector('x-odd'), 'shadowRoot', { value: { elementFromPoint: () => null } }));
     await act.waitFor(p.locator('body'), { text, timeout: 500 });
   });
 
-  await t.test('control: uncovered text resolves', async () => {
+  await t.test('control: uncovered text resolves', { timeout: 30_000 }, async () => {
     await act.waitFor((await page(clean)).locator('body'), { text, timeout: 500 });
   });
 
-  await t.test('control: gone on covered text is not taken as gone', async () => {
+  await t.test('control: gone on covered text is not taken as gone', { timeout: 30_000 }, async () => {
     await assert.rejects(act.waitFor((await page(covered)).locator('body'), { text, gone: true, timeout: 500 }), { code: 'TIMEOUT' });
   });
 
-  await t.test('control: text that is absent is TIMEOUT, not TEXT_COVERED', async () => {
+  await t.test('control: text that is absent is TIMEOUT, not TEXT_COVERED', { timeout: 30_000 }, async () => {
     await assert.rejects(act.waitFor((await page(covered)).locator('body'), { text: 'never there', timeout: 500 }), { code: 'TIMEOUT' });
   });
 });
@@ -1559,13 +1555,13 @@ test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
   const plain = (p) => p.getByRole('main').ariaSnapshot().then((x) => act.cut(x, 3000));
   const over = '<span style="position:absolute;inset:0;background:#fff"></span>';
 
-  await t.test('the T1 overlay page ends with the covered line', async () => {
+  await t.test('the T1 overlay page ends with the covered line', { timeout: 30_000 }, async () => {
     const p = await page(`<main><p style="position:relative">Size chosen: Large${over}</p></main>`);
     assert.equal(await act.snapshot(p), `${await plain(p)}\n- covered: "Size chosen: Large" under span`);
     assert.match(await act.snapshot(p.getByRole('main'), 6000), /\n- covered: "Size chosen: Large" under span$/);
   });
 
-  await t.test('a clean page with assistive text and shadow text equals the aria snapshot exactly', async () => {
+  await t.test('a clean page with assistive text and shadow text equals the aria snapshot exactly', { timeout: 30_000 }, async () => {
     // The assistive span is 1px and clipped, with an opaque overlay on its corner: a 1px rule that is dropped reads it as covered.
     const p = await page(`<main><h1>Plain heading</h1><span style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Assistive only</span>
       <div style="position:absolute;left:0;top:0;width:60px;height:30px;background:#fff"></div><x-host></x-host></main>`);
@@ -1573,75 +1569,75 @@ test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
     assert.equal(await act.snapshot(p), await plain(p));
   });
 
-  await t.test('a transparent layer over a painting one covers, and the painting one is named', async () => {
+  await t.test('a transparent layer over a painting one covers, and the painting one is named', { timeout: 30_000 }, async () => {
     // SLDS: section.slds-modal is fixed, transparent and on top; the .slds-backdrop under it paints.
     const p = await page('<main><p>Behind the modal</p></main><div class="slds-backdrop" style="position:fixed;inset:0;background:rgba(8,7,7,.6)"></div><section style="position:fixed;inset:0"></section>');
     assert.match(await act.snapshot(p.locator('main')), /\n- covered: "Behind the modal" under div$/);
     await assert.rejects(act.waitFor(p.locator('main'), { text: 'Behind the modal', timeout: 500 }), { code: 'TEXT_COVERED' });
   });
 
-  await t.test('an overlay that paints only through ::before covers', async () => {
+  await t.test('an overlay that paints only through ::before covers', { timeout: 30_000 }, async () => {
     const p = await page(`<style>.ov::before { content: ''; position: absolute; inset: 0; background: #fff; }</style>
       <main><div style="position:relative"><h3>Card two</h3><div class="ov" style="position:absolute;inset:0"></div></div></main>`);
     assert.match(await act.snapshot(p), /\n- covered: "Card two" under div$/);
   });
 
-  await t.test('a pseudo that is a nubbin or a divider, not a full-box fill, does not cover', async () => {
+  await t.test('a pseudo that is a nubbin or a divider, not a full-box fill, does not cover', { timeout: 30_000 }, async () => {
     const p = await page(`<style>.nub::after { content: ''; position: absolute; right: 0; top: 0; width: 8px; height: 8px; background: #fff; }</style>
       <main><div style="position:relative"><h3>Field value</h3><div class="nub" style="position:absolute;inset:0"></div></div></main>`);
     assert.equal(await act.snapshot(p), await plain(p));
   });
 
-  await t.test('a full-box pseudo on an overlay with a border still covers', async () => {
+  await t.test('a full-box pseudo on an overlay with a border still covers', { timeout: 30_000 }, async () => {
     const p = await page(`<style>.veil::after { content: ''; position: absolute; inset: 0; background: #fff; }</style>
       <main><div style="position:relative"><h3>Veiled</h3><div class="veil" style="position:absolute;inset:0;border:3px solid #000"></div></div></main>`);
     assert.match(await act.snapshot(p), /\n- covered: "Veiled" under div$/);
   });
 
-  await t.test('an invisible input or text over the text does not cover it', async () => {
+  await t.test('an invisible input or text over the text does not cover it', { timeout: 30_000 }, async () => {
     for (const over of ['<input type="file" style="position:absolute;inset:0;opacity:0">', '<div style="position:absolute;inset:0;opacity:0">hidden tip</div>']) {
       const p = await page(`<main><div style="position:relative"><p>Drop files here</p>${over}</div></main>`);
       assert.equal(await act.snapshot(p), await plain(p), over);
     }
   });
 
-  await t.test('a full-box pseudo at opacity 0 (shown on hover) does not cover', async () => {
+  await t.test('a full-box pseudo at opacity 0 (shown on hover) does not cover', { timeout: 30_000 }, async () => {
     const p = await page(`<style>.hov::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; }</style>
       <main><div style="position:relative"><h3>Hover card</h3><div class="hov" style="position:absolute;inset:0"></div></div></main>`);
     assert.equal(await act.snapshot(p), await plain(p));
   });
 
-  await t.test('a modal inside a shadow root covers the page behind it', async () => {
+  await t.test('a modal inside a shadow root covers the page behind it', { timeout: 30_000 }, async () => {
     const p = await page('<main><p>Behind the shadow modal</p></main><x-modal></x-modal>');
     await p.evaluate(() => { document.querySelector('x-modal').attachShadow({ mode: 'open' }).innerHTML = '<div style="position:fixed;inset:0;background:rgba(8,7,7,.6)"></div><section style="position:fixed;inset:0"></section>'; });
     assert.match(await act.snapshot(p.locator('main')), /\n- covered: "Behind the shadow modal" under div$/);
   });
 
-  await t.test('text that takes no hits weighs only the hit, not the layers under it', async () => {
+  await t.test('text that takes no hits weighs only the hit, not the layers under it', { timeout: 30_000 }, async () => {
     const p = await page(`<main><div style="position:relative;height:40px"><div style="position:absolute;inset:0;background:#eee"></div>
       <p style="position:relative;margin:0;pointer-events:none">Floating label</p><div style="position:absolute;inset:0"></div></div></main>`);
     assert.equal(await act.snapshot(p), await plain(p));
   });
 
-  await t.test('covered text inside an open shadow root is marked', async () => {
+  await t.test('covered text inside an open shadow root is marked', { timeout: 30_000 }, async () => {
     const p = await page('<main><x-host></x-host></main>');
     await p.evaluate((o) => { document.querySelector('x-host').attachShadow({ mode: 'open' }).innerHTML = `<p style="position:relative">Shadow status${o}</p>`; }, over);
     assert.match(await act.snapshot(p), /\n- covered: "Shadow status" under span$/);
   });
 
   // A slot straight under a shadow root has no box, so its text is walked up to the host past the root, which is no element.
-  await t.test('covered fallback text of a slot directly in a shadow root is marked', async () => {
+  await t.test('covered fallback text of a slot directly in a shadow root is marked', { timeout: 30_000 }, async () => {
     const p = await page('<main><x-host style="display:block;position:relative;width:200px;height:30px"></x-host></main>');
     await p.evaluate((o) => { document.querySelector('x-host').attachShadow({ mode: 'open' }).innerHTML = `<slot>Fallback words</slot>${o}`; }, over);
     assert.match(await act.snapshot(p), /\n- covered: "Fallback words" under span$/);
   });
 
-  await t.test('a sibling overlay with its own text marks the text under it', async () => {
+  await t.test('a sibling overlay with its own text marks the text under it', { timeout: 30_000 }, async () => {
     const p = await page('<main><p style="position:relative">Under text</p><div style="position:absolute;left:0;top:0;width:300px;height:300px;background:#fff"></div></main>');
     assert.match(await act.snapshot(p), /\n- covered: "Under text" under div$/);
   });
 
-  await t.test('a stretched link, and text under pointer-events: none in a button, are not covered', async () => {
+  await t.test('a stretched link, and text under pointer-events: none in a button, are not covered', { timeout: 30_000 }, async () => {
     const link = await page('<main><div style="position:relative"><h3>Card title</h3><a href="#x" style="position:absolute;inset:0"></a></div></main>');
     assert.equal(await act.snapshot(link), await plain(link), 'a transparent hit with no text paints nothing');
     await act.waitFor(link.locator('body'), { text: 'Card title', timeout: 500 });
@@ -1650,12 +1646,12 @@ test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
     await act.waitFor(button.locator('body'), { text: 'Save it', timeout: 500 });
   });
 
-  await t.test('a descendant over the text is not another layer', async () => {
+  await t.test('a descendant over the text is not another layer', { timeout: 30_000 }, async () => {
     const p = await page('<main><p style="margin:0;height:20px">Words<span style="position:relative;display:block;top:-1.3em;height:1.3em;background:#ddd"></span></p></main>');
     assert.equal(await act.snapshot(p), await plain(p));
   });
 
-  await t.test('an overlay that paints by a gradient, by its own text, or as a replaced element covers the text', async () => {
+  await t.test('an overlay that paints by a gradient, by its own text, or as a replaced element covers the text', { timeout: 30_000 }, async () => {
     const cases = {
       div: '<div style="position:absolute;left:0;top:0;width:300px;height:300px;background-image:linear-gradient(red,blue)"></div>',
       span: '<span style="position:relative;display:block;top:-1.2em;color:red">Over the words</span>',
@@ -1667,13 +1663,13 @@ test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
     }
   });
 
-  await t.test('text behind an open modal backdrop is not reported', async () => {
+  await t.test('text behind an open modal backdrop is not reported', { timeout: 30_000 }, async () => {
     const p = await page(`<div aria-hidden="true"><p>Behind the modal</p></div><div style="position:fixed;inset:0;background:#000"></div>
       <div role="dialog" aria-label="Edit" style="position:fixed;left:50px;top:50px;background:#fff"><p>Dialog text</p></div>`);
     assert.equal(await act.snapshot(p), await act.cut(await p.locator('body').ariaSnapshot(), 3000));
   });
 
-  await t.test('at most 10 covered lines print, then a count of the rest, and the stop line stays last', async () => {
+  await t.test('at most 10 covered lines print, then a count of the rest, and the stop line stays last', { timeout: 30_000 }, async () => {
     const wall = '<div style="position:absolute;left:0;top:0;width:600px;height:900px;background:#fff"></div>';
     const some = await page(`<main>${Array.from({ length: 12 }, (_, i) => `<p style="margin:0">text ${i}</p>`).join('')}${wall}</main>`);
     const lines = (await act.snapshot(some)).split('\n').filter((l) => /^- (covered|and)/.test(l));
@@ -1682,7 +1678,7 @@ test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
     assert.match(await act.snapshot(many), /\n- and 90 more covered\n- covered check stopped at 100 texts$/);
   });
 
-  await t.test('more than 100 candidate texts print the stop line', async () => {
+  await t.test('more than 100 candidate texts print the stop line', { timeout: 30_000 }, async () => {
     const p = await page(`<main>${Array.from({ length: 120 }, (_, i) => `<p style="margin:0;font-size:4px;line-height:4px">line ${i}</p>`).join('')}</main>`);
     assert.match(await act.snapshot(p), /\n- covered check stopped at 100 texts$/);
   });
@@ -1752,8 +1748,7 @@ test('fill leaves a Lightning date, time or number box and is VALUE_NOT_SET when
 });
 
 test('fill on a flow screen is VALUE_NOT_SET for a date or time the component drops', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const opened = await nav.openTab(s, 'SFUIC Screens').catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   if (!opened) return t.skip('the org has no test/fixture-components flow tab SFUIC Screens');
   const { main } = opened;
@@ -1770,8 +1765,7 @@ test('fill on a flow screen is VALUE_NOT_SET for a date or time the component dr
 // F-flow-3, F-fixtures-5: a select a Lightning component renders (flow picklist, multi-select, Aura lightning:select)
 // listed no options, so every value was VALUE_NOT_FOUND with options [].
 test('fill chooses an option in a native select that a Lightning component renders', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const tab = (label) => nav.openTab(s, label).catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   const flow = await tab('SFUIC Screens');
   if (!flow) return t.skip('the org has no test/fixture-components flow tab SFUIC Screens');
@@ -1958,8 +1952,7 @@ test('a click missed by a pattern name keeps the pattern in its evidence, no org
 // An LWC ShowToastEvent with messageData never reaches the window as force:showToast: Lightning renders the toast
 // itself, so the recorder reads it off the page. A plain one still comes once, from its force:showToast.
 test('toasts records an LWC toast that carries messageData', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const tab = await nav.openTab(s, 'SFUIC Panel').catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   if (!tab) return t.skip('the org has no test/fixture-components tab SFUIC Panel');
   const seen = async () => (await act.toasts(s.page, { timeout: 4_000 })).map(({ type, title, message }) => ({ type, title, message }));
@@ -1995,8 +1988,7 @@ test('toasts reads a rendered toast that no force:showToast announced, once, no 
 
 // F-cascade-34: the favorites star's toast is a template whose last entry has no label; it read "...  undefined".
 test('toasts records the favorites star toast as the page shows it', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const Name = `BREAK fix favorite ${stamp()}`;
   await nav.openRecord(s, await probe(s, t, { Name }));
   await act.click(s.page.locator('body'), { name: 'Add favorite' });
@@ -2025,8 +2017,7 @@ test('toasts fills a template entry with no label as nothing, no org', { timeout
 // A lightning/toast toast fires no force:showToast and no .forceToastMessage: it renders as a lightning-toast inside
 // lightning-toastContainer's shadow, so the recorder reads it there. A sticky one still on screen is not read again.
 test('toasts records a toast shown with the lightning/toast module', { skip, timeout: 180_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const tab = await nav.openTab(s, 'SfUiC_Modules').catch((e) => { if (e.code === 'TAB_UNAVAILABLE') return null; throw e; });
   if (!tab) return t.skip('the org has no test/fixture-components tab SfUiC_Modules');
   const seen = async () => (await act.toasts(s.page, { timeout: 4_000 })).map(({ type, title, message }) => ({ type, title, message }));

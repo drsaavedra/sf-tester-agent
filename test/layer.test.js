@@ -8,11 +8,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, lwc, act, modal, layer } = require('..');
 const { expectReading } = require('../src/checks');
-const { auth, env, skip, probe, localPage } = require('./helpers');
+const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 test('layer', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await probe(s, t);
   const host = () => lwc.scope(s, id, 'sfUiProbe');
   const check = async (name) => layer.onTop(await host(), { name });
@@ -142,7 +141,7 @@ test('layer', { skip, timeout: 300_000 }, async (t) => {
 });
 
 // Lightning may render base components in native shadow, where the assistive text's parent is a shadow root.
-test('layer icon text in native shadow, no org', async (t) => {
+test('layer icon text in native shadow, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<x-icon></x-icon>');
   await page.evaluate(() => {
@@ -155,7 +154,7 @@ test('layer icon text in native shadow, no org', async (t) => {
 
 // layer.measure on a local page: a CSS grid, an icon pair inside a shadow root (one display:none, the copy a
 // querySelectorAll would count as on screen), a box twice as wide as its overflow-hidden parent, and a button.
-test('layer measure, no org', async (t) => {
+test('layer measure, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setViewportSize({ width: 1000, height: 600 });
   await page.setContent(`<div class="grid" style="display:grid;grid-template-columns:200px 100px;width:300px"><i>a</i><i>b</i></div>
@@ -209,7 +208,7 @@ test('layer measure, no org', async (t) => {
 
 // textBox on a local page: a label whose block is wider than its text, the same label with its last word in a span
 // (the control: the span's own box), the label wrapped onto two lines, and the text inside a shadow root.
-test('layer measure textBox, no org', async (t) => {
+test('layer measure textBox, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent(`<style>div{font:14px Arial;width:400px}</style>
     <div class="a" style="white-space:pre-wrap">  Customer number  </div><div class="b" style="white-space:pre-wrap">  <i style="font-style:normal">Customer</i> <span>number</span>  </div>
@@ -286,7 +285,7 @@ test('layer measure textBox, no org', async (t) => {
   });
 });
 
-test('layer read covered, no org', async (t) => {
+test('layer read covered, no org', { timeout: 30_000 }, async (t) => {
   // Pins the walk's current document order (a host's light children before its shadow content) for the shared walk, not composed order.
   await t.test('covered texts come in document order', async () => {
     const pg = await localPage(t);
@@ -297,7 +296,7 @@ test('layer read covered, no org', async (t) => {
   });
 });
 
-test('a pointer-events none label is not covered by the input under it, no org', async (t) => {
+test('a pointer-events none label is not covered by the input under it, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   await pg.setContent(`<div style="position:relative;width:200px"><input style="width:200px"><label style="position:absolute;left:4px;top:4px;pointer-events:none">Hint</label></div>
     <p style="position:relative;pointer-events:none">Blind<span style="position:absolute;inset:0;background:#fff;pointer-events:auto"></span></p>`);
@@ -307,7 +306,7 @@ test('a pointer-events none label is not covered by the input under it, no org',
 
 // frame on a local page: an iframe 50 px in with a 2 px border, holding a 100 px box and a button; the control is
 // the same selector without frame, which cannot see inside.
-test('layer measure frame, no org', async (t) => {
+test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const doc = "<body style='margin:8px'><div class='box' style='width:100px;height:20px;font:14px Arial'>Inside words</div><button>Inside</button></body>";
   await page.setContent(`<iframe class="old" style="display:none" srcdoc="${doc}"></iframe>
@@ -374,8 +373,7 @@ test('layer measure frame, no org', async (t) => {
 // The fixture's Visualforce tab: Lightning shows the page in a cross-origin iframe. The control for each number is
 // Playwright's own box for the same element, which it maps from the frame to the page itself.
 test('layer measure frame on a Visualforce tab', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const { nav } = require('..');
   const { main } = await nav.openTab(s, 'SfUi_Vf');
   const frame = 'iframe[name^="vfFrameId"]';
@@ -402,7 +400,7 @@ test('layer measure frame on a Visualforce tab', { skip, timeout: 300_000 }, asy
 });
 
 // No org: an overlay inside the target. The first two are the falsifiers; the controls hold with or without the predicate.
-test('onTop sees an overlay that is a descendant of the target, no org', async (t) => {
+test('onTop sees an overlay that is a descendant of the target, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const sr = 'position:absolute;margin:-1px;border:0;padding:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap';
   await page.setContent(`
@@ -423,7 +421,7 @@ test('onTop sees an overlay that is a descendant of the target, no org', async (
 });
 
 // No org: one control per occluder condition, each a child that covers its button; each goes red with its condition gone.
-test('onTop counts a covering child as the target unless all three occluder conditions hold, no org', async (t) => {
+test('onTop counts a covering child as the target unless all three occluder conditions hold, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const btn = 'position:relative;width:160px;height:40px;padding:0';
   await page.setContent(`
@@ -449,7 +447,7 @@ test('onTop counts a covering child as the target unless all three occluder cond
 });
 
 // No org: the hit is a plain child of an overlay that wraps it; the overlay is the cover, found on the walk up.
-test('onTop weighs the ancestors between the hit and the target, no org', async (t) => {
+test('onTop weighs the ancestors between the hit and the target, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const btn = 'position:relative;width:160px;height:40px;padding:0';
   await page.setContent(`
@@ -461,7 +459,7 @@ test('onTop weighs the ancestors between the hit and the target, no org', async 
 });
 
 // No org: a script reacts to the scroll the read makes (here it drops a banner); the read waits one frame to see it.
-test('covered read with scroll waits one frame for scroll scripts, no org', async (t) => {
+test('covered read with scroll waits one frame for scroll scripts, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   await pg.setContent(`<main style="height:3000px"><p style="position:absolute;top:2000px;margin:0">Docked</p></main><div id="bar" style="position:fixed;inset:0;background:#fff"></div>
     <script>addEventListener('scroll', () => { document.getElementById('bar').style.display = 'none'; });</script>`);
@@ -470,7 +468,7 @@ test('covered read with scroll waits one frame for scroll scripts, no org', asyn
 });
 
 // No org: scrolling clears a fixed bar, not a cover that scrolls with the text, so only the first moves the page.
-test('covered read with scroll moves the page only for a fixed or sticky cover, no org', async (t) => {
+test('covered read with scroll moves the page only for a fixed or sticky cover, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const read = async (cover) => {
     await pg.setContent(`<main style="height:3000px;position:relative"><p style="position:absolute;top:600px;margin:0">Words</p>${cover}</main>`);
@@ -483,7 +481,7 @@ test('covered read with scroll moves the page only for a fixed or sticky cover, 
 });
 
 // No org: the read scrolls to look and puts every scroll position back, so sf_wait stays read-only.
-test('covered read with scroll restores the scroll of the window and of an inner box, no org', async (t) => {
+test('covered read with scroll restores the scroll of the window and of an inner box, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   await pg.setContent(`<div id="box" style="height:200px;overflow:auto"><div style="height:1500px"></div><p>Deep words</p></div><div style="height:3000px"></div>`);
   const r = await pg.locator('p').evaluate(layer.read, { covered: true, scroll: true });
@@ -492,7 +490,7 @@ test('covered read with scroll restores the scroll of the window and of an inner
 });
 
 // No org: a pointer-events none label under a fixed panel whose hit is the panel's static, text-bearing child is covered by the panel.
-test('a blind label under a fixed panel is covered through the hit\'s ancestors, no org', async (t) => {
+test('a blind label under a fixed panel is covered through the hit\'s ancestors, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   await pg.setContent(`<p style="position:absolute;left:10px;top:10px;margin:0;pointer-events:none">Hint</p>
     <div style="position:fixed;left:0;top:0;width:300px;height:300px;background:#fff"><p style="margin:0;height:300px">Modal body</p></div>`);
@@ -502,7 +500,7 @@ test('a blind label under a fixed panel is covered through the hit\'s ancestors,
 });
 
 // No org: a blind label z-indexed over a map wrapper is not covered by it; the same wrapper z-indexed over the label is.
-test('a blind label above a textless absolute wrapper is not covered by it, no org', async (t) => {
+test('a blind label above a textless absolute wrapper is not covered by it, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const html = (z) => `<div style="position:absolute;left:0;top:0;width:300px;height:300px;background:#ccc;z-index:${z}"><canvas width="300" height="300"></canvas></div>
     <p style="position:absolute;z-index:5;left:10px;top:10px;margin:0;pointer-events:none">Pin</p>`;
@@ -513,7 +511,7 @@ test('a blind label above a textless absolute wrapper is not covered by it, no o
 });
 
 // No org: the stacking level of a branch is that of its outermost stacking-context node, not of the node at the fork.
-test('a blind label is covered by a z-indexed fixed section inside a static portal, no org', async (t) => {
+test('a blind label is covered by a z-indexed fixed section inside a static portal, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const cover = 'left:0;top:0;width:300px;height:300px;background:#fff';
   await pg.setContent(`<div id="app" style="position:relative"><p style="margin:0;pointer-events:none">Hint</p></div>
@@ -521,7 +519,7 @@ test('a blind label is covered by a z-indexed fixed section inside a static port
   assert.deepEqual((await pg.locator('p').evaluate(layer.read, { covered: true })).covered.map((c) => c.text), ['Hint'], 'a fixed z-index 9000 section in a static portal paints over the label');
 });
 
-test('a blind label with a z-index inside a static wrapper paints over an auto overlay, no org', async (t) => {
+test('a blind label with a z-index inside a static wrapper paints over an auto overlay, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const cover = 'left:0;top:0;width:300px;height:300px;background:#fff';
   await pg.setContent(`<div><p style="position:absolute;z-index:5;left:10px;top:10px;margin:0;pointer-events:none">Pin</p></div>
@@ -530,7 +528,7 @@ test('a blind label with a z-index inside a static wrapper paints over an auto o
 });
 
 // No org: the styled-control exemption counts text that draws; text in a shadow root counts, hidden text does not.
-test('onTop tells an overlay from a styled control by the text it draws, no org', async (t) => {
+test('onTop tells an overlay from a styled control by the text it draws, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const btn = 'position:relative;width:160px;height:40px;padding:0';
   await page.setContent(`
@@ -543,7 +541,7 @@ test('onTop tells an overlay from a styled control by the text it draws, no org'
 });
 
 // No org: the text sits in a scrolling panel under a header that is not in the panel; scrolling the panel clears it.
-test('covered read with scroll clears a cover that sits outside the text\'s scroller, no org', async (t) => {
+test('covered read with scroll clears a cover that sits outside the text\'s scroller, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const html = (header) => `<div style="position:relative;width:300px"><div style="${header};left:0;top:0;width:300px;height:40px;background:#fff"></div>
     <div id="panel" style="height:200px;overflow:auto"><div style="height:300px"></div><p style="margin:0">Panel words</p><div style="height:500px"></div></div></div>`;
@@ -559,7 +557,7 @@ test('covered read with scroll clears a cover that sits outside the text\'s scro
 });
 
 // No org: overflow hidden is not a box a user scrolls, so a cover outside it is not cleared by scrolling it by script.
-test('covered read with scroll does not scroll an overflow-hidden box to clear a cover, no org', async (t) => {
+test('covered read with scroll does not scroll an overflow-hidden box to clear a cover, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const html = (overflow) => `<div style="position:relative;width:300px"><div style="position:absolute;left:0;top:0;width:300px;height:40px;background:#fff"></div>
     <div id="panel" style="height:200px;overflow:${overflow}"><div style="height:300px"></div><p style="margin:0">Panel words</p><div style="height:500px"></div></div></div>`;
@@ -573,7 +571,7 @@ test('covered read with scroll does not scroll an overflow-hidden box to clear a
 });
 
 // No org: one copy of the text is on screen under an absolute overlay, another is below the fold; scrolling reads the other.
-test('covered read with scroll still looks at text that is only off-screen, no org', async (t) => {
+test('covered read with scroll still looks at text that is only off-screen, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   const html = (cover) => `<div style="height:300px"></div><div id="t"><p style="position:relative;margin:0">One${cover}</p><p style="margin:500px 0 0">Two</p></div><div style="height:2000px"></div>`;
   await pg.setContent(html('<i style="position:absolute;inset:0;background:#fff"></i>'));
@@ -585,7 +583,7 @@ test('covered read with scroll still looks at text that is only off-screen, no o
 });
 
 // No org: the text is off-screen inside an iframe that is itself below the fold; the read scrolls both and puts both back.
-test('covered read with scroll restores the parent document when el is in an iframe, no org', async (t) => {
+test('covered read with scroll restores the parent document when el is in an iframe, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   await pg.setContent(`<div style="height:1500px"></div><iframe style="width:300px;height:200px;border:0" srcdoc="<body style=margin:0><div style=height:1000px></div><p>Frame words</p>"></iframe><div style="height:2000px"></div>`);
   const p = pg.frameLocator('iframe').locator('p');
@@ -607,7 +605,7 @@ test('covered read with scroll rejects when its second pass throws, and restores
 });
 
 // No org: two reads in flight at once (the first lost its race in Node) must not leave the page at the first one's scroll.
-test('two covered reads with scroll at once leave the scroll where it was, no org', async (t) => {
+test('two covered reads with scroll at once leave the scroll where it was, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   await pg.setContent('<main style="height:4000px"><p id="a" style="position:absolute;top:1500px;margin:0">One</p><p id="b" style="position:absolute;top:2500px;margin:0">Two</p></main>');
   const both = await Promise.all(['#a', '#b'].map((id) => pg.locator(id).evaluate(layer.read, { covered: true, scroll: true })));
@@ -651,7 +649,7 @@ test('a covered read that outwaited its budget does not scroll, no org', { timeo
 
 // No org: a button below the fold is scrolled to before the hit test, so onTop does not follow the viewport's height;
 // visible and box are read as the user sees the page before it, and the page is put back after.
-test('onTop scrolls to an element past the viewport edge before it reads, no org', async (t) => {
+test('onTop scrolls to an element past the viewport edge before it reads, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<div style="height:3000px">tall</div><button>Low</button>');
   const r = await layer.onTop(page.locator('body'), { name: 'Low' });
@@ -669,7 +667,7 @@ test('onTop scrolls to an element past the viewport edge before it reads, no org
 
 // No org (F-flow-16): a fixed or absolute dropdown escapes an overflow box that is not its containing block, as the date
 // picker's calendar draws past a scrolling modal; the controls are clipped by the box that is their containing block.
-test('a fixed or absolute dropdown is not clipped by an overflow box it escapes, no org', async (t) => {
+test('a fixed or absolute dropdown is not clipped by an overflow box it escapes, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setViewportSize({ width: 1000, height: 600 });
   const pop = (pos, top, name, gap) => `<div class="${name}-pop" style="position:${pos};top:${top}px;left:10px;width:120px;height:80px;background:#fff"><button style="display:block;width:60px;height:30px;margin-top:${gap}px">${name}</button></div>`;
@@ -691,7 +689,7 @@ test('a fixed or absolute dropdown is not clipped by an overflow box it escapes,
 });
 
 // No org (R14): backdrop-filter and content-visibility auto also make the containing block of a fixed box, so they clip it.
-test('a fixed box is clipped by a backdrop-filter or content-visibility auto ancestor, no org', async (t) => {
+test('a fixed box is clipped by a backdrop-filter or content-visibility auto ancestor, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setViewportSize({ width: 1000, height: 600 });
   const pop = (name) => `<div style="position:fixed;top:60px;left:10px;width:120px;height:80px"><button style="display:block;width:60px;height:30px;margin-top:25px">${name}</button></div>`;
@@ -704,7 +702,7 @@ test('a fixed box is clipped by a backdrop-filter or content-visibility auto anc
 });
 
 // No org: a cover read says when its element left the page before the read, so a wait does not take the empty read as text.
-test('a cover read of a removed element says detached, and one still on the page does not, no org', async (t) => {
+test('a cover read of a removed element says detached, and one still on the page does not, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<main><p>Row</p><p>Row</p></main>');
   const [gone, kept] = [await page.locator('p').nth(0).elementHandle(), await page.locator('p').nth(1).elementHandle()];

@@ -10,7 +10,7 @@ const path = require('node:path');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { navmap } = require('..');
-const { env, skip, auth } = require('./helpers');
+const { env, skip, auth, connectClient } = require('./helpers');
 
 const lwc = (name, ext) => fs.readFileSync(path.join(__dirname, 'fixture', 'force-app', 'main', 'default', 'lwc', name, `${name}.${ext}`), 'utf8');
 
@@ -44,7 +44,7 @@ test('route goes through the placed parent, its tabs and the button to a dialog,
   assert.throws(() => navmap.route(map, { to: 'elsewhere' }), (e) => e.code === 'NOT_FOUND' && e.evidence.dialogs.includes('The dialog'));
 });
 
-test('build reads every page of component source, so a component on a later page is not taken for a standard one', async (t) => {
+test('build reads every page of component source, so a component on a later page is not taken for a standard one', { timeout: 30_000 }, async (t) => {
   const { api } = require('..');
   const row = (name, ext, Source) => ({ FilePath: `lwc/${name}/${name}.${ext}`, Source, LightningComponentBundle: { DeveloperName: name } });
   const asked = [];
@@ -59,7 +59,7 @@ test('build reads every page of component source, so a component on a later page
   assert.equal(asked[1], '/tooling/query/01gx-2000', 'the next page by its own path');
 });
 
-test('build tries a Tooling page once more after a blip', async (t) => {
+test('build tries a Tooling page once more after a blip', { timeout: 30_000 }, async (t) => {
   const { api, SfUiError } = require('..');
   let blips = 1;
   t.mock.method(api, 'call', async () => {
@@ -72,8 +72,7 @@ test('build tries a Tooling page once more after a blip', async (t) => {
 
 test('navmap on the fixture org', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-navmap', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: process.env }));
-  t.after(async () => { await client.callTool({ name: 'sf_end', arguments: {} }); await client.close(); });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: process.env }), { end: true });
   const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return { isError: !!r.isError, body: JSON.parse(r.content[0].text) }; };
   const admin = await auth(env.org);
   const rest = async (p, init = {}) => (await fetch(`${admin.instanceUrl}/services/data/v60.0${p}`, { ...init, headers: { Authorization: `Bearer ${admin.accessToken}`, 'Content-Type': 'application/json' } })).json().catch(() => null);

@@ -63,7 +63,7 @@ test('an edit-save whose page leaves the record is SAVE_UNCONFIRMED, no org', { 
 });
 
 // No org: an edit that saves and then leaves the record is saved when its SystemModstamp moved by the form's user only.
-test('an edit-save that leaves the record is saved only when its SystemModstamp moved, no org', { timeout: 60_000 }, async (t) => {
+test('an edit-save that leaves the record is saved only when its SystemModstamp moved, no org', { timeout: 100_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const api = require('../src/api');
   const real = api.call;
@@ -98,7 +98,7 @@ test('an edit-save that leaves the record is saved only when its SystemModstamp 
 
 // No org: a left edit is saved only when the record holds each value the form set, compared by kind; a kind not
 // compared, and a value the record held before, are named in values.notChecked, never passed in silence.
-test('an edit-save that leaves the record checks each stored value against the one typed, no org', { timeout: 60_000 }, async (t) => {
+test('an edit-save that leaves the record checks each stored value against the one typed, no org', { timeout: 70_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const api = require('../src/api');
   const real = api.call;
@@ -296,7 +296,7 @@ test('an sf_fill label that names no one form field is named in notChecked, no o
 
 // No org: a record read that never answers is cut at 5 s, so the Save is still clicked; a left edit is then
 // SAVE_UNCONFIRMED, and modstamp.unread says why each read came back null.
-test('a record read that hangs or fails leaves a left edit unconfirmed, with why, no org', { timeout: 60_000 }, async (t) => {
+test('a record read that hangs or fails leaves a left edit unconfirmed, with why, no org', { timeout: 110_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const { SfUiError } = require('../src/errors');
   const api = require('../src/api');

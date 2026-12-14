@@ -7,11 +7,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const lib = require('..');
 const { session, form, api, discover } = lib;
-const { auth, env, skip, record, account, probe, stamp } = require('./helpers');
+const { auth, env, skip, record, account, probe, stamp, startSession } = require('./helpers');
 
 test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const id = await record(s, t, 'SfUiDyn__c', { Name: `sfui dyn ${stamp()}` });
 
   await t.test('editRecord on a Dynamic Forms page models the page\'s fields, not the layout\'s', async () => {
@@ -78,8 +77,7 @@ test('dynamic forms', { skip, timeout: 300_000 }, async (t) => {
 // F-cascade-36: SfUi_Gate_Record_Page (SfUi_App) places only Level__c and Note__c, which the admin cannot read without
 // SfUi_Gate_Access, so the dialog shows no field and the form model must not fall back to the layout's Name.
 test('a Dynamic Forms page that shows the user no field models no field', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const { fields } = await api.call(s, '/ui-api/object-info/SfUiGate__c');
   if (fields.Level__c || fields.Note__c) return t.skip('the admin can read Level__c or Note__c here, so the gate page shows a field');
   await session.openApp(s, 'SfUi_App');
@@ -101,8 +99,7 @@ test('a Dynamic Forms page that shows the user no field models no field', { skip
 // F-cascade-14: SfUiC_Contact_Page (SfUiC_App) places the standard lookup AccountId. Object-info labels it "Account ID",
 // the dialog "Account Name" as the layout does, so the model must take the layout's label to find the box.
 test('a standard lookup on a Dynamic Forms page is labelled as the form labels it', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   const acct = await account(s, t, { Name: `BREAK fix account ${stamp()}` });
@@ -119,8 +116,7 @@ test('a standard lookup on a Dynamic Forms page is labelled as the form labels i
 // F-cascade-18: SfUiC_Place_App_Page (SfUiC_App) places the custom Address Site__c. The dialog names its boxes as
 // object-info labels the parts ("Site (City)"), so the model must keep that label to find them.
 test('a custom Address on a Dynamic Forms page is labelled as the form labels its parts', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   const id = await record(s, t, 'SfUiC_Place__c', { Name: `BREAK fix place ${stamp()}` });
@@ -138,8 +134,7 @@ test('a custom Address on a Dynamic Forms page is labelled as the form labels it
 // F-cascade-15: SfUiC_Contact_Page (SfUiC_App) places the compound Name. The page labels the item "Name" (pencil
 // "Edit Name") as the layout does; object-info says "Full Name", so the pencil and the value's label line were missed.
 test('a compound Name on a Dynamic Forms page is found by the label the page gives it', { skip, timeout: 300_000 }, async (t) => {
-  const s = await session.start(await auth(env.org));
-  t.after(() => session.end(s));
+  const s = await startSession(t, auth(env.org));
   const app = await session.openApp(s, 'SfUiC_App').catch((e) => { if (e.code === 'APP_UNAVAILABLE') return null; throw e; });
   if (!app) return t.skip('the org has no test/fixture-components app SfUiC_App');
   const last = `BREAK fix contact ${stamp()}`;
