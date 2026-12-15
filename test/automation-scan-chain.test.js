@@ -68,6 +68,16 @@ test('a cycle across two objects: its entry point and the edge that closes it', 
   assert.ok(r.chain.length < 10, 'the cycle stops the cascade');
 });
 
+test('two loops with one entry and one closing edge but different middle paths are both reported', () => {
+  const g = {
+    nodes: [trig('TA', 'A__c', ['after update']), trig('TB', 'B__c', ['after update']), trig('TC', 'C__c', ['after update']), trig('TX', 'X__c', ['after update'])],
+    edges: [dml('ApexTrigger:TA', 'B__c', 'update', { ops: ['after update'] }), dml('ApexTrigger:TA', 'C__c', 'update', { ops: ['after update'] }), dml('ApexTrigger:TB', 'X__c', 'update', { ops: ['after update'] }), dml('ApexTrigger:TC', 'X__c', 'update', { ops: ['after update'] }), dml('ApexTrigger:TX', 'A__c', 'update', { ops: ['after update'] })],
+  };
+  const r = chain(g, { object: 'A__c', event: 'update', field: 'S__c' });
+  // Entered at TA (the TX-entry rotations are reported too, as before).
+  assert.deepEqual(r.cycles.filter((c) => c.entry === 'ApexTrigger:TA').map((c) => c.path.join('>')).sort(), ['ApexTrigger:TA>ApexTrigger:TB>ApexTrigger:TX>ApexTrigger:TA', 'ApexTrigger:TA>ApexTrigger:TC>ApexTrigger:TX>ApexTrigger:TA']);
+});
+
 test('an after-save flow updating its own record: the recursive save skips steps 9 to 17, so the flow runs once', () => {
   const g = { nodes: [flow('Self', 'A__c', 'after', ['insert', 'update']), trig('T', 'A__c', ['before update'])], edges: [dml('Flow:Self', 'A__c', 'update'), writes('Flow:Self', 'A__c.S__c', { via: 'dml' }), writes('ApexTrigger:T', 'A__c.S__c', { ops: ['before update'] })] };
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });

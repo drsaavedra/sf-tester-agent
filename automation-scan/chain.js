@@ -29,6 +29,7 @@ function chain(graph, { object, event, field, record }) {
   const out = (id, kind) => graph.edges.filter((e) => e.from === id && (!kind || e.kind === kind));
   const entries = [];
   const cycles = [];
+  const cycleKeys = new Set();
   const deferred = [];
   const dropped = [];
   const written = new Set();
@@ -155,8 +156,10 @@ function chain(graph, { object, event, field, record }) {
       if (seen >= 0) {
         const path = stack.slice(seen).map((s) => s.from);
         const last = stack[stack.length - 1];
-        // One cycle per entry and closing edge (the first): identical DMLs in one body close the same loop again.
-        if (!cycles.some((c) => c.entry === path[0] && c.closingEdge.from === last.from && c.closingEdge.to === last.to && c.closingEdge.op === last.op)) cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
+        // One cycle per full path and closing edge: identical DMLs in one body close the same loop again.
+        const c = { entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } };
+        const k = JSON.stringify(c);
+        if (!cycleKeys.has(k)) { cycleKeys.add(k); cycles.push(c); }
         return;
       }
       if (cycleOnly) return;
