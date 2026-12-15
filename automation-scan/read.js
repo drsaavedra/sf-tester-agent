@@ -141,7 +141,7 @@ const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); ret
 const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
 const NOT_CALLS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new']);
 const closeOf = (code, open) => { let end = open; for (let k = 0; end < code.length; end++) if (code[end] === '{') k++; else if (code[end] === '}' && --k === 0) break; return end; };
-function calloutBefore(code, at, own, seen = new Set()) {
+function calloutBefore(code, at, own, ms, seen = new Set()) {
   const open = []; for (let i = 0; i < at; i++) { if (code[i] === '{') open.push(i); else if (code[i] === '}') open.pop(); }
   const o = open[own ? 1 : 0] ?? 0;
   const run = code.slice(o, at);
@@ -151,20 +151,18 @@ function calloutBefore(code, at, own, seen = new Set()) {
   const header = code.slice(Math.max(code.lastIndexOf('}', o - 1), code.lastIndexOf(';', o - 1), code.lastIndexOf('{', o - 1)) + 1, o);
   if (/@future\s*\(\s*callout\s*=\s*true\s*\)/i.test(header)) return true;
   const via = (name) => new RegExp(`(?<![\\w.])(?:(?:this|${own})\\s*\\.\\s*)?${name}\\s*\\(`, 'gi');
+  // A sync callee's reach (methodsOf), or every sync method when it is opaque: an Http call in it is before this write.
   for (const m of run.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
     const name = m[2].toLowerCase();
-    if ((m[1] && !['this', own.toLowerCase()].includes(m[1].toLowerCase())) || NOT_CALLS.has(name) || seen.has(name)) continue;
-    seen.add(name);
-    for (const d of code.matchAll(new RegExp(`\\b${m[2]}\\s*\\([^()]*\\)\\s*\\{`, 'gi'))) {
-      if (/@future\b[^{};]*$/i.test(code.slice(Math.max(0, d.index - 200), d.index))) continue;
-      if (calloutBefore(code, closeOf(code, d.index + d[0].length - 1), own, seen)) return true;
-    }
+    if ((m[1] && !['this', own.toLowerCase()].includes(m[1].toLowerCase())) || !(name in ms.reach) || ms.fut.has(name)) continue;
+    const xs = ms.reach[name] ?? ms.ranges.filter((r) => !r.future).map((r) => r.name);
+    if (ms.ranges.some((r) => xs.includes(r.name) && HTTP.test(code.slice(r.open, r.close)))) return true;
   }
   // The method's callers in this class: a callout before the call is before this write too.
   const name = (header.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
   if (!name || seen.has(`<${name.toLowerCase()}`)) return false;
   seen.add(`<${name.toLowerCase()}`);
-  return [...code.matchAll(via(name))].some((c) => (c.index < o - header.length || c.index > o) && calloutBefore(code, c.index, own, seen));
+  return [...code.matchAll(via(name))].some((c) => (c.index < o - header.length || c.index > o) && calloutBefore(code, c.index, own, ms, seen));
 }
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
@@ -245,16 +243,37 @@ function methodsOf(code, own) {
   let head = 0;
   for (let i = 0; i < code.length; i++) {
     const c = code[i];
-    if (c === '{') { const n = depth === 1 && (code.slice(head, i).match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1]; if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), open: i, close: closeOf(code, i) }); depth++; }
+    if (c === '{') { const h = code.slice(head, i); const n = depth === 1 && (h.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1]; if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), open: i, close: closeOf(code, i), future: /@future\b/i.test(h) }); depth++; }
     else if (c === '}') depth--;
     else if (c !== ';') continue;
     head = i + 1;
   }
   const names = new Set(ranges.map((r) => r.name));
+  const fut = new Set(ranges.filter((r) => r.future).map((r) => r.name));
   const direct = new Map([...names].map((n) => [n, new Set()]));
-  for (const r of ranges) for (const m of code.slice(r.open, r.close).matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) if ((!m[1] || ['this', own.toLowerCase()].includes(m[1].toLowerCase())) && names.has(m[2].toLowerCase())) direct.get(r.name).add(m[2].toLowerCase());
-  const reach = Object.fromEntries([...names].map((n) => { const s = new Set([n]); for (const x of s) for (const y of direct.get(x)) s.add(y); return [n, [...s]]; }));
-  return { ranges, reach };
+  // An own-class call the closure cannot follow (new Own( kept as a parent type, a chained ).m(, v.m( on a variable typed Own) carries the class.
+  const typed = new Set([...code.matchAll(new RegExp(`\\b${own}\\s+(\\w+)\\s*[=;,):]`, 'gi'))].map((m) => m[1].toLowerCase()));
+  const opaque = new Set();
+  for (const r of ranges) {
+    const body = code.slice(r.open, r.close);
+    if (new RegExp(`\\bnew\\s+${own}\\s*\\(`, 'i').test(body) || [...body.matchAll(/\)\s*\.\s*(\w+)\s*\(/g)].some((m) => names.has(m[1].toLowerCase()))) opaque.add(r.name);
+    for (const m of body.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
+      if (!names.has(m[2].toLowerCase())) continue;
+      if (!m[1] || ['this', own.toLowerCase()].includes(m[1].toLowerCase())) direct.get(r.name).add(m[2].toLowerCase());
+      else if (typed.has(m[1].toLowerCase())) opaque.add(r.name);
+    }
+  }
+  // One reach for writes and callouts: an @future callee runs after commit, so it is in futures, not in reach.
+  const reach = {};
+  const futures = {};
+  for (const n of names) {
+    const s = new Set([n]);
+    const f = new Set();
+    for (const x of s) for (const y of direct.get(x)) (fut.has(y) ? f : s).add(y);
+    reach[n] = [...s].some((x) => opaque.has(x)) ? null : [...s];
+    futures[n] = [...f];
+  }
+  return { ranges, reach, futures, fut };
 }
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
@@ -308,7 +327,8 @@ function apexFacts(code, classes, own = null) {
     for (const w of writes) if (w.at > m.index && w.at < m.index + m[0].length && ts.some((t) => t.toLowerCase() === w.obj.toLowerCase())) w.at = m.index;
   }
   // A write after a callout on its path, up to the DML that saves it: if the callout fails it writes nothing.
-  if (CALLOUT.test(code)) for (const w of writes) { const d = dml.find((x) => x.at >= w.at && x.obj.toLowerCase() === w.obj.toLowerCase()); if (calloutBefore(code, d?.at ?? w.at, own)) w.afterCallout = true; }
+  const ms = own ? methodsOf(code, own) : null;
+  if (CALLOUT.test(code)) for (const w of writes) { const d = dml.find((x) => x.at >= w.at && x.obj.toLowerCase() === w.obj.toLowerCase()); if (calloutBefore(code, d?.at ?? w.at, own, ms)) w.afterCallout = true; }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
@@ -320,12 +340,14 @@ function apexFacts(code, classes, own = null) {
     const v = m[3] && (code.slice(Math.max(0, m.index - 60), m.index).match(/(\w+)\s*=\s*$/) || [])[1];
     const job = jobAt(code, m.index) || (v && [...code.slice(m.index).matchAll(new RegExp(`\\b${v}\\b`, 'gi'))].map((u) => jobAt(code, m.index + u.index)).find(Boolean));
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
-    calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null) });
+    // A chained call (new X(...).m(, X.m(...).n() runs methods the call record cannot name: the whole class.
+    const end = m.index + m[0].length;
+    const chained = !!m[3] && !!method || /^\s*\.\s*\w+\s*\(/.test(code.slice(end + argsAt(code, end - 1).length + 1));
+    calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}) });
   }
   // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
-  const ms = own ? methodsOf(code, own) : null;
   if (ms) for (const x of [...writes, ...dml]) { let lo = 0; for (let hi = ms.ranges.length; lo < hi;) { const mid = (lo + hi) >> 1; if (ms.ranges[mid].open < x.at) lo = mid + 1; else hi = mid; } const r = ms.ranges[lo - 1]; if (r && x.at < r.close) x.in = r.name; }
-  return { writes, dml, limits, calls, callout: CALLOUT.test(code), methods: ms?.reach };
+  return { writes, dml, limits, calls, callout: CALLOUT.test(code), methods: ms?.reach, futures: ms?.futures };
 }
 
 // The trigger operations a point in the body runs under, from the if / else if / else and `when` blocks around it.
@@ -400,12 +422,12 @@ function triggerGraph(name, src, meta, classes, source) {
   for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
   for (const c of f.calls) {
     const to = `ApexClass:${c.cls}`;
-    out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: c.method, confidence: 'inferred', ops: ctx(c.at) });
+    out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: c.method, chained: c.chained, confidence: 'inferred', ops: ctx(c.at) });
     if (out.nodes.some((n) => n.id === to)) continue;
     const k = classes.get(c.cls.toLowerCase());
     const kc = codeOf(k);
     const h = apexFacts(kc, classes, k.name);
-    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods };
+    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods, futures: h.futures };
     if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);

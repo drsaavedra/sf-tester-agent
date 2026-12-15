@@ -88,14 +88,17 @@ function chain(graph, { object, event, field, record }) {
         if (!k) continue;
         // A Queueable or Batchable constructor is work queued through a variable (X q = new X(); System.enqueueJob(q);).
         const async = c.async || (!c.method && k.queueable ? 'async class' : null);
-        const key = `${k.id}|${async}`;
-        const g = groups.get(key) ?? groups.set(key, { k, async, in: new Set() }).get(key);
-        // The writes of the called method's in-class closure (a queued job: execute, start, finish, the constructor);
-        // a call with no method or one not found carries the whole class.
-        const names = async && async !== 'future' ? ['execute', 'start', 'finish', k.id.slice(10)] : [c.method];
-        const reach = names.flatMap((n) => k.methods?.[n?.toLowerCase()] ?? []);
-        if (!reach.length) g.all = true;
-        for (const n of reach) g.in.add(n);
+        const grp = (a) => groups.get(`${k.id}|${a}`) ?? groups.set(`${k.id}|${a}`, { k, async: a, in: new Set() }).get(`${k.id}|${a}`);
+        // The writes of the called methods' in-class closure; none found, or an opaque one (null), carries the class.
+        const into = (g, names) => { const rs = names.map((n) => k.methods?.[n?.toLowerCase()]); if (rs.includes(null) || !rs.some((r) => r?.length)) g.all = true; for (const n of rs.flat()) if (n) g.in.add(n); };
+        const queued = async && async !== 'future';
+        const g = grp(async);
+        into(g, queued ? ['execute', 'start', 'finish'] : c.chained ? [] : [c.method]);
+        // A queued job's declared constructor runs now, in the caller's stage; a sync method's @future callees run later.
+        const ctor = k.id.slice(10).toLowerCase();
+        if (queued && k.methods && ctor in k.methods) into(grp(null), [ctor]);
+        const fs = k.futures?.[c.method?.toLowerCase()] ?? [];
+        if (fs.length) into(grp('future'), fs);
       }
       for (const { k, async, in: ms, all } of groups.values()) {
         const mine = (e) => all || !e.in || ms.has(e.in);

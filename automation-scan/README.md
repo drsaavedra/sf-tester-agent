@@ -118,7 +118,9 @@ node automation-scan/score.js --observed <raw.json>
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a
   before trigger also stays at the trigger. A new row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
   class runs only the writes and DML of the called method and the methods of its class that it calls; a queued job
-  runs `execute` (`start`, `finish` and the constructor too). A call to a method the scan cannot find, or a write
-  outside every method (an inner class), runs with the whole class. The methods one call reaches are read as one
-  text, so a write in one of them after a DML in another lands after that DML. A sync method that calls an `@future`
-  method of its class carries that method's writes in its own stage.
+  runs `execute` (`start` and `finish` too) after commit, and its constructor in the caller's stage. An `@future`
+  method that a sync method calls runs after commit, and its callout is not on the sync method's path. A call to a
+  method the scan cannot find, a chained call (`H.getInstance().run()`, `new H().run()`), a method that calls its
+  own class through an instance (`h.run()` on a variable typed `H`, `getInstance().run()`), or a write outside every
+  method (an inner class), runs with the whole class. The methods one call reaches are read as one text, so a write
+  in one of them after a DML in another lands after that DML.
