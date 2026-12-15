@@ -137,9 +137,34 @@ const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 
 const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); return arg === 0 && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*$/i.test(callee) ? 'queueable' : arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee) ? 'scheduled' : null; };
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
+// A static once-guard over at: an `if` (or an earlier `if (...) return;`) reading a static Boolean or number that this code
+// also sets (a flag or a counter); 'ApexClass:<C>' or null. A keyed Set<Id> guard is not one. own: the class the code is.
+// ponytail: an `else` of a guard and a return inside braces are not read as guarded.
+const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
+function guardAt(code, at, classes, own) {
+  const ref = (cond) => {
+    for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
+      const c = classes.get((m[1] ?? own ?? '').toLowerCase());
+      if (!c || !new RegExp(`\\bstatic\\s+${SCALAR}\\s+${m[2]}\\b`, 'i').test(stripCode(c.src))) continue;
+      const name = `${m[1] ? `${m[1]}\\s*\\.\\s*` : '(?<![\\w.])'}${m[2]}\\b`;
+      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return `ApexClass:${c.name}`;
+    }
+    return null;
+  };
+  const stack = [null];
+  let head = 0;
+  for (let i = 0; i < at; i++) {
+    if (code[i] === '{') { const h = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)$/); stack.push(h ? ref(h[1]) : null); head = i + 1; }
+    else if (code[i] === '}') { stack.pop(); head = i + 1; }
+    else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); if (r && ref(r[1])) stack[stack.length - 1] = ref(r[1]); head = i + 1; }
+  }
+  return stack.filter(Boolean).pop() ?? null;
+}
+
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
-function apexFacts(code, classes) {
+function apexFacts(code, classes, own = null) {
+  const guard = (at) => guardAt(code, at, classes, own);
   const types = new Map();
   const colls = new Set();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
@@ -156,14 +181,14 @@ function apexFacts(code, classes) {
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
-    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred' });
+    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', guard: guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
     for (const a of topLevel(argsAt(code, m.index + m[0].length - 1))) {
       const f = (a.match(/^\s*(\w+)\s*=(?!=)/) || [])[1];
-      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred' });
+      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', guard: guard(m.index) });
     }
   }
   const typeOf = (expr) => {
@@ -178,7 +203,7 @@ function apexFacts(code, classes) {
     const op = (m[1] ?? m[3]).toLowerCase();
     const ts = typeOf(m[2] ?? m[4]).filter((t) => !PRIMITIVE.test(t));
     if (!ts.length) limits.push(`${op} on a variable the reader cannot type`);
-    for (const t of ts) dml.push({ obj: t, op, at: m.index });
+    for (const t of ts) dml.push({ obj: t, op, at: m.index, guard: guard(m.index) });
   }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
@@ -260,22 +285,31 @@ function triggerGraph(name, src, meta, classes, source) {
   if (f.callout) Object.assign(node, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
   const out = { nodes: [node], edges: [] };
   const ctx = (at) => opsAt(body, at, ops);
-  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at) });
-  for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at) });
+  // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
+  const g = (x) => (x.guard ? { guard: x.guard } : {});
+  const guards = new Set();
+  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), ...g(w) });
+  for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), ...g(d) });
+  for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
   for (const c of f.calls) {
     const to = `ApexClass:${c.cls}`;
     out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: c.method, confidence: 'inferred', ops: ctx(c.at) });
     if (out.nodes.some((n) => n.id === to)) continue;
     const k = classes.get(c.cls.toLowerCase());
     const kc = stripCode(k.src);
-    const g = apexFacts(kc, classes);
-    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: g.limits };
-    if (g.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
-    const deeper = [...new Set(g.calls.map((x) => x.cls).filter((x) => x !== k.name))];
+    const h = apexFacts(kc, classes, k.name);
+    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits };
+    if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
+    const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
     out.nodes.push(cls);
-    for (const w of g.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence });
-    for (const d of g.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred' });
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ...g(w) });
+    for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ...g(d) });
+    for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
+  }
+  for (const gid of guards) {
+    const c = classes.get(gid.split(':')[1].toLowerCase());
+    if (!out.nodes.some((n) => n.id === gid)) out.nodes.push({ id: gid, type: 'ApexClass', staticGuard: true, source: c.source, confidence: 'inferred' });
   }
   return out;
 }
@@ -300,7 +334,9 @@ function read(dir) {
     ...ends('.workflow-meta.xml').map((f) => workflowGraph(path.basename(f, '.workflow-meta.xml'), text(f), rel(f))),
     ...ends('.trigger').map((f) => triggerGraph(path.basename(f, '.trigger'), text(f), fs.existsSync(`${f}-meta.xml`) ? text(`${f}-meta.xml`) : null, classes, rel(f))),
   ];
-  const nodes = new Map(graphs.flatMap((g) => g.nodes).map((n) => [n.id, n]));
+  // A guard-only class node never replaces the full node of a class some trigger calls.
+  const nodes = new Map();
+  for (const n of graphs.flatMap((g) => g.nodes)) nodes.set(n.id, n.staticGuard ? { ...n, ...nodes.get(n.id) } : { ...nodes.get(n.id), ...n });
   const edges = new Map(graphs.flatMap((g) => g.edges).map((e) => [JSON.stringify(e), e]));
   const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return {

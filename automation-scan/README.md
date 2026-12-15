@@ -16,7 +16,9 @@ node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|updat
 
 - `<metadata dir>` is a folder in source format: a repo or a retrieve. The scan does not connect to an org.
 - `--record` is optional. It gives the state of the root record as `{ "<Object>": { "<Field>": value } }`. With it,
-  the scan removes a flow or a validation rule whose criteria are false.
+  the scan removes a flow or a validation rule whose criteria are false. Two optional keys under the root object give
+  the number of records in the DML: `count` (a number) or `rows` (a list with one entry for each record). The scan
+  uses them only for a static guard (see "Known limits").
 
 The scan uses only the Node standard library. It has no runtime dependency.
 
@@ -85,3 +87,11 @@ node automation-scan/score.js --observed <raw.json>
 - A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
 - The scan cannot see a callout response.
 - The scan does not know the running user, so criteria that read a global value such as `$Permission` or `$User` are `UNKNOWN`.
+- A static guard is a static Boolean or number field that a trigger or a handler reads in an `if` (or an early
+  `return`) and also sets. The guarded code runs in the first trigger run of the transaction. The documentation does
+  not say which records the first run holds. Thus, when the guard runs in the root save, the scan does not name its
+  write and puts a blind spot on the guard class. The write is named only when `count` is 1 or `rows` has one entry.
+  The scan reads a guard that first runs in a cascaded save as one run. A guard keyed by the record (for example
+  `Set<Id>.contains(r.Id)`) is not a static guard. The scan does not read a return inside braces
+  (`if (done) { return; }`) as a guard, and reads a flag set anywhere in the same code (for example a bypass flag that
+  another method sets) as a guard.

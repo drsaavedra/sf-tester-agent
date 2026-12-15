@@ -43,6 +43,10 @@ function chain(graph, { object, event, field, record }) {
       cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
     };
     if (node.blindSpot) e.blindSpot = node.blindSpotReason;
+    // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
+    const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
+    const guard = e.writesField && (writes.find((w) => same(w.to, target)).guard ?? (own.length && own.every((d) => d.guard) ? own[0].guard : null));
+    if (guard) e.guard = guard;
     // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
     if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
     e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
@@ -180,12 +184,22 @@ function chain(graph, { object, event, field, record }) {
     component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
     afterLastWriter: !!last && opaque(e) && (index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
   }));
+  // A static once-guard writes in the first trigger run only. Which records that run holds is not in the docs, so a guard
+  // that runs in the root save leaves its writes unsure unless the state says one record (`count` or `rows`).
+  // ponytail: a guard first run in a cascaded save is read as one run; the nested DML's record count is not known.
+  const st = record?.[Object.keys(record).find((k) => same(k, object))];
+  const runs = st?.count ?? st?.rows?.length ?? null;
+  const unsure = new Set(runs === 1 ? [] : entries.filter((e) => e.guard && !e.depth).map((e) => e.guard));
+  for (const g of unsure) {
+    const e = entries.find((x) => x.guard === g);
+    blindSpots.push({ component: g, at: e.at, stage: e.stage, reasons: ['static guard: which records the first run holds is not in the docs'], afterLastWriter: false });
+  }
   let lastWriter = null;
   if (last) {
     // A change-only flow that may not run leaves the writer before it as the other candidate.
     const tied = last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last];
     // A writer that reads a callout response before it writes is itself unsure: if the callout fails it writes nothing.
-    const hiddenBy = [...new Set([...(last.blindSpot ? [last.component] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
+    const hiddenBy = [...new Set([...(last.blindSpot ? [last.component] : []), ...(unsure.has(last.guard) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,

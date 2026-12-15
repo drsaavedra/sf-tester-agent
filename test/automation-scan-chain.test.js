@@ -175,6 +175,73 @@ test('scan.js: a sync handler one level below an after trigger that makes a call
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('scan.js: a write under a static once-guard is unsure unless the state says one record; the guard class is the blind spot', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const rec = path.join(dir, 'state.json');
+  const loop = "List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups;";
+  // trigger: the trigger body; classes: { name: source }; state: the A__c record state, or none.
+  const run = (trigger, classes, state) => {
+    for (const f of fs.readdirSync(path.join(dir, 'classes'))) fs.rmSync(path.join(dir, 'classes', f));
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), trigger);
+    for (const [n, src] of Object.entries(classes)) fs.writeFileSync(path.join(dir, 'classes', `${n}.cls`), src);
+    const args = [dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out];
+    if (state) { fs.writeFileSync(rec, JSON.stringify({ A__c: state })); args.push('--record', rec); }
+    scan.main(args);
+    const r = JSON.parse(fs.readFileSync(out, 'utf8'));
+    return { named: r.lastWriter.component, spots: r.blindSpots.map((b) => b.component), hidden: r.lastWriter.hiddenBy ?? [] };
+  };
+  const G = { G: 'public class G { public static Boolean ran = false; public static Integer n = 0; }' };
+  const flag = `trigger T on A__c (after insert) { List<A__c> rows = Trigger.new; if (!G.ran) { G.ran = true; ${loop} } }`;
+  assert.deepEqual(run(flag, G), { named: null, spots: ['ApexClass:G'], hidden: ['ApexClass:G'] }, 'flag in the trigger, no state: unsure');
+  assert.deepEqual(run(flag, G, { count: 201 }).named, null, 'count 201');
+  assert.deepEqual(run(flag, G, { rows: ['OK', 'FAIL'] }).named, null, 'two rows');
+  assert.deepEqual(run(flag, G, { count: 1 }), { named: 'ApexTrigger:T', spots: [], hidden: [] }, 'count 1: one run, named');
+  assert.equal(run(flag, G, { rows: ['OK'] }).named, 'ApexTrigger:T', 'one row: one run, named');
+  const dmlOnly = "trigger T on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } if (!G.ran) { G.ran = true; update ups; } }";
+  assert.deepEqual(run(dmlOnly, G), { named: null, spots: ['ApexClass:G'], hidden: ['ApexClass:G'] }, 'rows built outside, saved inside the guard');
+  assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.kind === 'dml').map((e) => e.guard), ['ApexClass:G']);
+  const counter = "trigger T on A__c (before insert) { G.n++; if (G.n <= 5) { for (A__c r : Trigger.new) { r.S__c = 'x'; } } }";
+  assert.deepEqual(run(counter, G), { named: null, spots: ['ApexClass:G'], hidden: ['ApexClass:G'] }, 'counter in a before trigger');
+  const handler = 'trigger T on A__c (after insert) { Handler.run(Trigger.new); }';
+  const guarded = `public class Handler { public static void run(List<A__c> rows) { if (!G.ran) { G.ran = true; ${loop} } } }`;
+  assert.deepEqual(run(handler, { ...G, Handler: guarded }).spots, ['ApexClass:G'], 'guard in a handler one level down');
+  assert.equal(run(handler, { ...G, Handler: guarded }).named, null);
+  const inMemory = "public class Handler { public static void run(List<A__c> rows) { if (!G.ran) { G.ran = true; for (A__c r : rows) { r.S__c = 'x'; } } } }";
+  assert.equal(run('trigger T on A__c (before insert) { Handler.run(Trigger.new); }', { ...G, Handler: inMemory }).named, null, 'in-memory write in a guarded handler');
+  const early = `public class Handler { public static Boolean done = false; public static void run(List<A__c> rows) { if (done) return; done = true; ${loop} } }`;
+  assert.deepEqual(run(handler, { Handler: early }), { named: null, spots: ['ApexClass:Handler'], hidden: ['ApexClass:Handler'] }, 'early return on an unqualified static');
+  const keyed = "public class Handler { public static Set<Id> seen = new Set<Id>(); public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { if (!seen.contains(r.Id)) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } } update ups; for (A__c r : rows) { seen.add(r.Id); } } }";
+  assert.equal(run(handler, { Handler: keyed }).named, 'ApexClass:Handler', 'control: a keyed Set<Id> guard is not a once-guard');
+  const lastId = "public class Handler { public static Id lastId; public static void run(List<A__c> rows) { for (A__c r : rows) { if (lastId != r.Id) { lastId = r.Id; update new A__c(Id = r.Id, S__c = 'x'); } } } }";
+  assert.equal(run(handler, { Handler: lastId }).named, 'ApexClass:Handler', 'control: a static Id compared to the record is keyed, not a flag or counter');
+  const config = `public class Handler { public static Boolean enabled = true; public static void run(List<A__c> rows) { if (enabled) { ${loop} } } }`;
+  assert.equal(run(handler, { Handler: config }).named, 'ApexClass:Handler', 'control: a flag read but never set is not a guard');
+  const read = require('../automation-scan/read').read(dir);
+  assert.ok(!read.nodes.some((n) => n.staticGuard), 'control: no guard node without a guard');
+  run(flag, G);
+  assert.deepEqual(require('../automation-scan/read').read(dir).nodes.filter((n) => n.staticGuard).map((n) => n.id), ['ApexClass:G']);
+  // G is also a handler another trigger calls: its full node (here a callout blind spot) is kept beside the guard flag.
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean ran = false; public static void ping() { new Http().send(new HttpRequest()); } }');
+  fs.writeFileSync(path.join(dir, 'triggers', 'A.trigger'), 'trigger A on A__c (before insert) { G.ping(); }');
+  const g = require('../automation-scan/read').read(dir).nodes.find((n) => n.id === 'ApexClass:G');
+  assert.deepEqual([g.staticGuard, g.blindSpot], [true, true]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a static guard first run in a cascaded save is read as one run: its writer is named (the nested count is not known)', () => {
+  const g = (from) => ({
+    nodes: [trig('TA', 'A__c', ['after insert']), trig('TB', 'B__c', ['after insert'])],
+    edges: [dml('ApexTrigger:TA', 'B__c', 'insert'), writes(from, 'A__c.S__c', { guard: 'ApexClass:G' })],
+  });
+  const nested = chain(g('ApexTrigger:TB'), { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([nested.lastWriter.component, nested.blindSpots], ['ApexTrigger:TB', []]);
+  const root = chain(g('ApexTrigger:TA'), { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([root.lastWriter.component, root.blindSpots.map((b) => [b.component, b.stage])], [null, [['ApexClass:G', 'after-triggers']]], 'control: in the root save it is unsure');
+});
+
 test('inside one trigger: a handler that alone writes the field is named; two writers in one body are a tie', () => {
   const h = (name) => ({ id: `ApexClass:${name}`, type: 'ApexClass', limits: [] });
   const call = (to) => ({ from: 'ApexTrigger:T', to: `ApexClass:${to}`, kind: 'calls', confidence: 'inferred', ops: ['after insert'] });
