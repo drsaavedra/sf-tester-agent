@@ -200,7 +200,7 @@ function chain(graph, { object, event, field, record }) {
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
       // A DML repeating the one before it (from, object, op) with no write, other DML or newly spent flag between saves
-      // nothing new: skip it. ponytail: any write between re-cascades, on any object.
+      // nothing new: skip it. ponytail: only a write that lands at this DML re-cascades it.
       const key = (d) => `${d.from}|${d.to}|${d.op}`.toLowerCase();
       let prev = null;
       let spentBefore = ran.size;

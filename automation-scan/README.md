@@ -91,12 +91,14 @@ node automation-scan/score.js --observed <raw.json>
   `execute`, `start` or `finish` of a class that implements `Database.AllowsCallouts` (or a method they call), is also
   not named; a sync method of that class is. A callout in another `@future` method, or in a method that the writer
   does not call before its write, does not hide the write. The scan reads the methods of one class only,
-  and reads the methods of an inner class as methods of the outer class.
+  and reads the methods of an inner class as methods of the outer class. A helper that both a hidden method and a sync
+  method call is hidden for both. The check looks for the DML that saves a write in the write's own method only.
 - The scan does not know the running user, so criteria that read a global value such as `$Permission` or `$User` are `UNKNOWN`.
 - A static guard is a static Boolean or number field that a trigger or a handler reads in an `if` (or an early
   `return`) and also sets. The guarded code runs in the first trigger run of the transaction. The documentation does
   not say which records the first run holds. Thus, when the guard runs in the root save, the scan does not name its
-  write and puts a blind spot on the guard class. The write is named only when `count` is 1 or `rows` has one entry.
+  write and puts a blind spot on the guard class. The write is named only when `count` is 1 or `rows` has one entry. A queued writer, and a writer under another flag
+  of the guard class, is named.
   The scan reads a guard that first runs in a cascaded save as one run. A guard keyed by the record (for example
   `Set<Id>.contains(r.Id)`) is not a static guard. A re-entry guard is not a static guard either: it sets the flag
   back before its block (or, after an early return, its method) ends, for example `running = false;` or `depth--`,
@@ -113,7 +115,7 @@ node automation-scan/score.js --observed <raw.json>
   method sets only the flags of that method and the methods of its class that it calls. Queued work runs in its own
   transaction, so the guard does not stop it.
 - The DML statements of one trigger or handler cascade in the order of the body. Each statement cascades, except one
-  that repeats the statement before it (same object and operation) with no write between: that save adds nothing. A field write lands at the first
+  that repeats the statement before it (same object and operation) with no write that lands at it: that save adds nothing. A field write lands at the first
   DML at or after it on the object of the field, because that DML saves it. A before trigger (or its handler) that sets a
   field of its own object sets a `Trigger.new` record, which the triggering save saves: the write stays at the
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a
@@ -124,4 +126,7 @@ node automation-scan/score.js --observed <raw.json>
   method the scan cannot find, a chained call (`H.getInstance().run()`, `new H().run()`), a method that calls its
   own class through an instance (`h.run()` on a variable typed `H`, `getInstance().run()`), or a write outside every
   method (an inner class), runs with the whole class. The methods one call reaches are read as one text, so a write
-  in one of them after a DML in another lands after that DML.
+  in one of them after a DML in another lands after that DML. A call chained on the value that a static method
+  returns (`H.getIds(x).isEmpty()`) is also read as a chained call, so it runs with the whole class.
+- A row that a constructor builds into a field (`acc = new Obj__c();`), or a field set below the method that writes it,
+  is not read as a new row: in a before trigger its write stays at the trigger.
