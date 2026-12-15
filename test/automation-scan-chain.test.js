@@ -648,6 +648,26 @@ test("scan.js: an entry's own DMLs cascade in body order; a write lands at the D
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('scan.js: K identical self-updates in one body report one cycle, as K = 1 does', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  const out = path.join(dir, 'out.json');
+  const cyclesFor = (k) => {
+    const body = Array.from({ length: k }, (_, i) => `for (A__c a : ups) { a.S__c = '${i}'; } update ups; `).join('');
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (after update) { List<A__c> ups = new List<A__c>(); for (A__c a : Trigger.new) { ups.add(new A__c(Id = a.Id)); } ${body}}`);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).cycles;
+  };
+  const one = cyclesFor(1);
+  assert.deepEqual(one.map((c) => [c.entry, c.closingEdge]), [['ApexTrigger:T', { from: 'ApexTrigger:T', to: 'CustomObject:A__c', op: 'update' }]]);
+  for (const k of [2, 4, 8]) assert.deepEqual(cyclesFor(k), one, `K = ${k}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  // Two distinct loops (case 45: one entry, two closing edges) stay two.
+  const { read } = require('../automation-scan/read');
+  const c45 = chain(read(path.join(__dirname, '..', 'automation-scan', 'cases', '45-pair-16-17')), { object: 'ScanCase45__c', event: 'insert', field: 'Last__c' });
+  assert.deepEqual(c45.cycles.map((c) => [c.entry, c.closingEdge.from]), [['Field:ScanCase45P__c.Total__c', 'Flow:ScanCase45P_Rollup_Flow'], ['Field:ScanCase45P__c.Total__c', 'Flow:ScanCase45G_Rollup_Flow']]);
+});
+
 test('two DMLs on one object cascade in body order: update then insert', () => {
   const g = (u, i) => ({
     nodes: [trig('T', 'A__c', ['after insert']), trig('U', 'B__c', ['after update']), trig('I', 'B__c', ['after insert'])],

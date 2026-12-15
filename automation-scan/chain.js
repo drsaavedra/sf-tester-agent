@@ -138,7 +138,8 @@ function chain(graph, { object, event, field, record }) {
       if (seen >= 0) {
         const path = stack.slice(seen).map((s) => s.from);
         const last = stack[stack.length - 1];
-        cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
+        // One cycle per entry and closing edge (the first): identical DMLs in one body close the same loop again.
+        if (!cycles.some((c) => c.entry === path[0] && c.closingEdge.from === last.from && c.closingEdge.to === last.to && c.closingEdge.op === last.op)) cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
         return;
       }
       if (cycleOnly) return;
