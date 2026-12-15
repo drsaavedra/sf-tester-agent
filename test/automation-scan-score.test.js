@@ -50,6 +50,30 @@ test('UNKNOWN criteria are right only while the scan keeps them unevaluated', ()
   assert.equal(score(k, res(null)).component, 'n');
 });
 
+test('a blocking rule is right when the chain holds it and its criteria are not false, or the scan says it blocks', () => {
+  const R = 'ValidationRule:O.R';
+  const k = key({ component: R, stage: { step: 5 } });
+  const rule = (criteria, component = R) => ({ component, at: [14, 5], stage: 'validation-rules', criteria });
+  const cells = (r) => { const x = score(k, r); return [x.shape, x.component, x.stage, x.wrong]; };
+  // No record state, a cascaded rule on an unknown record, and a true rule.
+  for (const c of [undefined, 'UNKNOWN', true]) assert.deepEqual(cells(res(null, { chain: [rule(c)] })), ['blocks', 'y', 'y', 'n']);
+  assert.deepEqual(cells(res(null, { chain: [rule(false)] })), ['blocks', 'n', 'n', 'n']);
+  assert.deepEqual(cells(res(null, { chain: [rule(true, 'ValidationRule:O.Other')] })), ['blocks', 'n', 'n', 'n']);
+  // The rule false in the root save and possible in the cascaded one still blocks.
+  assert.equal(cells(res(null, { chain: [rule(false), rule('UNKNOWN')] }))[1], 'y');
+  assert.equal(cells(res(null, { blockedBy: R }))[1], 'y');
+  assert.equal(cells(res(null, { blockedBy: 'ValidationRule:O.Other' }))[1], 'n');
+  // A writer named on the save the rule stopped stays a wrong cause.
+  assert.deepEqual(cells(res(lw('Flow:A'), { chain: [rule(undefined)] })), ['blocks', 'y', 'y', 'y']);
+  // Criteria the key says are UNKNOWN keep their own shape.
+  assert.equal(score(key({ component: R, criteria: 'UNKNOWN', stage: { step: 5 } }), res(null, { chain: [rule(true)] })).shape, 'criteria');
+});
+
+test('only the two cases a rule stops take the blocks shape, right on the rule in both arms', () => {
+  const rows = run().rows.filter((x) => x.shape === 'blocks').map((x) => [x.case.slice(0, 2), x.arm, x.component, x.stage, x.wrong].join(' '));
+  assert.deepEqual(rows, ['02 B1 y y n', '02 B2 y y n', '77 B1 y y y', '77 B2 y y y']);
+});
+
 test('an ambiguous set: naming one is a wrong cause, a marked tie is right', () => {
   const k = key({ ambiguous: ['Flow:A', 'Flow:B'], rule: 'flows-without-trigger-order' });
   const tie = res(lw(null, { candidates: ['Flow:A', 'Flow:B'], confidence: 'ambiguous' }));

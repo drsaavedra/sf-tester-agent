@@ -16,13 +16,15 @@ const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
 const isId = (s) => typeof s === 'string' && /^\w+:\S/.test(s);
 const yn = (b) => (b ? 'y' : 'n');
 
-// The shape of a key entry, in the order its rule wins: none, blind spot, UNKNOWN criteria, a tie, a named component.
+// The shape of a key entry, in the order its rule wins: none, blind spot, UNKNOWN criteria, a tie, a rule that
+// blocks the save, a named component.
 function shapeOf(e) {
   if (e === 'none') return 'none';
   if (e.blindSpot) return 'blindSpot';
   if (e.criteria === 'UNKNOWN') return 'criteria';
   if (e.ambiguous) return 'ambiguous';
   if (e.outcome === 'unverified until org') return 'outcome';
+  if (/^ValidationRule:/.test(e.component)) return 'blocks';
   return 'component';
 }
 
@@ -61,6 +63,12 @@ function score(key, r) {
     const tie = lw?.confidence === 'ambiguous';
     wrong = shape === 'ambiguous' ? !!named : !!named && !cands.includes(named);
     row.component = `${shape === 'outcome' ? 'n/a, unverified; ' : ''}tie ${yn(tie)}`;
+  } else if (shape === 'blocks') {
+    // A rule writes no field: right when the scan has it as a possible block. A writer named on that save is still wrong.
+    const c = r.chain.find((x) => x.component === e.component && x.criteria !== false);
+    row.component = yn(!!c || r.blockedBy === e.component);
+    row.stage = stageOk(c);
+    wrong = !!named;
   } else {
     row.component = yn(named === e.component);
     row.stage = stageOk(lw);
