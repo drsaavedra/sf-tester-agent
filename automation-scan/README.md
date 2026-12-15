@@ -111,8 +111,8 @@ node automation-scan/score.js --observed <raw.json>
   `ApexClass:<C>.<flag>`), so another component, or a block under another flag, is not stopped. A call to a handler
   method sets only the flags of that method and the methods of its class that it calls. Queued work runs in its own
   transaction, so the guard does not stop it.
-- The DML statements of one trigger or handler cascade in the order of the body. Each statement cascades, so two
-  identical statements (`update rows;` twice) are two saves. A field write lands at the first
+- The DML statements of one trigger or handler cascade in the order of the body. Each statement cascades, except one
+  that repeats the statement before it (same object and operation) with no write between: that save adds nothing. A field write lands at the first
   later DML on the object of the field, because that DML saves it. A before trigger (or its handler) that sets a
   field of its own object sets a `Trigger.new` record, which the triggering save saves: the write stays at the
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a

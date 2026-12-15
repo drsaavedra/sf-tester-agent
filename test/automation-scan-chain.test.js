@@ -775,6 +775,37 @@ test('scan.js: K identical self-updates in one body report one cycle, as K = 1 d
   assert.deepEqual(c45.cycles.map((c) => [c.entry, c.closingEdge.from]), [['Field:ScanCase45P__c.Total__c', 'Flow:ScanCase45P_Rollup_Flow'], ['Field:ScanCase45P__c.Total__c', 'Flow:ScanCase45G_Rollup_Flow']]);
 });
 
+test('scan.js: an identical DML after another DML cascades again (update cs; update ds; update cs;)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  for (const d of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, d));
+  const out = path.join(dir, 'out.json');
+  const rec = path.join(dir, 'rec.json');
+  fs.writeFileSync(rec, JSON.stringify({ A__c: { count: 1 } }));
+  const t = (n, o, ev, b) => fs.writeFileSync(path.join(dir, 'triggers', `${n}.trigger`), `trigger ${n} on ${o} (${ev}) { ${b} }`);
+  const named = (ev) => {
+    scan.main([dir, '--object', 'A__c', '--event', ev, '--field', 'S__c', '--record', rec, '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+  };
+  const body = 'List<C__c> cs = [SELECT Id FROM C__c]; List<D__c> ds = [SELECT Id FROM D__c]; update cs; update ds; update cs;';
+  // The review probe: TC's once-guard is spent at the first C update, so TD, after it, is last (not TC at the last C update).
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
+  t('T', 'A__c', 'after update', body);
+  t('TC', 'C__c', 'after update', "if (!G.done) { G.done = true; update new A__c(Id = Trigger.new[0].A__c, S__c = 'c'); }");
+  t('TD', 'D__c', 'after update', "update new A__c(Id = Trigger.new[0].A__c, S__c = 'd');");
+  assert.equal(named('update'), 'ApexTrigger:TD', 'once-guarded TC spent at the first C update');
+  // Unguarded TC: the second C update, after the D update, runs TC again, so TC is last (TD if only the first cascades).
+  t('T', 'A__c', 'after insert', body);
+  t('TC', 'C__c', 'after update', "update new A__c(Id = Trigger.new[0].A__c, S__c = 'c');");
+  assert.equal(named('insert'), 'ApexTrigger:TC', 'the C update after the D update cascades');
+  // A flag spent inside the first cascade: the second C update runs TCB only, so TCB is last (not the spent TC).
+  fs.rmSync(path.join(dir, 'triggers', 'TD.trigger'));
+  t('T', 'A__c', 'after update', 'List<C__c> cs = [SELECT Id FROM C__c]; update cs; update cs;');
+  t('TC', 'C__c', 'after update', "if (!G.done) { G.done = true; update new A__c(Id = Trigger.new[0].A__c, S__c = 'c'); }");
+  t('TCB', 'C__c', 'before update', "update new A__c(Id = Trigger.new[0].A__c, S__c = 'b');");
+  assert.equal(named('update'), 'ApexTrigger:TCB', 'the flag spent in the first cascade: the second cascades');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('two DMLs on one object cascade in body order: update then insert', () => {
   const g = (u, i) => ({
     nodes: [trig('T', 'A__c', ['after insert']), trig('U', 'B__c', ['after update']), trig('I', 'B__c', ['after insert'])],
