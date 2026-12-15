@@ -60,8 +60,9 @@ Each case has two rows: B1 runs the scan with no record state, and B2 runs it wi
 
 - A wrong cause is a named writer that is not the expected one. A save that a rule or an error stops has no
   writer, so each named writer is a wrong cause there. A key with `fails` is the exception: its expected component is the
-  cause of the failure. Thus, to name that component is right, although the save stored nothing (cases 57, 64, 71 and
-  79). The save of case 80 fails in the same way, but its key has no `fails`. Thus, a named writer is a wrong cause there.
+  cause of the failure. Thus, to name that component is right, although the save stored nothing (cases 57, 64, 67, 71
+  and 79; in case 67 the scan names no writer). The save of case 80 fails in the same way, but its key has no `fails`.
+  Thus, a named writer is a wrong cause there.
 - A validation rule as the expected cause (cases 02 and 77): the component is right when the scan has the rule in the
   chain and did not find it false. This shows a possible block. It does not prove that the rule blocked the save. Thus,
   case 77 has a right component and also a wrong cause, because the scan names the flow as the writer.

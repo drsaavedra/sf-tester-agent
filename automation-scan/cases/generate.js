@@ -969,9 +969,9 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   c.trigger(n, 'after insert', `    System.enqueueJob(new ${j}(Trigger.newMap.keySet()));\n${stampRows(c, n, 'Trigger.newMap.keySet()')}`);
   const t = `ApexTrigger:${n}`;
   const [wc, wt, we] = [c.writer(`ApexClass:${j}`, 8, { in: 'its constructor', via: t }), c.writer(t, 8), c.writer(`ApexClass:${j}`, 20, { in: 'execute', enqueuedBy: t })];
-  key[c.id] = c.entry({ check: `Last__c is ${j}:execute. Trace__c is |${j}:constructor|${n}|${j}:execute if the constructor runs in the save.`, writers: [wc, wt, we],
+  key[c.id] = c.entry({ check: `Last__c is ${j}:execute. Trace__c is |${j}:constructor|${n}|${j}:execute.`, writers: [wc, wt, we],
     expected: { component: we.component, stage: we.stage, overwrites: wt.component, traceExact: `|${j}:constructor|${n}|${j}:execute`,
-      silent: 'Salesforce docs: the Queueable Apex page does not say when the constructor runs. Its place in the trace is unverified until org; the last writer does not depend on it.',
+      silent: 'Salesforce docs: the Queueable Apex page does not say when the constructor runs. The org confirmed its place in the trace, December 2026; the last writer does not depend on it.',
       why: `${n} builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last.` },
     record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
 }

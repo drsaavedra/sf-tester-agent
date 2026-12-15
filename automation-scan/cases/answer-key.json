@@ -3782,7 +3782,7 @@
       "event": "insert",
       "field": "Last__c",
       "keyed": "after-scan",
-      "check": "Last__c is ScanCase94Job:execute. Trace__c is |ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute if the constructor runs in the save.",
+      "check": "Last__c is ScanCase94Job:execute. Trace__c is |ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute.",
       "writers": [
         {
           "component": "ApexClass:ScanCase94Job",
@@ -3818,7 +3818,7 @@
         },
         "overwrites": "ApexTrigger:ScanCase94Enqueue",
         "traceExact": "|ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute",
-        "silent": "Salesforce docs: the Queueable Apex page does not say when the constructor runs. Its place in the trace is unverified until org; the last writer does not depend on it.",
+        "silent": "Salesforce docs: the Queueable Apex page does not say when the constructor runs. The org confirmed its place in the trace, December 2026; the last writer does not depend on it.",
         "why": "ScanCase94Enqueue builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last."
       },
       "record": {
