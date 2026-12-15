@@ -1110,3 +1110,27 @@ test("a before trigger's workflow rerun keeps its Trigger.new write in the trigg
   const ro = chain(o, { object: 'A__c', event: 'update', field: 'B__c.X__c' });
   assert.deepEqual([ro.lastWriter.component, ro.chain.filter((e) => e.component === 'ApexTrigger:T' && e.writesField).map((e) => e.resumedAfter)], ['ApexTrigger:T', ['A__c insert']]);
 });
+
+test('a Process Builder process may be a later writer: it hides a writer before its stage, not one after it', () => {
+  const proc = (name, events = ['insert']) => ({ id: `Flow:${name}`, type: 'Flow', object: 'A__c', timing: 'after', stage: 'process-builder', events, order: null, limits: ['process: not read'] });
+  const early = [trig('T', 'A__c', ['before insert', 'before update'])];
+  const w = writes('ApexTrigger:T', 'A__c.S__c', { ops: ['before insert', 'before update'] });
+  const run = (nodes, edges, event = 'insert', record) => chain({ nodes, edges }, { object: 'A__c', event, field: 'S__c', record });
+  const hid = run([...early, proc('P')], [w]);
+  assert.deepEqual([hid.lastWriter.component, hid.lastWriter.candidates, hid.lastWriter.hiddenBy], [null, ['ApexTrigger:T'], ['Flow:P']]);
+  assert.deepEqual(hid.blindSpots.map((b) => [b.component, b.stage, b.reasons, b.afterLastWriter]), [['Flow:P', 'process-builder', ['process: not read'], true]]);
+  const other = run([...early, proc('P')], [w], 'update');
+  assert.deepEqual([other.lastWriter.component, other.blindSpots], ['ApexTrigger:T', []], 'a process on create only does not touch an update');
+  const late = run([...early, proc('P'), flow('F', 'A__c', 'after', ['insert'])], [w, writes('Flow:F', 'A__c.S__c')]);
+  assert.deepEqual([late.lastWriter.component, late.blindSpots.map((b) => b.afterLastWriter)], ['Flow:F', [false]]);
+  // Two processes have no guaranteed order between them.
+  assert.deepEqual(run([proc('P'), proc('Q')], []).ambiguous.map((a) => [a.rule, a.members]), [['process-builder-unordered', ['Flow:P', 'Flow:Q']]]);
+  // The state before a process says nothing of the fields after it: a flow it reads as false may still run, and last.
+  const when = { ...flow('When', 'A__c', 'after', ['insert'], 20), entry: { filters: [{ field: 'Code__c', operator: 'EqualTo', value: { stringValue: 'x' } }] } };
+  const nodes = [flow('F', 'A__c', 'after', ['insert'], 10), when];
+  const edges = [writes('Flow:F', 'A__c.S__c'), writes('Flow:When', 'A__c.S__c')];
+  const state = { A__c: { Code__c: 'y' } };
+  const r = run([proc('P'), ...nodes], edges, 'insert', state);
+  assert.deepEqual([r.dropped, r.chain.map((e) => [e.component, e.criteria])], [[], [['Flow:P', UNKNOWN], ['Flow:F', true], ['Flow:When', UNKNOWN]]]);
+  assert.deepEqual(run(nodes, edges, 'insert', state).dropped.map((d) => d.component), ['Flow:When'], 'control: no process, the state decides');
+});

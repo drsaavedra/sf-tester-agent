@@ -13,9 +13,21 @@ const valueOf = (xml) => { const m = (all(xml, 'value')[0] || '').match(/<(\w+)>
 const none = () => ({ nodes: [], edges: [] });
 
 // --- Flows -----------------------------------------------------------------------------------------------------------
+// Workflow rules and Process Builder processes name their trigger type in the same words.
+const WF_EVENTS = { onCreateOnly: ['insert'], onCreateOrTriggeringUpdate: ['insert', 'update'], onAllChanges: ['insert', 'update'] };
 const FLOW_EVENTS = { Create: ['insert'], Update: ['update'], CreateAndUpdate: ['insert', 'update'], Delete: ['delete'] };
+// A Process Builder process: its object and event sit in processMetadataValues; what it does is not read, only that it runs.
+function processGraph(name, xml, source) {
+  const meta = (n) => Object.values(valueOf(all(xml, 'processMetadataValues').find((m) => one(m, 'name') === n)) ?? {})[0];
+  const object = one(all(xml, 'start')[0], 'object') ?? meta('ObjectType');
+  if (!object) return none();
+  // An event the metadata does not state, or states in an unknown word, reads as both: the process may run.
+  const events = WF_EVENTS[meta('TriggerType')] ?? WF_EVENTS.onAllChanges;
+  return { nodes: [{ id: `Flow:${name}`, type: 'Flow', object, timing: 'after', stage: 'process-builder', events, order: null, source, confidence: 'extracted', limits: ['process: not read'] }], edges: [] };
+}
 // A record-triggered flow's start, entry conditions (raw, for criteria.js) and field writes. Draft and obsolete flows never run.
 function flowGraph(name, xml, source) {
+  if (one(xml, 'status') === 'Active' && one(xml, 'processType') === 'Workflow') return processGraph(name, xml, source);
   const start = all(xml, 'start')[0] || '';
   const object = one(start, 'object');
   const trigger = one(start, 'triggerType') || '';
@@ -93,7 +105,6 @@ function fieldGraph(obj, name, xml) {
   return { nodes: [], edges: [{ from: `CustomObject:${child}`, to: `Field:${obj}.${name}`, kind: 'rollup_summary', confidence: 'extracted', operation: one(xml, 'summaryOperation'), summarized: one(xml, 'summarizedField') ?? null }] };
 }
 
-const WF_EVENTS = { onCreateOnly: ['insert'], onCreateOrTriggeringUpdate: ['insert', 'update'], onAllChanges: ['insert', 'update'] };
 function workflowGraph(obj, xml, source) {
   const updates = new Map(all(xml, 'fieldUpdates').map((u) => [one(u, 'fullName'), u]));
   const out = none();

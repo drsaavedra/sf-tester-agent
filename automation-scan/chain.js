@@ -33,6 +33,7 @@ function chain(graph, { object, event, field, record }) {
   const deferred = [];
   const dropped = [];
   const written = new Set();
+  let unread = false;
   const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
@@ -184,9 +185,9 @@ function chain(graph, { object, event, field, record }) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
         const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
-        const get = getter(state, (f) => written.has(`field:${save.object}.${f}`.toLowerCase()));
+        const get = getter(state, (f) => unread || written.has(`field:${save.object}.${f}`.toLowerCase()));
         const n = nodes.get(e.component);
-        e.criteria = e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
+        e.criteria = e.stage === 'process-builder' ? UNKNOWN : e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
         // A cascaded rule that is true throws into the parent's DML, whose try/catch the scan does not read.
         if (save.depth && e.type === 'ValidationRule' && e.criteria === true) e.criteria = UNKNOWN;
         if (e.criteria === false) { dropped.push({ component: e.component, object: e.object, event: e.event, save: e.save, reason: 'criteria false' }); continue; }
@@ -196,6 +197,8 @@ function chain(graph, { object, event, field, record }) {
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
+      // A process may have written any field: no later criterion is read from the state.
+      unread ||= e.stage === 'process-builder';
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
@@ -238,7 +241,7 @@ function chain(graph, { object, event, field, record }) {
   for (const g of groups.values()) {
     if (g.length < 2) continue;
     const triggers = new Set(g.map((e) => e.trigger).filter(Boolean));
-    const rule = g.every((e) => e.type === 'Flow') ? (nodes.get(g[0].component).order != null ? 'flows-equal-trigger-order' : 'flows-without-trigger-order') : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
+    const rule = g[0].stage === 'process-builder' ? 'process-builder-unordered' : g.every((e) => e.type === 'Flow') ? (nodes.get(g[0].component).order != null ? 'flows-equal-trigger-order' : 'flows-without-trigger-order') : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
     // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers.
     if (rule === 'one-trigger-body-order' && new Set(g.filter((e) => e.writesField).map(head)).size < 2) continue;
     const id = ambiguous.length;

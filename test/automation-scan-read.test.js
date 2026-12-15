@@ -40,6 +40,24 @@ test('after-save flow: $Record update and another object update are DML writes; 
   assert.deepEqual(r.flowGraph('Draft', flow(start, '', '<status>Draft</status>')), { nodes: [], edges: [] });
 });
 
+test('an active Process Builder process is one unread node at its stage, on the object and events its metadata states', () => {
+  const pmv = (n, v) => `<processMetadataValues><name>${n}</name><value>${v}</value></processMetadataValues>`;
+  const str = (v) => `<stringValue>${v}</stringValue>`;
+  const proc = ({ on, object = pmv('ObjectType', str('Acc__c')), status = 'Active', type = 'Workflow' }) => r.flowGraph('P', `<Flow>${object}${pmv('ObjectVariable', '<elementReference>cur</elementReference>')}${on ? pmv('TriggerType', str(on)) : ''}`
+    + `<processType>${type}</processType><recordUpdates><inputAssignments><field>S__c</field></inputAssignments><name>U</name><object>Acc__c</object></recordUpdates><status>${status}</status></Flow>`, 'flows/P.flow-meta.xml');
+  const g = proc({ on: 'onCreateOnly' });
+  assert.deepEqual(g.nodes.map((n) => [n.id, n.type, n.object, n.stage, n.events, n.limits]), [['Flow:P', 'Flow', 'Acc__c', 'process-builder', ['insert'], ['process: not read']]]);
+  assert.deepEqual(g.edges, [], 'its field updates are not read');
+  assert.deepEqual(proc({ on: 'onAllChanges' }).nodes[0].events, ['insert', 'update']);
+  assert.deepEqual(proc({}).nodes[0].events, ['insert', 'update'], 'no event stated: it may run on both');
+  assert.equal(proc({ on: 'onCreateOnly', object: '<start><object>Bcc__c</object></start>' }).nodes[0].object, 'Bcc__c', 'the object from its start');
+  const empty = { nodes: [], edges: [] };
+  assert.deepEqual(proc({ on: 'onCreateOnly', status: 'Draft' }), empty);
+  assert.deepEqual(proc({ on: 'onCreateOnly', status: 'Obsolete' }), empty);
+  assert.deepEqual(proc({ on: 'onCreateOnly', object: '' }), empty, 'no object: no node');
+  assert.deepEqual(proc({ on: 'onCreateOnly', type: 'InvocableProcess' }), empty, 'an invocable process starts on no record');
+});
+
 test('validation rule: decoded formula, fields read, no function names, literals or $Permission as fields', () => {
   const g = r.ruleGraph('Opp__c', 'Cap', '<ValidationRule><active>true</active><errorConditionFormula>AND(NOT($Permission.Bypass), Discount__c &gt; 10, ISPICKVAL(Stage__c, "Closed Won"), Owner__r.Name = "x")</errorConditionFormula></ValidationRule>');
   const n = g.nodes[0];
