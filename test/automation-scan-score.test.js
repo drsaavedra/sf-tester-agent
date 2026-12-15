@@ -257,9 +257,27 @@ test('a wrong key with no writer in the value scores its cycle cells from the tr
   assert.deepEqual(cells(ran04()), both([na.slice(5)]));
 });
 
+test('a wrong key that names its saved writer also scores its cycle cells from the trace, and n/a only without one', () => {
+  const id = '79-three-object-cycle';
+  const k = require('../automation-scan/cases/answer-key.json').cases[id];
+  const name = (c) => c.replace(/^\w+:/, '');
+  const [first, second] = k.recursion.path.map(name);
+  const cells = (trace, why = 'key: fails on trigger depth; org: saved ["x"]') => {
+    const o = { ...obs('key wrong', {}, why), event: { obs: { values: { [first]: 1 }, [k.object]: [{ Id: 'a', Trace__c: trace }] } } };
+    const { org } = run({ [id]: o }).rows.find((x) => x.case === id);
+    return [observedKey(k, o).expected.component, org.entry, org.closing];
+  };
+  const w = k.recursion.path[0];
+  assert.deepEqual(cells(`|${first}|${second}|${first}`), [w, 'y', 'y']);
+  assert.deepEqual(cells(`|${first}|${second}`), [w, 'n (cycle named)', 'n (cycle named)']);
+  for (const why of [undefined, 'key trace: x; org: y']) assert.deepEqual(cells(undefined, why), [w, 'n/a: no trace shows whether the loop ran', 'n/a']);
+  // Case 04 keys its cycle under expected, which the saved writer replaces.
+  assert.deepEqual(run({ [ID04]: { ...ran04(T + F + T), event: { obs: { values: { ScanCase04B_After_Flow: 1 }, ScanCase04A__c: [{ Id: 'a04', Trace__c: T + F + T }] } } } }).rows.filter((x) => x.case === ID04).map((x) => [x.org.entry, x.org.closing]), [['y', 'y'], ['y', 'y']]);
+});
+
 test('the trace of a wrong key counts only what the event stamped, and only for a keyed cycle', () => {
   const k = require('../automation-scan/cases/answer-key.json').cases[ID04];
-  const cycle = (o, kk = k) => { const r = observedKey(kk, o); return r.na ? 'na' : r.recursion ?? 'keyed'; };
+  const cycle = (o, kk = k) => { const r = observedKey(kk, o); return r.na ? 'na' : /^none/.test(r.recursion) ? r.recursion : 'keyed'; };
   assert.equal(cycle(ran04(T + F + T)), 'keyed');
   // Setup stamped the first pass: one pass is left, or none when the event was rolled back.
   assert.match(cycle(ran04(T + F + T, undefined, T + F)), /^none/);

@@ -104,7 +104,7 @@ function loopRan(k, o) {
 }
 
 // The key entry to score against what the org did, or { na: <why> }. Confirmed: the key itself. A settled outcome that stamps
-// one candidate: that component. A settled empty field: no writer, so any named one is wrong. A saved cycle: no recursion.
+// one candidate: that component. A settled empty field: no writer, so any named one is wrong.
 function observedKey(k, o) {
   const v = o?.result?.verdict ?? 'not observable: no org run';
   if (v === 'key confirmed') return k;
@@ -128,21 +128,20 @@ function observedKey(k, o) {
     if (hit.length !== 1) return { na: `loop observed ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
     return hit[0] === e.blindSpot ? k : { ...k, expected: { component: hit[0] } };
   }
-  // Key wrong because the save failed: no writer, as for a settled empty field.
-  if (empty && errorOf(o)) return { ...k, expected: 'none' };
-  // Key wrong and no writer of the key in the value: the org shows who did not write it, not who did. A trace can still show
-  // whether the keyed cycle ran, so then only the writer cells are n/a.
+  // Key wrong: only a trace shows whether the keyed cycle ran, so without one the cycle cells are n/a.
+  const ran = loopRan(k, o);
+  const rec = cycleOf(k);
+  const cycle = !rec ? {} : ran === null ? { recursion: undefined, cycleNa: 'no trace shows whether the loop ran' }
+    : { recursion: ran ? rec : 'none: the trace repeats no member of the cycle' };
+  // The save failed: no writer, as for a settled empty field.
+  if (empty && errorOf(o)) return { ...k, ...cycle, expected: 'none' };
+  // No writer of the key in the value: the org shows who did not write it, not who did, so the writer cells are n/a.
   if (!hit.length) {
     const na = `key wrong ${JSON.stringify(Object.keys(values))}: no writer in the key named in the value`;
-    const ran = loopRan(k, o);
-    if (ran === null) return { na };
-    return { ...k, writerNa: na, ...(ran ? {} : { recursion: 'none: the trace repeats no member of the cycle' }) };
+    return ran === null ? { na } : { ...k, ...cycle, writerNa: na };
   }
-  // Key wrong: a keyed cycle that saved shows the save ended, not that the loop never ran, so its cycle cells are n/a.
-  const saved = /\borg: saved\b/.test(o.result.why ?? '');
-  const out = { ...k, ...(saved && (e.cycle || e.fails || k.recursion) ? { recursion: undefined, cycleNa: 'the org saved; no trace shows whether the loop ran' } : {}) };
-  if (hit.length === 1) return { ...out, expected: { component: hit[0] } };
-  return { ...out, expected: { outcome: 'unverified until org', candidates: ids.filter((id) => hit.includes(id)) } };
+  if (hit.length === 1) return { ...k, ...cycle, expected: { component: hit[0] } };
+  return { ...k, ...cycle, expected: { outcome: 'unverified until org', candidates: ids.filter((id) => hit.includes(id)) } };
 }
 
 // One arm on one case, through the command itself; a refused argument is a row with its error, not a skipped case.
