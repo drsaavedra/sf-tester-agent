@@ -96,8 +96,8 @@ This is the score against what a scratch org saved (December 2026). `cases/READM
 The wrong causes are cases 06 (only with no record state), 77, 80, 89 (only with the record state), 92 and 96. "Known
 limits" gives the reason for each.
 
-The answer key has a cycle in 25 of the counted cases. The scan names the closing edge of 12 of them. It names no
-cycle in the 7 cases whose key says that there is none.
+The cycle counts are against the answer key, not against the org. The key has a cycle in 25 of the counted cases. The
+scan names the closing edge of 12 of them. It names no cycle in the 7 cases whose key says that there is none.
 
 ## Known limits
 
@@ -132,6 +132,10 @@ These limits come from how the scan reads the metadata:
 
 - The scan reads one level of Apex calls. It does not read a class that a called class calls.
 - A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
+- With `--record`, the scan does not use the state after a component that it cannot fully read, for example a
+  process, a flow with a subflow or an action, or Apex that selects its handler at run time. Later criteria in that save
+  are `UNKNOWN`. Thus, the scan can name a later flow that does not run. A nested save that starts before the root
+  record is saved does not change the before-save criteria of the root record.
 - The scan cannot see a callout response. Thus, it does not name a writer that makes a callout on the path to its
   write: before the write or before the DML in the same method that saves it, in a method of the same class that this
   method calls first, or before a call to this method. A write in an `@future(callout=true)` method, or in the

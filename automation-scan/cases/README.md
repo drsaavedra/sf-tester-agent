@@ -10,7 +10,8 @@ Cases 01 to 12 were keyed before any scan existed, so the scan is measured again
 to them. One key changed later: case 06 expected `none` until December 15, 2026, though its trigger does
 write the field. Cases 13 and up were keyed after the scan existed; each carries `keyed: "after-scan"` and is
 scored as its own cohort. The author of 13 to 88 did not read the scan code. Cases 89 to 96 test rules for Apex
-bodies that had no case before. Their keys were written before the scan ran on them, and did not change after.
+bodies that had no case before. Their keys were written before the scan ran on them. Later,
+`expected.traceExact` replaced a looser trace check. The expected components did not change.
 
 Cases 08 to 12 are complex cases, so a yes is not proven on single-mechanism cases only. They add
 these shapes to the key:
@@ -47,8 +48,10 @@ and reads back what the org saved (December 2026):
   no cycle could run. The correction also removed that flow from the key's `candidates`.
 - Cases 83 and 84: the verdict needs a longer trace in every read. A run in which two reads are equal gives `not
   observable`. This occurred once for case 83. Run the case again.
-- Case 94: the constructor of the job runs in the save, before the trigger's own update. `run-org.js` does not judge
-  that order.
+- Case 94: the constructor of the job runs in the save, before the trigger's own update. `run-org.js` judges that order,
+  and that `execute`, not the constructor, writes last.
+- Cases 89 to 96: `expected.traceExact` is the full `Trace__c` of the checked record. `run-org.js` compares the full text
+  and judges only the records that the event saved, not a record that a handler inserts.
 - Case 07 needs a named credential `ScanCase07_Service` that is not in its folder.
 
 ## How `score.js` scores a case
@@ -56,7 +59,9 @@ and reads back what the org saved (December 2026):
 Each case has two rows: B1 runs the scan with no record state, and B2 runs it with the key's record state.
 
 - A wrong cause is a named writer that is not the expected one. A save that a rule or an error stops has no
-  writer, so each named writer is a wrong cause there.
+  writer, so each named writer is a wrong cause there. A key with `fails` is the exception: its expected component is the
+  cause of the failure. Thus, to name that component is right, although the save stored nothing (cases 57, 64, 71 and
+  79). The save of case 80 fails in the same way, but its key has no `fails`. Thus, a named writer is a wrong cause there.
 - A validation rule as the expected cause (cases 02 and 77): the component is right when the scan has the rule in the
   chain and did not find it false. This shows a possible block. It does not prove that the rule blocked the save. Thus,
   case 77 has a right component and also a wrong cause, because the scan names the flow as the writer.
