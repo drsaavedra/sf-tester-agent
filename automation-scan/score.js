@@ -92,7 +92,7 @@ function score(key, r) {
 }
 
 // Whether the org ran the key's cycle, from the longest trace the event left on any row (what setup stamped is cut off): true
-// when a member of the cycle is stamped twice or more, false when none is, null when there is no trace or no keyed cycle.
+// when a member is stamped twice or more, false when none is, null when there is no keyed cycle or the trace is no proof.
 function loopRan(k, o) {
   const rec = cycleOf(k);
   if (!cyclic(rec)) return null;
@@ -100,7 +100,10 @@ function loopRan(k, o) {
   const traces = [...tracesOf(o.final ?? o.event?.obs)].map(([id, t]) => (t.startsWith(before.get(id) ?? '') ? t.slice((before.get(id) ?? '').length) : t));
   const longest = traces.reduce((a, b) => (b.length > a.length ? b : a), '');
   const ran = writersOf(longest.split('|'));
-  return ran.length ? rec.path.some((id) => ran.filter((w) => same(w, id)).length > 1) : null;
+  if (rec.path.some((id) => ran.filter((w) => same(w, id)).length > 1)) return true;
+  // A cycle that a guard or entry criteria stop, or whose own path has no repeat, can run and leave no repeated stamp.
+  const stopped = rec.closingEdge.stoppedBy || k.expected.guard || (k.writers ?? []).some((w) => w.guard) || new Set(rec.path).size === rec.path.length;
+  return ran.length && !stopped ? false : null;
 }
 
 // The key entry to score against what the org did, or { na: <why> }. Confirmed: the key itself. A settled outcome that stamps
@@ -129,10 +132,10 @@ function observedKey(k, o) {
     if (hit.length !== 1) return { na: `loop observed ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
     return hit[0] === e.blindSpot ? k : { ...k, expected: { component: hit[0] } };
   }
-  // Key wrong: only a trace shows whether the keyed cycle ran, so without one the cycle cells are n/a.
+  // Key wrong: only a trace shows whether the keyed cycle ran, so without proof the cycle cells are n/a.
   const ran = loopRan(k, o);
   const rec = cycleOf(k);
-  const cycle = !rec ? {} : ran === null ? { recursion: undefined, cycleNa: 'no trace shows whether the loop ran' }
+  const cycle = !cyclic(rec) ? {} : ran === null ? { recursion: undefined, cycleNa: 'no trace shows whether the loop ran' }
     : { recursion: ran ? rec : 'none: the trace repeats no member of the cycle' };
   // The save failed: no writer, as for a settled empty field.
   if (empty && errorOf(o)) return { ...k, ...cycle, expected: 'none' };

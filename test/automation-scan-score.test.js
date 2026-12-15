@@ -292,6 +292,35 @@ test('a wrong key that names its saved writer also scores its cycle cells from t
   assert.deepEqual(run({ [ID04]: { ...ran04(T + F + T), event: { obs: { values: { ScanCase04B_After_Flow: 1 }, ScanCase04A__c: [{ Id: 'a04', Trace__c: T + F + T }] } } } }).rows.filter((x) => x.case === ID04).map((x) => [x.org.entry, x.org.closing]), [['y', 'y'], ['y', 'y']]);
 });
 
+test('a trace with no repeat is no proof against a cycle that the key says is stopped, or whose path has no repeat', () => {
+  const all = require('../automation-scan/cases/answer-key.json').cases;
+  const of = (k, stamps) => observedKey(k, { ...obs('key wrong', { [stamps[0]]: 1 }), event: { obs: { values: { [stamps[0]]: 1 }, X__c: [{ Id: 'a', Trace__c: '|' + stamps.join('|') }] } } });
+  const path = ['Flow:A', 'Flow:B', 'Flow:A'];
+  const edge = { from: 'Flow:B', to: 'Flow:A' };
+  const k = (expected = {}, recursion = {}, extra = {}) => key({ component: 'Flow:A', ...expected }, { recursion: { path, closingEdge: edge, ...recursion }, ...extra });
+  assert.match(of(k(), ['A', 'B']).recursion, /^none/, 'control: an open cycle');
+  const stopped = [k({}, { closingEdge: { ...edge, stoppedBy: 'entry criteria' } }), k({ guard: 'ApexClass:G' }), k({}, {}, { writers: [{ component: 'Flow:A', guard: 'ApexClass:G' }] }), k({}, { path: ['Flow:A', 'Flow:B'] })];
+  for (const kk of stopped) {
+    assert.deepEqual([of(kk, ['A', 'B']).recursion, of(kk, ['A', 'B']).cycleNa], [undefined, 'no trace shows whether the loop ran']);
+    assert.deepEqual(of(kk, ['A', 'B', 'A']).recursion, kk.recursion, 'a repeat is still proof');
+  }
+  for (const id of ['58-after-trigger-self-update-static-guard', '65-cycle-stopped-by-entry-criteria', '86-nested-after-update-before-after-insert']) {
+    const stamps = [...new Set(all[id].recursion.path)].map((c) => c.replace(/^\w+:/, ''));
+    assert.ok(of(all[id], stamps).cycleNa, id);
+  }
+});
+
+test('a wrong key that says there is no cycle keeps its own cycle cells', () => {
+  const id = '74-before-save-flow-reads-before-trigger-field';
+  const k = require('../automation-scan/cases/answer-key.json').cases[id];
+  const w = k.recursion.path[0];
+  const stamp = w.replace(/^\w+:/, '');
+  const o = observedKey(k, { ...obs('key wrong', {}, 'org: saved'), event: { obs: { values: { [stamp]: 1 }, [k.object]: [{ Id: 'a', Trace__c: `|${stamp}` }] } } });
+  assert.deepEqual([o.expected, o.cycleNa], [{ component: w }, undefined]);
+  const cell = (cycles) => score(o, res(null, { cycles })).entry;
+  assert.deepEqual([cell([]), cell([{ entry: w, path: [], closingEdge: { from: w } }])], ['y (none)', 'n (cycle named)']);
+});
+
 test('the trace of a wrong key counts only what the event stamped, and only for a keyed cycle', () => {
   const k = require('../automation-scan/cases/answer-key.json').cases[ID04];
   const cycle = (o, kk = k) => { const r = observedKey(kk, o); return r.na ? 'na' : /^none/.test(r.recursion) ? r.recursion : 'keyed'; };
