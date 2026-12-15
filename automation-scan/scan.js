@@ -29,6 +29,10 @@ function main(argv) {
   const o = parse(argv);
   // state.json: { "<Object>": { "<Field>": value } }, the record state the check starts from.
   const record = o.record ? JSON.parse(fs.readFileSync(o.record, 'utf8')) : undefined;
+  for (const [obj, st] of Object.entries(record ?? {})) {
+    if (st?.count !== undefined && !(Number.isInteger(st.count) && st.count > 0)) throw new Error(`${o.record}: ${obj}.count must be a positive integer\n${USAGE}`);
+    if (st?.rows !== undefined && !Array.isArray(st.rows)) throw new Error(`${o.record}: ${obj}.rows must be a list\n${USAGE}`);
+  }
   const result = chain(read(o.dir), { ...o, record });
   fs.writeFileSync(o.out, `${JSON.stringify({ dir: o.dir, ...result }, null, 2)}\n`);
   return o.out;

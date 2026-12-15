@@ -219,6 +219,8 @@ test('scan.js: a write under a static once-guard is unsure unless the state says
   assert.deepEqual(run(flag, G, { rows: ['OK', 'FAIL'] }).named, null, 'two rows');
   assert.deepEqual(run(flag, G, { count: 1 }), { named: 'ApexTrigger:T', spots: [], hidden: [] }, 'count 1: one run, named');
   assert.equal(run(flag, G, { rows: ['OK'] }).named, 'ApexTrigger:T', 'one row: one run, named');
+  for (const count of ['1', 0, -1, 1.5]) assert.throws(() => run(flag, G, { count }), /A__c\.count must be a positive integer/, `count ${JSON.stringify(count)}`);
+  assert.throws(() => run(flag, G, { rows: 'OK' }), /A__c\.rows must be a list/, 'rows not a list');
   const dmlOnly = "trigger T on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } if (!G.ran) { G.ran = true; update ups; } }";
   assert.deepEqual(run(dmlOnly, G), { named: null, spots: ['ApexClass:G'], hidden: ['ApexClass:G'] }, 'rows built outside, saved inside the guard');
   assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.kind === 'dml').map((e) => e.guard), ['ApexClass:G']);
