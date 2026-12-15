@@ -3,7 +3,7 @@
 // chain: one save of read()'s graph, ordered by stages.json, with its cascaded saves; who writes a field last.
 // A record state drops false criteria (UNKNOWN stays); a true root-save rule fails the whole DML (blockedBy, no writer).
 const STAGES = require('./stages.json');
-const { flowEntry, formula, getter, UNKNOWN } = require('./criteria');
+const { flowEntry, changeOnly, formula, getter, UNKNOWN } = require('./criteria');
 
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
 const RULE = Object.fromEntries(STAGES.rules.map((r) => [r.id, r]));
@@ -58,8 +58,8 @@ function chain(graph, { object, event, field, record }) {
       const guard = e.writesField && (tw.guard ?? (!held(tw) && own.length && own.every((d) => d.guard) ? own[0].guard : null));
       if (guard) e.guard = guard;
       if (tw?.afterCallout) e.afterCallout = true;
-      // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
-      if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
+      // A change-only flow on an update may not run (criteria.js `changeOnly`).
+      if (changeOnly(node.entry, save.event)) e.changeOnly = true;
       e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
       return e;
     };

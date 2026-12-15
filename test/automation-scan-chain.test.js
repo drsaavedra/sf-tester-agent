@@ -409,6 +409,15 @@ test('a flow that runs only when the record is updated to meet its criteria is n
   }
 });
 
+test('a change-only flow on a delete or undelete reads as in criteria.js: its true criteria stand', () => {
+  for (const event of ['delete', 'undelete']) {
+    const f = { ...flow('F', 'A__c', 'before', [event]), entry: { logic: 'and', filters: [{ field: 'One__c', operator: 'IsNull', value: { booleanValue: 'false' } }], onChangeOnly: true } };
+    const r = chain({ nodes: [f], edges: [writes('Flow:F', 'A__c.S__c')] }, { object: 'A__c', event, field: 'S__c', record: { A__c: { One__c: 'set' } } });
+    const e = r.chain.find((x) => x.component === 'Flow:F');
+    assert.deepEqual([e.criteria, e.changeOnly, r.lastWriter.component], [true, undefined, 'Flow:F'], event);
+  }
+});
+
 test('a pair whose order flips under locale collation ties: A1 and A_', () => {
   // Code unit and lowercase put A1 first ('1' < '_'); locale collation puts A_ first.
   const g = { nodes: [flow('A1', 'A__c', 'after', ['insert'], 10), flow('A_', 'A__c', 'after', ['insert'], 10)], edges: [writes('Flow:A1', 'A__c.S__c'), writes('Flow:A_', 'A__c.S__c')] };

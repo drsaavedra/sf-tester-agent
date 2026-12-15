@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { UNKNOWN, formula, flowEntry, getter } = require('../automation-scan/criteria');
+const { UNKNOWN, formula, flowEntry, changeOnly, getter } = require('../automation-scan/criteria');
 const { chain } = require('../automation-scan/chain');
 const scan = require('../automation-scan/scan');
 
@@ -51,6 +51,10 @@ test('flow entry: filters by and, or and custom logic; no conditions is true; on
   assert.equal(flowEntry({ logic: null, filters: [], formula: null }, get, 'insert'), true);
   assert.equal(flowEntry({ logic: 'and', filters: [gt], onChangeOnly: true }, get, 'update'), UNKNOWN, 'needs the prior state');
   assert.equal(flowEntry({ logic: 'and', filters: [gt], onChangeOnly: true }, get, 'insert'), true);
+  for (const ev of ['delete', 'undelete']) {
+    assert.equal(flowEntry({ logic: 'and', filters: [gt], onChangeOnly: true }, get, ev), true, `change-only is an update rule: ${ev}`);
+    assert.equal(changeOnly({ onChangeOnly: true }, ev), false, ev);
+  }
 });
 
 // One save of A__c: a before flow that writes Note__c, an after flow gated on Note__c, a rule and two more flows.

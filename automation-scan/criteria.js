@@ -113,8 +113,10 @@ function logic(expr, results) {
   try { const v = orExpr(); return i === toks.length ? v : UNKNOWN; } catch (e) { if (e === fail) return UNKNOWN; throw e; }
 }
 
-// A record-triggered flow's entry (read.js `entry`) on one save. "Only when updated to meet the criteria" needs the
-// prior state on an update, so a true there is UNKNOWN.
+// "Only when updated to meet the criteria" needs the prior state, which the scan never has; it holds on an update only.
+const changeOnly = (entry, event) => !!entry?.onChangeOnly && event === 'update';
+
+// A record-triggered flow's entry (read.js `entry`) on one save. A change-only flow's true on an update is UNKNOWN.
 function flowEntry(entry, get, event) {
   if (!entry) return true;
   let v;
@@ -125,7 +127,7 @@ function flowEntry(entry, get, event) {
     const l = (entry.logic || 'and').toLowerCase();
     v = l === 'and' ? results.reduce(and, true) : l === 'or' ? results.reduce(or, false) : logic(entry.logic, results);
   }
-  return entry.onChangeOnly && event !== 'insert' && v === true ? UNKNOWN : v;
+  return changeOnly(entry, event) && v === true ? UNKNOWN : v;
 }
 
 // get(name) for one object's state: case-insensitive; a field not given, or written earlier in the chain, is UNKNOWN.
@@ -137,4 +139,4 @@ function getter(state, written = () => false) {
   };
 }
 
-module.exports = { UNKNOWN, formula, flowEntry, getter };
+module.exports = { UNKNOWN, formula, flowEntry, changeOnly, getter };
