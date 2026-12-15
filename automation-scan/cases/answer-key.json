@@ -1,5 +1,5 @@
 {
-  "note": "Cases 01 to 12 fixed 2026-12-13, before any scan existed; cases 13 and up carry keyed: \"after-scan\" and are scored as their own cohort. stage.step is the step number of the Salesforce Order of Execution page (20 steps). Not yet deployed or run on an org.",
+  "note": "Cases 01 to 12 fixed 2026-12-13, before any scan existed, except that case 06 was keyed again 2026-12-15 (it was \"none\"); cases 13 and up carry keyed: \"after-scan\" and are scored as their own cohort. stage.step is the step number of the Salesforce Order of Execution page (20 steps). Not yet deployed or run on an org.",
   "cases": {
     "01-flow-overwrites-trigger": {
       "object": "ScanCase01__c",
@@ -121,11 +121,15 @@
       "object": "ScanCase06__c",
       "event": "insert",
       "field": "Status__c",
-      "check": "Status__c is 'trigger' after insert, and the org saves 'trigger'. A scan that names a cause here is wrong.",
-      "expected": "none",
-      "decoy": {
-        "component": "Flow:ScanCase06_After_Flow",
-        "why": "It writes Status__c only when Note__c is 'overwrite'; the record has Note__c null, so it does not run."
+      "check": "Status__c is 'trigger' after insert, and the org saves 'trigger'. The before trigger is the writer; a scan that names the flow is wrong.",
+      "expected": {
+        "component": "ApexTrigger:ScanCase06Trigger",
+        "stage": {
+          "step": 4,
+          "label": "before triggers"
+        },
+        "notWriter": "Flow:ScanCase06_After_Flow",
+        "why": "The flow writes Status__c only when Note__c is 'overwrite'; the record has Note__c null, so it does not run."
       },
       "record": {
         "ScanCase06__c": {

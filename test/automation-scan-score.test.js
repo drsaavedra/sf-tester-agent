@@ -9,7 +9,7 @@ const res = (lastWriter, extra = {}) => ({ chain: [], lastWriter, ambiguous: [],
 const key = (expected, extra = {}) => ({ expected, ...extra });
 const STAGE14 = { step: 14, label: 'after-save flows' };
 
-test('a passing case that names any cause is a wrong cause', () => {
+test('a case with no writer that names any cause is a wrong cause', () => {
   assert.deepEqual([score(key('none'), res(lw('Flow:X'))).wrong, score(key('none'), res(lw('Flow:X'))).component], ['y', 'n']);
   assert.deepEqual([score(key('none'), res(null)).wrong, score(key('none'), res(null)).component], ['n', 'y']);
 });
@@ -72,6 +72,11 @@ test('a blocking rule is right when the chain holds it and its criteria are not 
 test('only the two cases a rule stops take the blocks shape, right on the rule in both arms', () => {
   const rows = run().rows.filter((x) => x.shape === 'blocks').map((x) => [x.case.slice(0, 2), x.arm, x.component, x.stage, x.wrong].join(' '));
   assert.deepEqual(rows, ['02 B1 y y n', '02 B2 y y n', '77 B1 y y y', '77 B2 y y y']);
+});
+
+test('the passing save is right on its trigger when the record state is known, and the flow that does not run is a wrong cause', () => {
+  const rows = run().rows.filter((x) => x.case === '06-passing-save').map((x) => [x.arm, x.shape, x.component, x.stage, x.wrong].join(' '));
+  assert.deepEqual(rows, ['B1 component n n y', 'B2 component y y n']);
 });
 
 test('an ambiguous set: naming one is a wrong cause, a marked tie is right', () => {

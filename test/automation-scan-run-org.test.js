@@ -269,6 +269,7 @@ const ran = (values, extra = {}) => Object.assign({ event: { obs: Object.assign(
 test('verdict: the passing save is the control, and a named value counts as the writer', () => {
   assert.equal(run.verdict('06', key['06-passing-save'], ran({ trigger: 1 })).verdict, 'key confirmed');
   assert.equal(run.verdict('06', key['06-passing-save'], ran({ flow: 1 })).verdict, 'key wrong');
+  assert.equal(run.verdict('06', key['06-passing-save'], ran({ trigger: 1 }, { error: 'System.DmlException: x' })).verdict, 'key wrong');
   assert.equal(run.verdict('15', key['15-pair-3-11'], ran({ 'ScanCase15__c.Set_Last': 1 })).verdict, 'key confirmed');
   assert.equal(run.verdict('73', key['73-bulk-interviews-last-wins-on-parent'], ran({ 'ScanCase73_After_Flow:obs-Child B': 1 })).verdict, 'key confirmed');
 });

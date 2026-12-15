@@ -223,7 +223,6 @@ function judge(c, run) {
   if (run.notObservable) return say('not observable: ' + run.notObservable, '');
   const pre = preStateDiff(c, run);
   if (pre) return say('not observable: ' + pre.v, pre.why);
-  if (ex === 'none') return values.length === 1 && values[0] === 'trigger' && !err ? say('key confirmed', 'saved trigger, no error') : say('key wrong', 'key: saves trigger; org: ' + JSON.stringify(values) + ' ' + err);
   const want = c.check.match(/org saves '([^']+)'|sets the parent's \w+ to '([^']+)'|org saves (\d+)\.?$/);
   const reject = c.check.match(/rejects it with '([^']+)'/);
   if (reject) return err.includes(reject[1]) ? say('key confirmed', err) : say('key wrong', 'key: ' + reject[1] + '; org: ' + (err || JSON.stringify(values)));

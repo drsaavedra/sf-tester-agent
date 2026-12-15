@@ -3,10 +3,12 @@
 Each folder is one seeded automation bug in sfdx source format, on its own custom objects
 (`ScanCase<nn>__c`). `answer-key.json` gives, for each case, the object, the DML event, the
 field the check is about, the record state, and the expected cause: the component and its
-stage, by step number on the Salesforce Order of Execution page. Case 06 expects `none`.
+stage, by step number on the Salesforce Order of Execution page. Case 06 is a passing save: it
+expects its before trigger, and naming its after-save flow, which does not run, is a red.
 
 Cases 01 to 12 were keyed before any scan existed, so the scan is measured against them, not fitted
-to them. Cases 13 and up were keyed after the scan existed, by an author who did not read the scan
+to them. One key changed later: case 06 expected `none` until December 15, 2026, though its trigger does
+write the field. Cases 13 and up were keyed after the scan existed, by an author who did not read the scan
 code; each carries `keyed: "after-scan"` and is scored as its own cohort.
 
 Cases 08 to 12 are complex cases, so a yes is not proven on single-mechanism cases only. They add
@@ -19,7 +21,7 @@ these shapes to the key:
 - `expected.criteria: "UNKNOWN"`: the component runs only for some users (case 08 reads
   `$Permission`). The scan has no running user, so it must never evaluate the criteria true or
   false.
-- `expected.notWriter`: a component on the path that must not be named as the writer (case 09).
+- `expected.notWriter`: a component on the path that must not be named as the writer (cases 06 and 09).
 - `field` as `<Object>.<Field>`: the field is on another object than the entry DML (case 12, a
   parent field changed by a child insert through a roll-up summary).
 - `Field:<Object>.<Field>` in `via`: a field node of the graph (case 12, the roll-up field).

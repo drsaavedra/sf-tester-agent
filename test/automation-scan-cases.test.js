@@ -39,7 +39,7 @@ function problems(dir) {
     const src = path.join(dir, name, 'force-app', 'main', 'default');
     if (!folders.includes(name)) { out.push(`${name}: key entry has no folder`); continue; }
     const e = entry.expected;
-    const shaped = e === 'none' || (e && (e.component || e.blindSpot || (Array.isArray(e.ambiguous) && e.ambiguous.length > 1)
+    const shaped = !!(e && (e.component || e.blindSpot || (Array.isArray(e.ambiguous) && e.ambiguous.length > 1)
       || (e.outcome === 'unverified until org' && Array.isArray(e.candidates) && e.candidates.length)));
     if (!shaped) out.push(`${name}: expected names no component or blind spot`);
     // Cases 01 to 12 were keyed before the scan existed; every later one is its own cohort.
@@ -60,7 +60,7 @@ test('every case folder has a key entry and every key entry its files', (t) => {
   const key = JSON.parse(fs.readFileSync(path.join(CASES, 'answer-key.json'), 'utf8')).cases;
   t.diagnostic(`cases: ${Object.keys(key).length}`);
   assert.equal(Object.values(key).filter((e) => !e.keyed).length, 12);
-  assert.equal(key['06-passing-save'].expected, 'none');
+  assert.deepEqual([key['06-passing-save'].expected.component, key['06-passing-save'].expected.notWriter], ['ApexTrigger:ScanCase06Trigger', 'Flow:ScanCase06_After_Flow']);
   assert.equal(key['08-persona-bypass'].expected.criteria, 'UNKNOWN');
   assert.equal(key['10-opaque-writer'].expected.blindSpot, 'ApexTrigger:ScanCase10Dispatcher');
   assert.deepEqual(problems(CASES), []);
@@ -92,8 +92,10 @@ test('a removed component file, folder or key entry is caught', () => {
 
     const key2 = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
     key2.cases['09-async-writer'].expected = { stage: { step: 20 } };
+    key2.cases['06-passing-save'].expected = 'none';
     fs.writeFileSync(keyFile, JSON.stringify(key2));
     assert.ok(problems(tmp).includes('09-async-writer: expected names no component or blind spot'));
+    assert.ok(problems(tmp).includes('06-passing-save: expected names no component or blind spot'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

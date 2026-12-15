@@ -202,7 +202,7 @@ if (require.main === module) {
   const { rows, raw } = run(j > 0 ? JSON.parse(fs.readFileSync(process.argv[j + 1], 'utf8')) : undefined);
   if (i > 0) fs.writeFileSync(process.argv[i + 1], `${JSON.stringify(raw, null, 2)}\n`);
   console.log(`${coverage().join('\n')}\n\n${table(rows)}`);
-  // Case 06 naming any cause is a red.
+  // Case 06 naming its decoy flow, which does not run, is a red.
   if (rows.some((x) => x.case.startsWith('06-') && x.wrong === 'y')) process.exitCode = 1;
 }
 
