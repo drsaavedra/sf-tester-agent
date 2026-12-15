@@ -3605,7 +3605,7 @@
         },
         "overwrites": "ApexTrigger:ScanCase89BeforeOnce",
         "guard": "ApexClass:ScanCase89Guard",
-        "trace": "|ScanCase89BeforeOnce|ScanCase89AfterInsert once",
+        "traceExact": "|ScanCase89BeforeOnce|ScanCase89AfterInsert",
         "why": "ScanCase89BeforeOnce writes at step 4 and then sets the flag. ScanCase89AfterInsert updates the record at step 8; the before update run of ScanCase89BeforeOnce in that save finds the flag set, since a static holds for the whole transaction ([3:44]), and writes nothing."
       },
       "record": {
@@ -3648,7 +3648,7 @@
         },
         "overwrites": "ApexTrigger:ScanCase90AfterInline",
         "guard": "ApexClass:ScanCase90Guard",
-        "trace": "|ScanCase90AfterInline|ScanCase90BeforeUpdate once",
+        "traceExact": "|ScanCase90AfterInline|ScanCase90BeforeUpdate",
         "why": "The first inline update saves ScanCase90AfterInline's value; in that save ScanCase90BeforeUpdate runs at step 4, after the new values load (step 2), and writes over it. The second inline update sets Status__c only, and the flag stops ScanCase90BeforeUpdate there ([3:44]), so nothing writes Last__c again."
       },
       "record": {
@@ -3691,7 +3691,7 @@
         },
         "on": "ScanCase91P__c",
         "overwrites": "ApexTrigger:ScanCase91AfterInsert",
-        "trace": "|ScanCase91PAfter|ScanCase91AfterInsert|ScanCase91PAfter once",
+        "traceExact": "|ScanCase91PAfter|ScanCase91AfterInsert|ScanCase91PAfter",
         "why": "ScanCase91AfterInsert updates the parent, then its own record, then the same parent again. Each parent update is a save of its own, whose step 8 runs ScanCase91PAfter, which writes the children; the second one runs after ScanCase91AfterInsert's own write."
       },
       "record": {
@@ -3733,7 +3733,7 @@
           "label": "Before Apex triggers"
         },
         "notWriter": "ApexTrigger:ScanCase92PAfter",
-        "trace": "|ScanCase92Handler once",
+        "traceExact": "|ScanCase92Handler",
         "why": "ScanCase92Handler sets the new rows at step 4 ([1:39]) and then updates their parent. ScanCase92PAfter looks for the parent's children, but the new record is saved only at step 7 ([1:45]), so its query does not return it, and the value set at step 4 is the one saved."
       },
       "record": {
@@ -3766,7 +3766,7 @@
           "step": 8,
           "label": "After Apex triggers"
         },
-        "trace": "|ScanCase93Handler once",
+        "traceExact": "|ScanCase93Handler",
         "why": "ScanCase93AfterInsert calls ScanCase93Handler.stamp at step 8, which updates the record. The class also has ping, which sends a callout, but no code in the folder calls it, so no HTTP response decides the value."
       },
       "record": {
@@ -3817,6 +3817,7 @@
           "label": "Post-commit logic"
         },
         "overwrites": "ApexTrigger:ScanCase94Enqueue",
+        "traceExact": "|ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute",
         "silent": "Salesforce docs: the Queueable Apex page does not say when the constructor runs. Its place in the trace is unverified until org; the last writer does not depend on it.",
         "why": "ScanCase94Enqueue builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last."
       },
@@ -3860,7 +3861,7 @@
         },
         "overwrites": "ApexTrigger:ScanCase95BeforeInsert",
         "notWriter": "ApexTrigger:ScanCase95Enqueue",
-        "trace": "|ScanCase95BeforeInsert|ScanCase95Job once",
+        "traceExact": "|ScanCase95BeforeInsert|ScanCase95Job",
         "why": "ScanCase95BeforeInsert writes at step 4. The job runs after commit (step 20, [1:88]) and its execute calls stampLater, an @future method, which a queueable job may do (Salesforce docs, Execution Governors and Limits: \"50 in queueable context\"). stampLater updates the saved record in its own transaction, last."
       },
       "record": {
@@ -3902,7 +3903,7 @@
           "label": "Before Apex triggers"
         },
         "notWriter": "ApexTrigger:ScanCase96BeforeInsert",
-        "trace": "|ScanCase96Handler once",
+        "traceExact": "|ScanCase96BeforeInsert|ScanCase96Handler",
         "why": "ScanCase96Handler sets the updated record in place at step 4 ([1:39]), and step 7 saves it. It also inserts a second record, whose save runs ScanCase96BeforeInsert at step 4; that trigger writes the second record only, and the check is about the first."
       },
       "record": {

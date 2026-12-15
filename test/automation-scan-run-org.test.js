@@ -442,6 +442,58 @@ test('verdict: a trace keyed "once" is red when the writer ran twice', () => {
   assert.equal(run.verdict('58', c, ran({ ScanCase58AfterSelf: 1 }, rows('|ScanCase58AfterSelf|ScanCase58AfterSelf'))).verdict, 'key wrong');
 });
 
+// A read-back of a case with an exact trace: rows of [Last__c, Trace__c, name]. The run's tag names the row the event inserted, and
+// setup's ids hold the row it updated; the name 'copy' is a record that the case's own automation inserted.
+const exactRun = (c, rows) => {
+  const read = rows.map(([Last__c, Trace__c, name = 'obsx-0'], i) => ({ Id: name === 'copy' ? 'copy' + i : 'id' + i, Name: name, Last__c, Trace__c }));
+  const values = {};
+  for (const r of read) values[r.Last__c] = (values[r.Last__c] || 0) + 1;
+  const state = c.record[c.object];
+  return { tag: 'obsx', setup: { obs: { ids: c.event === 'insert' ? {} : { v0: read.filter((r) => r.Name !== 'copy').map((r) => r.Id) }, [c.object]: [{ Last__c: state.Last__c }] } }, event: { obs: { values, [c.object]: read } } };
+};
+const exact = Object.entries(key).filter(([, c]) => c.expected.traceExact);
+
+test('a key with an exact trace states it in its check text, and its last stamp is the expected component', () => {
+  assert.deepEqual(exact.map(([id]) => id.slice(0, 2)), ['89', '90', '91', '92', '93', '94', '95', '96']);
+  for (const [id, c] of exact) {
+    const t = c.expected.traceExact;
+    assert.match(c.check, new RegExp('Trace__c is ' + t.replace(/\|/g, '\\|') + '(?![|\\w:])'), id);
+    assert.ok(run.same(run.writersOf([t])[0], c.expected.component), id);
+  }
+});
+
+test('verdict: an exact trace is compared whole, and the key field with its last stamp', () => {
+  for (const [id, c] of exact) {
+    const t = c.expected.traceExact;
+    const last = t.split('|').pop();
+    const of = (l, tr) => run.verdict(id, c, exactRun(c, [[l, tr]])).verdict;
+    assert.equal(of(last, t), 'key confirmed', id);
+    for (const other of ['|Extra' + t, t + '|Extra', t + t, null]) assert.equal(of(last, other), 'key wrong', id + ' ' + other);
+    assert.equal(of('Extra', t), 'key wrong', id);
+  }
+});
+
+test('verdict: the method of a job stamp counts, so the constructor as the last writer is a wrong key', () => {
+  const id = '94-queueable-constructor-and-execute-write';
+  const of = (last, trace) => run.verdict(id, key[id], exactRun(key[id], [['ScanCase94Job:' + last, trace]]));
+  const full = '|ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute';
+  assert.deepEqual(of('execute', full), { verdict: 'key confirmed', why: 'saved ScanCase94Job:execute' });
+  assert.equal(of('constructor', full).verdict, 'key wrong');
+  assert.equal(of('execute', '|ScanCase94Enqueue|ScanCase94Job:constructor|ScanCase94Job:execute').verdict, 'key wrong');
+});
+
+test('verdict: only the checked record is judged, never one that the case inserted', () => {
+  const [u, i] = ['96-handler-sets-own-row-and-inserts-another', '92-before-handler-sets-new-rows-and-runs-dml'];
+  const of = (id, rows) => run.verdict(id, key[id], exactRun(key[id], rows));
+  const good = { [u]: ['ScanCase96Handler', '|ScanCase96BeforeInsert|ScanCase96Handler'], [i]: ['ScanCase92Handler', '|ScanCase92Handler'] };
+  for (const id of [u, i]) {
+    assert.equal(of(id, [['Other', '|Other', 'copy'], good[id]]).verdict, 'key confirmed', id);
+    // The copy holds what the key expects, the checked record does not.
+    assert.equal(of(id, [['Other', '|Other'], [...good[id], 'copy']]).verdict, 'key wrong', id);
+    assert.equal(of(id, [[...good[id], 'copy']]).verdict, 'not observable: the checked record is not in the read-back', id);
+  }
+});
+
 test('verdict: a rule the key says blocks the save is confirmed by the validation error', () => {
   const c = key['77-flow-update-reruns-validation-rules'];
   const r = { event: { obs: { values: {}, error: 'System.DmlException: Insert failed. first error: FIELD_CUSTOM_VALIDATION_EXCEPTION, blocked' } } };

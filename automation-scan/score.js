@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./scan');
 const STAGES = require('./stages.json');
-const { writersOf, same, cyclic, tracesOf } = require('./cases/run-org');
+const { writersOf, same, cyclic, tracesOf, savedValues } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -110,7 +110,7 @@ function observedKey(k, o) {
   if (v === 'key confirmed') return k;
   if (v.startsWith('not observable')) return { na: v };
   const e = k.expected;
-  const values = (o.final ?? o.event?.obs)?.values ?? {};
+  const values = savedValues(k, o);
   const named = writersOf(Object.keys(values));
   const ids = [e.component, ...(e.candidates ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? [])].filter(Boolean);
   const hit = [...new Set(named.map((w) => ids.find((id) => same(w, id))).filter(Boolean))];

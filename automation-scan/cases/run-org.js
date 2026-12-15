@@ -12,7 +12,8 @@ const CONTROL = new Set(['count', 'rows', 'change', 'levels']);
 
 const same = (w, comp) => w === short(comp) || w === String(comp).replace(/^[A-Za-z]+:/, '');
 const short = (id) => String(id).replace(/^[A-Za-z]+:/, '').replace(/^.*\./, '');
-// A stamp is `Name`, `|A|B` (trace), `Name:<child>` (73) or `A saw B` (78): the writer is the last name.
+// A stamp is `Name`, `|A|B` (trace), `Name:<child>` (73), `Name:<method>` (94) or `A saw B` (78). The writer is the last
+// name without its colon part; only a key's `traceExact` compares the method.
 const writersOf = (values) => values.filter((v) => v !== 'null')
   .map((v) => (v.split('|').filter(Boolean).pop() || '').replace(/:.*/, '').split(' ').pop()).filter((w) => /[A-Za-z]/.test(w));
 // A recursion key with a real closing edge. Text in its place, or text that starts "none", says there is no cycle.
@@ -190,6 +191,22 @@ function cleanupApex(id, meta, startIso, async) {
 // What the org saved in the key's field: the value counts, or the rows when the field sits on another object.
 function observedValues(obs) { return obs && obs.values ? obs.values : {}; }
 
+// The records the event is about: the rows setup created, or on an insert the rows the event named with the run's tag.
+// A record that the case's own automation inserted has neither.
+function checkedRows(c, run) {
+  const made = Object.values(((run.setup || {}).obs || {}).ids || {}).flatMap((s) => (Array.isArray(s) ? s : Object.keys(s)));
+  const rows = (run.final || (run.event || {}).obs || {})[c.object];
+  return (Array.isArray(rows) ? rows : []).filter((r) => (c.event === 'insert' ? String(r.Name).startsWith(run.tag + '-') : made.includes(r.Id)));
+}
+
+// The value counts a verdict and a score read. A key with an exact trace is about the checked records only.
+function savedValues(c, run) {
+  if (!c.expected.traceExact) return observedValues(run.final || (run.event || {}).obs);
+  const values = {};
+  for (const r of checkedRows(c, run)) { const k = String(r[c.field] ?? null); values[k] = (values[k] || 0) + 1; }
+  return values;
+}
+
 // Compares what the org did with the key. Never edits the key: the verdict is a new column.
 // On update, delete and undelete the setup save runs the case's own automation first; say so when it moved the key field.
 function preStateDiff(c, run) {
@@ -251,7 +268,7 @@ function judge(c, run) {
   const ex = c.expected;
   const ev = run.event || {};
   const err = (ev.obs && (ev.obs.error || (ev.obs.rowErrors || []).map((x) => JSON.stringify(x)).join(' '))) || ev.exception || '';
-  const values = Object.keys(observedValues(run.final || ev.obs)).filter((v) => v !== 'null');
+  const values = Object.keys(savedValues(c, run)).filter((v) => v !== 'null');
   const writers = writersOf(values);
   const named = (comp) => writers.some((w) => same(w, comp));
   const say = (v, why) => ({ verdict: v, why });
@@ -278,6 +295,12 @@ function judge(c, run) {
     return say('settled', (values.length ? 'saved ' + JSON.stringify(values) : 'field empty') + (err ? '; error: ' + err : ''));
   }
   if (ex.ambiguous) return writers.length && writers.every((w) => ex.ambiguous.some((a) => same(w, a))) ? say('key confirmed', 'one of the tied writers: ' + writers.join(', ') + ' (one run cannot show the order varies)') : say('key wrong', 'key: one of ' + ex.ambiguous.join(', ') + '; org: ' + JSON.stringify(values));
+  if (ex.traceExact) {
+    const last = ex.traceExact.split('|').pop();
+    const checked = checkedRows(c, run).map((r) => [r[c.field] ?? null, r.Trace__c ?? null]);
+    if (!checked.length) return say('not observable: the checked record is not in the read-back', JSON.stringify(rows));
+    return checked.every(([v, t]) => v === last && t === ex.traceExact) ? say('key confirmed', 'saved ' + last) : say('key wrong', 'key: ' + last + ', trace ' + ex.traceExact + '; org: ' + JSON.stringify(checked));
+  }
   if (ex.component) {
     if (ex.trace) {
       const [tok, once] = ex.trace.split(' ');
@@ -440,5 +463,5 @@ function main(argv) {
 
 const report = (id, run) => [id, run.result.verdict, String(run.result.why).slice(0, 160)].concat(run.cleanupFault ? [run.cleanupFault] : []).join(' | ');
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, report };
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, savedValues, report };
 if (require.main === module) main(process.argv.slice(2));

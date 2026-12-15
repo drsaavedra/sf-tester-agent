@@ -194,6 +194,13 @@ test('the org oracle: a loop observed is scored on the writer that held the fiel
   assert.match(observedKey(k, obs('loop observed', { Other: 1 })).na, /^loop observed \["Other"\]: no single writer/);
 });
 
+test('the org oracle: a key with an exact trace reads the writer from the checked record only', () => {
+  const k = { object: 'O__c', event: 'insert', field: 'Last__c', expected: { component: 'ApexClass:H', candidates: ['ApexTrigger:T'], traceExact: '|H' } };
+  const rows = [{ Id: 'a', Name: 'obsx-0', Last__c: 'T' }, { Id: 'b', Name: 'copy', Last__c: 'H' }];
+  const o = { tag: 'obsx', result: { verdict: 'key wrong', why: '' }, event: { obs: { values: { T: 1, H: 1 }, O__c: rows } } };
+  assert.deepEqual(observedKey(k, o).expected, { component: 'ApexTrigger:T' });
+});
+
 // A saved run of the two-object cycle: the key field holds a number, and each row may carry a trace.
 const ID04 = '04-cycle-two-objects';
 const ran04 = (a, b, setup) => ({ ...obs('key wrong', { 2: 1 }, 'key: fails on trigger depth; org: saved ["2"]'), ...(setup && { setup: { obs: { ScanCase04A__c: [{ Id: 'a04', Trace__c: setup }] } } }),

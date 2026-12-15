@@ -875,6 +875,7 @@ cells.recursion['two-org-sync-loop'] = `not covered: in a public report of this 
 }
 
 // ---- cases for how the scan reads a trigger body: where a flag is set, where a write lands, a repeated DML ----
+// `traceExact` is the whole Trace__c of the checked record, and its last stamp is what the key field holds.
 
 { // the flag is set after the guarded block, not in it: the first run still spends it
   const c = rnext('once-flag-set-outside-its-block');
@@ -886,7 +887,7 @@ cells.recursion['two-org-sync-loop'] = `not covered: in a public report of this 
   c.trigger(ins, 'after insert', selfUpdate(c, ins));
   const [wo, wi] = [c.writer(`ApexTrigger:${once}`, 4, { guard }), c.writer(`ApexTrigger:${ins}`, 8)];
   key[c.id] = c.entry({ check: `Last__c is ${ins} and Trace__c is |${once}|${ins}.`, writers: [wo, wi],
-    expected: { component: wi.component, stage: wi.stage, overwrites: wo.component, guard, trace: `|${once}|${ins} once`,
+    expected: { component: wi.component, stage: wi.stage, overwrites: wo.component, guard, traceExact: `|${once}|${ins}`,
       why: `${once} writes at step 4 and then sets the flag. ${ins} updates the record at step 8; the before update run of ${once} in that save finds the flag set, since a static holds for the whole transaction ([3:44]), and writes nothing.` },
     record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
 }
@@ -902,7 +903,7 @@ cells.recursion['two-org-sync-loop'] = `not covered: in a public report of this 
   c.trigger(up, 'before update', `    if (!${g}.ran) {\n        ${g}.ran = true;\n${indent(setInPlace(c, up))}    }\n`);
   const [wi, wu] = [c.writer(`ApexTrigger:${inl}`, 8), c.writer(`ApexTrigger:${up}`, 4, { guard, in: 'the save of the inline update' })];
   key[c.id] = c.entry({ check: `Last__c is ${up} and Trace__c is |${inl}|${up}.`, writers: [wi, wu],
-    expected: { component: wu.component, stage: wu.stage, overwrites: wi.component, guard, trace: `|${inl}|${up} once`,
+    expected: { component: wu.component, stage: wu.stage, overwrites: wi.component, guard, traceExact: `|${inl}|${up}`,
       why: `The first inline update saves ${inl}'s value; in that save ${up} runs at step 4, after the new values load (step 2), and writes over it. The second inline update sets Status__c only, and the flag stops ${up} there ([3:44]), so nothing writes Last__c again.` },
     record: { [c.O]: { Last__c: null, Trace__c: null, Status__c: null, count: 1 } } });
 }
@@ -925,7 +926,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   const [wi, wb] = [c.writer(`ApexTrigger:${n}`, 8), c.writer(back, 8, { on: p })];
   const b = back.slice(12);
   key[c.id] = c.entry({ check: `Last__c is ${b} and Trace__c is |${b}|${n}|${b}.`, writers: [wi, wb],
-    expected: { component: back, stage: wb.stage, on: p, overwrites: wi.component, trace: `|${b}|${n}|${b} once`,
+    expected: { component: back, stage: wb.stage, on: p, overwrites: wi.component, traceExact: `|${b}|${n}|${b}`,
       why: `${n} updates the parent, then its own record, then the same parent again. Each parent update is a save of its own, whose step 8 runs ${b}, which writes the children; the second one runs after ${n}'s own write.` }, record });
 }
 { // the handler's DML runs before the new record is saved, so a trigger that looks the record up finds no row
@@ -939,7 +940,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   c.trigger(t, 'before insert', `    ${h}.run(Trigger.new);\n`);
   const [wh, wb] = [c.writer(`ApexClass:${h}`, 4, { via: `ApexTrigger:${t}` }), c.writer(back, 8, { on: p })];
   key[c.id] = c.entry({ check: `Last__c is ${h} and Trace__c is |${h}.`, writers: [wh, wb],
-    expected: { component: wh.component, stage: wh.stage, notWriter: back, trace: `|${h} once`,
+    expected: { component: wh.component, stage: wh.stage, notWriter: back, traceExact: `|${h}`,
       why: `${h} sets the new rows at step 4 ([1:39]) and then updates their parent. ${back.slice(12)} looks for the parent's children, but the new record is saved only at step 7 ([1:45]), so its query does not return it, and the value set at step 4 is the one saved.` }, record });
 }
 
@@ -956,7 +957,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   c.trigger(t, 'after insert', `    ${h}.stamp(Trigger.newMap.keySet());\n`);
   const w = c.writer(`ApexClass:${h}`, 8, { via: `ApexTrigger:${t}` });
   key[c.id] = c.entry({ check: `Last__c is ${h} and Trace__c is |${h}.`, writers: [w],
-    expected: { component: w.component, stage: w.stage, trace: `|${h} once`,
+    expected: { component: w.component, stage: w.stage, traceExact: `|${h}`,
       why: `${t} calls ${h}.stamp at step 8, which updates the record. The class also has ping, which sends a callout, but no code in the folder calls it, so no HTTP response decides the value.` },
     record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
 }
@@ -971,7 +972,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   const t = `ApexTrigger:${n}`;
   const [wc, wt, we] = [c.writer(`ApexClass:${j}`, 8, { in: 'its constructor', via: t }), c.writer(t, 8), c.writer(`ApexClass:${j}`, 20, { in: 'execute', enqueuedBy: t })];
   key[c.id] = c.entry({ check: `Last__c is ${j}:execute. Trace__c is |${j}:constructor|${n}|${j}:execute if the constructor runs in the save.`, writers: [wc, wt, we],
-    expected: { component: we.component, stage: we.stage, overwrites: wt.component,
+    expected: { component: we.component, stage: we.stage, overwrites: wt.component, traceExact: `|${j}:constructor|${n}|${j}:execute`,
       silent: 'Salesforce docs: the Queueable Apex page does not say when the constructor runs. Its place in the trace is unverified until org; the last writer does not depend on it.',
       why: `${n} builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last.` },
     record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
@@ -988,7 +989,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   c.trigger(n, 'after insert', `    System.enqueueJob(new ${j}(Trigger.newMap.keySet()));\n`);
   const [wb, wj] = [c.writer(`ApexTrigger:${b}`, 4), c.writer(`ApexClass:${j}`, 20, { in: 'stampLater, an @future method that execute calls', enqueuedBy: `ApexTrigger:${n}` })];
   key[c.id] = c.entry({ check: `Last__c is ${j} and Trace__c is |${b}|${j}.`, writers: [wb, wj],
-    expected: { component: wj.component, stage: wj.stage, overwrites: wb.component, notWriter: wj.enqueuedBy, trace: `|${b}|${j} once`,
+    expected: { component: wj.component, stage: wj.stage, overwrites: wb.component, notWriter: wj.enqueuedBy, traceExact: `|${b}|${j}`,
       why: `${b} writes at step 4. The job runs after commit (step 20, [1:88]) and its execute calls stampLater, an @future method, which a queueable job may do (Salesforce docs, Execution Governors and Limits: "50 in queueable context"). stampLater updates the saved record in its own transaction, last.` },
     record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
 }
@@ -1006,7 +1007,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   c.trigger(t, 'before update', `    ${h}.run(Trigger.new);\n`);
   const [wh, wb] = [c.writer(`ApexClass:${h}`, 4, { via: `ApexTrigger:${t}` }), c.writer(`ApexTrigger:${b}`, 4, { in: 'the save of the inserted record' })];
   key[c.id] = c.entry({ event: 'update', check: `On the updated record Last__c is ${h} and Trace__c is |${b}|${h}; on the inserted one they are ${b} and |${h}|${b}.`, writers: [wh, wb],
-    expected: { component: wh.component, stage: wh.stage, notWriter: wb.component, trace: `|${h} once`,
+    expected: { component: wh.component, stage: wh.stage, notWriter: wb.component, traceExact: `|${b}|${h}`,
       why: `${h} sets the updated record in place at step 4 ([1:39]), and step 7 saves it. It also inserts a second record, whose save runs ${b} at step 4; that trigger writes the second record only, and the check is about the first.` },
     record: { [c.O]: { Status__c: 'Old', Last__c: b, count: 1, change: { Status__c: 'New' } } } });
 }
