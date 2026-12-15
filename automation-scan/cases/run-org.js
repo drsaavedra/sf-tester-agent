@@ -189,6 +189,7 @@ function observedValues(obs) { return obs && obs.values ? obs.values : {}; }
 // Compares what the org did with the key. Never edits the key: the verdict is a new column.
 // On update, delete and undelete the setup save runs the case's own automation first; say so when it moved the key field.
 function preStateDiff(c, run) {
+  if (SETUP_FLOW_OFF[c.id]) return wholeStateDiff(c, run);
   if (c.event === 'insert' || c.field.includes('.')) return null;
   const want = (c.record[c.object] || {})[c.field];
   const change = Object.assign({}, (c.record[c.object] || {}).change, EVENT_CHANGE[c.id]);
@@ -199,6 +200,23 @@ function preStateDiff(c, run) {
   const got = Array.isArray(rows) ? rows.map((r) => (r[c.field] === undefined ? null : r[c.field])) : [];
   const bad = got.filter((g) => String(g) !== String(want));
   return bad.length ? { v: 'the setup save changed the record state', why: 'key state ' + c.field + ' = ' + JSON.stringify(want) + '; after setup ' + JSON.stringify(got) } : null;
+}
+
+// Each field of the key's state, read back before the event. A null Trace__c is the proof that no writer ran: each appends its name.
+function wholeStateDiff(c, run) {
+  const obs = (run.setup || {}).obs || {};
+  const rowsOf = (type) => [].concat(obs[type] || []);
+  const ids = Object.keys(c.record).flatMap(rowsOf).map((r) => r.Id);
+  const bad = [];
+  for (const [type, fields] of Object.entries(c.record)) {
+    if (!rowsOf(type).length) bad.push(type + ': no row');
+    for (const r of rowsOf(type)) for (const [f, want] of Object.entries(fields)) {
+      const got = r[f] === undefined ? null : r[f];
+      const linked = /^<.+ id>$/.test(want);
+      if (linked ? got === r.Id || !ids.includes(got) : String(got) !== String(want)) bad.push(type + '.' + f + ' = ' + JSON.stringify(got) + ', key ' + JSON.stringify(want));
+    }
+  }
+  return bad.length ? { v: "the setup did not reach the key's record state", why: bad.join('; ') } : null;
 }
 
 function verdict(id, c, run) {
@@ -224,9 +242,11 @@ function judge(c, run) {
   const pre = preStateDiff(c, run);
   if (pre) return say('not observable: ' + pre.v, pre.why);
   const want = c.check.match(/org saves '([^']+)'|sets the parent's \w+ to '([^']+)'|org saves (\d+)\.?$/);
+  const rows = (run.final || ev.obs || {})[c.object] || [];
+  const traces = (Array.isArray(rows) ? rows : []).map((r) => r.Trace__c || '');
   const reject = c.check.match(/rejects it with '([^']+)'/);
   if (reject) return err.includes(reject[1]) ? say('key confirmed', err) : say('key wrong', 'key: ' + reject[1] + '; org: ' + (err || JSON.stringify(values)));
-  if (ex.fails || /fails with maximum trigger depth/.test(c.check)) return /maximum trigger depth/i.test(err) ? say('key confirmed', err) : say('key wrong', 'key: fails on trigger depth; org: ' + (err || 'saved ' + JSON.stringify(values)));
+  if (ex.fails || /fails with maximum trigger depth/.test(c.check)) return /maximum trigger depth/i.test(err) ? say('key confirmed', err) : say('key wrong', 'key: fails on trigger depth; org: ' + (err || 'saved ' + JSON.stringify(values) + (traces.some(Boolean) ? '; trace: ' + JSON.stringify(traces) : '')));
   if (err && String(ex.component).startsWith('ValidationRule:') && /fails/.test(c.check)) return err.includes('FIELD_CUSTOM_VALIDATION_EXCEPTION') ? say('key confirmed', err) : say('key wrong', 'key: ' + ex.component + ' blocks; org: ' + err);
   if (err && !ex.outcome) return say('key wrong', 'key: saves; org: ' + err);
   if (want) { const w = want[1] || want[2] || want[3]; return values.some((v) => v === w || (want[3] && +v === +w)) ? say('key confirmed', 'saved ' + w) : say('key wrong', 'key: ' + w + '; org: ' + JSON.stringify(values)); }
@@ -239,8 +259,6 @@ function judge(c, run) {
   if (ex.component) {
     if (ex.trace) {
       const [tok, once] = ex.trace.split(' ');
-      const rows = (run.final || ev.obs || {})[c.object] || [];
-      const traces = (Array.isArray(rows) ? rows : []).map((r) => r.Trace__c || '');
       const ok = traces.length && traces.every((t) => (once === 'once' ? t.split(tok).length - 1 === 1 : t.includes(tok)));
       if (!ok) return say('key wrong', 'key trace: ' + ex.trace + '; org: ' + JSON.stringify(traces));
     }
@@ -285,6 +303,38 @@ function poll(read, { tries = 6, delayMs = 5000, wait = sleep } = {}) {
 // The key's check changes a field the record state gives no `change` for.
 const EVENT_CHANGE = { '04-cycle-two-objects': { Counter__c: 2 } };
 
+// Two lookups that point at each other need an update to set the second one, and that update starts the loop the case is
+// about. So this flow is off while setup runs, and on again before the event.
+const SETUP_FLOW_OFF = { '04-cycle-two-objects': 'ScanCase04B_After_Flow' };
+
+function flowState(exec, org, name) {
+  const text = exec(['data', 'query', '--use-tooling-api', '-o', org, '--json', '-q',
+    'SELECT Id, ActiveVersion.VersionNumber, LatestVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName = \'' + name + '\''], 60000);
+  let r;
+  try { r = JSON.parse(text).result.records[0]; } catch (e) { /* the fault below quotes the output */ }
+  if (!r) return { fault: 'flow ' + name + ' not read: ' + String(text).slice(0, 200) };
+  return { id: r.Id, active: (r.ActiveVersion || {}).VersionNumber || 0, latest: (r.LatestVersion || {}).VersionNumber };
+}
+
+// Version 0 is no active version. Returns a fault unless the org reads back the version asked for.
+function activate(exec, org, name, id, version) {
+  const said = exec(['api', 'request', 'rest', '/services/data/v66.0/tooling/sobjects/FlowDefinition/' + id, '--method', 'PATCH',
+    '--body', JSON.stringify({ Metadata: { activeVersionNumber: version } }), '-o', org], 60000);
+  const now = flowState(exec, org, name);
+  return now.active === version ? '' : 'flow ' + name + ' is not at version ' + version + ': ' + (now.fault || 'active version ' + now.active + '; ' + String(said).slice(0, 200));
+}
+
+// Runs fn with the flow off, and always puts the flow back. An earlier run that died with the flow off leaves none active: then the latest.
+function withFlowOff(name, exec, org, fn) {
+  if (!name) return { value: fn() };
+  const was = flowState(exec, org, name);
+  if (was.fault) return was;
+  const faults = [activate(exec, org, name, was.id, 0)];
+  let value;
+  try { if (!faults[0]) value = fn(); } finally { faults.push(activate(exec, org, name, was.id, was.active || was.latest)); }
+  return { value, fault: faults.filter(Boolean).join('; ') };
+}
+
 const NOT_OBSERVABLE = {
   '08-persona-bypass': 'one running user: the admin holds no second persona (the sales rep the key needs)',
   '76-time-based-workflow-static-guard': 'the time-based workflow action runs after the bound of this run',
@@ -295,8 +345,9 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   const tag = 'obs' + Date.now().toString(36);
   const p = plan(Object.assign({ id }, c), meta, tag);
   const out = { id, tag };
-  out.setup = apex(exec, org, setupApex(p, meta, c), tmp);
-  if (!out.setup.obs) { out.fault = 'setup: ' + (out.setup.fault || out.setup.exception); return out; }
+  const s = withFlowOff(SETUP_FLOW_OFF[id], exec, org, () => apex(exec, org, setupApex(p, meta, c), tmp));
+  out.setup = s.value;
+  if (!s.value || !s.value.obs) { out.fault = 'setup: ' + [s.fault, s.value && (s.value.fault || s.value.exception)].filter(Boolean).join('; '); return out; }
   const ids = {};
   for (const [v, s] of Object.entries(out.setup.obs.ids || {})) ids[v] = Array.isArray(s) ? s : Object.keys(s);
   const start = String(out.setup.obs.start || '').replace(/\.\d+Z$/, 'Z');
@@ -304,13 +355,14 @@ function runCase(id, c, { exec, org, tmp, wait }) {
     // No read-back window to clean up by, so delete what setup made by id (allOrNone false: one gone row never stops the rest).
     const all = Object.values(ids).flat();
     const del = all.length && apex(exec, org, 'Integer d = 0, f = 0;\nfor (Database.DeleteResult r : Database.delete(new List<Id>{ ' + all.map(lit).join(', ') + ' }, false)) { if (r.isSuccess()) d++; else f++; }\nSystem.debug(\'' + MARK + '\' + JSON.serialize(new Map<String,Integer>{ \'deleted\' => d, \'failed\' => f }));', tmp);
-    out.fault = 'setup: no org start time: ' + JSON.stringify(out.setup.obs.start) + '; ' + (del && !del.obs ? 'setup records not deleted: ' + (del.fault || del.exception) : (del ? del.obs.deleted : 0) + ' of ' + all.length + ' setup records deleted by id')
+    out.fault = 'setup: ' + (s.fault ? s.fault + '; ' : '') + 'no org start time: ' + JSON.stringify(out.setup.obs.start) + '; ' + (del && !del.obs ? 'setup records not deleted: ' + (del.fault || del.exception) : (del ? del.obs.deleted : 0) + ' of ' + all.length + ' setup records deleted by id')
       + "; records the setup's automation made and its queued jobs were not cleaned up";
     return out;
   }
   out.start = start;
-  out.event = apex(exec, org, eventApex(p, meta, c, ids, start), tmp);
-  if (!out.event.obs && out.event.fault) out.fault = 'event: ' + out.event.fault;
+  if (s.fault) out.fault = 'setup: ' + s.fault; // the flow is not back on: no event, but the cleanup below still runs
+  else out.event = apex(exec, org, eventApex(p, meta, c, ids, start), tmp);
+  if (out.event && !out.event.obs && out.event.fault) out.fault = 'event: ' + out.event.fault;
   // The first fault stays: an event that failed is never polled.
   if (isAsync(c) && !out.fault) {
     const rb = 'Map<String,Object> o = new Map<String,Object>();\no.put(\'pending\', [SELECT COUNT() ' + jobsOf(id, start) + ' AND Status IN (\'Queued\', \'Holding\', \'Preparing\', \'Processing\')]);\n' + readback(meta, c, start);

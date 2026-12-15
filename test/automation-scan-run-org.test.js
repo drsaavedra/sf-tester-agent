@@ -254,6 +254,96 @@ test('plan creates a parent before the record that points at it, and defers a cy
   assert.deepEqual(p.change, { Counter__c: 2 });
 });
 
+// Case 04 on a fake org: one flow with an active version, the setup and event reads, and a log of every call in order.
+const ID04 = '04-cycle-two-objects';
+const start04 = (a = {}, b = {}) => ({
+  ScanCase04A__c: [{ Id: 'a04', Counter__c: 1, B__c: 'a05', ...a }],
+  ScanCase04B__c: [{ Id: 'a05', Counter__c: 0, A__c: 'a04', ...b }],
+});
+function run04({ active = 3, latest = 3, patch = (v) => v, setup = envelope(JSON.stringify({ ids: { v0: ['a04'], v1: ['a05'] }, start: '2001-02-03T04:05:06.000Z', ...start04() })) } = {}) {
+  const fs = require('node:fs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'scan-flowoff-'));
+  const log = [];
+  const exec = (args) => {
+    if (args[0] === 'data') {
+      assert.match(args[args.indexOf('-q') + 1], /FROM FlowDefinition WHERE DeveloperName = 'ScanCase04B_After_Flow'/);
+      return JSON.stringify({ status: 0, result: { records: [{ Id: '300x', ActiveVersion: active ? { VersionNumber: active } : null, LatestVersion: { VersionNumber: latest } }] } });
+    }
+    if (args[0] === 'api') {
+      assert.match(args[3], /\/tooling\/sobjects\/FlowDefinition\/300x$/);
+      const to = JSON.parse(args[args.indexOf('--body') + 1]).Metadata.activeVersionNumber;
+      active = patch(to, active);
+      log.push('flow to ' + to);
+      return active === to ? '' : 'PATCH refused';
+    }
+    const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+    const step = code.includes("'jobs' =>") ? 'cleanup' : code.includes("o.put('rowErrors'") ? 'event' : 'setup';
+    log.push(step + ', flow at ' + active);
+    if (step === 'setup') { if (setup instanceof Error) throw setup; return setup; }
+    return envelope(step === 'event' ? JSON.stringify({ values: { 2: 1 }, ...start04({ Counter__c: 2, Trace__c: '|ScanCase04ATrigger|ScanCase04B_After_Flow' }) }) : '{"jobs":[]}');
+  };
+  try { return { log, out: run.runCase(ID04, key[ID04], { exec, org: 'x', tmp, wait: () => {} }) }; }
+  catch (thrown) { return { log, thrown }; }
+  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+test('the two-object cycle is set up with its flow off, and the flow is on again before the event', () => {
+  const { log, out } = run04();
+  assert.deepEqual(log, ['flow to 0', 'setup, flow at 0', 'flow to 3', 'event, flow at 3', 'cleanup, flow at 3']);
+  assert.equal(out.fault, undefined);
+  const v = run.verdict(ID04, key[ID04], out);
+  assert.equal(v.verdict, 'key wrong');
+  assert.equal(v.why, 'key: fails on trigger depth; org: saved ["2"]; trace: ["|ScanCase04ATrigger|ScanCase04B_After_Flow"]');
+});
+
+test('a flow found off goes back to its latest version', () => {
+  assert.deepEqual(run04({ active: 0, latest: 5 }).log.slice(1, 3), ['setup, flow at 0', 'flow to 5']);
+  assert.deepEqual(run04({ active: 2, latest: 5 }).log.slice(1, 3), ['setup, flow at 0', 'flow to 2']);
+});
+
+test('a flow that does not switch is a runner fault, never a verdict', () => {
+  const stuckOn = run04({ patch: (to, was) => was });
+  assert.ok(!stuckOn.log.some((l) => /^(setup|event)/.test(l)), stuckOn.log.join());
+  assert.match(stuckOn.out.fault, /^setup: flow ScanCase04B_After_Flow is not at version 0: active version 3; PATCH refused/);
+  const stuckOff = run04({ patch: () => 0 });
+  assert.deepEqual(stuckOff.log, ['flow to 0', 'setup, flow at 0', 'flow to 3', 'cleanup, flow at 0']);
+  assert.match(stuckOff.out.fault, /is not at version 3: active version 0/);
+  assert.equal(run.verdict(ID04, key[ID04], stuckOff.out).verdict, 'not observable: runner fault');
+  // No start time returns early: the fault still says the flow is off.
+  assert.match(run04({ patch: () => 0, setup: envelope('{"ids":{}}') }).out.fault, /is not at version 3.*no org start time/);
+});
+
+test('a setup that fails or throws still puts the flow back', () => {
+  const failed = run04({ setup: JSON.stringify({ name: 'Error', message: 'sf did not finish: ETIMEDOUT' }) });
+  assert.deepEqual(failed.log, ['flow to 0', 'setup, flow at 0', 'flow to 3']);
+  assert.match(failed.out.fault, /^setup: no SCANOBS: line: sf did not finish/);
+  const threw = run04({ setup: new Error('no sf') });
+  assert.equal(threw.thrown.message, 'no sf');
+  assert.deepEqual(threw.log, ['flow to 0', 'setup, flow at 0', 'flow to 3']);
+});
+
+test('a flow the org does not hold is a fault that quotes the answer', () => {
+  const out = run.runCase(ID04, key[ID04], { exec: () => JSON.stringify({ status: 0, result: { records: [] } }), org: 'x', tmp: '/nowhere' });
+  assert.match(out.fault, /^setup: flow ScanCase04B_After_Flow not read: \{"status":0/);
+});
+
+test('verdict: the two-object cycle is judged only from the key\'s whole starting state', () => {
+  const from = (a, b) => run.verdict(ID04, key[ID04], { setup: { obs: start04(a, b) }, event: { obs: { values: { 2: 1 } } } });
+  assert.equal(from().verdict, 'key wrong');
+  const off = [
+    [{ Counter__c: 0 }, {}, 'ScanCase04A__c.Counter__c = 0, key 1'],
+    [{}, { Counter__c: 1 }, 'ScanCase04B__c.Counter__c = 1, key 0'],
+    [{ B__c: undefined }, {}, 'ScanCase04A__c.B__c = null, key "<b id>"'],
+    [{}, { A__c: 'a05' }, 'ScanCase04B__c.A__c = "a05", key "<a id>"'],
+    [{ B__c: 'other' }, {}, 'ScanCase04A__c.B__c = "other", key "<b id>"'],
+    [{ Trace__c: '|ScanCase04B_After_Flow' }, {}, 'ScanCase04A__c.Trace__c = "|ScanCase04B_After_Flow", key null'],
+    [{}, { Trace__c: '|ScanCase04ATrigger' }, 'ScanCase04B__c.Trace__c = "|ScanCase04ATrigger", key null'],
+  ];
+  for (const [a, b, why] of off) assert.deepEqual(from(a, b), { verdict: "not observable: the setup did not reach the key's record state", why });
+  const none = run.verdict(ID04, key[ID04], { setup: { obs: {} }, event: { obs: { values: { 2: 1 } } } });
+  assert.equal(none.why, 'ScanCase04A__c: no row; ScanCase04B__c: no row');
+});
+
 test('plan fills a master-detail parent the record state leaves out, and never writes a roll-up', () => {
   const id = '19-pair-3-17';
   const p = run.plan(Object.assign({ id }, key[id]), run.caseMeta(path.join(CASES, id)), 't');

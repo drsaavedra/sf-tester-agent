@@ -66,6 +66,20 @@ test('every case folder has a key entry and every key entry its files', (t) => {
   assert.deepEqual(problems(CASES), []);
 });
 
+// The trace rides on the two updates the loop already makes: one more DML, or an entry criterion, would be another loop.
+test('both writers of the two-object cycle append to Trace__c in their one update', () => {
+  const src = path.join(CASES, '04-cycle-two-objects/force-app/main/default');
+  const trigger = fs.readFileSync(path.join(src, 'triggers/ScanCase04ATrigger.trigger'), 'utf8');
+  const flow = fs.readFileSync(path.join(src, 'flows/ScanCase04B_After_Flow.flow-meta.xml'), 'utf8');
+  assert.match(trigger, /Trace__c = \(a\.Trace__c == null \? '' : a\.Trace__c\) \+ '\|ScanCase04ATrigger'/);
+  assert.equal(trigger.match(/^\s*(update|insert|upsert|delete) /gm).length, 1);
+  assert.match(flow, /\{!\$Record\.Trace__c\} &amp; &quot;\|ScanCase04B_After_Flow&quot;/);
+  assert.match(flow, /<field>Trace__c<\/field>\s*<value>\s*<elementReference>TraceValue</);
+  assert.equal(flow.match(/<recordUpdates>/g).length, 1);
+  assert.doesNotMatch(flow.match(/<start>[\s\S]*<\/start>/)[0], /filter/i);
+  for (const o of ['ScanCase04A__c', 'ScanCase04B__c']) assert.match(fs.readFileSync(path.join(src, `objects/${o}/fields/Trace__c.field-meta.xml`), 'utf8'), /<type>LongTextArea</);
+});
+
 // A flow that finds a record by one of its own lookups (Id = $Record.<lookup>) must update the object the lookup points to.
 function parentTargets(dir) {
   const out = [];

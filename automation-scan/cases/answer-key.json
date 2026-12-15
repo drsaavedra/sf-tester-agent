@@ -87,11 +87,13 @@
       "record": {
         "ScanCase04A__c": {
           "Counter__c": 1,
-          "B__c": "<b id>"
+          "B__c": "<b id>",
+          "Trace__c": null
         },
         "ScanCase04B__c": {
           "Counter__c": 0,
-          "A__c": "<a id>"
+          "A__c": "<a id>",
+          "Trace__c": null
         }
       }
     },

@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
     <apiVersion>66.0</apiVersion>
+    <formulas>
+        <name>TraceValue</name>
+        <dataType>String</dataType>
+        <expression>{!$Record.Trace__c} &amp; &quot;|ScanCase04B_After_Flow&quot;</expression>
+    </formulas>
     <interviewLabel>ScanCase04B After Flow {!$Flow.CurrentDateTime}</interviewLabel>
     <label>ScanCase04B After Flow</label>
     <processMetadataValues>
@@ -27,6 +32,12 @@
             <field>Counter__c</field>
             <value>
                 <elementReference>$Record.Counter__c</elementReference>
+            </value>
+        </inputAssignments>
+        <inputAssignments>
+            <field>Trace__c</field>
+            <value>
+                <elementReference>TraceValue</elementReference>
             </value>
         </inputAssignments>
         <object>ScanCase04A__c</object>
