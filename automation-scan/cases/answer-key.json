@@ -3164,8 +3164,7 @@
         "outcome": "unverified until org",
         "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
         "candidates": [
-          "ApexTrigger:ScanCase80PAfter",
-          "Flow:ScanCase80_After_Flow"
+          "ApexTrigger:ScanCase80PAfter"
         ],
         "structure": "The child flow updates the parent, and the roll-up re-saves it ([1:80]); the parent trigger raises each child's Amount__c, which changes the roll-up again. Whether the nested saves run the flow and the roll-up (a recursive save skips steps 9 to 17, [1:15]) the org run settles."
       },

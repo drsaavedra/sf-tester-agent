@@ -716,7 +716,7 @@ const tracked = (label, extra = {}) => ({ label, sharing: 'ReadWrite', fields: {
   c.objects[c.O].fields['Amount__c'] = fieldXml.number('Amount__c');
   c.objects[p].fields['Total__c'] = fieldXml.summary('Total__c', 'sum', `${c.O}.Parent__c`, `${c.O}.Amount__c`);
   Object.assign(c.objects[p].fields, { 'Last__c': fieldXml.text('Last__c'), 'Trace__c': fieldXml.longText('Trace__c') });
-  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate', { target: toParent(c) });
+  const f = flow(c, `${c.P}_After_Flow`, c.O, 'RecordAfterSave', 'CreateAndUpdate', { target: { object: p, filters: toParent(c).filters } });
   const n = `${c.P}PAfter`;
   c.trigger(n, 'after update', `    List<${c.O}> rows = [SELECT Id, Amount__c, Trace__c FROM ${c.O} WHERE Parent__c IN :Trigger.newMap.keySet()];\n`
     + `    for (${c.O} r : rows) {\n        r.Amount__c = (r.Amount__c == null ? 0 : r.Amount__c) + 1;\n        r.Last__c = '${n}';\n`
@@ -726,7 +726,7 @@ const tracked = (label, extra = {}) => ({ label, sharing: 'ReadWrite', fields: {
     writers: [c.writer(f, 14, { writes: `${p}.Last__c` }), c.writer(tp, 16, { on: p, writes: `${c.O}.Amount__c` })],
     recursion: { entry: `insert of one ${c.O} under an existing ${p}`, path: [f, `Field:${p}.Total__c`, tp, f],
       closingEdge: { from: tp, to: f, by: `update of the children's Amount__c, which also changes the roll-up ${p}.Total__c ([1:80])` } },
-    expected: unverified(`${SILENT_ROLLUP} ${SILENT_REENTRY}`, [tp, f],
+    expected: unverified(`${SILENT_ROLLUP} ${SILENT_REENTRY}`, [tp],
       `The child flow updates the parent, and the roll-up re-saves it ([1:80]); the parent trigger raises each child's Amount__c, which changes the roll-up again. Whether the nested saves run the flow and the roll-up (a recursive save skips steps 9 to 17, [1:15]) the org run settles.`) });
 }
 {

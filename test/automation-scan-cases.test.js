@@ -66,6 +66,39 @@ test('every case folder has a key entry and every key entry its files', (t) => {
   assert.deepEqual(problems(CASES), []);
 });
 
+// A flow that finds a record by one of its own lookups (Id = $Record.<lookup>) must update the object the lookup points to.
+function parentTargets(dir) {
+  const out = [];
+  let checked = 0;
+  for (const name of fs.readdirSync(dir)) {
+    const src = path.join(dir, name, 'force-app', 'main', 'default');
+    if (!fs.existsSync(path.join(src, 'flows'))) continue;
+    for (const f of fs.readdirSync(path.join(src, 'flows'))) {
+      const xml = fs.readFileSync(path.join(src, 'flows', f), 'utf8');
+      const object = (s) => s.match(/<object>(\w+)<\/object>/)?.[1];
+      for (const [update] of xml.matchAll(/<recordUpdates>[\s\S]*?<\/recordUpdates>/g)) {
+        const lookup = update.match(/<field>Id<\/field>[\s\S]*?<elementReference>\$Record\.(\w+__c)</)?.[1];
+        if (!lookup) continue;
+        checked++;
+        const field = path.join(src, 'objects', object(xml.match(/<start>[\s\S]*<\/start>/)[0]), 'fields', `${lookup}.field-meta.xml`);
+        const parent = fs.readFileSync(field, 'utf8').match(/<referenceTo>(\w+)</)[1];
+        if (object(update) !== parent) out.push(`${name}: ${f} finds a ${parent} and updates ${object(update)}`);
+      }
+    }
+  }
+  return { checked, out };
+}
+
+test('a flow that updates its parent record targets the parent object', (t) => {
+  const { checked, out } = parentTargets(CASES);
+  t.diagnostic(`parent updates: ${checked}`);
+  assert.deepEqual(out, []);
+  assert.equal(checked, 8);
+  // That flow writes the parent's Last__c, so it cannot be a candidate for the child's.
+  const key = JSON.parse(fs.readFileSync(path.join(CASES, 'answer-key.json'), 'utf8')).cases['80-cycle-through-rollup'];
+  assert.deepEqual(key.expected.candidates, ['ApexTrigger:ScanCase80PAfter']);
+});
+
 test('a removed component file, folder or key entry is caught', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-cases-'));
   try {

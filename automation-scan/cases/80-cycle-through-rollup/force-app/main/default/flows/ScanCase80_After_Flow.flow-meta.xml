@@ -40,7 +40,7 @@
                 <elementReference>TraceValue</elementReference>
             </value>
         </inputAssignments>
-        <object>ScanCase80__c</object>
+        <object>ScanCase80P__c</object>
     </recordUpdates>
     <start>
         <locationX>50</locationX>
