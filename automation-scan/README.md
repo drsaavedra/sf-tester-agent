@@ -108,13 +108,17 @@ node automation-scan/score.js --observed <raw.json>
   position where the block sets it: a DML before that position cascades while the flag is not set, so a nested run of
   the component writes again. A counter guard is not
   modelled this way: each run writes. The scan keys the guard by component, class and flag (`once`:
-  `ApexClass:<C>.<flag>`), so another component, or a block under another flag, is not stopped. A handler class is
-  one text: the first call to one of its methods sets the flags of all its methods. Queued work runs in its own
+  `ApexClass:<C>.<flag>`), so another component, or a block under another flag, is not stopped. A call to a handler
+  method sets only the flags of that method and the methods of its class that it calls. Queued work runs in its own
   transaction, so the guard does not stop it.
 - The DML statements of one trigger or handler cascade in the order of the body. Each statement cascades, so two
   identical statements (`update rows;` twice) are two saves. A field write lands at the first
   later DML on the object of the field, because that DML saves it. A before trigger (or its handler) that sets a
   field of its own object sets a `Trigger.new` record, which the triggering save saves: the write stays at the
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a
-  before trigger also stays at the trigger. A new row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A class
-  body is read as one text, so a write in one method after a DML in another method lands after that DML.
+  before trigger also stays at the trigger. A new row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
+  class runs only the writes and DML of the called method and the methods of its class that it calls; a queued job
+  runs `execute` (`start`, `finish` and the constructor too). A call to a method the scan cannot find, or a write
+  outside every method (an inner class), runs with the whole class. The methods one call reaches are read as one
+  text, so a write in one of them after a DML in another lands after that DML. A sync method that calls an `@future`
+  method of its class carries that method's writes in its own stage.

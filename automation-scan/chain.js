@@ -64,7 +64,7 @@ function chain(graph, { object, event, field, record }) {
       return e;
     };
     // Own DMLs cascade in body order. A write lands at the first DML at or after it on its object, else where it is.
-    // ponytail: a class body is one text, so a write in one method after a DML in another method reads as late.
+    // ponytail: the methods one call reaches are one text, so a write in one after a DML in another reads as late.
     dml = [...dml].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
     const lands = (w) => (held(w) ? w.at : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`))?.at ?? w.at);
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
@@ -81,16 +81,25 @@ function chain(graph, { object, event, field, record }) {
     for (const t of graph.nodes.filter((n) => n.type === 'ApexTrigger' && same(n.object, save.object) && n.ops.includes(`${timing} ${op}`))) {
       const on = (e) => !e.ops || e.ops.includes(`${timing} ${op}`);
       items.push(entry(save, t, stage, [0], { writes: out(t.id, 'writes').filter(on), dml: out(t.id, 'dml').filter(on), pass, extra: { ...extra, trigger: t.id } }));
-      const seen = new Set();
+      // Calls to one class in one trigger pass are one writer, not a tie: one entry per class and timing.
+      const groups = new Map();
       for (const c of [...out(t.id, 'calls'), ...out(t.id, 'async_boundary')].filter(on)) {
         const k = nodes.get(c.to);
         if (!k) continue;
         // A Queueable or Batchable constructor is work queued through a variable (X q = new X(); System.enqueueJob(q);).
         const async = c.async || (!c.method && k.queueable ? 'async class' : null);
-        // Two calls to one class in one trigger pass are one writer, not a tie.
-        if (seen.has(`${k.id}|${async}`)) continue;
-        seen.add(`${k.id}|${async}`);
-        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes'), dml: out(k.id, 'dml'), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
+        const key = `${k.id}|${async}`;
+        const g = groups.get(key) ?? groups.set(key, { k, async, in: new Set() }).get(key);
+        // The writes of the called method's in-class closure (a queued job: execute, start, finish, the constructor);
+        // a call with no method or one not found carries the whole class.
+        const names = async && async !== 'future' ? ['execute', 'start', 'finish', k.id.slice(10)] : [c.method];
+        const reach = names.flatMap((n) => k.methods?.[n?.toLowerCase()] ?? []);
+        if (!reach.length) g.all = true;
+        for (const n of reach) g.in.add(n);
+      }
+      for (const { k, async, in: ms, all } of groups.values()) {
+        const mine = (e) => all || !e.in || ms.has(e.in);
+        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes').filter(mine), dml: out(k.id, 'dml').filter(mine), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
         if (async) deferred.push({ ...it, save }); else items.push(it);
       }
     }

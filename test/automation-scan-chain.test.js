@@ -181,7 +181,9 @@ test('scan.js: a sync handler one level below an after trigger that makes a call
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { ${write} fetch(); } private static void fetch() { ${http} } }`), 'ApexClass:Handler', 'control: the callout called after the write');
   assert.equal(named(`public class Handler { public static void other() { ${http} } public static void run(List<A__c> rows) { ${write} } }`), 'ApexClass:Handler', 'a callout in another method the writer never calls');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows, Boolean go) { if (go) { return; } ${write} if (go) { ${http} } } }`), 'ApexClass:Handler', 'an if block is not a call');
-  assert.equal(named(`public class Handler { static void a(List<A__c> rows) { ${http} ${write} } public static void run(List<A__c> rows) { ${write} } }`), null, 'one merged write edge stays after a callout if either write was');
+  // A class's writes split by method: a method the trigger never calls carries neither its callout nor its write.
+  assert.equal(named(`public class Handler { static void a(List<A__c> rows) { ${http} ${write} } public static void run(List<A__c> rows) { ${write} } }`), 'ApexClass:Handler', 'a callout and a write in a method the trigger never calls');
+  assert.equal(named(`public class Handler { static void a(List<A__c> rows) { ${http} ${write} } public static void run(List<A__c> rows) { a(rows); ${write} } }`), null, 'a callout and a write in a method the writer calls first');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { Decimal s = fetch(); save(rows); } static Decimal fetch() { ${http} return 1; } static void save(List<A__c> rows) { ${write} } }`), null, 'a callout in the caller before the call to the writing method');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } fetch(); update ups; } static void fetch() { ${http} } }`), null, 'a callout between the row and the DML that saves it');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { Other.fetch(); ${write} } static void fetch() { ${http} } }`), 'ApexClass:Handler', "another class's fetch is not this class's");
@@ -192,6 +194,33 @@ test('scan.js: a sync handler one level below an after trigger that makes a call
   assert.equal(named(`public class Handler implements Queueable, Database.AllowsCallouts { public static void run(List<A__c> rows) { Decimal s = Client.fetch(); ${write} } public void execute(QueueableContext c) {} }`), null, 'a write in an AllowsCallouts class');
   fs.rmSync(path.join(dir, 'classes', 'Client.cls'));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a class write belongs to the entry of the method it is in: a sync call runs its closure, a queued one its job', () => {
+  const { triggerGraph } = require('../automation-scan/read');
+  const http = 'new Http().send(new HttpRequest());';
+  const ups = (f, v) => `List<A__c> ups = new List<A__c>(); for (Id i : ids) { ups.add(new A__c(Id = i, ${f} = '${v}')); } update ups;`;
+  const run = (body, cls, field = 'S__c') => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, new Map([['h', { name: 'H', src: cls, source: 'classes/H.cls' }]]), 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field });
+  const last = (...a) => { const w = run(...a).lastWriter; return w && `${w.component} ${w.stage}`; };
+  // The 8i-14 review input: a sync writing method and a separate @future(callout=true) method that writes nothing.
+  const review = `public class H { public static void run(Set<Id> ids) { ${ups('S__c', 'x')} } @future(callout=true) public static void notify() { ${http} } }`;
+  const r = run('H.run(Trigger.newMap.keySet()); H.notify();', review);
+  assert.equal(`${r.lastWriter.component} ${r.lastWriter.stage}`, 'ApexClass:H after-triggers');
+  assert.deepEqual(r.chain.filter((e) => e.component === 'ApexClass:H').map((e) => [e.stage, e.writes, e.cascades]), [['after-triggers', ['Field:A__c.S__c'], ['A__c update']], ['post-commit', [], []]], 'the future entry carries no write and no DML');
+  assert.deepEqual(r.blindSpots.map((b) => b.stage), ['after-triggers', 'post-commit'], 'both entries keep the callout blind spot');
+  // The async method writes another field: each field is named at its own method's stage.
+  const two = `public class H { public static void run(Set<Id> ids) { ${ups('S__c', 'x')} } @future public static void later(Set<Id> ids) { ${ups('T__c', 'y')} } }`;
+  assert.equal(last('H.run(Trigger.newMap.keySet()); H.later(Trigger.newMap.keySet());', two), 'ApexClass:H after-triggers');
+  assert.equal(last('H.run(Trigger.newMap.keySet()); H.later(Trigger.newMap.keySet());', two, 'T__c'), 'ApexClass:H post-commit');
+  // A Queueable run sync and queued: the queued job runs execute.
+  const q = `public class H implements Queueable { Set<Id> ids; public static void run(Set<Id> ids) { ${ups('S__c', 'x')} } public void execute(QueueableContext c) { ${ups('T__c', 'y')} } }`;
+  assert.equal(last('H.run(Trigger.newMap.keySet()); System.enqueueJob(new H());', q), 'ApexClass:H after-triggers');
+  assert.equal(last('H.run(Trigger.newMap.keySet()); System.enqueueJob(new H());', q, 'T__c'), 'ApexClass:H post-commit');
+  // The closure: a write in a method the called one calls is the caller's; a method the scan cannot find carries the class.
+  const via = `public class H { public static void run(Set<Id> ids) { save(ids); Util.other(ids); } static void save(Set<Id> ids) { ${ups('S__c', 'x')} } static void other(Set<Id> ids) { ${ups('T__c', 'z')} } }`;
+  assert.equal(last('H.run(Trigger.newMap.keySet());', via), 'ApexClass:H after-triggers', 'a write in a method run calls');
+  assert.equal(last('H.run(Trigger.newMap.keySet());', via, 'T__c'), null, 'a write in a method nothing calls');
+  assert.equal(last('H.inherited(Trigger.newMap.keySet());', via, 'T__c'), 'ApexClass:H after-triggers', 'a method not in the class: the whole class');
 });
 
 test('scan.js: a write under a static once-guard is unsure unless the state says one record; the guard class is the blind spot', () => {
@@ -521,7 +550,7 @@ test('only a Queueable or Batchable constructor is queued work; new X().m() is a
   const cs = new Map(Object.entries({
     H: src('public class H', '@future public static void later() {}'),
     S: src('public class S implements Schedulable', 'public void execute(SchedulableContext c) {}'),
-    Q: src('public class Q implements Queueable', 'public void execute(QueueableContext c) {}'),
+    Q: src('public class Q implements Queueable', 'public void execute(QueueableContext c) { run(new List<A__c>()); }'),
   }).map(([name, s]) => [name.toLowerCase(), { name, src: s, source: `classes/${name}.cls` }]));
   const run = (body) => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, cs, 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field: 'S__c' });
   const last = (body) => { const w = run(body).lastWriter; return `${w.component} ${w.stage}`; };
@@ -542,7 +571,8 @@ test('a job passed to enqueueJob is queued whatever method builds it', () => {
   assert.equal(last('System.enqueueJob(new Q().withX(1));'), 'ApexClass:Q post-commit', 'a builder chained on the constructor');
   assert.equal(last('System.enqueueJob(Q.build());'), 'ApexClass:Q post-commit', 'a static factory');
   const stage = run('Q.build();').chain.find((e) => e.component === 'ApexTrigger:T').stage;
-  assert.equal(last('new Q().withX(1);'), `ApexClass:Q ${stage}`, 'the same chain outside enqueueJob is a sync call');
+  // A sync call runs withX, not execute: Q runs in the trigger's stage and writes nothing.
+  assert.deepEqual(run('new Q().withX(1);').chain.filter((e) => e.component === 'ApexClass:Q').map((e) => [e.stage, e.writes.length]), [[stage, 0]], 'the same chain outside enqueueJob is a sync call');
 });
 
 test('a job passed to System.schedule or System.scheduleBatch is queued, never a sync writer', () => {
@@ -795,10 +825,10 @@ test('scan.js: a once-flag set after the guarded DML is spent only after its cas
   assert.deepEqual(run(), ['ApexTrigger:TA', 2, 'before-triggers'], 'flag set after the DML: the nested before-update run writes last');
   ta(`G.done = true; for (A__c a : Trigger.new) { a.S__c = 'a'; } ${kids} insert kids;`);
   assert.deepEqual(run(), ['ApexTrigger:TB', 1, 'after-triggers'], 'control: flag set before the DML, the nested run is spent');
-  // Two blocks under one flag set at two positions: still one write edge (setAt is not part of the edge key).
-  put('triggers', 'TA.trigger', 'trigger TA on A__c (before insert) { H.a(Trigger.new); H.b(Trigger.new); }');
+  // Two blocks of one method under one flag set at two positions: still one write edge (setAt is not part of the edge key).
+  put('triggers', 'TA.trigger', 'trigger TA on A__c (before insert) { H.a(Trigger.new); }');
   const blk = (v) => `if (!done) { done = true; for (A__c r : rows) { r.S__c = '${v}'; } }`;
-  put('classes', 'H.cls', `public class H { static Boolean done = false; public static void a(List<A__c> rows) { ${blk('a')} } public static void b(List<A__c> rows) { ${blk('b')} } }`);
+  put('classes', 'H.cls', `public class H { static Boolean done = false; public static void a(List<A__c> rows) { ${blk('a')} ${blk('b')} } }`);
   assert.equal(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexClass:H' && e.kind === 'writes').length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });

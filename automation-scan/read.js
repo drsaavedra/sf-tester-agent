@@ -237,6 +237,26 @@ function guards(code, classes, own) {
   };
 }
 
+// A class's methods (depth-1 blocks) as [{ name, open, close }] by position, and each one's in-class call closure by lower-case name.
+// ponytail: an inner class's methods are depth 2, so they read as part of the inner class block (no method).
+function methodsOf(code, own) {
+  const ranges = [];
+  let depth = 0;
+  let head = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (c === '{') { const n = depth === 1 && (code.slice(head, i).match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1]; if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), open: i, close: closeOf(code, i) }); depth++; }
+    else if (c === '}') depth--;
+    else if (c !== ';') continue;
+    head = i + 1;
+  }
+  const names = new Set(ranges.map((r) => r.name));
+  const direct = new Map([...names].map((n) => [n, new Set()]));
+  for (const r of ranges) for (const m of code.slice(r.open, r.close).matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) if ((!m[1] || ['this', own.toLowerCase()].includes(m[1].toLowerCase())) && names.has(m[2].toLowerCase())) direct.get(r.name).add(m[2].toLowerCase());
+  const reach = Object.fromEntries([...names].map((n) => { const s = new Set([n]); for (const x of s) for (const y of direct.get(x)) s.add(y); return [n, [...s]]; }));
+  return { ranges, reach };
+}
+
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 function apexFacts(code, classes, own = null) {
@@ -302,7 +322,10 @@ function apexFacts(code, classes, own = null) {
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null) });
   }
-  return { writes, dml, limits, calls, callout: CALLOUT.test(code) };
+  // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
+  const ms = own ? methodsOf(code, own) : null;
+  if (ms) for (const x of [...writes, ...dml]) { let lo = 0; for (let hi = ms.ranges.length; lo < hi;) { const mid = (lo + hi) >> 1; if (ms.ranges[mid].open < x.at) lo = mid + 1; else hi = mid; } const r = ms.ranges[lo - 1]; if (r && x.at < r.close) x.in = r.name; }
+  return { writes, dml, limits, calls, callout: CALLOUT.test(code), methods: ms?.reach };
 }
 
 // The trigger operations a point in the body runs under, from the if / else if / else and `when` blocks around it.
@@ -382,13 +405,13 @@ function triggerGraph(name, src, meta, classes, source) {
     const k = classes.get(c.cls.toLowerCase());
     const kc = codeOf(k);
     const h = apexFacts(kc, classes, k.name);
-    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits };
+    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods };
     if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
     out.nodes.push(cls);
-    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.built ? { built: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
-    for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...g(d) });
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.in ? { in: w.in } : {}), ...(w.built ? { built: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
+    for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...(d.in ? { in: d.in } : {}), ...g(d) });
     for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
   }
   for (const gid of guards) {
