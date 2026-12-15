@@ -15,6 +15,10 @@ const short = (id) => String(id).replace(/^[A-Za-z]+:/, '').replace(/^.*\./, '')
 // A stamp is `Name`, `|A|B` (trace), `Name:<child>` (73) or `A saw B` (78): the writer is the last name.
 const writersOf = (values) => values.filter((v) => v !== 'null')
   .map((v) => (v.split('|').filter(Boolean).pop() || '').replace(/:.*/, '').split(' ').pop()).filter((w) => /[A-Za-z]/.test(w));
+// A recursion key with a real closing edge. Text in its place, or text that starts "none", says there is no cycle.
+const cyclic = (rec) => !!rec && typeof rec === 'object' && !/^none\b/.test(rec.closingEdge);
+// Trace__c of every row a read-back holds, by record id; an object over 20 rows is kept as a count, so it gives none.
+const tracesOf = (obs) => new Map(Object.values(obs || {}).flat().map((r) => [r.Id, r.Trace__c || '']));
 const lit = (v) => (v === null || v === undefined ? 'null'
   : typeof v === 'number' || typeof v === 'boolean' ? String(v)
     : "'" + String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'");
@@ -219,6 +223,22 @@ function wholeStateDiff(c, run) {
   return bad.length ? { v: "the setup did not reach the key's record state", why: bad.join('; ') } : null;
 }
 
+// A loop that outruns the poll: in every read one row's trace extends the read before, while the key field keeps one value.
+// Returns that value and the stamps per read, or null: anything else that moves is a run still in flight.
+function loopSeen(c, run) {
+  const reads = run.reads || [];
+  if (!cyclic(c.recursion) || reads.length < 2) return null;
+  const values = reads.map((r) => Object.keys(observedValues(r)));
+  const value = values[0][0];
+  if (value === 'null' || !values.every((v) => v.length === 1 && v[0] === value)) return null;
+  const rows = reads.map(tracesOf);
+  for (const id of rows[0].keys()) {
+    const t = rows.map((m) => m.get(id) || '');
+    if (t.every((x, i) => !i || (x.length > t[i - 1].length && x.startsWith(t[i - 1])))) return { value, stamps: t.map((x) => x.split('|').filter(Boolean).length) };
+  }
+  return null;
+}
+
 function verdict(id, c, run) {
   const jobErrs = ((run.cleanup && run.cleanup.jobs) || []).filter((j) => j.Status === 'Failed').map((j) => (j.ApexClass || {}).Name + ': ' + j.ExtendedStatus);
   if (jobErrs.some((e) => /named credential/.test(e))) return { verdict: 'not observable: no named credential on the org, so no callout response', why: jobErrs.join('; ') };
@@ -238,9 +258,11 @@ function judge(c, run) {
   if (run.fault) return say('not observable: runner fault', run.fault);
   // A failed cleanup read no job rows, so an async case's failed or running jobs are unknown.
   if (run.cleanupFault && isAsync(c)) return say("not observable: cleanup failed, so the case's async job state is unread", run.cleanupFault);
-  if (run.notObservable) return say('not observable: ' + run.notObservable, '');
+  const loop = loopSeen(c, run);
+  if (run.notObservable && !loop) return say('not observable: ' + run.notObservable, '');
   const pre = preStateDiff(c, run);
   if (pre) return say('not observable: ' + pre.v, pre.why);
+  if (loop) return say('loop observed', 'saved ' + loop.value + ' in every read; Trace__c stamps per read: ' + loop.stamps.join(', '));
   const want = c.check.match(/org saves '([^']+)'|sets the parent's \w+ to '([^']+)'|org saves (\d+)\.?$/);
   const rows = (run.final || ev.obs || {})[c.object] || [];
   const traces = (Array.isArray(rows) ? rows : []).map((r) => r.Trace__c || '');
@@ -370,7 +392,8 @@ function runCase(id, c, { exec, org, tmp, wait }) {
     out.poll = { settled: pr.settled, reads: pr.reads.length };
     if (pr.fault) out.fault = 'poll: ' + pr.fault;
     out.final = pr.reads[pr.reads.length - 1];
-    // An unsettled last read is mid-flight: never judge from it.
+    out.reads = pr.reads;
+    // An unsettled last read is mid-flight: never judge from it alone (loopSeen compares all the reads).
     if (!pr.fault && !pr.settled) out.notObservable = ((out.final || {}).pending > 0 ? 'async jobs still pending' : 'reads did not settle') + ' after ' + pr.reads.length + ' reads';
   }
   const cl = apex(exec, org, cleanupApex(id, meta, start, isAsync(c)), tmp);
@@ -417,5 +440,5 @@ function main(argv) {
 
 const report = (id, run) => [id, run.result.verdict, String(run.result.why).slice(0, 160)].concat(run.cleanupFault ? [run.cleanupFault] : []).join(' | ');
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, report };
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, report };
 if (require.main === module) main(process.argv.slice(2));

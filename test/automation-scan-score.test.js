@@ -177,6 +177,60 @@ test('the org oracle: a keyed cycle that saved on the org leaves the cycle unsco
   assert.equal(score(o, cycle).entry, '-');
 });
 
+test('the org oracle: a loop observed is scored on the writer that held the field, with its recursion cells', () => {
+  const rec = { path: ['ApexTrigger:T', 'ApexClass:J', 'ApexTrigger:T'], closingEdge: { from: 'ApexClass:J', to: 'ApexTrigger:T' } };
+  const k = key({ outcome: 'unverified until org', candidates: ['ApexClass:J'] }, { recursion: rec });
+  const o = observedKey(k, obs('loop observed', { J: 1 }));
+  assert.deepEqual([o.expected, o.recursion, o.cycleNa], [{ component: 'ApexClass:J' }, rec, undefined]);
+  const cycles = [{ entry: 'ApexTrigger:T', path: [], closingEdge: { from: 'ApexClass:J' } }];
+  const cells = (r) => { const x = score(o, r); return [x.component, x.wrong, x.entry, x.closing]; };
+  assert.deepEqual(cells(res(lw('ApexClass:J'), { cycles })), ['y', 'n', 'y', 'y']);
+  assert.deepEqual(cells(res(lw('ApexTrigger:T'))), ['n', 'y', 'n', 'n']);
+  // A tie in the key gives way to the writer that held; a keyed blind spot on that writer stays the right answer.
+  assert.deepEqual(observedKey(key({ ambiguous: ['ApexClass:J', 'ApexClass:K'] }, { recursion: rec }), obs('loop observed', { J: 1 })).expected, { component: 'ApexClass:J' });
+  const blind = key({ blindSpot: 'ApexClass:J' }, { recursion: rec });
+  assert.equal(observedKey(blind, obs('loop observed', { J: 1 })), blind);
+  assert.deepEqual(observedKey(key({ blindSpot: 'ApexClass:J' }, { recursion: rec }), obs('loop observed', { T: 1 })).expected, { component: 'ApexTrigger:T' });
+  assert.match(observedKey(k, obs('loop observed', { Other: 1 })).na, /^loop observed \["Other"\]: no single writer/);
+});
+
+// A saved run of the two-object cycle: the key field holds a number, and each row may carry a trace.
+const ID04 = '04-cycle-two-objects';
+const ran04 = (a, b, setup) => ({ ...obs('key wrong', { 2: 1 }, 'key: fails on trigger depth; org: saved ["2"]'), ...(setup && { setup: { obs: { ScanCase04A__c: [{ Id: 'a04', Trace__c: setup }] } } }),
+  event: { obs: { values: { 2: 1 }, ScanCase04A__c: [{ Id: 'a04', Trace__c: a }], ScanCase04B__c: [{ Id: 'a05', Trace__c: b }], rowErrors: [] } } });
+const T = '|ScanCase04ATrigger';
+const F = '|ScanCase04B_After_Flow';
+
+test('a wrong key with no writer in the value scores its cycle cells from the trace, and no writer cell', () => {
+  const na = 'n/a: key wrong ["2"]: no writer in the key named in the value';
+  const cells = (o) => run({ [ID04]: o }).rows.filter((x) => x.case === ID04).map((x) => (x.org.na ? [x.org.na] : [x.org.component, x.org.stage, x.org.wrong, x.org.entry, x.org.closing]));
+  const both = (c) => [c, c];
+  // The loop ran: the cycle the scan names is right. The longest trace counts, on whichever row it is.
+  const loop = [na, 'n/a', 'n/a', 'y', 'y'];
+  assert.deepEqual(cells(ran04(T + F, T + F + T)), both(loop));
+  assert.deepEqual(cells(ran04(T + F + T + F, T)), both(loop));
+  // One pass each: no loop, so the cycle the scan names is not what the org did.
+  const none = [na, 'n/a', 'n/a', 'n (cycle named)', 'n (cycle named)'];
+  assert.deepEqual(cells(ran04(T + F, T)), both(none));
+  // A writer outside the cycle that repeats is no proof of this loop.
+  assert.deepEqual(cells(ran04(T + '|Other|Other')), both(none));
+  // No trace: no oracle at all.
+  assert.deepEqual(cells(ran04()), both([na.slice(5)]));
+});
+
+test('the trace of a wrong key counts only what the event stamped, and only for a keyed cycle', () => {
+  const k = require('../automation-scan/cases/answer-key.json').cases[ID04];
+  const cycle = (o, kk = k) => { const r = observedKey(kk, o); return r.na ? 'na' : r.recursion ?? 'keyed'; };
+  assert.equal(cycle(ran04(T + F + T)), 'keyed');
+  // Setup stamped the first pass: one pass is left, or none when the event was rolled back.
+  assert.match(cycle(ran04(T + F + T, undefined, T + F)), /^none/);
+  assert.equal(cycle(ran04(T + F + T, undefined, T + F + T)), 'na');
+  // A trace the event started afresh is read whole.
+  assert.equal(cycle(ran04(T + F + T, undefined, F)), 'keyed');
+  for (const recursion of ['none: guarded', { path: k.expected.cycle, closingEdge: 'none: no cycle' }]) assert.equal(cycle(ran04(T + F + T), { ...k, recursion }), 'na');
+  assert.equal(cycle(ran04(T + F + T), { ...k, expected: { component: k.expected.component } }), 'na');
+});
+
 test('--observed adds org columns and org totals, leaving out rows with no oracle', () => {
   const rows = [
     { case: 'c1', cohort: '01-12', arm: 'B1', ms: 1, shape: 'component', component: 'y', stage: 'y', wrong: 'n', entry: '-', closing: '-', org: { component: 'n', stage: 'n', wrong: 'y', entry: '-', closing: '-' } },

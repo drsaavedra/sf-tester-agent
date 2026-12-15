@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./scan');
 const STAGES = require('./stages.json');
-const { writersOf, same } = require('./cases/run-org');
+const { writersOf, same, cyclic, tracesOf } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -27,6 +27,9 @@ function shapeOf(e) {
   if (/^ValidationRule:/.test(e.component)) return 'blocks';
   return 'component';
 }
+
+// The key's cycle: its recursion object or text, or the path case 04 keys under expected.
+const cycleOf = ({ recursion, expected: e }) => recursion ?? (e.cycle ? { path: e.cycle, closingEdge: { from: e.cycle[e.cycle.length - 2] } } : null);
 
 // One case's scan result against its key entry: component, stage, wrong cause, and for a cycle its entry and closing edge.
 function score(key, r) {
@@ -77,15 +80,27 @@ function score(key, r) {
   }
   row.wrong = yn(wrong);
   // Recursion: the key's path starts at the entry point; its closing edge is the step that starts the loop again.
-  const rec = key.recursion ?? (e.cycle ? { path: e.cycle, closingEdge: { from: e.cycle[e.cycle.length - 2] } } : null);
+  const rec = cycleOf(key);
   // No cycle: the key says so as text, in place of the object or of its closing edge.
-  if (typeof rec === 'string' || /^none\b/.test(rec?.closingEdge)) {
+  if (rec && !cyclic(rec)) {
     row.entry = row.closing = r.cycles.length ? 'n (cycle named)' : 'y (none)';
   } else if (rec) {
     row.entry = yn(r.cycles.some((c) => c.entry === rec.path[0]));
     row.closing = yn(r.cycles.some((c) => c.closingEdge.from === rec.closingEdge.from));
   }
   return row;
+}
+
+// Whether the org ran the key's cycle, from the longest trace the event left on any row (what setup stamped is cut off): true
+// when a member of the cycle is stamped twice or more, false when none is, null when there is no trace or no keyed cycle.
+function loopRan(k, o) {
+  const rec = cycleOf(k);
+  if (!cyclic(rec)) return null;
+  const before = tracesOf(o.setup?.obs);
+  const traces = [...tracesOf(o.final ?? o.event?.obs)].map(([id, t]) => (t.startsWith(before.get(id) ?? '') ? t.slice((before.get(id) ?? '').length) : t));
+  const longest = traces.reduce((a, b) => (b.length > a.length ? b : a), '');
+  const ran = writersOf(longest.split('|'));
+  return ran.length ? rec.path.some((id) => ran.filter((w) => same(w, id)).length > 1) : null;
 }
 
 // The key entry to score against what the org did, or { na: <why> }. Confirmed: the key itself. A settled outcome that stamps
@@ -106,8 +121,19 @@ function observedKey(k, o) {
     if (hit.length === 1) return { ...k, expected: { component: hit[0] } };
     return { na: `settled ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
   }
-  // Key wrong and no writer of the key in the value: the org shows who did not write it, not who did.
-  if (!hit.length) return { na: `key wrong ${JSON.stringify(Object.keys(values))}: no writer in the key named in the value` };
+  // A loop that outran the poll: the writer that held the field in every read. A keyed blind spot stays the right answer.
+  if (v === 'loop observed') {
+    if (hit.length !== 1) return { na: `loop observed ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
+    return hit[0] === e.blindSpot ? k : { ...k, expected: { component: hit[0] } };
+  }
+  // Key wrong and no writer of the key in the value: the org shows who did not write it, not who did. A trace can still show
+  // whether the keyed cycle ran, so then only the writer cells are n/a.
+  if (!hit.length) {
+    const na = `key wrong ${JSON.stringify(Object.keys(values))}: no writer in the key named in the value`;
+    const ran = loopRan(k, o);
+    if (ran === null) return { na };
+    return { ...k, writerNa: na, ...(ran ? {} : { recursion: 'none: the trace repeats no member of the cycle' }) };
+  }
   // Key wrong: a keyed cycle that saved shows the save ended, not that the loop never ran, so its cycle cells are n/a.
   const saved = /\borg: saved\b/.test(o.result.why ?? '');
   const out = { ...k, ...(saved && (e.cycle || e.fails || k.recursion) ? { recursion: undefined, cycleNa: 'the org saved; no trace shows whether the loop ran' } : {}) };
@@ -179,6 +205,7 @@ function withOrg(k, r, obs) {
   const ok = observedKey(k, obs[k.id]);
   if (ok.na) return { org: { na: ok.na } };
   const org = score(ok, r);
+  if (ok.writerNa) return { org: { ...org, component: `n/a: ${ok.writerNa}`, stage: 'n/a', wrong: 'n/a' } };
   return { org: ok.cycleNa ? { ...org, entry: `n/a: ${ok.cycleNa}`, closing: 'n/a' } : org };
 }
 

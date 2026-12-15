@@ -144,6 +144,71 @@ test('runCase makes a poll that ends unsettled not observable, never judged from
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+// Runs an async case through runCase and verdict on canned poll reads.
+function polled(id, reads, { setup = {} } = {}) {
+  const fs = require('node:fs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'scan-loop-'));
+  let n = 0;
+  const exec = (args) => {
+    const code = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8');
+    if (code.includes("o.put('pending'")) return envelope(JSON.stringify(reads[Math.min(n++, reads.length - 1)]));
+    if (code.includes('System.abortJob')) return envelope('{"jobs":[]}');
+    return envelope(JSON.stringify({ ids: {}, start: '2026-01-01T00:00:00.000Z', values: {}, ...setup }));
+  };
+  try { const out = run.runCase(id, key[id], { exec, org: 'x', tmp, wait: () => {} }); return { out, ...run.verdict(id, key[id], out) }; }
+  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+const J83 = 'ScanCase83Job';
+const read83 = (stamps, { value = J83, pending = 1, obj = 'ScanCase83__c', stamp = '|' + J83 } = {}) => ({ pending, values: { [value]: 1 }, [obj]: [{ Id: 'a83', Trace__c: stamps ? stamp.repeat(stamps) : undefined }] });
+
+test('a loop that outruns the poll is observed: one value in the key field and a trace that grows in every read', () => {
+  const id = '83-queueable-re-enqueue-self-update';
+  for (const pending of [1, 0]) {
+    const r = polled(id, [2, 5, 9, 12, 14, 20].map((n) => read83(n, { pending })));
+    assert.deepEqual([r.verdict, r.why], ['loop observed', 'saved ScanCase83Job in every read; Trace__c stamps per read: 2, 5, 9, 12, 14, 20']);
+    assert.deepEqual([r.out.poll, r.out.reads.length], [{ settled: false, reads: 6 }, 6]);
+  }
+});
+
+test('any other unsettled run of a recursion case stays not observable', () => {
+  const id = '83-queueable-re-enqueue-self-update';
+  const grow = [2, 5, 9, 12, 14, 20];
+  const pending = 'not observable: async jobs still pending after 6 reads';
+  const runs = {
+    'flat trace': grow.map(() => read83(3)),
+    'flat in one read': [2, 5, 5, 12, 14, 20].map((n) => read83(n)),
+    'shorter in one read': [2, 5, 4, 12, 14, 20].map((n) => read83(n)),
+    'no trace': grow.map(() => read83(0)),
+    'longer, but not an extension': grow.map((n, i) => read83(n, { stamp: i ? undefined : '|ScanCase99Job' })),
+    'changing key field': grow.map((n, i) => read83(n, { value: i === 3 ? 'Other' : J83 })),
+    'empty key field': grow.map((n) => read83(n, { value: 'null' })),
+    'two values in one read': grow.map((n, i) => { const r = read83(n); if (i === 3) r.values.Other = 1; return r; }),
+    'over 20 rows': grow.map((n) => ({ ...read83(n), ScanCase83__c: { count: 21, first: read83(n).ScanCase83__c, last: [] } })),
+  };
+  for (const [name, reads] of Object.entries(runs)) assert.equal(polled(id, reads).verdict, pending, name);
+  // One read shows no growth.
+  const one = { event: { obs: {} }, notObservable: 'x', reads: [read83(3)] };
+  assert.equal(run.verdict(id, key[id], one).verdict, 'not observable: x');
+});
+
+test('a growing trace is no loop for a key with no recursion, or whose recursion is keyed as none', () => {
+  const id = '83-queueable-re-enqueue-self-update';
+  const r = { event: { obs: {} }, notObservable: 'async jobs still pending after 2 reads', reads: [read83(2), read83(5)] };
+  const of = (recursion) => run.verdict(id, { ...key[id], recursion }, r).verdict;
+  assert.equal(of(key[id].recursion), 'loop observed');
+  for (const none of [undefined, 'none: guarded', { path: ['ApexClass:' + J83], closingEdge: 'none: no cycle' }]) assert.equal(of(none), 'not observable: async jobs still pending after 2 reads');
+  assert.equal(key['09-async-writer'].recursion, undefined);
+  assert.match(polled('09-async-writer', [1, 2, 3, 4, 5, 6].map((n) => read83(n, { obj: 'ScanCase09__c' }))).verdict, /^not observable: async jobs still pending/);
+});
+
+test('a loop observed from a start state the key does not have is not observable', () => {
+  const id = '85-two-trigger-queueable-ping-pong';
+  const reads = [1, 2, 3, 4, 5, 6].map((n) => read83(n, { obj: 'ScanCase85__c', value: 'ScanCase85AJob', stamp: '|ScanCase85AJob' }));
+  const from = (Last__c) => polled(id, reads, { setup: { ScanCase85__c: [{ Id: 'a83', Last__c }] } }).verdict;
+  assert.equal(from(null), 'loop observed');
+  assert.equal(from('ScanCase85AJob'), 'not observable: the setup save changed the record state');
+});
+
 test('runCase reads back and cleans up from the org clock that setup returns, never the local one', () => {
   const fs = require('node:fs');
   const os = require('node:os');
