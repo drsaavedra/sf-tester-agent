@@ -920,9 +920,7 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   const c = rnext('same-dml-twice-with-a-dml-between');
   const { p, back, record } = parentWithTrigger(c);
   const n = `${c.P}AfterInsert`;
-  c.trigger(n, 'after insert', `${parentRows(c, p, 'Trigger.new')}    update parents;\n`
-    + `    List<${c.O}> rows = [SELECT Id, Trace__c FROM ${c.O} WHERE Id IN :Trigger.newMap.keySet()];\n`
-    + `    for (${c.O} r : rows) {\n        r.Last__c = '${n}';\n        r.Trace__c = ${traceOf('r', n)};\n    }\n    update rows;\n    update parents;\n`);
+  c.trigger(n, 'after insert', `${parentRows(c, p, 'Trigger.new')}    update parents;\n${stampRows(c, n, 'Trigger.newMap.keySet()')}    update parents;\n`);
   const [wi, wb] = [c.writer(`ApexTrigger:${n}`, 8), c.writer(back, 8, { on: p })];
   const b = back.slice(12);
   key[c.id] = c.entry({ check: `Last__c is ${b} and Trace__c is |${b}|${n}|${b}.`, writers: [wi, wb],
