@@ -772,3 +772,71 @@ test('scan.js: a once-flag set after the guarded DML is spent only after its cas
   assert.equal(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexClass:H' && e.kind === 'writes').length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("scan.js: a before trigger's write on Trigger.new is saved by the triggering save, never by a later DML", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  const run = () => {
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  // TB (B__c update) inserts A__c rows that set S__c: a writer in the B__c cascade that never reruns T's before update.
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after update) { insert new A__c(S__c = 'b'); }");
+  const bs = 'List<B__c> bs = [SELECT Id FROM B__c]; update bs;';
+  const own = "for (A__c r : Trigger.new) { r.S__c = 'a'; }";
+  const others = 'List<A__c> others = new List<A__c>(); insert others;';
+  const t = (head, body) => put('triggers', 'T.trigger', `trigger T on A__c (${head}) { ${body} }`);
+  t('before update', `${own} ${bs} ${others}`);
+  let r = run();
+  assert.equal(r.lastWriter.component, 'ApexTrigger:TB', 'the review input: the write stays before the B__c cascade');
+  assert.deepEqual(r.chain.filter((e) => e.component === 'ApexTrigger:T' && e.save === 0).map((e) => [e.writesField, e.resumedAfter ?? null]), [[true, null]]);
+  // The probe: a handler that receives Trigger.new writes its rows, then updates B__c and inserts A__c.
+  put('classes', 'H.cls', `public class H { public static void run(List<A__c> news) { for (A__c r : news) { r.S__c = 'h'; } ${bs} ${others} } }`);
+  t('before update', 'H.run(Trigger.new);');
+  assert.equal(run().lastWriter.component, 'ApexTrigger:TB', 'handler class given Trigger.new');
+  fs.rmSync(path.join(dir, 'classes', 'H.cls'));
+  // Controls: a write after an earlier DML still resumes after it; a new row is saved by its insert; an after trigger moves.
+  t('before update', `${bs} ${own} ${others}`);
+  assert.equal(run().lastWriter.component, 'ApexTrigger:T', 'control: written after update bs');
+  t('before update', `List<A__c> others = new List<A__c>(); others.add(new A__c(S__c = 'o')); ${bs} insert others;`);
+  assert.equal(run().lastWriter.component, 'ApexTrigger:T', 'control: a new A__c row is saved by insert others');
+  t('before update', `${own} List<A__c> others = new List<A__c>(); others.add(new A__c(S__c = 'o')); insert others;`);
+  assert.equal(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexTrigger:T' && e.kind === 'writes').length, 1, 'built is not part of the edge key');
+  t('before update', `List<A__c> others = new List<A__c>(); others.add(new A__c(S__c = 'o')); ${own} ${bs} insert others;`);
+  assert.equal(run().lastWriter.component, 'ApexTrigger:T', 'control: new row first, then the Trigger.new write: the merged write is a new row');
+  put('classes', 'H.cls', `public class H { public static void run(List<A__c> news) { List<A__c> ups = new List<A__c>(); for (A__c r : news) { A__c u = new A__c(Id = r.Id); u.S__c = 'h'; ups.add(u); } ${bs} update ups; } }`);
+  t('before update', 'H.run(Trigger.new);');
+  assert.equal(run().lastWriter.component, 'ApexClass:H', 'control: u = new A__c(Id = ...) then u.S__c is a new row, saved by update ups');
+  fs.rmSync(path.join(dir, 'classes', 'H.cls'));
+  t('after update', `List<A__c> rows = [SELECT Id FROM A__c]; for (A__c r : rows) { r.S__c = 'a'; } ${bs} ${others}`);
+  assert.equal(run().lastWriter.component, 'ApexTrigger:T', 'control: an after trigger row is saved by a later DML');
+  // A guarded later DML on the object does not carry the Trigger.new write, so the write is not unsure.
+  put('classes', 'G.cls', 'public class G { public static Boolean done = false; }');
+  t('before update', `${own} if (!G.done) { G.done = true; ${others} }`);
+  r = run();
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.hiddenBy ?? null], ['ApexTrigger:T', null], 'no guard from insert others');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a before trigger's workflow rerun keeps its Trigger.new write in the triggering save", () => {
+  const g = {
+    nodes: [trig('T', 'A__c', ['before update']), trig('TB', 'B__c', ['after update']), { id: 'WorkflowRule:A__c.W', type: 'WorkflowRule', object: 'A__c', events: ['update'] }],
+    edges: [
+      writes('ApexTrigger:T', 'A__c.S__c', { ops: ['before update'], at: 1 }), dml('ApexTrigger:T', 'B__c', 'update', { ops: ['before update'], at: 2 }),
+      dml('ApexTrigger:T', 'A__c', 'insert', { ops: ['before update'], at: 3 }), writes('WorkflowRule:A__c.W', 'A__c.X__c'), writes('ApexTrigger:TB', 'A__c.S__c', { ops: ['after update'] }),
+    ],
+  };
+  const r = chain(g, { object: 'A__c', event: 'update', field: 'S__c' });
+  assert.deepEqual(r.chain.filter((e) => e.component === 'ApexTrigger:T').map((e) => [e.stage, e.resumedAfter ?? null]), [['before-triggers', null], ['workflow-rules', null]]);
+  assert.equal(r.lastWriter.component, 'ApexTrigger:TB');
+  // A write on another object is not on Trigger.new: it still lands at its own object's later DML.
+  const o = {
+    nodes: [trig('T', 'A__c', ['before update']), trig('TI', 'A__c', ['after insert'])],
+    edges: [writes('ApexTrigger:T', 'B__c.X__c', { ops: ['before update'], at: 1 }), dml('ApexTrigger:T', 'A__c', 'insert', { ops: ['before update'], at: 2 }), dml('ApexTrigger:T', 'B__c', 'update', { ops: ['before update'], at: 3 }), writes('ApexTrigger:TI', 'B__c.X__c', { ops: ['after insert'] })],
+  };
+  const ro = chain(o, { object: 'A__c', event: 'update', field: 'B__c.X__c' });
+  assert.deepEqual([ro.lastWriter.component, ro.chain.filter((e) => e.component === 'ApexTrigger:T' && e.writesField).map((e) => e.resumedAfter)], ['ApexTrigger:T', ['A__c insert']]);
+});

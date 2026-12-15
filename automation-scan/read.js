@@ -197,14 +197,16 @@ function apexFacts(code, classes, own = null) {
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
-    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...guard(m.index) });
+    // u.F = x where u = new Obj(...): a new row, saved by its DML, never a Trigger.new row.
+    const built = new RegExp(`\\b${m[1]}\\s*=\\s*new\\s+\\w+\\s*\\(`).test(code);
+    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
     for (const a of topLevel(argsAt(code, m.index + m[0].length - 1))) {
       const f = (a.match(/^\s*(\w+)\s*=(?!=)/) || [])[1];
-      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', ...guard(m.index) });
+      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', built: true, ...guard(m.index) });
     }
   }
   const typeOf = (expr) => {
@@ -306,7 +308,7 @@ function triggerGraph(name, src, meta, classes, source) {
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
   const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once, setAt: x.setAt } : {}) } : {});
   const guards = new Set();
-  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...g(w) });
+  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
   for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
   for (const c of f.calls) {
@@ -321,7 +323,7 @@ function triggerGraph(name, src, meta, classes, source) {
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
     out.nodes.push(cls);
-    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...g(w) });
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.built ? { built: true } : {}), ...g(w) });
     for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...g(d) });
     for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
   }
@@ -358,10 +360,12 @@ function read(dir) {
   // A write keeps its last body position (`at`); each DML position is its own edge, since each one saves and cascades.
   const edges = new Map();
   for (const e of graphs.flatMap((g) => g.edges)) {
-    const { at, setAt, ...k } = e;
+    const { at, setAt, built, ...k } = e;
     const key = JSON.stringify(e.kind === 'dml' ? { ...k, at } : k);
     const o = edges.get(key);
-    if (!o || at > o.at) edges.set(key, e);
+    // A merged write is a new row (`built`) if either write was one: a new row is saved by its DML.
+    const keep = !o || at > o.at ? e : o;
+    edges.set(key, (o?.built || e.built) && !keep.built ? { ...keep, built: true } : keep);
   }
   const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return {

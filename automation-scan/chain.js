@@ -41,6 +41,9 @@ function chain(graph, { object, event, field, record }) {
   // One entry for a component in one save; writes and dml are the edges that apply to it there. A write that comes
   // after one of the component's own DMLs (body position `at`) lands after that DML's cascade: a resumed entry.
   function entry(save, node, stage, rank, { writes, dml, via = [], pass = 1, extra = {}, split = true }) {
+    // A before trigger's assignment on its own object is on Trigger.new: the triggering save saves it, never a later DML.
+    // ponytail: an assigned row of the object queried in the trigger reads the same; only `new Obj(...)` rows tell apart.
+    const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
     const make = (ws) => {
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
@@ -51,7 +54,8 @@ function chain(graph, { object, event, field, record }) {
       if (node.blindSpot) e.blindSpot = node.blindSpotReason;
       // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
       const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
-      const guard = e.writesField && (ws.find((w) => same(w.to, target)).guard ?? (own.length && own.every((d) => d.guard) ? own[0].guard : null));
+      const tw = ws.find((w) => same(w.to, target));
+      const guard = e.writesField && (tw.guard ?? (!held(tw) && own.length && own.every((d) => d.guard) ? own[0].guard : null));
       if (guard) e.guard = guard;
       // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
       if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
@@ -61,7 +65,7 @@ function chain(graph, { object, event, field, record }) {
     // Own DMLs cascade in body order. A write lands at the first DML at or after it on its object, else where it is.
     // ponytail: a class body is one text, so a write in one method after a DML in another method reads as late.
     dml = [...dml].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    const lands = (w) => dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`))?.at ?? w.at;
+    const lands = (w) => (held(w) ? w.at : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`))?.at ?? w.at);
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
     const late = new Map();
     for (const w of writes) { const d = after(w); if (d) (late.get(d) ?? late.set(d, []).get(d)).push(w); }
