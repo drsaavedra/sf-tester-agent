@@ -142,23 +142,34 @@ const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i 
 // ponytail: an `else` of a guard and a return inside braces are not read as guarded.
 const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
 function guardAt(code, at, classes, own) {
-  const ref = (cond) => {
+  const ref = (cond, from) => {
     for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
       const c = classes.get((m[1] ?? own ?? '').toLowerCase());
       if (!c || !new RegExp(`\\bstatic\\s+${SCALAR}\\s+${m[2]}\\b`, 'i').test(stripCode(c.src))) continue;
       const name = `${m[1] ? `${m[1]}\\s*\\.\\s*` : '(?<![\\w.])'}${m[2]}\\b`;
-      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return `ApexClass:${c.name}`;
+      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return { id: `ApexClass:${c.name}`, name, from };
     }
     return null;
   };
   const stack = [null];
   let head = 0;
   for (let i = 0; i < at; i++) {
-    if (code[i] === '{') { const h = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)$/); stack.push(h ? ref(h[1]) : null); head = i + 1; }
+    if (code[i] === '{') { const h = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)$/); stack.push(h ? ref(h[1], i) : null); head = i + 1; }
     else if (code[i] === '}') { stack.pop(); head = i + 1; }
-    else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); if (r && ref(r[1])) stack[stack.length - 1] = ref(r[1]); head = i + 1; }
+    else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); if (r && ref(r[1], i)) stack[stack.length - 1] = ref(r[1], i); head = i + 1; }
   }
-  return stack.filter(Boolean).pop() ?? null;
+  // A guard whose scope sets the flag back before it ends (`running = false;`, `n--`) only blocks re-entry within one run:
+  // every trigger run writes, so it is no once-guard. Its scope: the guarded block, or the rest of the method after a return.
+  for (let k = stack.length - 1; k > 0; k--) {
+    const g = stack[k];
+    if (!g) continue;
+    let end = code.length;
+    for (let i = at, d = stack.length - 1; i < code.length; i++) { if (code[i] === '{') d++; else if (code[i] === '}' && --d < k) { end = i; break; } }
+    const sets = [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))]
+      .map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
+    if (sets[0] === sets.at(-1)) return g.id;
+  }
+  return null;
 }
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.

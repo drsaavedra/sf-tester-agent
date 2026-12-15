@@ -213,6 +213,15 @@ test('scan.js: a write under a static once-guard is unsure unless the state says
   assert.equal(run('trigger T on A__c (before insert) { Handler.run(Trigger.new); }', { ...G, Handler: inMemory }).named, null, 'in-memory write in a guarded handler');
   const early = `public class Handler { public static Boolean done = false; public static void run(List<A__c> rows) { if (done) return; done = true; ${loop} } }`;
   assert.deepEqual(run(handler, { Handler: early }), { named: null, spots: ['ApexClass:Handler'], hidden: ['ApexClass:Handler'] }, 'early return on an unqualified static');
+  // A re-entry guard sets the flag back before its scope ends: every trigger run writes, so the writer is sure.
+  const Ctl = { Ctl: 'public class Ctl { public static Boolean running = false; public static Integer depth = 0; }' };
+  const reentry = `trigger T on A__c (after insert) { List<A__c> rows = Trigger.new; if (!Ctl.running) { Ctl.running = true; ${loop} Ctl.running = false; } }`;
+  assert.deepEqual(run(reentry, Ctl), { named: 'ApexTrigger:T', spots: [], hidden: [] }, 'self-resetting flag, no state');
+  assert.equal(run(reentry, Ctl, { count: 201 }).named, 'ApexTrigger:T', 'self-resetting flag, count 201');
+  const reentryReturn = `public class Handler { public static Boolean busy = false; public static void run(List<A__c> rows) { if (busy) return; busy = true; ${loop} busy = false; } }`;
+  assert.equal(run(handler, { Handler: reentryReturn }).named, 'ApexClass:Handler', 'early return, flag set back at the end of the method');
+  const depth = `trigger T on A__c (after insert) { List<A__c> rows = Trigger.new; if (Ctl.depth < 2) { Ctl.depth++; ${loop} Ctl.depth--; } }`;
+  assert.equal(run(depth, Ctl).named, 'ApexTrigger:T', 'counter decremented back');
   const keyed = "public class Handler { public static Set<Id> seen = new Set<Id>(); public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { if (!seen.contains(r.Id)) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } } update ups; for (A__c r : rows) { seen.add(r.Id); } } }";
   assert.equal(run(handler, { Handler: keyed }).named, 'ApexClass:Handler', 'control: a keyed Set<Id> guard is not a once-guard');
   const lastId = "public class Handler { public static Id lastId; public static void run(List<A__c> rows) { for (A__c r : rows) { if (lastId != r.Id) { lastId = r.Id; update new A__c(Id = r.Id, S__c = 'x'); } } } }";

@@ -92,6 +92,8 @@ node automation-scan/score.js --observed <raw.json>
   not say which records the first run holds. Thus, when the guard runs in the root save, the scan does not name its
   write and puts a blind spot on the guard class. The write is named only when `count` is 1 or `rows` has one entry.
   The scan reads a guard that first runs in a cascaded save as one run. A guard keyed by the record (for example
-  `Set<Id>.contains(r.Id)`) is not a static guard. The scan does not read a return inside braces
+  `Set<Id>.contains(r.Id)`) is not a static guard. A re-entry guard is not a static guard either: it sets the flag
+  back before its block (or, after an early return, its method) ends, for example `running = false;` or `depth--`,
+  so each trigger run writes. The scan does not read a return inside braces
   (`if (done) { return; }`) as a guard, and reads a flag set anywhere in the same code (for example a bypass flag that
   another method sets) as a guard.
