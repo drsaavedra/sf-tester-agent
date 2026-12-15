@@ -31,26 +31,37 @@ function chain(graph, { object, event, field, record }) {
   const deferred = [];
   const dropped = [];
   const written = new Set();
+  const resumedOf = new Map();
+  const head = (x) => resumedOf.get(x) ?? x;
   let blockedBy = null;
   let saves = 0;
 
-  // One entry for a component in one save; writes and dml are the edges that apply to it there.
-  function entry(save, node, stage, rank, { writes, dml, via = [], pass = 1, extra = {} }) {
-    const e = {
-      component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
-      stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: writes.map((w) => w.to),
-      writesField: writes.some((w) => same(w.to, target)), confidence: writes.find((w) => same(w.to, target))?.confidence ?? null,
-      cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
+  // One entry for a component in one save; writes and dml are the edges that apply to it there. A write that comes
+  // after one of the component's own DMLs (body position `at`) lands after that DML's cascade: a resumed entry.
+  function entry(save, node, stage, rank, { writes, dml, via = [], pass = 1, extra = {}, split = true }) {
+    const make = (ws) => {
+      const e = {
+        component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
+        stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
+        writesField: ws.some((w) => same(w.to, target)), confidence: ws.find((w) => same(w.to, target))?.confidence ?? null,
+        cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
+      };
+      if (node.blindSpot) e.blindSpot = node.blindSpotReason;
+      // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
+      const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
+      const guard = e.writesField && (ws.find((w) => same(w.to, target)).guard ?? (own.length && own.every((d) => d.guard) ? own[0].guard : null));
+      if (guard) e.guard = guard;
+      // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
+      if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
+      e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
+      return e;
     };
-    if (node.blindSpot) e.blindSpot = node.blindSpotReason;
-    // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
-    const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
-    const guard = e.writesField && (writes.find((w) => same(w.to, target)).guard ?? (own.length && own.every((d) => d.guard) ? own[0].guard : null));
-    if (guard) e.guard = guard;
-    // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
-    if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
-    e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
-    return { e, dml };
+    // ponytail: a class body is one text, so a write in one method after a DML in another method reads as late.
+    const after = (w) => (split ? dml.filter((d) => d.at < w.at).sort((a, b) => b.at - a.at)[0] : undefined);
+    const late = new Map();
+    for (const w of writes) { const d = after(w); if (d) (late.get(d) ?? late.set(d, []).get(d)).push(w); }
+    const resumed = new Map([...late].map(([d, ws]) => [d, { ...make(ws), cascades: [], resumedAfter: `${d.to.replace(/^CustomObject:/, '')} ${d.op}` }]));
+    return { e: make(writes.filter((w) => !after(w))), dml, resumed };
   }
 
   // Trigger entries for one timing (before or after) of an operation, with the classes it calls.
@@ -68,7 +79,7 @@ function chain(graph, { object, event, field, record }) {
         // Two calls to one class in one trigger pass are one writer, not a tie.
         if (seen.has(`${k.id}|${async}`)) continue;
         seen.add(`${k.id}|${async}`);
-        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes'), dml: out(k.id, 'dml'), via: [t.id], pass, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
+        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes'), dml: out(k.id, 'dml'), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
         if (async) deferred.push({ ...it, save }); else items.push(it);
       }
     }
@@ -114,7 +125,21 @@ function chain(graph, { object, event, field, record }) {
     }
     items.sort((a, b) => cmp(a.e.sort, b.e.sort));
     const start = entries.length;
-    for (const { e, dml } of items) {
+    // The save one DML of e starts, or the cycle it closes.
+    const cascade = (e, d) => {
+      const key = `${d.from}|${d.to}|${d.op}`;
+      const seen = stack.findIndex((s) => s.key === key);
+      if (seen >= 0) {
+        const path = stack.slice(seen).map((s) => s.from);
+        const last = stack[stack.length - 1];
+        cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
+        return;
+      }
+      if (saves >= MAX_SAVES) { e.limits = [...e.limits, `cascade to ${d.to} not followed: more than ${MAX_SAVES} saves`]; return; }
+      const ev = EVENT[d.op];
+      if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
+    };
+    for (const { e, dml, resumed } of items) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
         const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
@@ -131,17 +156,9 @@ function chain(graph, { object, event, field, record }) {
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
       for (const d of dml) {
-        const key = `${d.from}|${d.to}|${d.op}`;
-        const seen = stack.findIndex((s) => s.key === key);
-        if (seen >= 0) {
-          const path = stack.slice(seen).map((s) => s.from);
-          const last = stack[stack.length - 1];
-          cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
-          continue;
-        }
-        if (saves >= MAX_SAVES) { e.limits = [...e.limits, `cascade to ${d.to} not followed: more than ${MAX_SAVES} saves`]; continue; }
-        const ev = EVENT[d.op];
-        if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
+        cascade(e, d);
+        const r = resumed.get(d);
+        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) written.add(w.toLowerCase()); }
       }
     }
     // A case-flip tie counts only flows still in the chain after criteria: a dropped flow cannot tie its peers.
@@ -169,10 +186,10 @@ function chain(graph, { object, event, field, record }) {
     const triggers = new Set(g.map((e) => e.trigger).filter(Boolean));
     const rule = g.every((e) => e.type === 'Flow') ? (nodes.get(g[0].component).order != null ? 'flows-equal-trigger-order' : 'flows-without-trigger-order') : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
     // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers.
-    if (rule === 'one-trigger-body-order' && g.filter((e) => e.writesField).length < 2) continue;
+    if (rule === 'one-trigger-body-order' && new Set(g.filter((e) => e.writesField).map(head)).size < 2) continue;
     const id = ambiguous.length;
     for (const e of g) e.ambiguous = id;
-    ambiguous.push({ id, rule, object: g[0].object, event: g[0].event, stage: g[0].stage, at: g[0].at, members: g.map((e) => e.component), writesField: g.some((e) => e.writesField) });
+    ambiguous.push({ id, rule, object: g[0].object, event: g[0].event, stage: g[0].stage, at: g[0].at, members: g.filter((e) => !resumedOf.has(e)).map((e) => e.component), writesField: g.some((e) => e.writesField) });
   }
 
   // The last writer of the field; an unordered tie or an opaque component after it leaves the component unnamed.
@@ -180,7 +197,7 @@ function chain(graph, { object, event, field, record }) {
   const writers = blockedBy ? [] : entries.filter((e) => e.writesField);
   const last = writers[writers.length - 1];
   const opaque = (e) => e.limits.length > 0;
-  const blindSpots = entries.filter((e) => opaque(e) || e.blindSpot).map((e) => ({
+  const blindSpots = entries.filter((e) => !resumedOf.has(e) && (opaque(e) || e.blindSpot)).map((e) => ({
     component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
     afterLastWriter: !!last && opaque(e) && (index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
   }));
@@ -197,7 +214,7 @@ function chain(graph, { object, event, field, record }) {
   let lastWriter = null;
   if (last) {
     // A change-only flow that may not run leaves the writer before it as the other candidate.
-    const tied = last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last];
+    const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last]).map(head))];
     // A writer that reads a callout response before it writes is itself unsure: if the callout fails it writes nothing.
     const hiddenBy = [...new Set([...(last.blindSpot ? [last.component] : []), ...(unsure.has(last.guard) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;

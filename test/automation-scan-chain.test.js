@@ -473,3 +473,55 @@ test('a job passed to System.schedule or System.scheduleBatch is queued, never a
   assert.equal(last("S Job = new S(); System.schedule('n', '0 0 0 * * ?', job);"), 'ApexClass:S post-commit scheduled', 'the variable matches without case, as Apex does');
   assert.equal(last("Schedulable job = N.name(); System.schedule('n', '0 0 0 * * ?', job);"), `ApexClass:N ${stage}`, 'a method whose result is the job runs now');
 });
+
+test("scan.js: a write after the component's own DML lands after that DML's cascade (body order)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  // B__c's trigger writes the parent's S__c through its own update: a writer inside the root trigger's cascade.
+  fs.writeFileSync(path.join(dir, 'triggers', 'TB.trigger'), "trigger TB on B__c (after insert, after update) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.P__c, S__c = 'b')); } update ps; }");
+  const run = (trigger, classes = {}) => {
+    for (const f of fs.readdirSync(path.join(dir, 'classes'))) fs.rmSync(path.join(dir, 'classes', f));
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), trigger);
+    for (const [n, src] of Object.entries(classes)) fs.writeFileSync(path.join(dir, 'classes', `${n}.cls`), src);
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  const kids = 'List<B__c> kids = new List<B__c>(); for (A__c r : Trigger.new) { kids.add(new B__c(P__c = r.Id)); }';
+  const rows = "List<A__c> rows = [SELECT Id FROM A__c WHERE Id IN :Trigger.newMap.keySet()]; for (A__c r : rows) { r.S__c = 'a'; }";
+  const r = run(`trigger T on A__c (after insert) { ${kids} insert kids; ${rows} update rows; }`);
+  assert.equal(r.lastWriter.component, 'ApexTrigger:T', 'insert statement, then the write');
+  const t = r.chain.filter((e) => e.component === 'ApexTrigger:T' && e.save === 0);
+  assert.deepEqual(t.map((e) => [e.writesField, e.resumedAfter ?? null]), [[false, null], [true, 'B__c insert']], 'the first entry claims no late write');
+  assert.equal(run(`trigger T on A__c (after insert) { ${kids} Database.insert(kids, false); ${rows} update rows; }`).lastWriter.component, 'ApexTrigger:T', 'Database.insert');
+  assert.equal(run(`trigger T on A__c (after insert) { List<B__c> bs = [SELECT Id FROM B__c]; update bs; ${rows} update rows; }`).lastWriter.component, 'ApexTrigger:T', 'update statement');
+  // The probe shape: a handler class one level down inserts the children, then sets and updates the parent.
+  const H = { H: `public class H { public static void run(List<A__c> news) { List<B__c> kids = new List<B__c>(); for (A__c r : news) { kids.add(new B__c(P__c = r.Id)); } Database.insert(kids); List<A__c> ups = new List<A__c>(); for (A__c r : news) { A__c u = new A__c(Id = r.Id); u.S__c = 'h'; ups.add(u); } update ups; } }` };
+  assert.equal(run('trigger T on A__c (after insert) { H.run(Trigger.new); }', H).lastWriter.component, 'ApexClass:H', 'handler class: Database.insert, then the write');
+  // One edge per write and per DML: a write keeps its last position, a DML its first, so two `update rows;` are one cascade.
+  const twice = `trigger T on A__c (after insert) { ${rows} update rows; ${kids} insert kids; ${rows} update rows; }`;
+  assert.equal(run(twice).lastWriter.component, 'ApexTrigger:T', 'written before and after the insert: the late write counts');
+  assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexTrigger:T').map((e) => `${e.kind} ${e.to}`), ['dml CustomObject:A__c', 'dml CustomObject:B__c', 'writes Field:A__c.S__c', 'writes Field:B__c.P__c']);
+  // A queued job runs after the commit with all its writes, whatever its body order (its own saves are not followed).
+  const Q = { Q: "public class Q implements Queueable { Set<Id> ids; public Q(Set<Id> i) { ids = i; } public void execute(QueueableContext c) { List<B__c> kids = new List<B__c>(); insert kids; List<A__c> ups = new List<A__c>(); for (Id i : ids) { ups.add(new A__c(Id = i, S__c = 'q')); } update ups; } }" };
+  assert.equal(run('trigger T on A__c (after insert) { System.enqueueJob(new Q(Trigger.newMap.keySet())); }', Q).lastWriter.component, 'ApexClass:Q', 'queued job');
+  // Control: the write before the DML stays before the cascade, so the cascade's writer is last.
+  assert.equal(run(`trigger T on A__c (after insert) { ${rows} update rows; ${kids} insert kids; }`).lastWriter.component, 'ApexTrigger:TB', 'control: write first');
+  // Case 86: the after-insert trigger's write resumes after the child save's cascade (saves 1 to 3), before its own update's.
+  const c86 = path.join(__dirname, '..', 'automation-scan', 'cases', '86-nested-after-update-before-after-insert');
+  const r86 = chain(require('../automation-scan/read').read(c86), { object: 'ScanCase86__c', event: 'insert', field: 'Last__c' });
+  assert.deepEqual(r86.chain.map((e) => `${e.component.split(':')[1]} ${e.save}${e.writesField ? ' w' : ''}`), ['ScanCase86AfterInsert 0', 'ScanCase86BAfterInsert 1 w', 'ScanCase86AfterUpdate 2 w', 'ScanCase86AfterUpdate 3 w', 'ScanCase86AfterInsert 0 w', 'ScanCase86AfterUpdate 4 w', 'ScanCase86AfterUpdate 5 w']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a component that writes the field before and after its own DML is one writer, not a tie with itself', () => {
+  const g = { nodes: [trig('T', 'A__c', ['after insert'], ['dynamic Apex'])], edges: [writes('ApexTrigger:T', 'A__c.S__c', { at: 1 }), writes('ApexTrigger:T', 'A__c.S__c', { at: 9, confidence: 'ambiguous' }), dml('ApexTrigger:T', 'B__c', 'insert', { at: 5 })] };
+  const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([r.chain.length, r.ambiguous.length, r.lastWriter.component, r.lastWriter.candidates], [2, 0, 'ApexTrigger:T', ['ApexTrigger:T']]);
+  assert.deepEqual(r.blindSpots.map((b) => b.component), ['ApexTrigger:T'], 'the resumed entry is no second blind spot');
+  // Beside a second trigger of the same timing (order not guaranteed) that does not write: still one writer, one member each.
+  g.nodes = [trig('T', 'A__c', ['after insert']), trig('U', 'A__c', ['after insert'])];
+  const u = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
+  assert.deepEqual([u.ambiguous.map((a) => a.members), u.lastWriter.component], [[['ApexTrigger:T', 'ApexTrigger:U']], 'ApexTrigger:T']);
+});

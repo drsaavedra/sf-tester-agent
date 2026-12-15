@@ -299,8 +299,8 @@ function triggerGraph(name, src, meta, classes, source) {
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
   const g = (x) => (x.guard ? { guard: x.guard } : {});
   const guards = new Set();
-  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), ...g(w) });
-  for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), ...g(d) });
+  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...g(w) });
+  for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
   for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
   for (const c of f.calls) {
     const to = `ApexClass:${c.cls}`;
@@ -314,8 +314,8 @@ function triggerGraph(name, src, meta, classes, source) {
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
     out.nodes.push(cls);
-    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ...g(w) });
-    for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ...g(d) });
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...g(w) });
+    for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...g(d) });
     for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
   }
   for (const gid of guards) {
@@ -348,7 +348,13 @@ function read(dir) {
   // A guard-only class node never replaces the full node of a class some trigger calls.
   const nodes = new Map();
   for (const n of graphs.flatMap((g) => g.nodes)) nodes.set(n.id, n.staticGuard ? { ...n, ...nodes.get(n.id) } : { ...nodes.get(n.id), ...n });
-  const edges = new Map(graphs.flatMap((g) => g.edges).map((e) => [JSON.stringify(e), e]));
+  // A body position (`at`) never splits an edge: a write keeps its last position, a DML its first.
+  const edges = new Map();
+  for (const e of graphs.flatMap((g) => g.edges)) {
+    const { at, ...k } = e;
+    const o = edges.get(JSON.stringify(k));
+    if (!o || (e.kind === 'writes' ? at > o.at : at < o.at)) edges.set(JSON.stringify(k), e);
+  }
   const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return {
     nodes: [...nodes.values()].sort((a, b) => by(a.id, b.id)),
