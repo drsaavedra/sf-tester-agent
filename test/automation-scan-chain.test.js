@@ -1149,3 +1149,19 @@ test('a process in a save nested before the root record is saved leaves the root
   assert.equal(criteria(run([proc], 2), 'ValidationRule:A__c.R'), 'criteria false');
   assert.equal(criteria(run([proc], 2, 'after insert'), 'Flow:When'), UNKNOWN, 'nested in an after trigger');
 });
+
+// A before update trigger inserts a second A__c, whose before-save flow sets Code__c on that record only.
+test('a write in a save nested before the root record is saved leaves the root rules readable, not the later criteria', () => {
+  const rule = { id: 'ValidationRule:A__c.R', type: 'ValidationRule', object: 'A__c', events: ['update'], formula: 'Code__c = 1' };
+  const when = { ...flow('When', 'A__c', 'after', ['update']), entry: { filters: [{ field: 'Code__c', operator: 'EqualTo', value: { numberValue: '1' } }] } };
+  const op = { ops: ['before update'] };
+  const run = (Code__c, edges = []) => chain({ nodes: [trig('T', 'A__c', ['before update']), flow('SetCode', 'A__c', 'before', ['insert']), rule, when],
+    edges: [writes('ApexTrigger:T', 'A__c.S__c', { ...op, at: 1 }), dml('ApexTrigger:T', 'A__c', 'insert', { ...op, at: 2 }), writes('Flow:SetCode', 'A__c.Code__c'), ...edges] },
+  { object: 'A__c', event: 'update', field: 'S__c', record: { A__c: { Code__c } } });
+  assert.deepEqual([run(1).blockedBy, run(1).lastWriter], ['ValidationRule:A__c.R', null]);
+  assert.ok(run(1).chain.some((e) => e.component === 'Flow:SetCode' && e.depth === 1), 'the nested flow ran');
+  const r = run(2);
+  assert.deepEqual([r.dropped.map((d) => d.component), r.chain.find((e) => e.component === 'Flow:When').criteria], [['ValidationRule:A__c.R'], UNKNOWN]);
+  // The root trigger's own write of the field counts at once, before or after the nested one.
+  for (const at of [1, 3]) assert.equal(run(1, [writes('ApexTrigger:T', 'A__c.Code__c', { ...op, at })]).blockedBy, null, `write at ${at}`);
+});

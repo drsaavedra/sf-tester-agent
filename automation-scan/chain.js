@@ -32,8 +32,10 @@ function chain(graph, { object, event, field, record }) {
   const cycleKeys = new Set();
   const deferred = [];
   const dropped = [];
-  const written = new Set();
-  let unreadFrom = Infinity;
+  // Field ('*' is any field) to the step from which no root criterion reads it from the state. A write in a nested save counts
+  // from step 7 only: until then the root save holds its record in memory.
+  const unread = new Map();
+  const wrote = (f, save) => { const k = f.toLowerCase(); if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
   const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
@@ -185,7 +187,7 @@ function chain(graph, { object, event, field, record }) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
         const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
-        const get = getter(state, (f) => e.step >= unreadFrom || written.has(`field:${save.object}.${f}`.toLowerCase()));
+        const get = getter(state, (f) => ['*', `field:${save.object}.${f}`.toLowerCase()].some((k) => e.step >= unread.get(k)));
         const n = nodes.get(e.component);
         e.criteria = e.stage === 'process-builder' ? UNKNOWN : e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
         // A cascaded rule that is true throws into the parent's DML, whose try/catch the scan does not read.
@@ -196,10 +198,9 @@ function chain(graph, { object, event, field, record }) {
       entries.push(e);
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
-      for (const w of e.writes) written.add(w.toLowerCase());
-      // A process may have written any field: no later criterion is read from the state. One in a nested save cannot change
-      // the root record before step 7: the root save still holds it in memory.
-      if (e.stage === 'process-builder') unreadFrom = Math.min(unreadFrom, save.depth ? STEP.save : 0);
+      for (const w of e.writes) wrote(w, save);
+      // A process may have written any field. It runs after step 7, so from there no criterion is read from the state.
+      if (e.stage === 'process-builder') unread.set('*', STEP.save);
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
@@ -215,7 +216,7 @@ function chain(graph, { object, event, field, record }) {
         spentBefore = now;
         prev = d;
         const r = resumed.get(d);
-        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) written.add(w.toLowerCase()); }
+        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) wrote(w, save); }
       }
       mark(Infinity);
     }
