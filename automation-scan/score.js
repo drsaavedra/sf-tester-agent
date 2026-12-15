@@ -112,7 +112,9 @@ function observedKey(k, o) {
   const e = k.expected;
   const values = savedValues(k, o);
   const named = writersOf(Object.keys(values));
-  const ids = [e.component, ...(e.candidates ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? [])].filter(Boolean);
+  // Every component the key names, its notWriter too: the org can prove the key wrong by saving that one.
+  const ids = [...new Set([e.component, ...(e.candidates ?? []), ...(e.ambiguous ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? []),
+    ...(k.writers ?? []).map((w) => w.component), e.overwrites, e.notWriter].filter(Boolean))];
   const hit = [...new Set(named.map((w) => ids.find((id) => same(w, id))).filter(Boolean))];
   const empty = !Object.keys(values).some((x) => x !== 'null');
   if (v === 'settled') {
@@ -138,7 +140,7 @@ function observedKey(k, o) {
   const saved = /\borg: saved\b/.test(o.result.why ?? '');
   const out = { ...k, ...(saved && (e.cycle || e.fails || k.recursion) ? { recursion: undefined, cycleNa: 'the org saved; no trace shows whether the loop ran' } : {}) };
   if (hit.length === 1) return { ...out, expected: { component: hit[0] } };
-  return { ...out, expected: { outcome: 'unverified until org', candidates: [...new Set(ids)] } };
+  return { ...out, expected: { outcome: 'unverified until org', candidates: ids.filter((id) => hit.includes(id)) } };
 }
 
 // One arm on one case, through the command itself; a refused argument is a row with its error, not a skipped case.

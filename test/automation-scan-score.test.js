@@ -167,6 +167,25 @@ test('the org oracle: a wrong key whose saved value names no writer in the key h
   assert.deepEqual(observedKey(key(OUT), obs('key wrong', { G: 1, P_Rollup_Flow: 1 })).expected.candidates, OUT.candidates);
 });
 
+test('the org oracle: a wrong key is scored on any component the key names, and a tie on the saved ones only', () => {
+  // The saved row is for the keys with an exact trace, which read the checked record.
+  const one = (k, v) => observedKey(k, { ...obs('key wrong'), tag: 'obsx', setup: { obs: { ids: { v0: ['a'] } } }, event: { obs: { values: { [v]: 1 }, [k.object]: [{ Id: 'a', Name: 'obsx-0', [k.field]: v }] } } }).expected;
+  const X = { component: 'ApexTrigger:X' };
+  const base = { component: 'Flow:A', stage: STAGE14 };
+  for (const k of [key(base, { writers: [X] }), key({ ambiguous: ['Flow:A', 'ApexTrigger:X'] }), key({ ...base, overwrites: 'ApexTrigger:X' }), key({ ...base, notWriter: 'ApexTrigger:X' })]) assert.deepEqual(one(k, 'X'), X);
+  // Each writer that each key lists finds its own component.
+  let n = 0;
+  for (const k of Object.values(require('../automation-scan/cases/answer-key.json').cases)) for (const w of k.writers ?? []) {
+    n++;
+    assert.equal(one(k, w.component.replace(/^\w+:/, ''))?.component, w.component);
+  }
+  assert.ok(n > 100, String(n));
+  // Two values saved: a third component the key names is still a wrong cause.
+  const two = observedKey(key({ ...base, notWriter: 'ApexTrigger:X' }, { writers: [{ component: 'Flow:B' }] }), obs('key wrong', { X: 1, B: 1 }));
+  assert.deepEqual(two.expected.candidates, ['Flow:B', 'ApexTrigger:X']);
+  assert.equal(score(two, res(lw('Flow:A'))).wrong, 'y');
+});
+
 test('the org oracle: a keyed cycle that saved on the org leaves the cycle unscored', () => {
   const c04 = key({ component: 'ApexTrigger:A', cycle: ['ApexTrigger:A', 'Flow:B', 'ApexTrigger:A'], stage: { step: 8 } });
   const o = observedKey(c04, obs('key wrong', { B: 1 }, 'key: fails on trigger depth; org: saved ["B"]'));
