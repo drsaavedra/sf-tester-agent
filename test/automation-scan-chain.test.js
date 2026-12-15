@@ -280,18 +280,18 @@ test('a static flag guard runs once per transaction: a later run writes nothing 
       writes(`ApexTrigger:${tu}`, 'A__c.S__c', { guard: 'ApexClass:G', ...once }), dml(`ApexTrigger:${tu}`, 'A__c', 'update', { guard: 'ApexClass:G', ...once })],
   });
   const at = { object: 'A__c', event: 'insert', field: 'S__c' };
-  assert.equal(chain(g({ once: true }), at).lastWriter.component, 'ApexTrigger:TI');
+  assert.equal(chain(g({ once: 'ApexClass:G.f' }), at).lastWriter.component, 'ApexTrigger:TI');
   assert.equal(chain(g({}), at).lastWriter.component, 'ApexTrigger:TU', 'control: a counter guard is not modelled, every run writes');
-  // The guard id names a class, not a flag: another component under the same class still writes.
-  const two = g({ once: true });
+  // The once key is per component: another component under the same flag still writes.
+  const two = g({ once: 'ApexClass:G.f' });
   two.nodes.push(trig('TU2', 'A__c', ['after update']));
-  two.edges.push(writes('ApexTrigger:TU2', 'A__c.S__c', { guard: 'ApexClass:G', once: true }));
+  two.edges.push(writes('ApexTrigger:TU2', 'A__c.S__c', { guard: 'ApexClass:G', once: 'ApexClass:G.f' }));
   const tu2 = chain(two, at).chain.find((e) => e.component === 'ApexTrigger:TU2');
   // TU's update nests save 3 before TU2's turn in save 2, so TU2 first runs (and sets its flag) in save 3.
   assert.deepEqual([tu2.save, tu2.writesField, tu2.guardSet], [3, true, undefined], 'a second component under the same class is not spent');
   // Queued work runs in its own transaction, where statics start again: its guarded write stands.
-  const q = { nodes: [...g({ once: true }).nodes, { id: 'ApexClass:Q', type: 'ApexClass', queueable: true, limits: [] }],
-    edges: [...g({ once: true }).edges, { from: 'ApexTrigger:TU', to: 'ApexClass:Q', kind: 'calls', confidence: 'inferred' }, writes('ApexClass:Q', 'A__c.S__c', { guard: 'ApexClass:G', once: true })] };
+  const q = { nodes: [...g({ once: 'ApexClass:G.f' }).nodes, { id: 'ApexClass:Q', type: 'ApexClass', queueable: true, limits: [] }],
+    edges: [...g({ once: 'ApexClass:G.f' }).edges, { from: 'ApexTrigger:TU', to: 'ApexClass:Q', kind: 'calls', confidence: 'inferred' }, writes('ApexClass:Q', 'A__c.S__c', { guard: 'ApexClass:G', once: 'ApexClass:G.f' })] };
   assert.deepEqual([chain(q, at).lastWriter.component, chain(q, at).lastWriter.stage], ['ApexClass:Q', 'post-commit']);
 });
 
@@ -630,4 +630,36 @@ test('a component that writes the field before and after its own DML is one writ
   g.nodes = [trig('T', 'A__c', ['after insert']), trig('U', 'A__c', ['after insert'])];
   const u = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
   assert.deepEqual([u.ambiguous.map((a) => a.members), u.lastWriter.component], [[['ApexTrigger:T', 'ApexTrigger:U']], 'ApexTrigger:T']);
+});
+
+test('scan.js: a once-guard is keyed by class and flag: two flags of one class guard their blocks apart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  put('', 'r.json', JSON.stringify({ A__c: { count: 1 } }));
+  const run = () => {
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--record', path.join(dir, 'r.json'), '--out', out]);
+    const w = JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter;
+    return w ? [w.component, w.stage] : [null, null];
+  };
+  const ups = "List<A__c> ups = new List<A__c>(); for (A__c a : Trigger.new) { ups.add(new A__c(Id = a.Id, S__c = 'a')); } update ups;";
+  const t = (after) => `trigger T on A__c (before insert, after insert) { if (Trigger.isBefore) { if (H.firstBefore) { H.firstBefore = false; for (A__c a : Trigger.new) { a.S__c = 'b'; } } } if (Trigger.isAfter) { if (H.${after}) { H.${after} = false; ${ups} } } }`;
+  put('classes', 'H.cls', 'public class H { public static Boolean firstBefore = true; public static Boolean firstAfter = true; }');
+  put('triggers', 'T.trigger', t('firstAfter'));
+  assert.deepEqual(run(), ['ApexTrigger:T', 'after-triggers'], 'the after block has its own flag: it writes last');
+  assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.once).map((e) => e.once).sort(), ['ApexClass:H.firstAfter', 'ApexClass:H.firstAfter', 'ApexClass:H.firstBefore']);
+  put('triggers', 'T.trigger', t('firstBefore'));
+  assert.deepEqual(run(), ['ApexTrigger:T', 'before-triggers'], 'control: one flag for both blocks, the before block spends it');
+  // Across saves: the insert block's update reruns T in an update save, where the update block has its own flag.
+  const u = "List<A__c> us = new List<A__c>(); for (A__c a : Trigger.new) { us.add(new A__c(Id = a.Id, S__c = 'u')); } update us;";
+  const x = "List<A__c> xs = new List<A__c>(); for (A__c a : Trigger.new) { xs.add(new A__c(Id = a.Id, X__c = 'x')); } update xs;";
+  const t2 = (upd) => `trigger T on A__c (after insert, after update) { if (Trigger.isInsert) { if (H.firstInsert) { H.firstInsert = false; ${x} } } if (Trigger.isUpdate) { if (H.${upd}) { H.${upd} = false; ${u} } } }`;
+  put('classes', 'H.cls', 'public class H { public static Boolean firstInsert = true; public static Boolean firstUpdate = true; }');
+  put('triggers', 'T.trigger', t2('firstUpdate'));
+  assert.deepEqual(run(), ['ApexTrigger:T', 'after-triggers'], 'the update block has its own flag: it writes in the update save');
+  put('triggers', 'T.trigger', t2('firstInsert'));
+  assert.deepEqual(run(), [null, null], 'control: one flag for both blocks, the insert block spends it');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

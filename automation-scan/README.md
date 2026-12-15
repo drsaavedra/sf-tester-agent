@@ -100,8 +100,10 @@ node automation-scan/score.js --observed <raw.json>
 - A static Boolean flag guard stays set for the transaction (`stages.json` rule `static-once-per-transaction`). After
   the guarded block of a component runs once, later runs of that component in the chain write nothing and start no
   save, but a DML back into a save that is still running is still reported as a cycle. A counter guard is not
-  modelled this way: each run writes. The guard id names the class, not the flag, so another component under the
-  same class is not stopped. Queued work runs in its own transaction, so the guard does not stop it.
+  modelled this way: each run writes. The scan keys the guard by component, class and flag (`once`:
+  `ApexClass:<C>.<flag>`), so another component, or a block under another flag, is not stopped. A handler class is
+  one text: the first call to one of its methods sets the flags of all its methods. Queued work runs in its own
+  transaction, so the guard does not stop it.
 - The DML statements of one trigger or handler cascade in the order of the body. A field write lands at the first
   later DML on the object of the field, because that DML saves it. Thus a write on a `Trigger.new` record in a before
   trigger that has a later DML on the same object lands at that DML, not at the trigger. A class body is read as one

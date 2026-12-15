@@ -148,8 +148,8 @@ function chain(graph, { object, event, field, record }) {
     };
     for (const item of items) {
       // A Boolean flag guard is set by its block's first run and statics hold for the transaction: a later entry of the
-      // component skips its guarded writes and DML (a DML back into the stack still closes its cycle). Not for counters.
-      const spent = (x) => x.once && ran.has(`${item.e.component}|${x.guard}`);
+      // component skips its writes and DML under that flag (a DML back into the stack still closes its cycle). Not for counters.
+      const spent = (x) => x.once && ran.has(`${item.e.component}|${x.once}`);
       const skipped = item.dml.filter(spent);
       const set = [...item.writes, ...skipped].find(spent)?.guard;
       const { e, dml, resumed } = set ? item.again((x) => !spent(x)) : item;
@@ -169,7 +169,7 @@ function chain(graph, { object, event, field, record }) {
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
-      for (const x of [...item.writes, ...item.dml]) if (x.once) ran.add(`${e.component}|${x.guard}`);
+      for (const x of [...item.writes, ...item.dml]) if (x.once) ran.add(`${e.component}|${x.once}`);
       for (const d of skipped) cascade(e, d, true);
       for (const d of dml) {
         cascade(e, d);

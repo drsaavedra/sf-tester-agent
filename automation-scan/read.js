@@ -138,7 +138,7 @@ const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); ret
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
 // A static once-guard over at: an `if` (or an earlier `if (...) return;`) reading a static Boolean or number that this code
-// also sets (a flag or a counter); { id: 'ApexClass:<C>', once: true for a Boolean flag } or null. A keyed Set<Id>
+// also sets (a flag or a counter); { id: 'ApexClass:<C>', once: 'ApexClass:<C>.<flag>' for a Boolean flag } or null. A keyed Set<Id>
 // guard is not one. own: the class the code is.
 // ponytail: an `else` of a guard and a return inside braces are not read as guarded.
 const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
@@ -146,10 +146,10 @@ function guardAt(code, at, classes, own) {
   const ref = (cond, from) => {
     for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
       const c = classes.get((m[1] ?? own ?? '').toLowerCase());
-      const decl = c && stripCode(c.src).match(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+${m[2]}\\b`, 'i'));
+      const decl = c && stripCode(c.src).match(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+(${m[2]})\\b`, 'i'));
       if (!decl) continue;
       const name = `${m[1] ? `${m[1]}\\s*\\.\\s*` : '(?<![\\w.])'}${m[2]}\\b`;
-      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return { id: `ApexClass:${c.name}`, name, from, once: /^boolean$/i.test(decl[1]) };
+      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return { id: `ApexClass:${c.name}`, name, from, once: /^boolean$/i.test(decl[1]) && `ApexClass:${c.name}.${decl[2]}` };
     }
     return null;
   };
@@ -177,7 +177,7 @@ function guardAt(code, at, classes, own) {
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 function apexFacts(code, classes, own = null) {
-  const guard = (at) => { const g = guardAt(code, at, classes, own); return g ? { guard: g.id, ...(g.once ? { once: true } : {}) } : {}; };
+  const guard = (at) => { const g = guardAt(code, at, classes, own); return g ? { guard: g.id, ...(g.once ? { once: g.once } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
@@ -301,7 +301,7 @@ function triggerGraph(name, src, meta, classes, source) {
   const out = { nodes: [node], edges: [] };
   const ctx = (at) => opsAt(body, at, ops);
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
-  const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: true } : {}) } : {});
+  const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once } : {}) } : {});
   const guards = new Set();
   for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
