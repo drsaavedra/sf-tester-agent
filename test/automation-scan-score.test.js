@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { score, observedKey, run, totals, table } = require('../automation-scan/score');
+const { score, observedKey, run, runArm, totals, table } = require('../automation-scan/score');
 
 const lw = (component, extra = {}) => ({ component, candidates: [component], stage: 'after-save-flows', at: [14], via: [], confidence: 'extracted', ...extra });
 const res = (lastWriter, extra = {}) => ({ chain: [], lastWriter, ambiguous: [], cycles: [], blindSpots: [], ...extra });
@@ -83,8 +83,10 @@ test('every case runs in both B arms, each cohort totals apart, and a refused ar
   assert.equal(rows.length, ids.length * 2);
   for (const arm of ['B1', 'B2']) assert.deepEqual(rows.filter((x) => x.arm === arm).map((x) => x.case), ids);
   assert.deepEqual(totals(rows).map((t) => `${t.arm} ${t.cohort} ${t.cases}`), ['B1 01-12 12', 'B2 01-12 12', `B1 after-scan ${ids.length - 12}`, `B2 after-scan ${ids.length - 12}`]);
-  const undelete = rows.find((x) => x.case === '56-event-undelete');
-  assert.match(undelete.error, /--event must be/);
+  assert.deepEqual(rows.filter((x) => x.error).map((x) => `${x.case} ${x.arm}`), []);
+  const refused = score(all[ids[0]], runArm(ids[0], { ...all[ids[0]], event: 'merge' }, 'B1', require('node:os').tmpdir()).r);
+  assert.deepEqual([refused.component, refused.stage, refused.wrong], ['error', 'error', 'n']);
+  assert.match(refused.error, /--event must be/);
 });
 
 // An org run entry as cases/run-org.js writes it: the verdict and the stamped values.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// scan: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>
+// scan: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete|undelete> --field <Field> [--record <state.json>] --out <file.json>
 // Reads the folder with no org connection and writes one JSON file: { chain, lastWriter, ambiguous, cycles, blindSpots },
 // plus { dropped, blockedBy, ignoredState } with --record. In state.json the root object's `count` (records in the DML)
 // or `rows` (one entry per record) gives the run count; with neither, a write under a static guard is not named.
@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const { read } = require('./read');
 const { chain } = require('./chain');
 
-const USAGE = 'usage: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>';
+const USAGE = 'usage: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete|undelete> --field <Field> [--record <state.json>] --out <file.json>';
 
 function parse(argv) {
   const opts = { dir: null };
@@ -20,7 +20,7 @@ function parse(argv) {
     else throw new Error(`unknown or incomplete argument ${argv[i]}\n${USAGE}`);
   }
   for (const k of ['dir', 'object', 'event', 'field', 'out']) if (!opts[k]) throw new Error(`missing ${k === 'dir' ? '<metadata dir>' : `--${k}`}\n${USAGE}`);
-  if (!['insert', 'update', 'delete'].includes(opts.event)) throw new Error(`--event must be insert, update or delete\n${USAGE}`);
+  if (!['insert', 'update', 'delete', 'undelete'].includes(opts.event)) throw new Error(`--event must be insert, update, delete or undelete\n${USAGE}`);
   if (!fs.statSync(opts.dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`not a folder: ${opts.dir}`);
   return opts;
 }

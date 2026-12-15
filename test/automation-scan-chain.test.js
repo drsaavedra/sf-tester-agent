@@ -166,6 +166,24 @@ test('scan.js: one command reads a folder and writes one JSON file; bad argument
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('scan.js: the command scans an undelete save and writes its chain; an unknown event exits 2', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  const out = path.join(dir, 'out.json');
+  const cmd = (event) => require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '../automation-scan/scan.js'),
+    path.join(__dirname, '../automation-scan/cases/56-event-undelete'), '--object', 'ScanCase56__c', '--event', event, '--field', 'Last__c', '--out', out], { encoding: 'utf8' });
+  try {
+    const bad = cmd('merge');
+    assert.deepEqual([bad.status, fs.existsSync(out)], [2, false]);
+    assert.match(bad.stderr, /--event must be insert, update, delete or undelete\nusage: .*<insert\|update\|delete\|undelete>/);
+    const ok = cmd('undelete');
+    assert.equal(ok.status, 0, ok.stderr);
+    const steps = JSON.parse(fs.readFileSync(out, 'utf8')).chain.map((c) => c.component);
+    for (const c of ['ApexTrigger:ScanCase56AfterUndelete', 'Flow:ScanCase56_Update_Flow']) assert.ok(steps.includes(c), `${c} in ${steps}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('scan.js: a sync handler one level below an after trigger that makes a callout is not named as the writer', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   fs.mkdirSync(path.join(dir, 'triggers'));
