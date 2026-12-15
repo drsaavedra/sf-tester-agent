@@ -135,6 +135,37 @@ const argsAt = (code, open) => { let d = 0; for (let i = open; i < code.length; 
 const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 1; i >= 0; i--) { const c = code[i]; if (')]'.includes(c)) d++; else if ('(['.includes(c) && d-- === 0) return [code.slice(Math.max(0, i - 60), i), arg]; else if (!d && c === ',') arg++; else if (!d && ';{}'.includes(c)) return ['', 0]; } return ['', 0]; };
 // 'queueable' or 'scheduled' when at is the job argument: the first of enqueueJob, executeBatch and scheduleBatch, the third of schedule.
 const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); return arg === 0 && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*$/i.test(callee) ? 'queueable' : arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee) ? 'scheduled' : null; };
+// A callout on the path to at: an Http call earlier in its method (a trigger body is one method), in a method of this class
+// it calls first, or before a call to it; a write in an @future(callout=true) method or an AllowsCallouts class. An
+// @future callee runs later. ponytail: one class only, inner classes read as methods.
+const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
+const NOT_CALLS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new']);
+const closeOf = (code, open) => { let end = open; for (let k = 0; end < code.length; end++) if (code[end] === '{') k++; else if (code[end] === '}' && --k === 0) break; return end; };
+function calloutBefore(code, at, own, seen = new Set()) {
+  const open = []; for (let i = 0; i < at; i++) { if (code[i] === '{') open.push(i); else if (code[i] === '}') open.pop(); }
+  const o = open[own ? 1 : 0] ?? 0;
+  const run = code.slice(o, at);
+  if (HTTP.test(run)) return true;
+  if (!own) return false;
+  if (/\bAllowsCallouts\b/i.test(code.slice(0, open[0] ?? 0))) return true;
+  const header = code.slice(Math.max(code.lastIndexOf('}', o - 1), code.lastIndexOf(';', o - 1), code.lastIndexOf('{', o - 1)) + 1, o);
+  if (/@future\s*\(\s*callout\s*=\s*true\s*\)/i.test(header)) return true;
+  const via = (name) => new RegExp(`(?<![\\w.])(?:(?:this|${own})\\s*\\.\\s*)?${name}\\s*\\(`, 'gi');
+  for (const m of run.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
+    const name = m[2].toLowerCase();
+    if ((m[1] && !['this', own.toLowerCase()].includes(m[1].toLowerCase())) || NOT_CALLS.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    for (const d of code.matchAll(new RegExp(`\\b${m[2]}\\s*\\([^()]*\\)\\s*\\{`, 'gi'))) {
+      if (/@future\b[^{};]*$/i.test(code.slice(Math.max(0, d.index - 200), d.index))) continue;
+      if (calloutBefore(code, closeOf(code, d.index + d[0].length - 1), own, seen)) return true;
+    }
+  }
+  // The method's callers in this class: a callout before the call is before this write too.
+  const name = (header.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
+  if (!name || seen.has(`<${name.toLowerCase()}`)) return false;
+  seen.add(`<${name.toLowerCase()}`);
+  return [...code.matchAll(via(name))].some((c) => (c.index < o - header.length || c.index > o) && calloutBefore(code, c.index, own, seen));
+}
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
 // A static once-guard over at: an `if` (or an earlier `if (...) return;`) reading a static Boolean or number that this code
@@ -225,6 +256,8 @@ function apexFacts(code, classes, own = null) {
     // A record built inside the statement (update new A__c(...)) is written at this DML.
     for (const w of writes) if (w.at > m.index && w.at < m.index + m[0].length && ts.some((t) => t.toLowerCase() === w.obj.toLowerCase())) w.at = m.index;
   }
+  // A write after a callout on its path, up to the DML that saves it: if the callout fails it writes nothing.
+  if (CALLOUT.test(code)) for (const w of writes) { const d = dml.find((x) => x.at >= w.at && x.obj.toLowerCase() === w.obj.toLowerCase()); if (calloutBefore(code, d?.at ?? w.at, own)) w.afterCallout = true; }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
@@ -308,7 +341,7 @@ function triggerGraph(name, src, meta, classes, source) {
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
   const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once, setAt: x.setAt } : {}) } : {});
   const guards = new Set();
-  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...g(w) });
+  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
   for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
   for (const c of f.calls) {
@@ -323,7 +356,7 @@ function triggerGraph(name, src, meta, classes, source) {
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
     out.nodes.push(cls);
-    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.built ? { built: true } : {}), ...g(w) });
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.built ? { built: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
     for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...g(d) });
     for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
   }
@@ -360,12 +393,13 @@ function read(dir) {
   // A write keeps its last body position (`at`); each DML position is its own edge, since each one saves and cascades.
   const edges = new Map();
   for (const e of graphs.flatMap((g) => g.edges)) {
-    const { at, setAt, built, ...k } = e;
+    const { at, setAt, built, afterCallout, ...k } = e;
     const key = JSON.stringify(e.kind === 'dml' ? { ...k, at } : k);
     const o = edges.get(key);
-    // A merged write is a new row (`built`) if either write was one: a new row is saved by its DML.
+    // A merged write is a new row (`built`), or after a callout, if either write was.
     const keep = !o || at > o.at ? e : o;
-    edges.set(key, (o?.built || e.built) && !keep.built ? { ...keep, built: true } : keep);
+    const or = (f) => ((o?.[f] || e[f]) && !keep[f] ? { [f]: true } : {});
+    edges.set(key, { ...keep, ...or('built'), ...or('afterCallout') });
   }
   const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return {

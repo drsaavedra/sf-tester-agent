@@ -57,6 +57,7 @@ function chain(graph, { object, event, field, record }) {
       const tw = ws.find((w) => same(w.to, target));
       const guard = e.writesField && (tw.guard ?? (!held(tw) && own.length && own.every((d) => d.guard) ? own[0].guard : null));
       if (guard) e.guard = guard;
+      if (tw?.afterCallout) e.afterCallout = true;
       // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
       if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
       e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
@@ -240,8 +241,8 @@ function chain(graph, { object, event, field, record }) {
   if (last) {
     // A change-only flow that may not run leaves the writer before it as the other candidate.
     const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last]).map(head))];
-    // A writer that reads a callout response before it writes is itself unsure: if the callout fails it writes nothing.
-    const hiddenBy = [...new Set([...(last.blindSpot ? [last.component] : []), ...(unsure.has(last.guard) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
+    // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing.
+    const hiddenBy = [...new Set([...(last.afterCallout ? [last.component] : []), ...(unsure.has(last.guard) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,

@@ -133,7 +133,7 @@ test('an opaque component after the last visible writer hides it; a callout writ
   assert.deepEqual(r.blindSpots.map((b) => [b.component, b.afterLastWriter]), [['ApexTrigger:Disp', true]]);
 
   const call = { id: 'ApexClass:Svc', type: 'ApexClass', queueable: true, blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata', limits: [] };
-  const g2 = { nodes: [trig('T', 'A__c', ['after insert']), call, flow('After', 'A__c', 'after', ['insert'])], edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Svc', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] }, writes('ApexClass:Svc', 'A__c.Score__c'), writes('Flow:After', 'A__c.Score__c')] };
+  const g2 = { nodes: [trig('T', 'A__c', ['after insert']), call, flow('After', 'A__c', 'after', ['insert'])], edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Svc', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] }, writes('ApexClass:Svc', 'A__c.Score__c', { afterCallout: true }), writes('Flow:After', 'A__c.Score__c')] };
   const r2 = chain(g2, { object: 'A__c', event: 'insert', field: 'Score__c' });
   assert.deepEqual(ids(r2), ['ApexTrigger:T', 'Flow:After', 'ApexClass:Svc'], 'queued work runs after the commit');
   assert.deepEqual([r2.lastWriter.component, r2.lastWriter.candidates, r2.lastWriter.hiddenBy, r2.lastWriter.stage, r2.lastWriter.via], [null, ['ApexClass:Svc'], ['ApexClass:Svc'], 'post-commit', ['ApexTrigger:T']]);
@@ -172,6 +172,25 @@ test('scan.js: a sync handler one level below an after trigger that makes a call
   assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates, r.lastWriter.hiddenBy, r.lastWriter.stage], [null, ['ApexClass:Handler'], ['ApexClass:Handler'], 'after-triggers']);
   assert.deepEqual(r.blindSpots.map((b) => b.component), ['ApexClass:Handler']);
   assert.equal(run(false).lastWriter.component, 'ApexClass:Handler', 'control: with no callout the handler is named');
+  // Only a callout on the write's path hides it: a private method the writing method calls first, not a separate @future one.
+  const named = (src) => { fs.writeFileSync(path.join(dir, 'classes', 'Handler.cls'), src); scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]); return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter.component; };
+  const http = 'new Http().send(new HttpRequest());';
+  const write = "List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups;";
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { notify(); ${write} } @future(callout=true) static void notify() { ${http} } }`), 'ApexClass:Handler', 'a separate @future callout');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { fetch(); ${write} } private static void fetch() { ${http} } }`), null, 'a private callout called before the write');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { ${write} fetch(); } private static void fetch() { ${http} } }`), 'ApexClass:Handler', 'control: the callout called after the write');
+  assert.equal(named(`public class Handler { public static void other() { ${http} } public static void run(List<A__c> rows) { ${write} } }`), 'ApexClass:Handler', 'a callout in another method the writer never calls');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows, Boolean go) { if (go) { return; } ${write} if (go) { ${http} } } }`), 'ApexClass:Handler', 'an if block is not a call');
+  assert.equal(named(`public class Handler { static void a(List<A__c> rows) { ${http} ${write} } public static void run(List<A__c> rows) { ${write} } }`), null, 'one merged write edge stays after a callout if either write was');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { Decimal s = fetch(); save(rows); } static Decimal fetch() { ${http} return 1; } static void save(List<A__c> rows) { ${write} } }`), null, 'a callout in the caller before the call to the writing method');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } fetch(); update ups; } static void fetch() { ${http} } }`), null, 'a callout between the row and the DML that saves it');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { Other.fetch(); ${write} } static void fetch() { ${http} } }`), 'ApexClass:Handler', "another class's fetch is not this class's");
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { loop(2); ${write} run(rows); fetch(); } static void loop(Integer n) { if (n > 0) { loop(n - 1); } } static void fetch() { ${http} } }`), 'ApexClass:Handler', 'calls that recurse end');
+  // A write in an @future(callout=true) method or an AllowsCallouts class whose HTTP is in a class the scan does not read.
+  fs.writeFileSync(path.join(dir, 'classes', 'Client.cls'), 'public class Client { public static Decimal fetch() { return 1; } }');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { go(); } @future(callout=true) static void go() { Decimal s = Client.fetch(); ${write} } }`), null, 'a write in an @future(callout=true) method');
+  assert.equal(named(`public class Handler implements Queueable, Database.AllowsCallouts { public static void run(List<A__c> rows) { Decimal s = Client.fetch(); ${write} } public void execute(QueueableContext c) {} }`), null, 'a write in an AllowsCallouts class');
+  fs.rmSync(path.join(dir, 'classes', 'Client.cls'));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
