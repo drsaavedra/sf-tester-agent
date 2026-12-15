@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./scan');
 const STAGES = require('./stages.json');
-const { writersOf, same, cyclic, tracesOf, savedValues, wholeError, errorOf } = require('./cases/run-org');
+const { writersOf, same, cyclic, tracesOf, savedValues, lastRead, wholeError, errorOf } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -97,7 +97,7 @@ function loopRan(k, o) {
   const rec = cycleOf(k);
   if (!cyclic(rec)) return null;
   const before = tracesOf(o.setup?.obs);
-  const traces = [...tracesOf(o.final ?? o.event?.obs)].map(([id, t]) => (t.startsWith(before.get(id) ?? '') ? t.slice((before.get(id) ?? '').length) : t));
+  const traces = [...tracesOf(lastRead(o))].map(([id, t]) => (t.startsWith(before.get(id) ?? '') ? t.slice((before.get(id) ?? '').length) : t));
   const longest = traces.reduce((a, b) => (b.length > a.length ? b : a), '');
   const ran = writersOf(longest.split('|'));
   if (rec.path.some((id) => ran.filter((w) => same(w, id)).length > 1)) return true;

@@ -191,6 +191,11 @@ function cleanupApex(id, meta, startIso, async) {
 // What the org saved in the key's field: the value counts, or the rows when the field sits on another object.
 function observedValues(obs) { return obs && obs.values ? obs.values : {}; }
 
+// The last read-back of a run: the poll's for an async case, else the event's.
+const lastRead = (run) => run.final || (run.event || {}).obs || {};
+// Setup's record ids by variable. Apex serializes a set of ids as a list, or as a map with the ids as keys.
+const setupIds = (run) => Object.fromEntries(Object.entries(((run.setup || {}).obs || {}).ids || {}).map(([v, s]) => [v, Array.isArray(s) ? s : Object.keys(s)]));
+
 // The error that stopped the whole event, so that it stored nothing; errorOf also takes the rows that failed on their own.
 const wholeError = ({ event: ev = {} }) => (ev.obs && ev.obs.error) || ev.exception || '';
 const errorOf = (run) => wholeError(run) || (((run.event || {}).obs || {}).rowErrors || []).map((x) => JSON.stringify(x)).join(' ');
@@ -198,14 +203,14 @@ const errorOf = (run) => wholeError(run) || (((run.event || {}).obs || {}).rowEr
 // The records the event is about: the rows setup created, or on an insert the rows the event named with the run's tag.
 // A record that the case's own automation inserted has neither.
 function checkedRows(c, run) {
-  const made = Object.values(((run.setup || {}).obs || {}).ids || {}).flatMap((s) => (Array.isArray(s) ? s : Object.keys(s)));
-  const rows = (run.final || (run.event || {}).obs || {})[c.object];
+  const made = Object.values(setupIds(run)).flat();
+  const rows = lastRead(run)[c.object];
   return (Array.isArray(rows) ? rows : []).filter((r) => (c.event === 'insert' ? String(r.Name).startsWith(run.tag + '-') : made.includes(r.Id)));
 }
 
-// The value counts a verdict and a score read. A key with an exact trace is about the checked records only.
+// The value counts that judge() and score.js read. A key with an exact trace is about the checked records only.
 function savedValues(c, run) {
-  if (!c.expected.traceExact) return observedValues(run.final || (run.event || {}).obs);
+  if (!c.expected.traceExact) return observedValues(lastRead(run));
   const values = {};
   for (const r of checkedRows(c, run)) { const k = String(r[c.field] ?? null); values[k] = (values[k] || 0) + 1; }
   return values;
@@ -285,7 +290,7 @@ function judge(c, run) {
   if (pre) return say('not observable: ' + pre.v, pre.why);
   if (loop) return say('loop observed', 'saved ' + loop.value + ' in every read; Trace__c stamps per read: ' + loop.stamps.join(', '));
   const want = c.check.match(/org saves '([^']+)'|sets the parent's \w+ to '([^']+)'|org saves (\d+)\.?$/);
-  const rows = (run.final || ev.obs || {})[c.object] || [];
+  const rows = lastRead(run)[c.object] || [];
   const traces = (Array.isArray(rows) ? rows : []).map((r) => r.Trace__c || '');
   const reject = c.check.match(/rejects it with '([^']+)'/);
   if (reject) return err.includes(reject[1]) ? say('key confirmed', err) : say('key wrong', 'key: ' + reject[1] + '; org: ' + (err || JSON.stringify(values)));
@@ -302,6 +307,7 @@ function judge(c, run) {
   if (ex.traceExact) {
     const last = ex.traceExact.split('|').pop();
     const checked = checkedRows(c, run).map((r) => [r[c.field] ?? null, r.Trace__c ?? null]);
+    if (!Array.isArray(rows)) return say('not observable: the read-back holds more than 20 rows, so the checked record is unread', 'count ' + rows.count);
     if (!checked.length) return say('not observable: the checked record is not in the read-back', JSON.stringify(rows));
     return checked.every(([v, t]) => v === last && t === ex.traceExact) ? say('key confirmed', 'saved ' + last) : say('key wrong', 'key: ' + last + ', trace ' + ex.traceExact + '; org: ' + JSON.stringify(checked));
   }
@@ -397,8 +403,7 @@ function runCase(id, c, { exec, org, tmp, wait }) {
   const s = withFlowOff(SETUP_FLOW_OFF[id], exec, org, () => apex(exec, org, setupApex(p, meta, c), tmp));
   out.setup = s.value;
   if (!s.value || !s.value.obs) { out.fault = 'setup: ' + [s.fault, s.value && (s.value.fault || s.value.exception)].filter(Boolean).join('; '); return out; }
-  const ids = {};
-  for (const [v, s] of Object.entries(out.setup.obs.ids || {})) ids[v] = Array.isArray(s) ? s : Object.keys(s);
+  const ids = setupIds(out);
   const start = String(out.setup.obs.start || '').replace(/\.\d+Z$/, 'Z');
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(start)) {
     // No read-back window to clean up by, so delete what setup made by id (allOrNone false: one gone row never stops the rest).
@@ -467,5 +472,5 @@ function main(argv) {
 
 const report = (id, run) => [id, run.result.verdict, String(run.result.why).slice(0, 160)].concat(run.cleanupFault ? [run.cleanupFault] : []).join(' | ');
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, savedValues, wholeError, errorOf, report };
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, savedValues, lastRead, wholeError, errorOf, report };
 if (require.main === module) main(process.argv.slice(2));

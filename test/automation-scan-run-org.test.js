@@ -480,6 +480,10 @@ test('verdict: the method of a job stamp counts, so the constructor as the last 
   assert.deepEqual(of('execute', full), { verdict: 'key confirmed', why: 'saved ScanCase94Job:execute' });
   assert.equal(of('constructor', full).verdict, 'key wrong');
   assert.equal(of('execute', '|ScanCase94Enqueue|ScanCase94Job:constructor|ScanCase94Job:execute').verdict, 'key wrong');
+  // The poll's last read is judged, not the read at the end of the event, when the job had not run.
+  const early = exactRun(key[id], [['ScanCase94Enqueue', '|ScanCase94Job:constructor|ScanCase94Enqueue']]);
+  early.final = exactRun(key[id], [['ScanCase94Job:execute', full]]).event.obs;
+  assert.equal(run.verdict(id, key[id], early).verdict, 'key confirmed');
 });
 
 test('verdict: only the checked record is judged, never one that the case inserted', () => {
@@ -492,6 +496,18 @@ test('verdict: only the checked record is judged, never one that the case insert
     assert.equal(of(id, [['Other', '|Other'], [...good[id], 'copy']]).verdict, 'key wrong', id);
     assert.equal(of(id, [[...good[id], 'copy']]).verdict, 'not observable: the checked record is not in the read-back', id);
   }
+});
+
+test('verdict: the checked record is found by setup ids in either form, and a read-back over 20 rows is unread', () => {
+  const id = '96-handler-sets-own-row-and-inserts-another';
+  const good = ['ScanCase96Handler', '|ScanCase96BeforeInsert|ScanCase96Handler'];
+  const asMap = exactRun(key[id], [good]);
+  asMap.setup.obs.ids = { v0: { id0: true } };
+  assert.equal(run.verdict(id, key[id], asMap).verdict, 'key confirmed');
+  const big = exactRun(key[id], [good]);
+  const [row] = big.event.obs.ScanCase96__c;
+  big.event.obs.ScanCase96__c = { count: 21, first: [row], last: [row] };
+  assert.deepEqual(run.verdict(id, key[id], big), { verdict: 'not observable: the read-back holds more than 20 rows, so the checked record is unread', why: 'count 21' });
 });
 
 test('verdict: a rule the key says blocks the save is confirmed by the validation error', () => {
