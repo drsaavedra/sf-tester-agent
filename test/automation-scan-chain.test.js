@@ -295,6 +295,29 @@ test('a static flag guard runs once per transaction: a later run writes nothing 
   assert.deepEqual([chain(q, at).lastWriter.component, chain(q, at).lastWriter.stage], ['ApexClass:Q', 'post-commit']);
 });
 
+test('scan.js: a guarded write in work queued from the root save is not unsure: the job runs in its own transaction', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const run = (trigger, cls) => {
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), trigger);
+    fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean ran = false; }');
+    fs.writeFileSync(path.join(dir, 'classes', 'J.cls'), cls);
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+    const r = JSON.parse(fs.readFileSync(out, 'utf8'));
+    return [r.lastWriter.component, r.lastWriter.stage, r.blindSpots.map((b) => b.component)];
+  };
+  const body = "List<A__c> rows = [SELECT Id FROM A__c]; if (!G.ran) { G.ran = true; List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups; }";
+  const queueable = `public class J implements Queueable { public void execute(QueueableContext c) { ${body} } }`;
+  assert.deepEqual(run('trigger T on A__c (before insert) { System.enqueueJob(new J()); }', queueable), ['ApexClass:J', 'post-commit', []], 'queueable from a root before trigger');
+  const future = `public class J { @future public static void go() { ${body} } }`;
+  assert.deepEqual(run('trigger T on A__c (before insert) { J.go(); }', future), ['ApexClass:J', 'post-commit', []], 'future method from a root before trigger');
+  const sync = `public class J { public static void go() { ${body} } }`;
+  assert.deepEqual(run('trigger T on A__c (before insert) { J.go(); }', sync), [null, 'before-triggers', ['ApexClass:G']], 'control: the same guard called in the save is unsure');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('inside one trigger: a handler that alone writes the field is named; two writers in one body are a tie', () => {
   const h = (name) => ({ id: `ApexClass:${name}`, type: 'ApexClass', limits: [] });
   const call = (to) => ({ from: 'ApexTrigger:T', to: `ApexClass:${to}`, kind: 'calls', confidence: 'inferred', ops: ['after insert'] });

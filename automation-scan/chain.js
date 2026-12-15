@@ -223,9 +223,10 @@ function chain(graph, { object, event, field, record }) {
   // A static once-guard writes in the first trigger run only. Which records that run holds is not in the docs, so a guard
   // that runs in the root save leaves its writes unsure unless the state says one record (`count` or `rows`).
   // ponytail: a guard first run in a cascaded save is read as one run; the nested DML's record count is not known.
+  // Queued work runs in its own transaction (statics fresh): it is never a root-save run.
   const st = record?.[Object.keys(record).find((k) => same(k, object))];
   const runs = st?.count ?? st?.rows?.length ?? null;
-  const unsure = new Set(runs === 1 ? [] : entries.filter((e) => e.guard && !e.depth).map((e) => e.guard));
+  const unsure = new Set(runs === 1 ? [] : entries.filter((e) => e.guard && !e.depth && !e.async).map((e) => e.guard));
   for (const g of unsure) {
     const e = entries.find((x) => x.guard === g);
     blindSpots.push({ component: g, at: e.at, stage: e.stage, reasons: ['static guard: which records the first run holds is not in the docs'], afterLastWriter: false });
