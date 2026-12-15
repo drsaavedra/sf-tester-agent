@@ -227,6 +227,26 @@ test('a flow whose criteria are false cannot force its equal-order peers into a 
   assert.deepEqual([tie.ambiguous.map((a) => a.members.length), tie.lastWriter.component], [[3], null], 'a0 true: the tie stands');
 });
 
+test('a flow that runs only when the record is updated to meet its criteria is not a sure writer on an update', () => {
+  const change = (entry) => ({ ...flow('F', 'A__c', 'after', ['insert', 'update']), entry: { ...entry, onChangeOnly: true } });
+  const or = { logic: 'or', filters: [{ field: 'One__c', operator: 'IsNull', value: { booleanValue: 'false' } }, { field: 'Two__c', operator: 'IsNull', value: { booleanValue: 'false' } }] };
+  for (const [name, entry] of [['or filters', or], ['and filters', { ...or, logic: 'and' }], ['formula', { formula: 'NOT(ISBLANK(One__c))' }]]) {
+    const g = { nodes: [trig('T', 'A__c', ['before update', 'before insert']), change(entry)], edges: [writes('ApexTrigger:T', 'A__c.S__c', { ops: ['before update', 'before insert'] }), writes('Flow:F', 'A__c.S__c')] };
+    for (const record of [undefined, { A__c: { One__c: 'set', Two__c: 'set' } }]) {
+      const r = chain(g, { object: 'A__c', event: 'update', field: 'S__c', record });
+      const f = r.chain.find((e) => e.component === 'Flow:F');
+      assert.deepEqual([f.criteria, r.lastWriter.component, r.lastWriter.confidence, r.lastWriter.candidates], [UNKNOWN, null, 'ambiguous', ['ApexTrigger:T', 'Flow:F']], `${name}, record ${!!record}`);
+    }
+    // The only writer: no writer before it, still unnamed.
+    const alone = chain({ nodes: [change(entry)], edges: [writes('Flow:F', 'A__c.S__c')] }, { object: 'A__c', event: 'update', field: 'S__c' });
+    assert.deepEqual([alone.lastWriter.component, alone.lastWriter.confidence, alone.lastWriter.candidates], [null, 'ambiguous', ['Flow:F']], `${name}: alone`);
+    // Controls: an insert runs it whenever its criteria are true; false criteria still drop it.
+    assert.equal(chain(g, { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter.component, 'Flow:F', name);
+    const off = chain(g, { object: 'A__c', event: 'update', field: 'S__c', record: { A__c: { One__c: null, Two__c: null } } });
+    assert.equal(off.lastWriter.component, 'ApexTrigger:T', `${name}: criteria false`);
+  }
+});
+
 test('a pair whose order flips under locale collation ties: A1 and A_', () => {
   // Code unit and lowercase put A1 first ('1' < '_'); locale collation puts A_ first.
   const g = { nodes: [flow('A1', 'A__c', 'after', ['insert'], 10), flow('A_', 'A__c', 'after', ['insert'], 10)], edges: [writes('Flow:A1', 'A__c.S__c'), writes('Flow:A_', 'A__c.S__c')] };

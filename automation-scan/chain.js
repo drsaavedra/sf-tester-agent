@@ -43,6 +43,8 @@ function chain(graph, { object, event, field, record }) {
       cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
     };
     if (node.blindSpot) e.blindSpot = node.blindSpotReason;
+    // "Only when updated to meet the criteria" on an update needs the prior state, which the scan never has: may not run.
+    if (node.entry?.onChangeOnly && save.event === 'update') e.changeOnly = true;
     e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
     return { e, dml };
   }
@@ -119,6 +121,7 @@ function chain(graph, { object, event, field, record }) {
         if (save.depth && e.type === 'ValidationRule' && e.criteria === true) e.criteria = UNKNOWN;
         if (e.criteria === false) { dropped.push({ component: e.component, object: e.object, event: e.event, save: e.save, reason: 'criteria false' }); continue; }
       }
+      if (e.changeOnly) e.criteria = UNKNOWN;
       entries.push(e);
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
@@ -179,10 +182,11 @@ function chain(graph, { object, event, field, record }) {
   }));
   let lastWriter = null;
   if (last) {
-    const tied = last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : [last];
+    // A change-only flow that may not run leaves the writer before it as the other candidate.
+    const tied = last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last];
     // A writer that reads a callout response before it writes is itself unsure: if the callout fails it writes nothing.
     const hiddenBy = [...new Set([...(last.blindSpot ? [last.component] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
-    const sure = tied.length === 1 && !hiddenBy.length;
+    const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,
       confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),
