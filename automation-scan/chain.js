@@ -180,7 +180,8 @@ function chain(graph, { object, event, field, record }) {
   let lastWriter = null;
   if (last) {
     const tied = last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : [last];
-    const hiddenBy = blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component);
+    // A writer that reads a callout response before it writes is itself unsure: if the callout fails it writes nothing.
+    const hiddenBy = [...new Set([...(last.blindSpot ? [last.component] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,

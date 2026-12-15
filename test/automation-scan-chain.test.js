@@ -126,7 +126,7 @@ test('a workflow field update reruns the update triggers once, in step 11: the s
   assert.equal(noWf.chain.length, 1);
 });
 
-test('an opaque component after the last visible writer hides it; a callout is a blind spot but its writer is named', () => {
+test('an opaque component after the last visible writer hides it; a callout writer hides its own write', () => {
   const g = { nodes: [flow('Decoy', 'A__c', 'before', ['insert']), trig('Disp', 'A__c', ['before insert'], ['dynamic dispatch: Type.forName picks a class at run time'])], edges: [writes('Flow:Decoy', 'A__c.S__c')] };
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
   assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates, r.lastWriter.hiddenBy], [null, ['Flow:Decoy'], ['ApexTrigger:Disp']]);
@@ -136,7 +136,7 @@ test('an opaque component after the last visible writer hides it; a callout is a
   const g2 = { nodes: [trig('T', 'A__c', ['after insert']), call, flow('After', 'A__c', 'after', ['insert'])], edges: [{ from: 'ApexTrigger:T', to: 'ApexClass:Svc', kind: 'async_boundary', async: 'queueable', confidence: 'inferred', ops: ['after insert'] }, writes('ApexClass:Svc', 'A__c.Score__c'), writes('Flow:After', 'A__c.Score__c')] };
   const r2 = chain(g2, { object: 'A__c', event: 'insert', field: 'Score__c' });
   assert.deepEqual(ids(r2), ['ApexTrigger:T', 'Flow:After', 'ApexClass:Svc'], 'queued work runs after the commit');
-  assert.deepEqual([r2.lastWriter.component, r2.lastWriter.stage, r2.lastWriter.via], ['ApexClass:Svc', 'post-commit', ['ApexTrigger:T']]);
+  assert.deepEqual([r2.lastWriter.component, r2.lastWriter.candidates, r2.lastWriter.hiddenBy, r2.lastWriter.stage, r2.lastWriter.via], [null, ['ApexClass:Svc'], ['ApexClass:Svc'], 'post-commit', ['ApexTrigger:T']]);
   assert.deepEqual(r2.blindSpots.map((b) => [b.component, b.afterLastWriter]), [['ApexClass:Svc', false]]);
 });
 
@@ -153,6 +153,25 @@ test('scan.js: one command reads a folder and writes one JSON file; bad argument
   assert.throws(() => scan.parse([dir, '--object', 'A__c', '--field', 'S__c', '--out', out]), /missing --event/);
   assert.throws(() => scan.parse([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out, '--bogus', 'x']), /unknown or incomplete argument --bogus/);
   assert.throws(() => scan.parse([path.join(dir, 'nope'), '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]), /not a folder/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('scan.js: a sync handler one level below an after trigger that makes a callout is not named as the writer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (after insert) { Handler.run(Trigger.new); }');
+  const handler = (callout) => `public class Handler { public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ${callout ? "HttpResponse res = new Http().send(new HttpRequest()); " : ''}ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups; } }`;
+  const out = path.join(dir, 'out.json');
+  const run = (callout) => {
+    fs.writeFileSync(path.join(dir, 'classes', 'Handler.cls'), handler(callout));
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  const r = run(true);
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates, r.lastWriter.hiddenBy, r.lastWriter.stage], [null, ['ApexClass:Handler'], ['ApexClass:Handler'], 'after-triggers']);
+  assert.deepEqual(r.blindSpots.map((b) => b.component), ['ApexClass:Handler']);
+  assert.equal(run(false).lastWriter.component, 'ApexClass:Handler', 'control: with no callout the handler is named');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
