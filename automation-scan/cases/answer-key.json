@@ -1,5 +1,5 @@
 {
-  "note": "Cases 01 to 12 fixed 2026-12-13, before any scan existed, except that case 06 was keyed again 2026-12-15 (it was \"none\"); cases 13 and up carry keyed: \"after-scan\" and are scored as their own cohort. stage.step is the step number of the Salesforce Order of Execution page (20 steps). Not yet deployed or run on an org.",
+  "note": "Cases 01 to 12 fixed 2026-12-13, before any scan existed, except that case 06 was keyed again 2026-12-15 (it was \"none\"); cases 13 and up carry keyed: \"after-scan\" and are scored as their own cohort. stage.step is the step number of the Salesforce Order of Execution page (20 steps).",
   "cases": {
     "01-flow-overwrites-trigger": {
       "object": "ScanCase01__c",
