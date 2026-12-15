@@ -180,6 +180,23 @@ test('the org oracle: a wrong key whose save failed has no writer, so any named 
   assert.deepEqual(failed({ obs: { values: { A: 1 }, rowErrors: [{ success: false }] } }).expected, { component: 'Flow:A' });
 });
 
+test('the org oracle: an event that failed as a whole stored nothing, so a value left from setup is no writer', () => {
+  const id = '96-handler-sets-own-row-and-inserts-another';
+  const k = require('../automation-scan/cases/answer-key.json').cases[id];
+  const B = 'ScanCase96BeforeInsert';
+  const ran96 = (verdict, event) => ({ result: { verdict, why: '' }, setup: { obs: { ids: { v0: ['a'] } } }, event: { ...event, obs: event.obs && { values: { [B]: 1 }, [k.object]: [{ Id: 'a', Last__c: B }], ...event.obs } } });
+  const expected = (kk, verdict, event) => observedKey(kk, ran96(verdict, event)).expected;
+  const error = { obs: { error: 'System.DmlException: x' } };
+  for (const event of [error, { exception: 'System.LimitException: x' }]) assert.equal(expected(k, 'key wrong', event), 'none');
+  assert.equal(score(observedKey(k, ran96('key wrong', error)), res(lw(`ApexTrigger:${B}`))).wrong, 'y');
+  // Settled too, whatever the shape of the key.
+  for (const kk of [key({ ...OUT, candidates: [`ApexTrigger:${B}`] }), key({ ...OUT, blindSpot: 'ApexClass:G' })]) assert.equal(expected(kk, 'settled', error), 'none');
+  // One failed row leaves the other rows saved. A confirmed failure keeps its key.
+  assert.deepEqual(expected(k, 'key wrong', { obs: { rowErrors: [{ success: false }] } }), { component: `ApexTrigger:${B}` });
+  const fails = key({ component: 'Flow:A', fails: 'x' });
+  assert.equal(observedKey(fails, ran96('key confirmed', error)), fails);
+});
+
 test('the org oracle: a wrong key is scored on any component the key names, and a tie on the saved ones only', () => {
   // The saved row is for the keys with an exact trace, which read the checked record.
   const one = (k, v) => observedKey(k, { ...obs('key wrong'), tag: 'obsx', setup: { obs: { ids: { v0: ['a'] } } }, event: { obs: { values: { [v]: 1 }, [k.object]: [{ Id: 'a', Name: 'obsx-0', [k.field]: v }] } } }).expected;

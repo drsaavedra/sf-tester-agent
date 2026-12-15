@@ -191,11 +191,9 @@ function cleanupApex(id, meta, startIso, async) {
 // What the org saved in the key's field: the value counts, or the rows when the field sits on another object.
 function observedValues(obs) { return obs && obs.values ? obs.values : {}; }
 
-// The error that stopped the event's save, or '' when it saved.
-function errorOf(run) {
-  const ev = run.event || {};
-  return (ev.obs && (ev.obs.error || (ev.obs.rowErrors || []).map((x) => JSON.stringify(x)).join(' '))) || ev.exception || '';
-}
+// The error that stopped the whole event, so that it stored nothing; errorOf also takes the rows that failed on their own.
+const wholeError = ({ event: ev = {} }) => (ev.obs && ev.obs.error) || ev.exception || '';
+const errorOf = (run) => wholeError(run) || (((run.event || {}).obs || {}).rowErrors || []).map((x) => JSON.stringify(x)).join(' ');
 
 // The records the event is about: the rows setup created, or on an insert the rows the event named with the run's tag.
 // A record that the case's own automation inserted has neither.
@@ -469,5 +467,5 @@ function main(argv) {
 
 const report = (id, run) => [id, run.result.verdict, String(run.result.why).slice(0, 160)].concat(run.cleanupFault ? [run.cleanupFault] : []).join(' | ');
 
-module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, savedValues, errorOf, report };
+module.exports = { parseApexRun, plan, setupApex, eventApex, verdict, poll, caseMeta, runCase, sfExec, writersOf, same, cyclic, tracesOf, savedValues, wholeError, errorOf, report };
 if (require.main === module) main(process.argv.slice(2));

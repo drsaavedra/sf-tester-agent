@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./scan');
 const STAGES = require('./stages.json');
-const { writersOf, same, cyclic, tracesOf, savedValues, errorOf } = require('./cases/run-org');
+const { writersOf, same, cyclic, tracesOf, savedValues, wholeError, errorOf } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -116,9 +116,10 @@ function observedKey(k, o) {
   const ids = [...new Set([e.component, ...(e.candidates ?? []), ...(e.ambiguous ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? []),
     ...(k.writers ?? []).map((w) => w.component), e.overwrites, e.notWriter].filter(Boolean))];
   const hit = [...new Set(named.map((w) => ids.find((id) => same(w, id))).filter(Boolean))];
-  const empty = !Object.keys(values).some((x) => x !== 'null');
+  // An event that failed as a whole stored nothing: a value in the read-back is the one from setup.
+  const empty = !!wholeError(o) || !Object.keys(values).some((x) => x !== 'null');
   if (v === 'settled') {
-    if (shapeOf(e) !== 'outcome') return k;
+    if (shapeOf(e) !== 'outcome' && !wholeError(o)) return k;
     if (empty) return { ...k, expected: 'none' };
     if (hit.length === 1) return { ...k, expected: { component: hit[0] } };
     return { na: `settled ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
