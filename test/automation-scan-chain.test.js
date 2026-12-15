@@ -616,6 +616,9 @@ test("scan.js: an entry's own DMLs cascade in body order; a write lands at the D
   assert.deepEqual(run(), ['ApexTrigger:TU', []], 'inline update new A__c(...)');
   put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${kids} insert kids; Database.update(new A__c(Id = Trigger.new[0].Id, S__c = 'i')); }`);
   assert.deepEqual(run(), ['ApexTrigger:TU', []], 'inline Database.update(new A__c(...))');
+  // An inline write lands at its own DML, not at a later DML on the same object.
+  put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { update new A__c(Id = Trigger.new[0].Id, S__c = 'i'); List<A__c> olds = [SELECT Id FROM A__c]; delete olds; }");
+  assert.deepEqual(run(), ['ApexTrigger:TU', []], 'inline update, then delete on A__c');
   // A row built before another DML is saved by its own later DML: its write lands there, after the kids cascade.
   fs.rmSync(path.join(dir, 'triggers', 'TU.trigger'));
   put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; }");

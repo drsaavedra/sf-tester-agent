@@ -58,10 +58,10 @@ function chain(graph, { object, event, field, record }) {
       e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
       return e;
     };
-    // Own DMLs cascade in body order. A write lands at the first later DML on its object (the one that saves it), else where it is.
+    // Own DMLs cascade in body order. A write lands at the first DML at or after it on its object, else where it is.
     // ponytail: a class body is one text, so a write in one method after a DML in another method reads as late.
     dml = [...dml].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    const lands = (w) => dml.find((d) => d.at > w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`))?.at ?? w.at;
+    const lands = (w) => dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`))?.at ?? w.at;
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
     const late = new Map();
     for (const w of writes) { const d = after(w); if (d) (late.get(d) ?? late.set(d, []).get(d)).push(w); }
