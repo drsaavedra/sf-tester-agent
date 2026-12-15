@@ -983,6 +983,37 @@ test("scan.js: a before trigger's write on Trigger.new is saved by the triggerin
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a row is built only by a `new` before the write in its own method or a class field, never by a reused name', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  const last = () => {
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter.component;
+  };
+  // As above: TB is last only when the handler's Trigger.new write stays before the B__c cascade.
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after update) { insert new A__c(S__c = 'b'); }");
+  const bs = 'List<B__c> bs = [SELECT Id FROM B__c]; update bs;';
+  const own = "for (A__c r : news) { r.S__c = 'h'; }";
+  const others = 'List<A__c> others = new List<A__c>(); insert others;';
+  put('triggers', 'T.trigger', 'trigger T on A__c (before update) { H.run(Trigger.new); }');
+  const h = (body, rest = '') => put('classes', 'H.cls', `public class H { ${rest} public static void run(List<A__c> news) { ${body} } }`);
+  h(`${own} ${bs} ${others}`, 'static void other() { A__c r = new A__c(); insert r; }');
+  assert.equal(last(), 'ApexTrigger:TB', 'r = new A__c in another method');
+  h(`${own} ${bs} ${others}`, 'static void other() { Http r = new Http(); }');
+  assert.equal(last(), 'ApexTrigger:TB', 'r = new Http in another method');
+  h(`${own} ${bs} A__c r = new A__c(); insert r;`);
+  assert.equal(last(), 'ApexTrigger:TB', 'r = new A__c after the write in the same method');
+  h(`r.S__c = 'h'; ${bs} update r;`, 'static A__c r = new A__c();');
+  assert.equal(last(), 'ApexClass:H', 'control: a class field set to a new row is built');
+  fs.rmSync(path.join(dir, 'classes', 'H.cls'));
+  put('triggers', 'T.trigger', `trigger T on A__c (before update) { for (A__c r : Trigger.new) { r.S__c = 'a'; } ${bs} A__c r = new A__c(); insert r; }`);
+  assert.equal(last(), 'ApexTrigger:TB', 'trigger body: r = new A__c after the write');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("a before trigger's workflow rerun keeps its Trigger.new write in the triggering save", () => {
   const g = {
     nodes: [trig('T', 'A__c', ['before update']), trig('TB', 'B__c', ['after update']), { id: 'WorkflowRule:A__c.W', type: 'WorkflowRule', object: 'A__c', events: ['update'] }],

@@ -311,13 +311,16 @@ function apexFacts(code, classes, own = null) {
   const dml = [];
   const limits = [];
   const calls = [];
-  const news = new Set([...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => m[1]));
+  const ms = own ? methodsOf(code, own) : null;
+  // u = new X(...) before the write, in its own method or outside every method (a class field); never a later or other method's.
+  const news = [...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => ({ name: m[1], at: m.index, r: ms?.ranges.find((x) => x.open < m.index && m.index < x.close) }));
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
     // u.F = x where u = new Obj(...): a new row, saved by its DML, never a Trigger.new row.
-    const built = news.has(m[1]);
+    const r = ms?.ranges.find((x) => x.open < m.index && m.index < x.close);
+    const built = news.some((n) => n.name === m[1] && n.at < m.index && (!n.r || n.r === r));
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
@@ -345,7 +348,6 @@ function apexFacts(code, classes, own = null) {
     for (const w of writes) if (w.at > m.index && w.at < m.index + m[0].length && ts.some((t) => t.toLowerCase() === w.obj.toLowerCase())) w.at = m.index;
   }
   // A write after a callout on its path, up to the DML that saves it: if the callout fails it writes nothing.
-  const ms = own ? methodsOf(code, own) : null;
   if (CALLOUT.test(code)) {
     // The saving DML is one in the write's own method; with none, the write's position.
     const co = callouts(code, own, ms);
