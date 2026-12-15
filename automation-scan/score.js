@@ -138,7 +138,9 @@ function coverage() {
 }
 
 // Totals per arm and cohort: right component, right stage, wrong cause named, of the cells that score each.
-function totals(rows) {
+// A case the key puts out of the scan's scope is in no total.
+function totals(all) {
+  const rows = all.filter((x) => !x.excluded);
   const out = [];
   for (const key of [...new Set(rows.map((x) => `${x.arm}|${x.cohort}`))]) {
     const g = rows.filter((x) => `${x.arm}|${x.cohort}` === key);
@@ -157,7 +159,7 @@ function table(rows) {
   const orgCells = (x) => (x.org?.na ? [`n/a: ${x.org.na}`, '', '', '', ''] : cells(x.org ?? {}));
   const head = ['case', 'cohort', 'shape', 'arm', 'right component', 'right stage', 'wrong cause', 'entry point', 'closing edge', ...(org ? ['org: component', 'org: stage', 'org: wrong cause', 'org: entry', 'org: closing'] : []), 'ms'];
   const lines = [`| ${head.join(' | ')} |`, `|${'---|'.repeat(head.length)}`];
-  for (const x of rows) lines.push(`| ${[x.case, x.cohort, x.shape, x.arm, ...cells(x), ...(org ? orgCells(x) : []), x.ms.toFixed(1)].join(' | ')} |`);
+  for (const x of rows) lines.push(`| ${[x.excluded ? `${x.case} (excluded)` : x.case, x.cohort, x.shape, x.arm, ...cells(x), ...(org ? orgCells(x) : []), x.ms.toFixed(1)].join(' | ')} |`);
   const sum = (title, rs) => {
     lines.push('', title, '', '| arm | cohort | cases | right component | right stage | wrong cause named | errors |', '|---|---|---|---|---|---|---|');
     for (const t of totals(rs)) lines.push(`| ${t.arm} | ${t.cohort} | ${t.cases} | ${t.component} | ${t.stage} | ${t.wrong} | ${t.errors} |`);
@@ -165,6 +167,8 @@ function table(rows) {
   sum('Against the key:', rows);
   // Against the org: only rows with an observed oracle; a row the org could not observe is left out of the count.
   if (org) sum('Against the org (rows with an observed oracle):', rows.filter((x) => x.org && !x.org.na).map((x) => ({ ...x, ...x.org })));
+  const excluded = new Map(rows.filter((x) => x.excluded).map((x) => [x.case.split('-')[0], x.excluded]));
+  if (excluded.size) lines.push('', `excluded: ${excluded.size} (${[...excluded].map(([n, why]) => `${n}: ${why}`).join('; ')})`);
   return lines.join('\n');
 }
 
@@ -188,7 +192,7 @@ function run(obs) {
       for (const arm of ['B1', 'B2']) {
         const { ms, r } = runArm(id, k, arm, tmp);
         raw[`${id} ${arm}`] = r;
-        rows.push({ case: id, cohort: k.keyed === 'after-scan' ? 'after-scan' : '01-12', arm, ms, ...score(k, r), ...withOrg({ ...k, id }, r, obs) });
+        rows.push({ case: id, cohort: k.keyed === 'after-scan' ? 'after-scan' : '01-12', arm, ms, ...(k.outOfScope ? { excluded: k.outOfScope } : {}), ...score(k, r), ...withOrg({ ...k, id }, r, obs) });
       }
     }
   } finally {

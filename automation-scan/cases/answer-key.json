@@ -2999,6 +2999,7 @@
       "field": "Seen__c",
       "keyed": "after-scan",
       "check": "Seen__c names the Last__c value ScanCase78_3_After_Flow read.",
+      "outOfScope": "the check asks which value ScanCase78_3_After_Flow read, not which component wrote Seen__c: that flow is its only writer, and the scan names writers, not values read.",
       "writers": [
         {
           "component": "Flow:ScanCase78_1_After_Flow",

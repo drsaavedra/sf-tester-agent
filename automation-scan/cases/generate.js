@@ -392,7 +392,7 @@ function rnext(slug) {
 }
 function rkey(c, cell, fields) {
   key[c.id] = c.entry(fields);
-  cells.recursion[cell] = c.id;
+  cells.recursion[cell] = fields.outOfScope ? `not covered: ${fields.outOfScope}` : c.id;
 }
 // An Apex trigger body that updates each record it fires for with its own name.
 const selfUpdate = (c, name) => `    List<${c.O}> rows = new List<${c.O}>();\n    for (${c.O} r : Trigger.new) {\n`
@@ -677,7 +677,9 @@ cells.recursion['process-builder-evaluate-multiple-times'] = `not covered: the s
   const f2 = flow(c, `${c.P}_2_Before_Flow`, c.O, 'RecordBeforeSave', 'Update', { entry: [{ field: 'Last__c', operator: 'EqualTo', value: `<stringValue>${n1}</stringValue>` }] });
   const n3 = `${c.P}_3_After_Flow`;
   const f3 = flow(c, n3, c.O, 'RecordAfterSave', 'Create', { triggerOrder: 2, assign: [{ field: 'Seen__c', formula: `&quot;${n3} saw &quot; &amp; {!$Record.Last__c}` }] });
-  rkey(c, 'before-save-flow-rerun-in-after-save-resave', { field: 'Seen__c', check: `Seen__c names the Last__c value ${n3} read.`, writers: [c.writer(f1, 14), c.writer(f2, 3, { in: 'the save of the first flow update' }), c.writer(f3, 14)],
+  rkey(c, 'before-save-flow-rerun-in-after-save-resave', { field: 'Seen__c', check: `Seen__c names the Last__c value ${n3} read.`,
+    outOfScope: `the check asks which value ${n3} read, not which component wrote Seen__c: that flow is its only writer, and the scan names writers, not values read.`,
+    writers: [c.writer(f1, 14), c.writer(f2, 3, { in: 'the save of the first flow update' }), c.writer(f3, 14)],
     recursion: { entry: `insert of one ${c.O}`, path: [f1, f2, f3], closingEdge: { from: f1, to: f2, by: 'update of $Record starts a save in which the before-save update flow runs' } },
     expected: unverified(`${SILENT_REENTRY} Neither docs page says which record values a later after-save flow reads after an earlier one updated the record (a public report of this bug).`,
       [f2, f1], `If ${n3} reads the record as the nested save left it, Seen__c names ${f2.slice(5)}; if it reads the first save's values, ${n1}.`) });

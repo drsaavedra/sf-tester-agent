@@ -44,6 +44,8 @@ function problems(dir) {
     if (!shaped) out.push(`${name}: expected names no component or blind spot`);
     // Cases 01 to 12 were keyed before the scan existed; every later one is its own cohort.
     if (Number(name.slice(0, 2)) > 12 && entry.keyed !== 'after-scan') out.push(`${name}: keyed after the scan without keyed: after-scan`);
+    // An excluded case leaves every score total, so it must say why.
+    if ('outOfScope' in entry && !String(entry.outOfScope ?? '').trim()) out.push(`${name}: outOfScope with no reason`);
     // A field on another object than the entry DML is written <Object>.<Field> (case 12).
     const [fObj, fName] = entry.field.includes('.') ? entry.field.split('.') : [entry.object, entry.field];
     const need = [
@@ -211,6 +213,7 @@ function coverageProblems(dir, stages, log = () => {}) {
       }
       covered++;
       if (!fs.existsSync(path.join(dir, v)) || !key[v]) out.push(`${axis} ${c}: case ${v} has no folder or key entry`);
+      else if (key[v].outOfScope) out.push(`${axis} ${c}: case ${v} is out of scope, so it covers no cell`);
       else if (axis === 'recursion' && !recursionShaped(key[v].recursion)) out.push(`${axis} ${c}: case ${v} has no entry, path or closing edge`);
     }
     log(`${axis}: covered ${covered} of ${cells.length}`);
@@ -225,6 +228,27 @@ test('every coverage cell names a case or a reason', (t) => {
   assert.equal(want.pairs.length, 41);
   assert.equal(want.rules.length, 9);
   assert.deepEqual(coverageProblems(CASES, STAGES_JSON, (m) => t.diagnostic(m)), []);
+});
+
+test('a case out of the scan\'s scope with no reason, or that covers a cell, is caught', () => {
+  const id = '78-before-save-flow-rerun-in-after-save-resave';
+  const all = JSON.parse(fs.readFileSync(path.join(CASES, 'answer-key.json'), 'utf8')).cases;
+  assert.deepEqual(Object.keys(all).filter((k) => 'outOfScope' in all[k]), [id]);
+  const cov = JSON.parse(fs.readFileSync(path.join(CASES, 'coverage.json'), 'utf8')).axes.recursion;
+  assert.equal(cov[id.slice(3)], `not covered: ${all[id].outOfScope}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-scope-'));
+  try {
+    fs.cpSync(CASES, tmp, { recursive: true });
+    const keyFile = path.join(tmp, 'answer-key.json');
+    for (const reason of ['', '  ', null]) {
+      fs.writeFileSync(keyFile, JSON.stringify({ cases: { ...all, [id]: { ...all[id], outOfScope: reason } } }));
+      assert.deepEqual(problems(tmp), [`${id}: outOfScope with no reason`]);
+    }
+    fs.writeFileSync(keyFile, JSON.stringify({ cases: { ...all, '77-flow-update-reruns-validation-rules': { ...all['77-flow-update-reruns-validation-rules'], outOfScope: 'why' } } }));
+    assert.deepEqual(coverageProblems(tmp, STAGES_JSON), ['recursion flow-update-reruns-validation-rules: case 77-flow-update-reruns-validation-rules is out of scope, so it covers no cell']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('an emptied, deleted or dangling coverage cell is caught', () => {

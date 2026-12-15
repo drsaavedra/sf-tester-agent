@@ -91,7 +91,7 @@
       "after-save-flow-makes-process-condition-true": "75-after-save-flow-makes-process-condition-true",
       "time-based-workflow-static-guard": "76-time-based-workflow-static-guard",
       "flow-update-reruns-validation-rules": "77-flow-update-reruns-validation-rules",
-      "before-save-flow-rerun-in-after-save-resave": "78-before-save-flow-rerun-in-after-save-resave",
+      "before-save-flow-rerun-in-after-save-resave": "not covered: the check asks which value ScanCase78_3_After_Flow read, not which component wrote Seen__c: that flow is its only writer, and the scan names writers, not values read.",
       "two-trigger-queueable-ping-pong": "85-two-trigger-queueable-ping-pong",
       "managed-package-trigger-refires-flow": "not covered: in a public report of this bug the writer is a managed package trigger, whose code is in no metadata folder a case can seed; to the scan it is an update with no visible writer, the blind spot case 10 keys.",
       "nested-after-update-before-after-insert": "86-nested-after-update-before-after-insert",

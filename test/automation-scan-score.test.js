@@ -127,8 +127,9 @@ test('every case runs in both B arms, each cohort totals apart, and a refused ar
   const { key: all, rows } = run();
   const ids = Object.keys(all);
   assert.equal(rows.length, ids.length * 2);
+  // Case 78 is out of scope: it has its rows, and is in no total.
   for (const arm of ['B1', 'B2']) assert.deepEqual(rows.filter((x) => x.arm === arm).map((x) => x.case), ids);
-  assert.deepEqual(totals(rows).map((t) => `${t.arm} ${t.cohort} ${t.cases}`), ['B1 01-12 12', 'B2 01-12 12', `B1 after-scan ${ids.length - 12}`, `B2 after-scan ${ids.length - 12}`]);
+  assert.deepEqual(totals(rows).map((t) => `${t.arm} ${t.cohort} ${t.cases}`), ['B1 01-12 12', 'B2 01-12 12', `B1 after-scan ${ids.length - 13}`, `B2 after-scan ${ids.length - 13}`]);
   assert.deepEqual(rows.filter((x) => x.error).map((x) => `${x.case} ${x.arm}`), []);
   const refused = score(all[ids[0]], runArm(ids[0], { ...all[ids[0]], event: 'merge' }, 'B1', require('node:os').tmpdir()).r);
   assert.deepEqual([refused.component, refused.stage, refused.wrong], ['error', 'error', 'n']);
@@ -186,6 +187,26 @@ test('--observed adds org columns and org totals, leaving out rows with no oracl
   assert.match(t, /\| B1 \| 01-12 \| 2 \| 2 of 2 \| 2 of 2 \| 0 \| 0 \|/);
   assert.match(t, /Against the org[^\n]*\n\n[^\n]*\n[^\n]*\n\| B1 \| 01-12 \| 1 \| 0 of 1 \| 0 of 1 \| 1 \| 0 \|/);
   assert.doesNotMatch(table(rows.map(({ org, ...x }) => x)), /org:/);
+});
+
+test('an excluded row is printed and marked, left out of every total, and listed once with its reason', () => {
+  const row = (id, arm, extra = {}) => ({ case: id, cohort: 'after-scan', arm, ms: 1, shape: 'component', component: 'y', stage: 'y', wrong: 'n', entry: '-', closing: '-', ...extra });
+  const out = { excluded: 'asks what was read', component: 'n', stage: 'n', wrong: 'y', error: 'x' };
+  const org = (wrong) => ({ org: { component: 'y', stage: 'y', wrong, entry: '-', closing: '-' } });
+  const rows = ['B1', 'B2'].flatMap((arm) => [row('13-in', arm, org('n')), row('78-out', arm, { ...out, ...org('y') })]);
+  const lines = table(rows).split('\n');
+  assert.equal(lines.filter((l) => l.startsWith('| 78-out (excluded) | after-scan |')).length, 2);
+  assert.equal(lines.filter((l) => l.startsWith('| 13-in | after-scan |')).length, 2);
+  // The same total line per arm, against the key and against the org.
+  for (const arm of ['B1', 'B2']) assert.equal(lines.filter((l) => l === `| ${arm} | after-scan | 1 | 1 of 1 | 1 of 1 | 0 | 0 |`).length, 2);
+  assert.deepEqual(lines.slice(-2), ['', 'excluded: 1 (78: asks what was read)']);
+  assert.doesNotMatch(table(rows.filter((x) => !x.excluded)), /excluded/);
+});
+
+test('only case 78 is excluded from the score, with the reason its key gives', () => {
+  const { key: all, rows } = run();
+  const id = '78-before-save-flow-rerun-in-after-save-resave';
+  assert.deepEqual(rows.filter((x) => x.excluded).map((x) => [x.case, x.arm, x.excluded]), ['B1', 'B2'].map((arm) => [id, arm, all[id].outOfScope]));
 });
 
 test('the command reads --observed: with an empty org run every org cell says why it has no oracle', () => {
