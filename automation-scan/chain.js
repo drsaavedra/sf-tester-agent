@@ -94,15 +94,21 @@ function chain(graph, { object, event, field, record }) {
         const into = (g, names) => { const rs = names.map((n) => k.methods?.[n?.toLowerCase()]); if (rs.includes(null) || !rs.some((r) => r?.length)) g.all = true; for (const n of rs.flat()) if (n) g.in.add(n); };
         const queued = async && async !== 'future';
         const g = grp(async);
+        g.main = true;
         into(g, queued ? ['execute', 'start', 'finish'] : c.chained ? [] : [c.method]);
         // A queued job's declared constructor runs now, in the caller's stage; a sync method's @future callees run later.
+        // An opaque constructor carries the class less the queued closure (only its own body when that is opaque too).
         const ctor = k.id.slice(10).toLowerCase();
-        if (queued && k.methods && ctor in k.methods) into(grp(null), [ctor]);
+        if (queued && k.methods && ctor in k.methods) { const cg = grp(null); if (k.methods[ctor] !== null) into(cg, [ctor]); else if (g.all) cg.in.add(ctor); else Object.assign(cg, { all: true, skip: g.in }); }
         const fs = (queued ? ['execute', 'start', 'finish', ctor] : [c.method?.toLowerCase()]).flatMap((n) => k.futures?.[n] ?? []);
         if (fs.length) into(grp('future'), fs);
       }
-      for (const { k, async, in: ms, all } of groups.values()) {
-        const mine = (e) => all || !e.in || ms.has(e.in);
+      for (const { k, async, in: ms, all, main, skip } of groups.values()) {
+        // An item outside every method goes to the call's main group only; a whole-class group leaves the @future
+        // callees its class's future group holds to that group.
+        const later = async === 'future' ? null : groups.get(`${k.id}|future`)?.in;
+        const fut = new Set(Object.values(k.futures ?? {}).flat().filter((n) => later?.has(n)));
+        const mine = (e) => (!e.in ? !!main : all ? !fut.has(e.in) && !skip?.has(e.in) : ms.has(e.in));
         const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes').filter(mine), dml: out(k.id, 'dml').filter(mine), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
         if (async) deferred.push({ ...it, save }); else items.push(it);
       }
