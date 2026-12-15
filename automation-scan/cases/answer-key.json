@@ -3570,6 +3570,176 @@
           "levels": 3
         }
       }
+    },
+    "89-once-flag-set-outside-its-block": {
+      "object": "ScanCase89__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase89AfterInsert and Trace__c is |ScanCase89BeforeOnce|ScanCase89AfterInsert.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase89BeforeOnce",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase89Guard"
+        },
+        {
+          "component": "ApexTrigger:ScanCase89AfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase89AfterInsert",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "overwrites": "ApexTrigger:ScanCase89BeforeOnce",
+        "guard": "ApexClass:ScanCase89Guard",
+        "trace": "|ScanCase89BeforeOnce|ScanCase89AfterInsert once",
+        "why": "ScanCase89BeforeOnce writes at step 4 and then sets the flag. ScanCase89AfterInsert updates the record at step 8; the before update run of ScanCase89BeforeOnce in that save finds the flag set, since a static holds for the whole transaction ([3:44]), and writes nothing."
+      },
+      "record": {
+        "ScanCase89__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "90-inline-dml-write-then-another-writer": {
+      "object": "ScanCase90__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase90BeforeUpdate and Trace__c is |ScanCase90AfterInline|ScanCase90BeforeUpdate.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase90AfterInline",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase90BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase90Guard",
+          "in": "the save of the inline update"
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase90BeforeUpdate",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "overwrites": "ApexTrigger:ScanCase90AfterInline",
+        "guard": "ApexClass:ScanCase90Guard",
+        "trace": "|ScanCase90AfterInline|ScanCase90BeforeUpdate once",
+        "why": "The first inline update saves ScanCase90AfterInline's value; in that save ScanCase90BeforeUpdate runs at step 4, after the new values load (step 2), and writes over it. The second inline update sets Status__c only, and the flag stops ScanCase90BeforeUpdate there ([3:44]), so nothing writes Last__c again."
+      },
+      "record": {
+        "ScanCase90__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "Status__c": null,
+          "count": 1
+        }
+      }
+    },
+    "91-same-dml-twice-with-a-dml-between": {
+      "object": "ScanCase91__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase91PAfter and Trace__c is |ScanCase91PAfter|ScanCase91AfterInsert|ScanCase91PAfter.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase91AfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase91PAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase91P__c"
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase91PAfter",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "on": "ScanCase91P__c",
+        "overwrites": "ApexTrigger:ScanCase91AfterInsert",
+        "trace": "|ScanCase91PAfter|ScanCase91AfterInsert|ScanCase91PAfter once",
+        "why": "ScanCase91AfterInsert updates the parent, then its own record, then the same parent again. Each parent update is a save of its own, whose step 8 runs ScanCase91PAfter, which writes the children; the second one runs after ScanCase91AfterInsert's own write."
+      },
+      "record": {
+        "ScanCase91__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "Parent__c": "an existing ScanCase91P__c"
+        }
+      }
+    },
+    "92-before-handler-sets-new-rows-and-runs-dml": {
+      "object": "ScanCase92__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase92Handler and Trace__c is |ScanCase92Handler.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase92Handler",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase92BeforeInsert"
+        },
+        {
+          "component": "ApexTrigger:ScanCase92PAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase92P__c"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase92Handler",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "notWriter": "ApexTrigger:ScanCase92PAfter",
+        "trace": "|ScanCase92Handler once",
+        "why": "ScanCase92Handler sets the new rows at step 4 ([1:39]) and then updates their parent. ScanCase92PAfter looks for the parent's children, but the new record is saved only at step 7 ([1:45]), so its query does not return it, and the value set at step 4 is the one saved."
+      },
+      "record": {
+        "ScanCase92__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "Parent__c": "an existing ScanCase92P__c"
+        }
+      }
     }
   }
 }

@@ -869,6 +869,75 @@ cells.recursion['two-org-sync-loop'] = `not covered: in a public report of this 
     record: { [c.O]: { Last__c: null, Trace__c: null, levels: 3 } } });
 }
 
+// ---- cases for how the scan reads a trigger body: where a flag is set, where a write lands, a repeated DML ----
+
+{ // the flag is set after the guarded block, not in it: the first run still spends it
+  const c = rnext('once-flag-set-outside-its-block');
+  const g = `${c.P}Guard`;
+  const guard = guardClass(c, g, 'public static Boolean done = false;');
+  const once = `${c.P}BeforeOnce`;
+  c.trigger(once, 'before insert, before update', `    if (!${g}.done) {\n${indent(setInPlace(c, once))}    }\n    ${g}.done = true;\n`);
+  const ins = `${c.P}AfterInsert`;
+  c.trigger(ins, 'after insert', selfUpdate(c, ins));
+  const [wo, wi] = [c.writer(`ApexTrigger:${once}`, 4, { guard }), c.writer(`ApexTrigger:${ins}`, 8)];
+  key[c.id] = c.entry({ check: `Last__c is ${ins} and Trace__c is |${once}|${ins}.`, writers: [wo, wi],
+    expected: { component: wi.component, stage: wi.stage, overwrites: wo.component, guard, trace: `|${once}|${ins} once`,
+      why: `${once} writes at step 4 and then sets the flag. ${ins} updates the record at step 8; the before update run of ${once} in that save finds the flag set, since a static holds for the whole transaction ([3:44]), and writes nothing.` },
+    record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
+}
+{ // the inline update saves its write at that statement; a later update of the same object does not carry it
+  const c = rnext('inline-dml-write-then-another-writer');
+  c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
+  const g = `${c.P}Guard`;
+  const guard = guardClass(c, g, 'public static Boolean ran = false;');
+  const inl = `${c.P}AfterInline`;
+  c.trigger(inl, 'after insert', `    for (${c.O} r : Trigger.new) {\n        update new ${c.O}(Id = r.Id, Last__c = '${inl}', Trace__c = ${traceOf('r', inl)});\n`
+    + `        update new ${c.O}(Id = r.Id, Status__c = 'Done');\n    }\n`);
+  const up = `${c.P}BeforeUpdate`;
+  c.trigger(up, 'before update', `    if (!${g}.ran) {\n        ${g}.ran = true;\n${indent(setInPlace(c, up))}    }\n`);
+  const [wi, wu] = [c.writer(`ApexTrigger:${inl}`, 8), c.writer(`ApexTrigger:${up}`, 4, { guard, in: 'the save of the inline update' })];
+  key[c.id] = c.entry({ check: `Last__c is ${up} and Trace__c is |${inl}|${up}.`, writers: [wi, wu],
+    expected: { component: wu.component, stage: wu.stage, overwrites: wi.component, guard, trace: `|${inl}|${up} once`,
+      why: `The first inline update saves ${inl}'s value; in that save ${up} runs at step 4, after the new values load (step 2), and writes over it. The second inline update sets Status__c only, and the flag stops ${up} there ([3:44]), so nothing writes Last__c again.` },
+    record: { [c.O]: { Last__c: null, Trace__c: null, Status__c: null, count: 1 } } });
+}
+// A parent object with a lookup Parent__c to it on the case object, and an after update trigger that writes its children.
+function parentWithTrigger(c) {
+  const p = `${c.P}P__c`;
+  c.objects[p] = { label: `Scan Case ${c.P.slice(8)} Parent`, sharing: 'ReadWrite', fields: {} };
+  c.objects[c.O].fields['Parent__c'] = fieldXml.lookup('Parent__c', p, `${c.P}Children`);
+  return { p, back: cascadeTrigger(c, `${c.P}PAfter`, p, c.O, 'Parent__c'), record: { [c.O]: { Last__c: null, Trace__c: null, Parent__c: `an existing ${p}` } } };
+}
+const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    for (${c.O} r : ${rows}) {\n        parentIds.add(r.Parent__c);\n    }\n`
+  + `    List<${p}> parents = [SELECT Id FROM ${p} WHERE Id IN :parentIds];\n`;
+{ // both runs of the repeated DML start a save, and the second one writes last
+  const c = rnext('same-dml-twice-with-a-dml-between');
+  const { p, back, record } = parentWithTrigger(c);
+  const n = `${c.P}AfterInsert`;
+  c.trigger(n, 'after insert', `${parentRows(c, p, 'Trigger.new')}    update parents;\n`
+    + `    List<${c.O}> rows = [SELECT Id, Trace__c FROM ${c.O} WHERE Id IN :Trigger.newMap.keySet()];\n`
+    + `    for (${c.O} r : rows) {\n        r.Last__c = '${n}';\n        r.Trace__c = ${traceOf('r', n)};\n    }\n    update rows;\n    update parents;\n`);
+  const [wi, wb] = [c.writer(`ApexTrigger:${n}`, 8), c.writer(back, 8, { on: p })];
+  const b = back.slice(12);
+  key[c.id] = c.entry({ check: `Last__c is ${b} and Trace__c is |${b}|${n}|${b}.`, writers: [wi, wb],
+    expected: { component: back, stage: wb.stage, on: p, overwrites: wi.component, trace: `|${b}|${n}|${b} once`,
+      why: `${n} updates the parent, then its own record, then the same parent again. Each parent update is a save of its own, whose step 8 runs ${b}, which writes the children; the second one runs after ${n}'s own write.` }, record });
+}
+{ // the handler's DML runs before the new record is saved, so a trigger that looks the record up finds no row
+  const c = rnext('before-handler-sets-new-rows-and-runs-dml');
+  const { p, back, record } = parentWithTrigger(c);
+  const h = `${c.P}Handler`;
+  c.add(`classes/${h}.cls`, `public with sharing class ${h} {\n    public static void run(List<${c.O}> records) {\n`
+    + indent(`${setInPlace(c, h).replace('Trigger.new', 'records')}${parentRows(c, p, 'records')}    update parents;\n`) + '    }\n}\n');
+  c.add(`classes/${h}.cls-meta.xml`, codeMeta('ApexClass'));
+  const t = `${c.P}BeforeInsert`;
+  c.trigger(t, 'before insert', `    ${h}.run(Trigger.new);\n`);
+  const [wh, wb] = [c.writer(`ApexClass:${h}`, 4, { via: `ApexTrigger:${t}` }), c.writer(back, 8, { on: p })];
+  key[c.id] = c.entry({ check: `Last__c is ${h} and Trace__c is |${h}.`, writers: [wh, wb],
+    expected: { component: wh.component, stage: wh.stage, notWriter: back, trace: `|${h} once`,
+      why: `${h} sets the new rows at step 4 ([1:39]) and then updates their parent. ${back.slice(12)} looks for the parent's children, but the new record is saved only at step 7 ([1:45]), so its query does not return it, and the value set at step 4 is the one saved.` }, record });
+}
+
 // ---- write ----
 
 for (const c of cases) c.write();
