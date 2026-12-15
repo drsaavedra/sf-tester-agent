@@ -137,3 +137,55 @@ test('read walks a metadata dir into sorted nodes and edges, skipping node_modul
     assert.ok(g.edges.every((e) => ['extracted', 'inferred', 'ambiguous'].includes(e.confidence)));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('read stays linear on a large handler: 1600 if-blocks, each with a write, under 1 s', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  let body = '';
+  for (let i = 0; i < 1600; i++) body += `public static void m${i}(List<A__c> rows) { if (rows.size() > ${i}) { for (A__c r : rows) { r.F${i}__c = ${i}; } } }\n`;
+  fs.mkdirSync(path.join(dir, 'classes'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.writeFileSync(path.join(dir, 'classes/H.cls'), `public class H { public static Boolean ran = false; ${body} }`);
+  fs.writeFileSync(path.join(dir, 'triggers/T.trigger'), 'trigger T on A__c (before insert) { H.m0(Trigger.new); }');
+  try {
+    const t = Date.now();
+    const g = r.read(dir);
+    const ms = Date.now() - t;
+    assert.equal(g.edges.filter((e) => e.from === 'ApexClass:H' && e.kind === 'writes').length, 1600);
+    assert.ok(ms < 1000, `read took ${ms} ms`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('read stays linear on a wide handler: 8000 ifs of four names each, three writes per block, under 1 s', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  let body = '';
+  for (let i = 0; i < 8000; i++) body += `public static void m${i}(List<A__c> rows) { if (a${i} && b${i} && c${i} && d${i} && rows.size() > ${i}) { for (A__c r : rows) { r.F${i}__c = 1; r.G${i}__c = 2; r.H${i}__c = 3; } } }\n`;
+  fs.mkdirSync(path.join(dir, 'classes'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.writeFileSync(path.join(dir, 'classes/H.cls'), `public class H { public static Boolean ran = false; ${body} }`);
+  fs.writeFileSync(path.join(dir, 'triggers/T.trigger'), 'trigger T on A__c (before insert) { H.m0(Trigger.new); }');
+  try {
+    const t = Date.now();
+    const g = r.read(dir);
+    const ms = Date.now() - t;
+    assert.equal(g.edges.filter((e) => e.from === 'ApexClass:H' && e.kind === 'writes').length, 24000);
+    assert.ok(ms < 1000, `read took ${ms} ms`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('read stays linear on guards: an early-return guard in a handler, over 8000 writes, 8000 ifs on a flag set at the end, under 1 s', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  const n = 8000;
+  fs.mkdirSync(path.join(dir, 'classes'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  const writes = Array.from({ length: n }, (_, i) => `a.F${i}__c = ${'i + '.repeat(50)}${i};`).join(' ');
+  const ms = Array.from({ length: n }, (_, i) => `public static void m${i}(List<A__c> rows) { A__c a = rows[0]; if (!ran && rows.size() > ${i}) { a.G${i}__c = 1; } }`).join('\n');
+  fs.writeFileSync(path.join(dir, 'classes/H.cls'), `public class H { public static Boolean ran = false; ${ms} public static void stop() { ran = true; } public static void run(List<A__c> rows) { A__c a = rows[0]; if (ran) return; ran = true; ${writes} update a; } }`);
+  fs.writeFileSync(path.join(dir, 'triggers/T.trigger'), `trigger T on A__c (before update) { H.run(Trigger.new); H.m0(Trigger.new); }`);
+  try {
+    const t = Date.now();
+    const g = r.read(dir);
+    const took = Date.now() - t;
+    assert.equal(g.edges.filter((e) => e.kind === 'writes' && e.guard).length, 2 * n);
+    assert.ok(took < 1000, `read took ${took} ms`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

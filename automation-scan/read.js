@@ -168,50 +168,80 @@ function calloutBefore(code, at, own, seen = new Set()) {
 }
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
-// A static once-guard over at: an `if` (or an earlier `if (...) return;`) reading a static Boolean or number that this code
-// also sets (a flag or a counter); { id: 'ApexClass:<C>', once: 'ApexClass:<C>.<flag>' for a Boolean flag } or null. A keyed Set<Id>
-// guard is not one. own: the class the code is.
+// Static once-guards of one body; guards(...)(at): an `if` (or an earlier `if (...) return;`) over at reading a static
+// Boolean or number this code also sets (a flag or a counter); { id: 'ApexClass:<C>', once: 'ApexClass:<C>.<flag>' for a
+// Boolean flag } or null. A keyed Set<Id> guard is not one. own: the class the code is.
+// One pass builds the if-stack (a frame per `{`); each class is stripped and its static declarations read once; each name and scope is looked up once per body.
 // ponytail: an `else` of a guard and a return inside braces are not read as guarded.
 const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
-function guardAt(code, at, classes, own) {
+const codeOf = (c) => (c.code ??= stripCode(c.src));
+// A class's static scalar declarations by lower-case name, the first of each: [, type, declared name].
+const declsOf = (c) => (c.decls ??= [...codeOf(c).matchAll(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+(\\w+)`, 'gi'))].reduce((m, d) => (m.has(d[2].toLowerCase()) ? m : m.set(d[2].toLowerCase(), d)), new Map()));
+function guards(code, classes, own) {
+  const refs = new Map();
+  const scopes = new Map();
+  const lookup = (q, n) => {
+    const c = classes.get((q ?? own ?? '').toLowerCase());
+    if (!c) return null;
+    const decl = declsOf(c).get(n.toLowerCase());
+    if (!decl) return null;
+    const name = `${q ? `${q}\\s*\\.\\s*` : '(?<![\\w.])'}${n}\\b`;
+    return new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code) ? { id: `ApexClass:${c.name}`, name, once: /^boolean$/i.test(decl[1]) && `ApexClass:${c.name}.${decl[2]}` } : null;
+  };
   const ref = (cond, from) => {
     for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
-      const c = classes.get((m[1] ?? own ?? '').toLowerCase());
-      const decl = c && stripCode(c.src).match(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+(${m[2]})\\b`, 'i'));
-      if (!decl) continue;
-      const name = `${m[1] ? `${m[1]}\\s*\\.\\s*` : '(?<![\\w.])'}${m[2]}\\b`;
-      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return { id: `ApexClass:${c.name}`, name, from, once: /^boolean$/i.test(decl[1]) && `ApexClass:${c.name}.${decl[2]}` };
+      const key = `${m[1] ?? ''}.${m[2]}`;
+      if (!refs.has(key)) refs.set(key, lookup(m[1], m[2]));
+      if (refs.get(key)) return { ...refs.get(key), from };
     }
     return null;
   };
-  const stack = [null];
+  // pos[i]: a `{`, `}` or `;`; frames[i]: the innermost frame after it ({ g, up, open }), so the stack at `at` is a lookup.
+  const root = { g: null, up: null, open: -1 };
+  const pos = [];
+  const frames = [];
+  const close = new Map();
+  let top = root;
   let head = 0;
-  for (let i = 0; i < at; i++) {
-    if (code[i] === '{') { const h = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)$/); stack.push(h ? ref(h[1], i) : null); head = i + 1; }
-    else if (code[i] === '}') { stack.pop(); head = i + 1; }
-    else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); if (r && ref(r[1], i)) stack[stack.length - 1] = ref(r[1], i); head = i + 1; }
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '{') { const h = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)$/); top = { g: h ? ref(h[1], i) : null, up: top, open: i }; }
+    else if (code[i] === '}') { if (top) { close.set(top.open, i); top = top.up; } }
+    else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); const g = r && ref(r[1], i); if (g && top) top = { ...top, g }; }
+    else continue;
+    head = i + 1;
+    pos.push(i);
+    frames.push(top);
   }
-  // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`): no guard,
-  // every run writes; set only outside it (a bypass `off()`, a counter before the `if`): a guard, never `once`.
-  let outside = null;
-  for (let k = stack.length - 1; k > 0; k--) {
-    const g = stack[k];
-    if (!g) continue;
-    let end = code.length;
-    for (let i = at, d = stack.length - 1; i < code.length; i++) { if (code[i] === '{') d++; else if (code[i] === '}' && --d < k) { end = i; break; } }
-    const found = [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))];
-    const sets = found.map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
-    if (!sets.length) outside ??= { ...g, once: false };
-    // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
-    else if (sets[0] === sets.at(-1)) return { ...g, setAt: g.from + found[0].index };
-  }
-  return outside;
+  return (at) => {
+    let lo = 0;
+    for (let hi = pos.length; lo < hi;) { const mid = (lo + hi) >> 1; if (pos[mid] < at) lo = mid + 1; else hi = mid; }
+    const stack = [];
+    for (let f = lo ? frames[lo - 1] : root; f; f = f.up) stack.push(f);
+    stack.reverse();
+    // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`): no guard,
+    // every run writes; set only outside it (a bypass `off()`, a counter before the `if`): a guard, never `once`.
+    let outside = null;
+    for (let k = stack.length - 1; k > 0; k--) {
+      const g = stack[k].g;
+      if (!g) continue;
+      const end = close.get(stack[k].open) ?? code.length;
+      const key = `${g.from}|${end}|${g.name}`;
+      if (!scopes.has(key)) scopes.set(key, [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))]);
+      const found = scopes.get(key);
+      const sets = found.map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
+      if (!sets.length) outside ??= { ...g, once: false };
+      // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
+      else if (sets[0] === sets.at(-1)) return { ...g, setAt: g.from + found[0].index };
+    }
+    return outside;
+  };
 }
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 function apexFacts(code, classes, own = null) {
-  const guard = (at) => { const g = guardAt(code, at, classes, own); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
+  const guardOf = guards(code, classes, own);
+  const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
@@ -224,12 +254,13 @@ function apexFacts(code, classes, own = null) {
   const dml = [];
   const limits = [];
   const calls = [];
+  const news = new Set([...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => m[1]));
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
     // u.F = x where u = new Obj(...): a new row, saved by its DML, never a Trigger.new row.
-    const built = new RegExp(`\\b${m[1]}\\s*=\\s*new\\s+\\w+\\s*\\(`).test(code);
+    const built = news.has(m[1]);
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
@@ -268,7 +299,7 @@ function apexFacts(code, classes, own = null) {
     // X v = new X(...); then v passed as the job: the constructor is the job too.
     const v = m[3] && (code.slice(Math.max(0, m.index - 60), m.index).match(/(\w+)\s*=\s*$/) || [])[1];
     const job = jobAt(code, m.index) || (v && [...code.slice(m.index).matchAll(new RegExp(`\\b${v}\\b`, 'gi'))].map((u) => jobAt(code, m.index + u.index)).find(Boolean));
-    const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(stripCode(c.src));
+    const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null) });
   }
   return { writes, dml, limits, calls, callout: CALLOUT.test(code) };
@@ -349,7 +380,7 @@ function triggerGraph(name, src, meta, classes, source) {
     out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: c.method, confidence: 'inferred', ops: ctx(c.at) });
     if (out.nodes.some((n) => n.id === to)) continue;
     const k = classes.get(c.cls.toLowerCase());
-    const kc = stripCode(k.src);
+    const kc = codeOf(k);
     const h = apexFacts(kc, classes, k.name);
     const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits };
     if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
