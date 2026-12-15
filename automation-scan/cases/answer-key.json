@@ -3743,6 +3743,178 @@
           "Parent__c": "an existing ScanCase92P__c"
         }
       }
+    },
+    "93-callout-off-the-write-path": {
+      "object": "ScanCase93__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase93Handler and Trace__c is |ScanCase93Handler.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase93Handler",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase93AfterInsert"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase93Handler",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "trace": "|ScanCase93Handler once",
+        "why": "ScanCase93AfterInsert calls ScanCase93Handler.stamp at step 8, which updates the record. The class also has ping, which sends a callout, but no code in the folder calls it, so no HTTP response decides the value."
+      },
+      "record": {
+        "ScanCase93__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "94-queueable-constructor-and-execute-write": {
+      "object": "ScanCase94__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase94Job:execute. Trace__c is |ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute if the constructor runs in the save.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase94Job",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "in": "its constructor",
+          "via": "ApexTrigger:ScanCase94Enqueue"
+        },
+        {
+          "component": "ApexTrigger:ScanCase94Enqueue",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase94Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "in": "execute",
+          "enqueuedBy": "ApexTrigger:ScanCase94Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase94Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "ApexTrigger:ScanCase94Enqueue",
+        "silent": "Salesforce docs: the Queueable Apex page does not say when the constructor runs. Its place in the trace is unverified until org; the last writer does not depend on it.",
+        "why": "ScanCase94Enqueue builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last."
+      },
+      "record": {
+        "ScanCase94__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "95-future-called-from-queueable": {
+      "object": "ScanCase95__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase95Job and Trace__c is |ScanCase95BeforeInsert|ScanCase95Job.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase95BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase95Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "in": "stampLater, an @future method that execute calls",
+          "enqueuedBy": "ApexTrigger:ScanCase95Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase95Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "ApexTrigger:ScanCase95BeforeInsert",
+        "notWriter": "ApexTrigger:ScanCase95Enqueue",
+        "trace": "|ScanCase95BeforeInsert|ScanCase95Job once",
+        "why": "ScanCase95BeforeInsert writes at step 4. The job runs after commit (step 20, [1:88]) and its execute calls stampLater, an @future method, which a queueable job may do (Salesforce docs, Execution Governors and Limits: \"50 in queueable context\"). stampLater updates the saved record in its own transaction, last."
+      },
+      "record": {
+        "ScanCase95__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "96-handler-sets-own-row-and-inserts-another": {
+      "object": "ScanCase96__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "On the updated record Last__c is ScanCase96Handler and Trace__c is |ScanCase96BeforeInsert|ScanCase96Handler; on the inserted one they are ScanCase96BeforeInsert and |ScanCase96Handler|ScanCase96BeforeInsert.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase96Handler",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase96BeforeUpdate"
+        },
+        {
+          "component": "ApexTrigger:ScanCase96BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "in": "the save of the inserted record"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase96Handler",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "notWriter": "ApexTrigger:ScanCase96BeforeInsert",
+        "trace": "|ScanCase96Handler once",
+        "why": "ScanCase96Handler sets the updated record in place at step 4 ([1:39]), and step 7 saves it. It also inserts a second record, whose save runs ScanCase96BeforeInsert at step 4; that trigger writes the second record only, and the check is about the first."
+      },
+      "record": {
+        "ScanCase96__c": {
+          "Status__c": "Old",
+          "Last__c": "ScanCase96BeforeInsert",
+          "count": 1,
+          "change": {
+            "Status__c": "New"
+          }
+        }
+      }
     }
   }
 }

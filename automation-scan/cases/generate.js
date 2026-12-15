@@ -397,6 +397,9 @@ function rkey(c, cell, fields) {
 // An Apex trigger body that updates each record it fires for with its own name.
 const selfUpdate = (c, name) => `    List<${c.O}> rows = new List<${c.O}>();\n    for (${c.O} r : Trigger.new) {\n`
   + `        rows.add(new ${c.O}(Id = r.Id, Last__c = '${name}', Trace__c = ${traceOf('r', name)}));\n    }\n    update rows;\n`;
+// Apex that queries the records of ids and updates each one with the given stamp.
+const stampRows = (c, stamp, ids) => `    List<${c.O}> rows = [SELECT Id, Trace__c FROM ${c.O} WHERE Id IN :${ids}];\n    for (${c.O} r : rows) {\n`
+  + `        r.Last__c = '${stamp}';\n        r.Trace__c = ${traceOf('r', stamp)};\n    }\n    update rows;\n`;
 // A before trigger body that sets each record's fields in place.
 const setInPlace = (c, name, extra = '') => `    for (${c.O} r : Trigger.new) {\n${extra}        r.Last__c = '${name}';\n        r.Trace__c = ${traceOf('r', name)};\n    }\n`;
 function guardClass(c, name, decl) {
@@ -938,6 +941,74 @@ const parentRows = (c, p, rows) => `    Set<Id> parentIds = new Set<Id>();\n    
   key[c.id] = c.entry({ check: `Last__c is ${h} and Trace__c is |${h}.`, writers: [wh, wb],
     expected: { component: wh.component, stage: wh.stage, notWriter: back, trace: `|${h} once`,
       why: `${h} sets the new rows at step 4 ([1:39]) and then updates their parent. ${back.slice(12)} looks for the parent's children, but the new record is saved only at step 7 ([1:45]), so its query does not return it, and the value set at step 4 is the one saved.` }, record });
+}
+
+// ---- cases for which method of a class a write belongs to, and for which row it sets ----
+
+{ // the class holds a callout, but in a method that nothing in this save calls
+  const c = rnext('callout-off-the-write-path');
+  const h = `${c.P}Handler`;
+  c.add(`classes/${h}.cls`, `public with sharing class ${h} {\n    public static Integer ping() {\n        HttpRequest req = new HttpRequest();\n`
+    + `        req.setEndpoint('callout:${c.P}_Service/ping');\n        req.setMethod('GET');\n        return new Http().send(req).getStatusCode();\n    }\n`
+    + `    public static void stamp(Set<Id> ids) {\n${indent(stampRows(c, h, 'ids'))}    }\n}\n`);
+  c.add(`classes/${h}.cls-meta.xml`, codeMeta('ApexClass'));
+  const t = `${c.P}AfterInsert`;
+  c.trigger(t, 'after insert', `    ${h}.stamp(Trigger.newMap.keySet());\n`);
+  const w = c.writer(`ApexClass:${h}`, 8, { via: `ApexTrigger:${t}` });
+  key[c.id] = c.entry({ check: `Last__c is ${h} and Trace__c is |${h}.`, writers: [w],
+    expected: { component: w.component, stage: w.stage, trace: `|${h} once`,
+      why: `${t} calls ${h}.stamp at step 8, which updates the record. The class also has ping, which sends a callout, but no code in the folder calls it, so no HTTP response decides the value.` },
+    record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
+}
+{ // the constructor runs where the trigger says new, the execute method after commit; the trigger writes between them
+  const c = rnext('queueable-constructor-and-execute-write');
+  const j = `${c.P}Job`;
+  c.add(`classes/${j}.cls`, `public with sharing class ${j} implements Queueable {\n    private final Set<Id> ids;\n    public ${j}(Set<Id> ids) {\n        this.ids = ids;\n`
+    + `${indent(stampRows(c, `${j}:constructor`, 'ids'))}    }\n    public void execute(QueueableContext ctx) {\n${indent(stampRows(c, `${j}:execute`, 'ids'))}    }\n}\n`);
+  c.add(`classes/${j}.cls-meta.xml`, codeMeta('ApexClass'));
+  const n = `${c.P}Enqueue`;
+  c.trigger(n, 'after insert', `    System.enqueueJob(new ${j}(Trigger.newMap.keySet()));\n${stampRows(c, n, 'Trigger.newMap.keySet()')}`);
+  const t = `ApexTrigger:${n}`;
+  const [wc, wt, we] = [c.writer(`ApexClass:${j}`, 8, { in: 'its constructor', via: t }), c.writer(t, 8), c.writer(`ApexClass:${j}`, 20, { in: 'execute', enqueuedBy: t })];
+  key[c.id] = c.entry({ check: `Last__c is ${j}:execute. Trace__c is |${j}:constructor|${n}|${j}:execute if the constructor runs in the save.`, writers: [wc, wt, we],
+    expected: { component: we.component, stage: we.stage, overwrites: wt.component,
+      silent: 'Salesforce docs: the Queueable Apex page does not say when the constructor runs. Its place in the trace is unverified until org; the last writer does not depend on it.',
+      why: `${n} builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last.` },
+    record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
+}
+{ // the job writes nothing itself: its execute calls the @future method that does
+  const c = rnext('future-called-from-queueable');
+  const b = `${c.P}BeforeInsert`;
+  c.trigger(b, 'before insert', setInPlace(c, b));
+  const j = `${c.P}Job`;
+  c.add(`classes/${j}.cls`, `public with sharing class ${j} implements Queueable {\n    private final Set<Id> ids;\n    public ${j}(Set<Id> ids) {\n        this.ids = ids;\n    }\n`
+    + `    public void execute(QueueableContext ctx) {\n        stampLater(ids);\n    }\n    @future\n    public static void stampLater(Set<Id> ids) {\n${indent(stampRows(c, j, 'ids'))}    }\n}\n`);
+  c.add(`classes/${j}.cls-meta.xml`, codeMeta('ApexClass'));
+  const n = `${c.P}Enqueue`;
+  c.trigger(n, 'after insert', `    System.enqueueJob(new ${j}(Trigger.newMap.keySet()));\n`);
+  const [wb, wj] = [c.writer(`ApexTrigger:${b}`, 4), c.writer(`ApexClass:${j}`, 20, { in: 'stampLater, an @future method that execute calls', enqueuedBy: `ApexTrigger:${n}` })];
+  key[c.id] = c.entry({ check: `Last__c is ${j} and Trace__c is |${b}|${j}.`, writers: [wb, wj],
+    expected: { component: wj.component, stage: wj.stage, overwrites: wb.component, notWriter: wj.enqueuedBy, trace: `|${b}|${j} once`,
+      why: `${b} writes at step 4. The job runs after commit (step 20, [1:88]) and its execute calls stampLater, an @future method, which a queueable job may do (Salesforce docs, Execution Governors and Limits: "50 in queueable context"). stampLater updates the saved record in its own transaction, last.` },
+    record: { [c.O]: { Last__c: null, Trace__c: null, count: 1 } } });
+}
+{ // the insert of another record of the same object runs a trigger that writes that record only
+  const c = rnext('handler-sets-own-row-and-inserts-another');
+  c.objects[c.O].fields['Status__c'] = fieldXml.text('Status__c');
+  const b = `${c.P}BeforeInsert`;
+  c.trigger(b, 'before insert', setInPlace(c, b));
+  const h = `${c.P}Handler`;
+  c.add(`classes/${h}.cls`, `public with sharing class ${h} {\n    public static void run(List<${c.O}> records) {\n        List<${c.O}> copies = new List<${c.O}>();\n`
+    + `        for (${c.O} r : records) {\n            r.Last__c = '${h}';\n            r.Trace__c = ${traceOf('r', h)};\n`
+    + `            ${c.O} copy = new ${c.O}();\n            copy.Last__c = '${h}';\n            copy.Trace__c = '|${h}';\n            copies.add(copy);\n        }\n        insert copies;\n    }\n}\n`);
+  c.add(`classes/${h}.cls-meta.xml`, codeMeta('ApexClass'));
+  const t = `${c.P}BeforeUpdate`;
+  c.trigger(t, 'before update', `    ${h}.run(Trigger.new);\n`);
+  const [wh, wb] = [c.writer(`ApexClass:${h}`, 4, { via: `ApexTrigger:${t}` }), c.writer(`ApexTrigger:${b}`, 4, { in: 'the save of the inserted record' })];
+  key[c.id] = c.entry({ event: 'update', check: `On the updated record Last__c is ${h} and Trace__c is |${b}|${h}; on the inserted one they are ${b} and |${h}|${b}.`, writers: [wh, wb],
+    expected: { component: wh.component, stage: wh.stage, notWriter: wb.component, trace: `|${h} once`,
+      why: `${h} sets the updated record in place at step 4 ([1:39]), and step 7 saves it. It also inserts a second record, whose save runs ${b} at step 4; that trigger writes the second record only, and the check is about the first.` },
+    record: { [c.O]: { Status__c: 'Old', Last__c: b, count: 1, change: { Status__c: 'New' } } } });
 }
 
 // ---- write ----

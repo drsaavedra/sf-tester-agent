@@ -116,28 +116,31 @@ test('a flow that updates its parent record targets the parent object', (t) => {
 });
 
 // In the cases from 89 on, each writer saves its name in Last__c and appends it to Trace__c, so one org run shows every write.
+// A component with two writers stamps `Name:<method>`, one for each.
 function unstamped(dir) {
   const key = JSON.parse(fs.readFileSync(path.join(dir, 'answer-key.json'), 'utf8')).cases;
   const out = [];
   let checked = 0;
   for (const [name, entry] of Object.entries(key)) {
     if (Number(name.slice(0, 2)) < 89) continue;
-    for (const { component } of entry.writers) {
-      checked++;
+    for (const component of new Set(entry.writers.map((w) => w.component))) {
+      const want = entry.writers.filter((w) => w.component === component).length;
+      checked += want;
       const src = fs.readFileSync(path.join(dir, name, 'force-app', 'main', 'default', componentFile(component)), 'utf8');
       const stamp = component.split(':')[1];
-      if (!src.includes(`Last__c = '${stamp}'`)) out.push(`${name}: ${stamp} does not stamp Last__c`);
-      if (!src.includes(`'|${stamp}'`)) out.push(`${name}: ${stamp} does not append to Trace__c`);
+      const stamps = (before) => new Set([...src.matchAll(new RegExp(`${before}(${stamp}${want > 1 ? ':\\w+' : ''})'`, 'g'))].map((m) => m[1])).size;
+      if (stamps("Last__c = '") !== want) out.push(`${name}: ${stamp} does not stamp Last__c`);
+      if (stamps("'\\|") !== want) out.push(`${name}: ${stamp} does not append to Trace__c`);
     }
   }
   return { checked, out };
 }
 
-test('each writer of the trigger-body cases stamps its name and appends to the trace', (t) => {
+test('each writer of the cases from 89 on stamps its name and appends to the trace', (t) => {
   const { checked, out } = unstamped(CASES);
   t.diagnostic(`writers: ${checked}`);
   assert.deepEqual(out, []);
-  assert.ok(checked >= 8, `only ${checked} writers checked`);
+  assert.ok(checked >= 16, `only ${checked} writers checked`);
 });
 
 test('a removed component file, folder or key entry is caught', () => {
