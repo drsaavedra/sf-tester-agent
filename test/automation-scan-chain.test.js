@@ -1055,6 +1055,8 @@ test('a row is built only by a `new` before the write in its own method or a cla
   assert.equal(last(), 'ApexTrigger:TB', 'r = new Http in another method');
   h(`${own} ${bs} A__c r = new A__c(); insert r;`);
   assert.equal(last(), 'ApexTrigger:TB', 'r = new A__c after the write in the same method');
+  h(`A__c r = new A__c(); r.S__c = 'h'; ${bs} update r; r = new A__c(); insert r;`);
+  assert.equal(last(), 'ApexClass:H', 'a write between two r = new A__c in one method is built by the first');
   h(`r.S__c = 'h'; ${bs} update r;`, 'static A__c r = new A__c();');
   assert.equal(last(), 'ApexClass:H', 'control: a class field set to a new row is built');
   h(`r.S__c = 'h'; ${bs} update r;`, 'static A__c r; static { r = new A__c(); }');

@@ -141,6 +141,10 @@ const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); ret
 const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
 const NOT_CALLS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new']);
 const closeOf = (code, open) => { let end = open; for (let k = 0; end < code.length; end++) if (code[end] === '{') k++; else if (code[end] === '}' && --k === 0) break; return end; };
+// Binary search: the first index of xs (ascending by key) whose key is at or after v.
+const atOrAfter = (xs, v, key = (x) => x.open) => { let lo = 0; for (let hi = xs.length; lo < hi;) { const mid = (lo + hi) >> 1; if (key(xs[mid]) < v) lo = mid + 1; else hi = mid; } return lo; };
+// The block of xs (disjoint, ascending by open) that holds at, if any.
+const holder = (xs, at) => { const x = xs[atOrAfter(xs, at) - 1]; return x && at < x.close ? x : undefined; };
 // Built once per body: { block(at): [open, close] of at's method block, before(at) }, the blocks at depth 0 and 1 from one pass.
 function callouts(code, own, ms) {
   const blocks = [[], []];
@@ -302,10 +306,10 @@ function apexFacts(code, classes, own = null) {
   const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
-  const decls = [];
+  const decls = new Map();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
     if (SKIP.has(m[1])) continue;
-    decls.push({ name: m[2], at: m.index });
+    (decls.get(m[2]) ?? decls.set(m[2], []).get(m[2])).push(m.index);
     (types.get(m[2]) ?? types.set(m[2], new Set()).get(m[2])).add(inner(m[1]));
     if (/^(?:list|set|map)\s*</i.test(m[1]) || m[1].endsWith('[]')) colls.add(m[2]);
   }
@@ -316,17 +320,25 @@ function apexFacts(code, classes, own = null) {
   const calls = [];
   const ms = own ? methodsOf(code, own) : null;
   // u = new X(...) before the write, in its own method or outside every method in the write's own class body (a field, a static block), not an inner class's.
-  const innerOf = (at) => ms?.inners.find((x) => x.open < at && at < x.close);
-  const news = [...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => ({ name: m[1], at: m.index, c: innerOf(m.index), r: ms?.ranges.find((x) => x.open < m.index && m.index < x.close) }));
+  const innerOf = (at) => (ms ? holder(ms.inners, at) : undefined);
+  const methodAt = (at) => (ms ? holder(ms.ranges, at) : undefined);
+  // Indexed so a write looks up only its own name: each method's first u = new by name, and those outside every method.
+  const newIn = new Map();
+  const newOut = new Map();
+  for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
+    const r = methodAt(m.index);
+    if (r) { const k = newIn.get(r) ?? newIn.set(r, new Map()).get(r); if (!k.has(m[1])) k.set(m[1], m.index); }
+    else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push({ at: m.index, c: innerOf(m.index) });
+  }
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
     // u.F = x where u = new Obj(...): a new row, saved by its DML, never a Trigger.new row.
-    const r = ms?.ranges.find((x) => x.open < m.index && m.index < x.close);
+    const r = methodAt(m.index);
     // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
-    const shadowed = () => r && decls.some((d) => d.name === m[1] && d.at >= r.head && d.at < m.index);
-    const built = news.some((n) => n.name === m[1] && n.at < m.index && (n.r ? n.r === r : n.c === innerOf(m.index) && !shadowed()));
+    const shadowed = () => { if (!r) return false; const ds = decls.get(m[1]) ?? []; return ds[atOrAfter(ds, r.head, (d) => d)] < m.index; };
+    const built = newIn.get(r)?.get(m[1]) < m.index || (newOut.get(m[1]) ?? []).some((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
@@ -376,7 +388,7 @@ function apexFacts(code, classes, own = null) {
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}) });
   }
   // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
-  if (ms) for (const x of [...writes, ...dml]) { let lo = 0; for (let hi = ms.ranges.length; lo < hi;) { const mid = (lo + hi) >> 1; if (ms.ranges[mid].open < x.at) lo = mid + 1; else hi = mid; } const r = ms.ranges[lo - 1]; if (r && x.at < r.close) x.in = r.name; }
+  for (const x of [...writes, ...dml]) { const r = methodAt(x.at); if (r) x.in = r.name; }
   return { writes, dml, limits, calls, callout: CALLOUT.test(code), methods: ms?.reach, futures: ms?.futures };
 }
 
