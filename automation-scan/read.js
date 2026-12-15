@@ -217,6 +217,8 @@ function apexFacts(code, classes, own = null) {
     const ts = typeOf(m[2] ?? m[4]).filter((t) => !PRIMITIVE.test(t));
     if (!ts.length) limits.push(`${op} on a variable the reader cannot type`);
     for (const t of ts) dml.push({ obj: t, op, at: m.index, ...guard(m.index) });
+    // A record built inside the statement (update new A__c(...)) is written at this DML.
+    for (const w of writes) if (w.at > m.index && w.at < m.index + m[0].length && ts.some((t) => t.toLowerCase() === w.obj.toLowerCase())) w.at = m.index;
   }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');

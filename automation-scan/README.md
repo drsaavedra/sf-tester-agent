@@ -102,3 +102,7 @@ node automation-scan/score.js --observed <raw.json>
   save, but a DML back into a save that is still running is still reported as a cycle. A counter guard is not
   modelled this way: each run writes. The guard id names the class, not the flag, so another component under the
   same class is not stopped. Queued work runs in its own transaction, so the guard does not stop it.
+- The DML statements of one trigger or handler cascade in the order of the body. A field write lands at the first
+  later DML on the object of the field, because that DML saves it. Thus a write on a `Trigger.new` record in a before
+  trigger that has a later DML on the same object lands at that DML, not at the trigger. A class body is read as one
+  text, so a write in one method after a DML in another method lands after that DML.

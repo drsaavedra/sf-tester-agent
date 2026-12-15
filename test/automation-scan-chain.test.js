@@ -560,6 +560,67 @@ test("scan.js: a write after the component's own DML lands after that DML's casc
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("scan.js: an entry's own DMLs cascade in body order; a write lands at the DML that saves it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  const run = () => {
+    put('', 'r.json', JSON.stringify({ A__c: { count: 1 } }));
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--record', path.join(dir, 'r.json'), '--out', out]);
+    const r = JSON.parse(fs.readFileSync(out, 'utf8'));
+    return [r.lastWriter.component, r.blindSpots.map((b) => b.component)];
+  };
+  // The review probe: TI inserts kids, then updates its rows; TB (kid insert) updates the parent; TU writes behind a flag.
+  put('classes', 'G.cls', 'public class G { public static Boolean on = false; }');
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, T__c = 'b')); } update ps; }");
+  const tu = (reset) => put('triggers', 'TU.trigger', `trigger TU on A__c (after update) { if (!G.on) { G.on = true; List<A__c> us = new List<A__c>(); for (A__c a : Trigger.new) { us.add(new A__c(Id = a.Id, S__c = 'u')); } update us; ${reset ? 'G.on = false; ' : ''}} }`);
+  const kids = 'List<B__c> kids = new List<B__c>(); for (A__c a : Trigger.new) { kids.add(new B__c(Parent__c = a.Id)); }';
+  const ups = "List<A__c> ups = new List<A__c>(); for (A__c a : Trigger.new) { ups.add(new A__c(Id = a.Id, S__c = 'i')); }";
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${kids} insert kids; ${ups} update ups; }`);
+  tu(true);
+  assert.deepEqual(run(), ['ApexTrigger:TU', []], 'reset guard: the update ups cascade runs last, so TU writes last');
+  tu(false);
+  assert.deepEqual(run(), ['ApexTrigger:TI', []], 'once guard: TU is spent by the kids cascade, so TI writes last');
+  // A handler class one level down: Database.insert(kids), then Database.update(ups).
+  tu(true);
+  put('classes', 'H.cls', `public class H { public static void run(List<A__c> news) { List<B__c> kids = new List<B__c>(); for (A__c a : news) { kids.add(new B__c(Parent__c = a.Id)); } Database.insert(kids); List<A__c> ups = new List<A__c>(); for (A__c a : news) { ups.add(new A__c(Id = a.Id, S__c = 'h')); } Database.update(ups); } }`);
+  put('triggers', 'TI.trigger', 'trigger TI on A__c (after insert) { H.run(Trigger.new); }');
+  assert.deepEqual(run(), ['ApexTrigger:TU', []], 'handler class: TU writes last');
+  // A record built inside the DML statement is written at that DML, before its cascade.
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${kids} insert kids; update new A__c(Id = Trigger.new[0].Id, S__c = 'i'); }`);
+  assert.deepEqual(run(), ['ApexTrigger:TU', []], 'inline update new A__c(...)');
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${kids} insert kids; Database.update(new A__c(Id = Trigger.new[0].Id, S__c = 'i')); }`);
+  assert.deepEqual(run(), ['ApexTrigger:TU', []], 'inline Database.update(new A__c(...))');
+  // A row built before another DML is saved by its own later DML: its write lands there, after the kids cascade.
+  fs.rmSync(path.join(dir, 'triggers', 'TU.trigger'));
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; }");
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${ups} ${kids} insert kids; update ups; }`);
+  assert.deepEqual(run(), ['ApexTrigger:TI', []], 'carried write: update ups saves S__c after TB');
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${ups} update ups; ${kids} insert kids; }`);
+  assert.deepEqual(run(), ['ApexTrigger:TB', []], 'control: saved before the insert, TB writes last');
+  // Two DMLs on one object, read from the body: update then insert runs the insert cascade last.
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { update new A__c(Id = Trigger.new[0].Parent__c, S__c = 'i'); }");
+  put('triggers', 'TU.trigger', "trigger TU on B__c (after update) { update new A__c(Id = Trigger.new[0].Parent__c, S__c = 'u'); }");
+  const bs = 'List<B__c> bs = [SELECT Id FROM B__c]; update bs;';
+  const nb = 'insert new B__c(Parent__c = Trigger.new[0].Id);';
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${bs} ${nb} }`);
+  assert.deepEqual(run(), ['ApexTrigger:TB', []], 'update b; insert b;');
+  put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { ${nb} ${bs} }`);
+  assert.deepEqual(run(), ['ApexTrigger:TU', []], 'insert b; update b;');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('two DMLs on one object cascade in body order: update then insert', () => {
+  const g = (u, i) => ({
+    nodes: [trig('T', 'A__c', ['after insert']), trig('U', 'B__c', ['after update']), trig('I', 'B__c', ['after insert'])],
+    edges: [dml('ApexTrigger:T', 'B__c', 'insert', { at: i }), dml('ApexTrigger:T', 'B__c', 'update', { at: u }), writes('ApexTrigger:U', 'A__c.S__c'), writes('ApexTrigger:I', 'A__c.S__c')],
+  });
+  assert.equal(chain(g(1, 5), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter.component, 'ApexTrigger:I', 'update a; insert b;');
+  assert.equal(chain(g(5, 1), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter.component, 'ApexTrigger:U', 'insert b; update a;');
+});
+
 test('a component that writes the field before and after its own DML is one writer, not a tie with itself', () => {
   const g = { nodes: [trig('T', 'A__c', ['after insert'], ['dynamic Apex'])], edges: [writes('ApexTrigger:T', 'A__c.S__c', { at: 1 }), writes('ApexTrigger:T', 'A__c.S__c', { at: 9, confidence: 'ambiguous' }), dml('ApexTrigger:T', 'B__c', 'insert', { at: 5 })] };
   const r = chain(g, { object: 'A__c', event: 'insert', field: 'S__c' });
