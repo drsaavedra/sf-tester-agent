@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const data = require('../automation-scan/stages.json');
-const SOURCE = /^\[[12]:\d+\]$/;
+const SOURCE = /^\[[123]:\d+\]$/;
 
 test('stages run 1 to 20 in order, each with an id, a label, a quote and a source', () => {
   assert.equal(data.stages.length, 20);
@@ -31,6 +31,7 @@ test('each ordering rule has an effect, quotes with sources, and names known sta
     'process-builder-unordered': 'ambiguous',
     'workflow-field-update-rerun': 'rerun',
     'recursive-save-skip': 'skip',
+    'static-once-per-transaction': 'once',
   });
   for (const r of data.rules) {
     assert.ok(r.quotes.length > 0, `${r.id} has a quote`);
@@ -44,4 +45,7 @@ test('each ordering rule has an effect, quotes with sources, and names known sta
   assert.equal(data.rules.find(r => r.id === 'recursive-save-skip').stages.length, 9);
   // Equal orders stay ordered; a case- or collation-sensitive name order is the exception chain.js ties.
   assert.match(data.rules.find(r => r.id === 'flows-equal-trigger-order').ambiguousWhen, /case or collation/);
+  // Statics hold for the transaction: the general statement and the re-fire one the case keys cite.
+  assert.deepEqual(data.rules.find(r => r.id === 'static-once-per-transaction').quotes.map(q => q.source), ['[3:44]', '[1:99]', '[3:72]']);
+  assert.equal(Object.keys(data.sources).length, 3);
 });

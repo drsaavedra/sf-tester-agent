@@ -837,6 +837,7 @@ cells.recursion['managed-package-trigger-refires-flow'] = `not covered: in a pub
     recursion: { entry: `insert of one ${c.O}`, path: [ti, tbi, tu, ti], closingEdge: { from: tbi, to: tu, by: `update of the parent ${c.O} while its after insert trigger is still running` } },
     expected: { component: ti, stage: { step: 8, label: LABEL[8] }, guard,
       why: `${ins} inserts the child before it writes; ${bn} updates the parent, which runs ${up} (nested, guard set); then ${ins} resumes and writes last. Its query reads Trace__c after the nested update.` } });
+  cells.rules['static-once-per-transaction'] = c.id;
 }
 { // a trigger's future callout updates the same record through the REST API, so each update starts the next
   const c = rnext('async-callout-into-own-org-loop');

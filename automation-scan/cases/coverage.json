@@ -52,6 +52,7 @@
       "multiple-apex-triggers": "51-same-4-two-triggers",
       "process-builder-unordered": "53-same-13-two-processes",
       "recursive-save-skip": "54-rule-recursive-save-skip",
+      "static-once-per-transaction": "86-nested-after-update-before-after-insert",
       "trigger-order-within-stage": "17-pair-3-14",
       "workflow-field-update-rerun": "11-workflow-refire"
     },

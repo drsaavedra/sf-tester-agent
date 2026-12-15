@@ -251,6 +251,50 @@ test('a static guard first run in a cascaded save is read as one run: its writer
   assert.deepEqual([root.lastWriter.component, root.blindSpots.map((b) => [b.component, b.stage])], [null, [['ApexClass:G', 'after-triggers']]], 'control: in the root save it is unsure');
 });
 
+test('a static flag guard runs once per transaction: a later run writes nothing and starts no save; a cycle back into the stack stays', () => {
+  const { read } = require('../automation-scan/read');
+  const cases = path.join(__dirname, '..', 'automation-scan', 'cases');
+  const shape = (r) => r.chain.map((e) => [e.save, e.component.split(':')[1], e.writesField, e.guardSet?.rule ?? null]);
+  // Reached again through another object: the nested after update set the guard, so the resumed after insert writes last.
+  const c86 = chain(read(path.join(cases, '86-nested-after-update-before-after-insert')), { object: 'ScanCase86__c', event: 'insert', field: 'Last__c' });
+  assert.equal(c86.lastWriter.component, 'ApexTrigger:ScanCase86AfterInsert');
+  assert.deepEqual(shape(c86), [
+    [0, 'ScanCase86AfterInsert', false, null], [1, 'ScanCase86BAfterInsert', true, null], [2, 'ScanCase86AfterUpdate', true, null],
+    [3, 'ScanCase86AfterUpdate', false, 'static-once-per-transaction'], [0, 'ScanCase86AfterInsert', true, null],
+    [4, 'ScanCase86AfterUpdate', false, 'static-once-per-transaction'],
+  ]);
+  assert.equal(c86.cycles.length, 1, 'save 4 starts no save 5, so no second cycle');
+  // Reached again through itself: the nested run writes nothing, and its update back into the stack still closes the cycle.
+  const c58 = chain(read(path.join(cases, '58-after-trigger-self-update-static-guard')), { object: 'ScanCase58__c', event: 'insert', field: 'Last__c', record: { ScanCase58__c: { count: 1 } } });
+  assert.deepEqual(shape(c58), [[0, 'ScanCase58AfterSelf', true, null], [1, 'ScanCase58AfterSelf', false, 'static-once-per-transaction']]);
+  assert.deepEqual([c58.lastWriter.component, c58.lastWriter.at, c58.cycles.map((c) => c.path.length)], ['ApexTrigger:ScanCase58AfterSelf', [8], [2]]);
+  // read.js marks a Boolean flag guard `once`, never an Integer counter (case 72).
+  const onceOf = (c) => [...new Set(read(path.join(cases, c)).edges.filter((e) => e.guard).map((e) => !!e.once))];
+  assert.deepEqual([onceOf('86-nested-after-update-before-after-insert'), onceOf('72-static-counter-across-bulk-batches')], [[true], [false]]);
+
+  // The same 86 shape inline: TU's guard is a Boolean flag (once) or a counter (no once, out of scope: every run writes).
+  const g = (once, tu = 'TU') => ({
+    nodes: [trig('TI', 'A__c', ['after insert']), trig('TB', 'B__c', ['after insert']), trig(tu, 'A__c', ['after update'])],
+    edges: [dml('ApexTrigger:TI', 'B__c', 'insert', { at: 10 }), writes('ApexTrigger:TI', 'A__c.S__c', { at: 20 }), dml('ApexTrigger:TI', 'A__c', 'update', { at: 30 }),
+      writes('ApexTrigger:TB', 'A__c.S__c'), dml('ApexTrigger:TB', 'A__c', 'update'),
+      writes(`ApexTrigger:${tu}`, 'A__c.S__c', { guard: 'ApexClass:G', ...once }), dml(`ApexTrigger:${tu}`, 'A__c', 'update', { guard: 'ApexClass:G', ...once })],
+  });
+  const at = { object: 'A__c', event: 'insert', field: 'S__c' };
+  assert.equal(chain(g({ once: true }), at).lastWriter.component, 'ApexTrigger:TI');
+  assert.equal(chain(g({}), at).lastWriter.component, 'ApexTrigger:TU', 'control: a counter guard is not modelled, every run writes');
+  // The guard id names a class, not a flag: another component under the same class still writes.
+  const two = g({ once: true });
+  two.nodes.push(trig('TU2', 'A__c', ['after update']));
+  two.edges.push(writes('ApexTrigger:TU2', 'A__c.S__c', { guard: 'ApexClass:G', once: true }));
+  const tu2 = chain(two, at).chain.find((e) => e.component === 'ApexTrigger:TU2');
+  // TU's update nests save 3 before TU2's turn in save 2, so TU2 first runs (and sets its flag) in save 3.
+  assert.deepEqual([tu2.save, tu2.writesField, tu2.guardSet], [3, true, undefined], 'a second component under the same class is not spent');
+  // Queued work runs in its own transaction, where statics start again: its guarded write stands.
+  const q = { nodes: [...g({ once: true }).nodes, { id: 'ApexClass:Q', type: 'ApexClass', queueable: true, limits: [] }],
+    edges: [...g({ once: true }).edges, { from: 'ApexTrigger:TU', to: 'ApexClass:Q', kind: 'calls', confidence: 'inferred' }, writes('ApexClass:Q', 'A__c.S__c', { guard: 'ApexClass:G', once: true })] };
+  assert.deepEqual([chain(q, at).lastWriter.component, chain(q, at).lastWriter.stage], ['ApexClass:Q', 'post-commit']);
+});
+
 test('inside one trigger: a handler that alone writes the field is named; two writers in one body are a tie', () => {
   const h = (name) => ({ id: `ApexClass:${name}`, type: 'ApexClass', limits: [] });
   const call = (to) => ({ from: 'ApexTrigger:T', to: `ApexClass:${to}`, kind: 'calls', confidence: 'inferred', ops: ['after insert'] });
@@ -508,10 +552,11 @@ test("scan.js: a write after the component's own DML lands after that DML's casc
   assert.equal(run('trigger T on A__c (after insert) { System.enqueueJob(new Q(Trigger.newMap.keySet())); }', Q).lastWriter.component, 'ApexClass:Q', 'queued job');
   // Control: the write before the DML stays before the cascade, so the cascade's writer is last.
   assert.equal(run(`trigger T on A__c (after insert) { ${rows} update rows; ${kids} insert kids; }`).lastWriter.component, 'ApexTrigger:TB', 'control: write first');
-  // Case 86: the after-insert trigger's write resumes after the child save's cascade (saves 1 to 3), before its own update's.
+  // Case 86: the after-insert trigger's write resumes after the child save's cascade (saves 1 to 3), before its own update's
+  // (whose after update run finds the static guard set: no write, no save 5).
   const c86 = path.join(__dirname, '..', 'automation-scan', 'cases', '86-nested-after-update-before-after-insert');
   const r86 = chain(require('../automation-scan/read').read(c86), { object: 'ScanCase86__c', event: 'insert', field: 'Last__c' });
-  assert.deepEqual(r86.chain.map((e) => `${e.component.split(':')[1]} ${e.save}${e.writesField ? ' w' : ''}`), ['ScanCase86AfterInsert 0', 'ScanCase86BAfterInsert 1 w', 'ScanCase86AfterUpdate 2 w', 'ScanCase86AfterUpdate 3 w', 'ScanCase86AfterInsert 0 w', 'ScanCase86AfterUpdate 4 w', 'ScanCase86AfterUpdate 5 w']);
+  assert.deepEqual(r86.chain.map((e) => `${e.component.split(':')[1]} ${e.save}${e.writesField ? ' w' : ''}`), ['ScanCase86AfterInsert 0', 'ScanCase86BAfterInsert 1 w', 'ScanCase86AfterUpdate 2 w', 'ScanCase86AfterUpdate 3', 'ScanCase86AfterInsert 0 w', 'ScanCase86AfterUpdate 4']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -138,16 +138,18 @@ const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); ret
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
 // A static once-guard over at: an `if` (or an earlier `if (...) return;`) reading a static Boolean or number that this code
-// also sets (a flag or a counter); 'ApexClass:<C>' or null. A keyed Set<Id> guard is not one. own: the class the code is.
+// also sets (a flag or a counter); { id: 'ApexClass:<C>', once: true for a Boolean flag } or null. A keyed Set<Id>
+// guard is not one. own: the class the code is.
 // ponytail: an `else` of a guard and a return inside braces are not read as guarded.
 const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
 function guardAt(code, at, classes, own) {
   const ref = (cond, from) => {
     for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
       const c = classes.get((m[1] ?? own ?? '').toLowerCase());
-      if (!c || !new RegExp(`\\bstatic\\s+${SCALAR}\\s+${m[2]}\\b`, 'i').test(stripCode(c.src))) continue;
+      const decl = c && stripCode(c.src).match(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+${m[2]}\\b`, 'i'));
+      if (!decl) continue;
       const name = `${m[1] ? `${m[1]}\\s*\\.\\s*` : '(?<![\\w.])'}${m[2]}\\b`;
-      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return { id: `ApexClass:${c.name}`, name, from };
+      if (new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code)) return { id: `ApexClass:${c.name}`, name, from, once: /^boolean$/i.test(decl[1]) };
     }
     return null;
   };
@@ -167,7 +169,7 @@ function guardAt(code, at, classes, own) {
     for (let i = at, d = stack.length - 1; i < code.length; i++) { if (code[i] === '{') d++; else if (code[i] === '}' && --d < k) { end = i; break; } }
     const sets = [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))]
       .map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
-    if (sets[0] === sets.at(-1)) return g.id;
+    if (sets[0] === sets.at(-1)) return g;
   }
   return null;
 }
@@ -175,7 +177,7 @@ function guardAt(code, at, classes, own) {
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 function apexFacts(code, classes, own = null) {
-  const guard = (at) => guardAt(code, at, classes, own);
+  const guard = (at) => { const g = guardAt(code, at, classes, own); return g ? { guard: g.id, ...(g.once ? { once: true } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
@@ -192,14 +194,14 @@ function apexFacts(code, classes, own = null) {
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
-    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', guard: guard(m.index) });
+    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
     for (const a of topLevel(argsAt(code, m.index + m[0].length - 1))) {
       const f = (a.match(/^\s*(\w+)\s*=(?!=)/) || [])[1];
-      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', guard: guard(m.index) });
+      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', ...guard(m.index) });
     }
   }
   const typeOf = (expr) => {
@@ -214,7 +216,7 @@ function apexFacts(code, classes, own = null) {
     const op = (m[1] ?? m[3]).toLowerCase();
     const ts = typeOf(m[2] ?? m[4]).filter((t) => !PRIMITIVE.test(t));
     if (!ts.length) limits.push(`${op} on a variable the reader cannot type`);
-    for (const t of ts) dml.push({ obj: t, op, at: m.index, guard: guard(m.index) });
+    for (const t of ts) dml.push({ obj: t, op, at: m.index, ...guard(m.index) });
   }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
@@ -297,7 +299,7 @@ function triggerGraph(name, src, meta, classes, source) {
   const out = { nodes: [node], edges: [] };
   const ctx = (at) => opsAt(body, at, ops);
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
-  const g = (x) => (x.guard ? { guard: x.guard } : {});
+  const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: true } : {}) } : {});
   const guards = new Set();
   for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });

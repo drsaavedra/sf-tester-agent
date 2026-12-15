@@ -2,7 +2,8 @@
   "note": "Salesforce save order of execution, steps 1 to 20, each quoted from the source page. Read 2026-12-13.",
   "sources": {
     "1": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-triggers-order-of-execution.html",
-    "2": "https://help.salesforce.com/s/articleView?id=platform.flow_task_trigger_run_order.htm&type=5"
+    "2": "https://help.salesforce.com/s/articleView?id=platform.flow_task_trigger_run_order.htm&type=5",
+    "3": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-static.html"
   },
   "stages": [
     {
@@ -292,6 +293,29 @@
         {
           "quote": "During a recursive save, Salesforce skips steps 9 (assignment rules) through 17 (roll-up summary field in the grandparent record).",
           "source": "[1:15]"
+        }
+      ]
+    },
+    {
+      "id": "static-once-per-transaction",
+      "effect": "once",
+      "stages": [
+        "before-triggers",
+        "after-triggers"
+      ],
+      "description": "A block guarded by a static Boolean flag in a class, which the block sets, runs once per transaction: a later trigger run in the same transaction, a nested save included, skips its writes and DML. Counters are not modelled.",
+      "quotes": [
+        {
+          "quote": "A static variable is static only within the scope of the Apex transaction. It's not static across the server or the entire organization. The value of a static variable persists within the context of a single transaction and is reset across transaction boundaries. For example, if an Apex DML request causes a trigger to fire multiple times, the static variables persist across these trigger invocations.",
+          "source": "[3:44]"
+        },
+        {
+          "quote": "- If a DML call is made with partial success allowed, triggers are fired during the first attempt and are fired again during subsequent attempts. Because these trigger invocations are part of the same transaction, static class variables that are accessed by the trigger aren't reset. See [Bulk DML Exception Handling](/docs/platform/apex-dev/references/apex-dev/apex-dml-bulk-exceptions.md).",
+          "source": "[1:99]"
+        },
+        {
+          "quote": "A static variable defined in a trigger doesn't retain its value between different trigger contexts within the same transaction, such as between before insert and after insert invocations. Instead, define the static variables in a class so that the trigger can access these class member variables and check their static values.",
+          "source": "[3:72]"
         }
       ]
     }

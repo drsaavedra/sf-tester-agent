@@ -97,3 +97,8 @@ node automation-scan/score.js --observed <raw.json>
   so each trigger run writes. The scan does not read a return inside braces
   (`if (done) { return; }`) as a guard, and reads a flag set anywhere in the same code (for example a bypass flag that
   another method sets) as a guard.
+- A static Boolean flag guard stays set for the transaction (`stages.json` rule `static-once-per-transaction`). After
+  the guarded block of a component runs once, later runs of that component in the chain write nothing and start no
+  save, but a DML back into a save that is still running is still reported as a cycle. A counter guard is not
+  modelled this way: each run writes. The guard id names the class, not the flag, so another component under the
+  same class is not stopped. Queued work runs in its own transaction, so the guard does not stop it.

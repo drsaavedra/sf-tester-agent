@@ -149,7 +149,7 @@ const STAGES_JSON = JSON.parse(fs.readFileSync(path.join(CASES, '..', 'stages.js
 test('every coverage cell names a case or a reason', (t) => {
   const want = expectedCells(STAGES_JSON);
   assert.equal(want.pairs.length, 41);
-  assert.equal(want.rules.length, 8);
+  assert.equal(want.rules.length, 9);
   assert.deepEqual(coverageProblems(CASES, STAGES_JSON, (m) => t.diagnostic(m)), []);
 });
 

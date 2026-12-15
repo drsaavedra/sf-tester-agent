@@ -8,6 +8,7 @@ const { flowEntry, formula, getter, UNKNOWN } = require('./criteria');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
 const RULE = Object.fromEntries(STAGES.rules.map((r) => [r.id, r]));
 const SKIPPED_ON_RECURSION = new Set(RULE['recursive-save-skip'].stages);
+const ONCE = RULE['static-once-per-transaction'].id;
 // ponytail: a save budget, not a memo; a repo whose objects all update each other stops here and says so.
 const MAX_SAVES = 500;
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
@@ -31,6 +32,7 @@ function chain(graph, { object, event, field, record }) {
   const deferred = [];
   const dropped = [];
   const written = new Set();
+  const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
   let blockedBy = null;
@@ -61,7 +63,8 @@ function chain(graph, { object, event, field, record }) {
     const late = new Map();
     for (const w of writes) { const d = after(w); if (d) (late.get(d) ?? late.set(d, []).get(d)).push(w); }
     const resumed = new Map([...late].map(([d, ws]) => [d, { ...make(ws), cascades: [], resumedAfter: `${d.to.replace(/^CustomObject:/, '')} ${d.op}` }]));
-    return { e: make(writes.filter((w) => !after(w))), dml, resumed };
+    const again = (keep) => entry(save, node, stage, rank, { writes: writes.filter(keep), dml: dml.filter(keep), via, pass, extra, split });
+    return { e: make(writes.filter((w) => !after(w))), writes, dml, resumed, again };
   }
 
   // Trigger entries for one timing (before or after) of an operation, with the classes it calls.
@@ -126,7 +129,7 @@ function chain(graph, { object, event, field, record }) {
     items.sort((a, b) => cmp(a.e.sort, b.e.sort));
     const start = entries.length;
     // The save one DML of e starts, or the cycle it closes.
-    const cascade = (e, d) => {
+    const cascade = (e, d, cycleOnly) => {
       const key = `${d.from}|${d.to}|${d.op}`;
       const seen = stack.findIndex((s) => s.key === key);
       if (seen >= 0) {
@@ -135,11 +138,19 @@ function chain(graph, { object, event, field, record }) {
         cycles.push({ entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } });
         return;
       }
+      if (cycleOnly) return;
       if (saves >= MAX_SAVES) { e.limits = [...e.limits, `cascade to ${d.to} not followed: more than ${MAX_SAVES} saves`]; return; }
       const ev = EVENT[d.op];
       if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
     };
-    for (const { e, dml, resumed } of items) {
+    for (const item of items) {
+      // A Boolean flag guard is set by its block's first run and statics hold for the transaction: a later entry of the
+      // component skips its guarded writes and DML (a DML back into the stack still closes its cycle). Not for counters.
+      const spent = (x) => x.once && ran.has(`${item.e.component}|${x.guard}`);
+      const skipped = item.dml.filter(spent);
+      const set = [...item.writes, ...skipped].find(spent)?.guard;
+      const { e, dml, resumed } = set ? item.again((x) => !spent(x)) : item;
+      if (set) e.guardSet = { guard: set, rule: ONCE };
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
         const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
@@ -155,6 +166,8 @@ function chain(graph, { object, event, field, record }) {
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
+      for (const x of [...item.writes, ...item.dml]) if (x.once) ran.add(`${e.component}|${x.guard}`);
+      for (const d of skipped) cascade(e, d, true);
       for (const d of dml) {
         cascade(e, d);
         const r = resumed.get(d);
