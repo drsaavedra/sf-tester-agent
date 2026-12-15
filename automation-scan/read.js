@@ -160,8 +160,9 @@ function guardAt(code, at, classes, own) {
     else if (code[i] === '}') { stack.pop(); head = i + 1; }
     else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); if (r && ref(r[1], i)) stack[stack.length - 1] = ref(r[1], i); head = i + 1; }
   }
-  // A guard whose scope sets the flag back before it ends (`running = false;`, `n--`) only blocks re-entry within one run:
-  // every trigger run writes, so it is no once-guard. Its scope: the guarded block, or the rest of the method after a return.
+  // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`): no guard,
+  // every run writes; set only outside it (a bypass `off()`, a counter before the `if`): a guard, never `once`.
+  let outside = null;
   for (let k = stack.length - 1; k > 0; k--) {
     const g = stack[k];
     if (!g) continue;
@@ -169,9 +170,10 @@ function guardAt(code, at, classes, own) {
     for (let i = at, d = stack.length - 1; i < code.length; i++) { if (code[i] === '{') d++; else if (code[i] === '}' && --d < k) { end = i; break; } }
     const sets = [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))]
       .map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
-    if (sets[0] === sets.at(-1)) return g;
+    if (!sets.length) outside ??= { ...g, once: false };
+    else if (sets[0] === sets.at(-1)) return g;
   }
-  return null;
+  return outside;
 }
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.

@@ -663,3 +663,27 @@ test('scan.js: a once-guard is keyed by class and flag: two flags of one class g
   assert.deepEqual(run(), [null, null], 'control: one flag for both blocks, the insert block spends it');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('scan.js: a flag the guarded scope never sets (a bypass set by off()) is no once-guard: the nested run still writes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  put('', 'r.json', JSON.stringify({ A__c: { count: 1 } }));
+  const run = () => {
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--record', path.join(dir, 'r.json'), '--out', out]);
+    const w = JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter;
+    return w ? [w.component, w.stage] : [null, null];
+  };
+  const h = (body) => `public class Handler { public static Boolean bypass = false; public static Boolean first = true; public static void off() { bypass = true; } public static void run(List<A__c> rows) { ${body} } }`;
+  const write = "for (A__c a : rows) { a.S__c = 'h'; }";
+  put('triggers', 'T.trigger', 'trigger T on A__c (before insert, before update) { Handler.run(Trigger.new); }');
+  put('triggers', 'TX.trigger', "trigger TX on A__c (after insert) { for (A__c a : Trigger.new) { update new A__c(Id = a.Id, S__c = 'x'); } }");
+  put('classes', 'Handler.cls', h(`if (!bypass) { ${write} }`));
+  assert.deepEqual(run(), ['ApexClass:Handler', 'before-triggers'], 'only off() sets bypass: the nested before-update run writes last');
+  // A once flag outside the bypass block still guards the write: the nested run is spent, TX writes last.
+  put('classes', 'Handler.cls', h(`if (first) { first = false; if (!bypass) { ${write} } }`));
+  assert.deepEqual(run(), ['ApexTrigger:TX', 'after-triggers'], 'control: an outer flag the block sets is a once-guard');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
