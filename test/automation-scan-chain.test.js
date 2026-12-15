@@ -1008,6 +1008,14 @@ test('a row is built only by a `new` before the write in its own method or a cla
   assert.equal(last(), 'ApexTrigger:TB', 'r = new A__c after the write in the same method');
   h(`r.S__c = 'h'; ${bs} update r;`, 'static A__c r = new A__c();');
   assert.equal(last(), 'ApexClass:H', 'control: a class field set to a new row is built');
+  h(`r.S__c = 'h'; ${bs} update r;`, 'static A__c r; static { r = new A__c(); }');
+  assert.equal(last(), 'ApexClass:H', 'a class field set to a new row in a static block is built');
+  h(`${own} ${bs} ${others}`, 'public class Inner { A__c r = new A__c(); }');
+  assert.equal(last(), 'ApexTrigger:TB', 'r = new A__c in an inner class body is not a field of H');
+  h(`r.S__c = 'h'; ${bs} update r;`, 'static A__c r; public class Inner { A__c r = new A__c(); }');
+  assert.equal(last(), 'ApexTrigger:TB', 'an inner class field set to a new row, no shadowing: still not built');
+  h(`${own} ${bs} ${others}`, 'static A__c r = new A__c();');
+  assert.equal(last(), 'ApexTrigger:TB', 'a class field shadowed by the loop variable of the write');
   fs.rmSync(path.join(dir, 'classes', 'H.cls'));
   put('triggers', 'T.trigger', `trigger T on A__c (before update) { for (A__c r : Trigger.new) { r.S__c = 'a'; } ${bs} A__c r = new A__c(); insert r; }`);
   assert.equal(last(), 'ApexTrigger:TB', 'trigger body: r = new A__c after the write');

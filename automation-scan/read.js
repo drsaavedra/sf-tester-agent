@@ -257,11 +257,12 @@ function guards(code, classes, own) {
 // ponytail: an inner class's methods are depth 2, so they read as part of the inner class block (no method).
 function methodsOf(code, own) {
   const ranges = [];
+  const inners = [];
   let depth = 0;
   let head = 0;
   for (let i = 0; i < code.length; i++) {
     const c = code[i];
-    if (c === '{') { const h = code.slice(head, i); const n = depth === 1 && (h.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1]; if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), open: i, close: closeOf(code, i), future: /@future\b/i.test(h) }); depth++; }
+    if (c === '{') { const h = code.slice(head, i); const n = depth === 1 && (h.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1]; if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), head, open: i, close: closeOf(code, i), future: /@future\b/i.test(h) }); else if (depth === 1 && /\b(?:class|interface|enum)\s+\w+/i.test(h)) inners.push({ open: i, close: closeOf(code, i) }); depth++; }
     else if (c === '}') depth--;
     else if (c !== ';') continue;
     head = i + 1;
@@ -291,7 +292,7 @@ function methodsOf(code, own) {
     reach[n] = [...s].some((x) => opaque.has(x)) ? null : [...s];
     futures[n] = [...f];
   }
-  return { ranges, reach, futures, fut };
+  return { ranges, reach, futures, fut, inners };
 }
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
@@ -301,8 +302,10 @@ function apexFacts(code, classes, own = null) {
   const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
+  const decls = [];
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
     if (SKIP.has(m[1])) continue;
+    decls.push({ name: m[2], at: m.index });
     (types.get(m[2]) ?? types.set(m[2], new Set()).get(m[2])).add(inner(m[1]));
     if (/^(?:list|set|map)\s*</i.test(m[1]) || m[1].endsWith('[]')) colls.add(m[2]);
   }
@@ -312,15 +315,18 @@ function apexFacts(code, classes, own = null) {
   const limits = [];
   const calls = [];
   const ms = own ? methodsOf(code, own) : null;
-  // u = new X(...) before the write, in its own method or outside every method (a class field); never a later or other method's.
-  const news = [...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => ({ name: m[1], at: m.index, r: ms?.ranges.find((x) => x.open < m.index && m.index < x.close) }));
+  // u = new X(...) before the write, in its own method or outside every method in the write's own class body (a field, a static block), not an inner class's.
+  const innerOf = (at) => ms?.inners.find((x) => x.open < at && at < x.close);
+  const news = [...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => ({ name: m[1], at: m.index, c: innerOf(m.index), r: ms?.ranges.find((x) => x.open < m.index && m.index < x.close) }));
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
     // u.F = x where u = new Obj(...): a new row, saved by its DML, never a Trigger.new row.
     const r = ms?.ranges.find((x) => x.open < m.index && m.index < x.close);
-    const built = news.some((n) => n.name === m[1] && n.at < m.index && (!n.r || n.r === r));
+    // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
+    const shadowed = () => r && decls.some((d) => d.name === m[1] && d.at >= r.head && d.at < m.index);
+    const built = news.some((n) => n.name === m[1] && n.at < m.index && (n.r ? n.r === r : n.c === innerOf(m.index) && !shadowed()));
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
