@@ -105,6 +105,8 @@ function observedKey(k, o) {
     if (hit.length === 1) return { ...k, expected: { component: hit[0] } };
     return { na: `settled ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
   }
+  // Key wrong and no writer of the key in the value: the org shows who did not write it, not who did.
+  if (!hit.length) return { na: `key wrong ${JSON.stringify(Object.keys(values))}: no writer in the key named in the value` };
   // Key wrong: a keyed cycle that saved shows the save ended, not that the loop never ran, so its cycle cells are n/a.
   const saved = /\borg: saved\b/.test(o.result.why ?? '');
   const out = { ...k, ...(saved && (e.cycle || e.fails || k.recursion) ? { recursion: undefined, cycleNa: 'the org saved; no trace shows whether the loop ran' } : {}) };

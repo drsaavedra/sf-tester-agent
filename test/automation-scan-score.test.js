@@ -133,12 +133,23 @@ test('the org oracle: confirmed is the key, a settled stamp names the writer, an
   assert.equal(observedKey(blind, obs('settled', { D: 1 })), blind);
 });
 
+test('the org oracle: a wrong key whose saved value names no writer in the key has no oracle', () => {
+  const c04 = key({ component: 'ApexTrigger:A', cycle: ['ApexTrigger:A', 'Flow:B', 'ApexTrigger:A'], stage: { step: 8 } });
+  const why = 'key: fails on trigger depth; org: saved ["2"]';
+  assert.deepEqual(observedKey(c04, obs('key wrong', { 2: 1 }, why)), { na: 'key wrong ["2"]: no writer in the key named in the value' });
+  // A writer outside the key, and an empty field, are no proof of a tie over the key's ids either.
+  for (const v of ['Other', 'null']) assert.match(observedKey(key(OUT), obs('key wrong', { [v]: 1 })).na, new RegExp(`^key wrong \\["${v}"\\]:`));
+  // A value that names one or more of the key's writers keeps its oracle.
+  assert.deepEqual(observedKey(key(OUT), obs('key wrong', { G: 1 })).expected, { component: 'ApexTrigger:G' });
+  assert.deepEqual(observedKey(key(OUT), obs('key wrong', { G: 1, P_Rollup_Flow: 1 })).expected.candidates, OUT.candidates);
+});
+
 test('the org oracle: a keyed cycle that saved on the org leaves the cycle unscored', () => {
   const c04 = key({ component: 'ApexTrigger:A', cycle: ['ApexTrigger:A', 'Flow:B', 'ApexTrigger:A'], stage: { step: 8 } });
-  const o = observedKey(c04, obs('key wrong', { 2: 1 }, 'key: fails on trigger depth; org: saved ["2"]'));
+  const o = observedKey(c04, obs('key wrong', { B: 1 }, 'key: fails on trigger depth; org: saved ["B"]'));
   // The save ended; nothing shows the loop never ran, so the cycle cells are n/a, not scored either way.
   assert.match(o.cycleNa, /no trace/);
-  assert.deepEqual(o.expected.candidates, ['ApexTrigger:A', 'Flow:B']);
+  assert.deepEqual(o.expected, { component: 'Flow:B' });
   const cycle = res(null, { cycles: [{ entry: 'ApexTrigger:A', path: [], closingEdge: { from: 'Flow:B' } }] });
   assert.equal(score(o, cycle).entry, '-');
 });
@@ -166,7 +177,7 @@ test('the command reads --observed: with an empty org run every org cell says wh
 });
 
 test('a run with org results marks a saved cycle n/a in the org columns', () => {
-  const { rows } = run({ '04-cycle-two-objects': obs('key wrong', { 2: 1 }, 'key: fails on trigger depth; org: saved ["2"]') });
+  const { rows } = run({ '04-cycle-two-objects': obs('key wrong', { ScanCase04B_After_Flow: 1 }, 'key: fails on trigger depth; org: saved ["ScanCase04B_After_Flow"]') });
   const r = rows.find((x) => x.case === '04-cycle-two-objects' && x.arm === 'B1');
   assert.deepEqual([r.org.entry.slice(0, 4), r.org.closing], ['n/a:', 'n/a']);
   assert.match(rows.find((x) => x.case === '01-flow-overwrites-trigger').org.na, /no org run/);
