@@ -13,8 +13,6 @@ const ONCE = RULE['static-once-per-transaction'].id;
 const MAX_SAVES = 500;
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
 const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
-// The limits of read.js for work that runs after this save: it cannot change what a later criterion reads.
-const LATER = /\bruns? later\b/;
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === b[i]) continue; if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; return a[i] < b[i] ? -1 : 1; } return 0; };
 
@@ -199,9 +197,9 @@ function chain(graph, { object, event, field, record }) {
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
-      // A component not fully read may have written any field: no later criterion is read from the state. One in a nested save
-      // cannot change the root record before step 7: the root save still holds it in memory.
-      if (e.limits.some((l) => !LATER.test(l))) unreadFrom = Math.min(unreadFrom, save.depth ? STEP.save : 0);
+      // A process may have written any field: no later criterion is read from the state. One in a nested save cannot change
+      // the root record before step 7: the root save still holds it in memory.
+      if (e.stage === 'process-builder') unreadFrom = Math.min(unreadFrom, save.depth ? STEP.save : 0);
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);

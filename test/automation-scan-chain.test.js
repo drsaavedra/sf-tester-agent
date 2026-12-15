@@ -1149,17 +1149,3 @@ test('a process in a save nested before the root record is saved leaves the root
   assert.equal(criteria(run([proc], 2), 'ValidationRule:A__c.R'), 'criteria false');
   assert.equal(criteria(run([proc], 2, 'after insert'), 'Flow:When'), UNKNOWN, 'nested in an after trigger');
 });
-
-test('a component the scan does not fully read leaves the later criteria UNKNOWN, unless what it misses runs later', () => {
-  const flows = (limits) => [flow('Ten', 'A__c', 'after', ['insert'], 10, limits), { ...flow('Thirty', 'A__c', 'after', ['insert'], 30), entry: { filters: [{ field: 'Code__c', operator: 'EqualTo', value: { stringValue: 'x' } }] } }];
-  const rule = { id: 'ValidationRule:A__c.R', type: 'ValidationRule', object: 'A__c', events: ['insert'], formula: 'Code__c = "y"' };
-  const run = (nodes, edges = []) => { const r = chain({ nodes, edges }, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Code__c: 'y' } } }); return [r.blockedBy, r.dropped.map((d) => d.component)]; };
-  for (const limit of ['subflow X: not read', 'action apex X: not read']) assert.deepEqual(run(flows([limit])), [null, []], limit);
-  // The texts read.js gives for work after the save: the state still decides.
-  for (const limits of [[], ['scheduled path: runs later, in its own transaction'], ['time-dependent actions: run later, not read']]) assert.deepEqual(run(flows(limits)), [null, ['Flow:Thirty']], limits[0]);
-  // A dispatcher in the root before trigger may set the record the rule reads; one in a nested save may not.
-  const forName = ['dynamic dispatch: Type.forName picks a class at run time'];
-  assert.deepEqual(run([trig('T', 'A__c', ['before insert']), rule]), ['ValidationRule:A__c.R', []], 'control: the rule blocks');
-  assert.deepEqual(run([trig('T', 'A__c', ['before insert'], forName), rule]), [null, []]);
-  assert.deepEqual(run([trig('T', 'A__c', ['before insert']), trig('N', 'B__c', ['before update'], forName), rule], [dml('ApexTrigger:T', 'B__c', 'update', { ops: ['before insert'] })]), ['ValidationRule:A__c.R', []]);
-});

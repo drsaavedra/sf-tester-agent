@@ -132,10 +132,10 @@ These limits come from how the scan reads the metadata:
 
 - The scan reads one level of Apex calls. It does not read a class that a called class calls.
 - A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
-- With `--record`, the scan does not use the state after a component that it cannot fully read, for example a
-  process, a flow with a subflow or an action, or Apex that selects its handler at run time. Later criteria in that save
-  are `UNKNOWN`. Thus, the scan can name a later flow that does not run. A nested save that starts before the root
-  record is saved does not change the before-save criteria of the root record.
+- With `--record`, the scan does not use the state after a Process Builder process. Later criteria in that save are
+  `UNKNOWN`. Thus, the scan can name a later flow that does not run. A nested save that starts before the root record is
+  saved does not change the before-save criteria of the root record. After a flow with a subflow or an action, the scan
+  still uses the state, so it can drop a later flow that does run.
 - The scan cannot see a callout response. Thus, it does not name a writer that makes a callout on the path to its
   write: before the write or before the DML in the same method that saves it, in a method of the same class that this
   method calls first, or before a call to this method. A write in an `@future(callout=true)` method, or in the
