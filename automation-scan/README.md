@@ -55,7 +55,7 @@ Each node has an ID in the form `Flow:<ApiName>`, `ApexTrigger:<Name>`, `ApexCla
 
 | File | Contents |
 |---|---|
-| `stages.json` | The 20 steps of the order of execution and 8 rules for components in one step (the order, a rerun or a skip), each with a quote from the Salesforce documentation. |
+| `stages.json` | The 20 steps of the order of execution and 9 rules for components in one step (the order, a rerun, a skip or a run once per transaction), each with a quote from the Salesforce documentation. |
 | `read.js` | Reads a metadata folder into graph nodes and edges. |
 | `criteria.js` | Evaluates flow entry conditions and validation formulas against a record state: true, false or `UNKNOWN`. |
 | `chain.js` | Orders the save, follows the cascades and names the last writer. |

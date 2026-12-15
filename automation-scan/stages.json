@@ -301,7 +301,8 @@
       "effect": "once",
       "stages": [
         "before-triggers",
-        "after-triggers"
+        "after-triggers",
+        "workflow-rules"
       ],
       "description": "A block guarded by a static Boolean flag in a class, which the block sets, runs once per transaction: a later trigger run in the same transaction, a nested save included, skips its writes and DML. Counters are not modelled.",
       "quotes": [

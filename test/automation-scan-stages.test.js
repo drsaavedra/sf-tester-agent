@@ -47,5 +47,7 @@ test('each ordering rule has an effect, quotes with sources, and names known sta
   assert.match(data.rules.find(r => r.id === 'flows-equal-trigger-order').ambiguousWhen, /case or collation/);
   // Statics hold for the transaction: the general statement and the re-fire one the case keys cite.
   assert.deepEqual(data.rules.find(r => r.id === 'static-once-per-transaction').quotes.map(q => q.source), ['[3:44]', '[1:99]', '[3:72]']);
+  // A workflow rerun of the triggers spends the flag too.
+  assert.deepEqual(data.rules.find(r => r.id === 'static-once-per-transaction').stages, ['before-triggers', 'after-triggers', 'workflow-rules']);
   assert.equal(Object.keys(data.sources).length, 3);
 });
