@@ -98,7 +98,7 @@ function chain(graph, { object, event, field, record }) {
         // A queued job's declared constructor runs now, in the caller's stage; a sync method's @future callees run later.
         const ctor = k.id.slice(10).toLowerCase();
         if (queued && k.methods && ctor in k.methods) into(grp(null), [ctor]);
-        const fs = k.futures?.[c.method?.toLowerCase()] ?? [];
+        const fs = (queued ? ['execute', 'start', 'finish', ctor] : [c.method?.toLowerCase()]).flatMap((n) => k.futures?.[n] ?? []);
         if (fs.length) into(grp('future'), fs);
       }
       for (const { k, async, in: ms, all } of groups.values()) {
