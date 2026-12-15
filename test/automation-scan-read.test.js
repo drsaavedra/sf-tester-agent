@@ -155,6 +155,23 @@ test('read stays linear on a large handler: 1600 if-blocks, each with a write, u
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('read stays linear with a callout: 6400 methods, each with a write, and one Http method, under 1 s', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  let body = '';
+  for (let i = 0; i < 6400; i++) body += `public static void m${i}(List<A__c> rows) { if (rows.size() > ${i}) { for (A__c r : rows) { r.F${i}__c = ${i}; } } }\n`;
+  fs.mkdirSync(path.join(dir, 'classes'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.writeFileSync(path.join(dir, 'classes/H.cls'), `public class H { public static void c() { new Http().send(new HttpRequest()); } ${body} }`);
+  fs.writeFileSync(path.join(dir, 'triggers/T.trigger'), 'trigger T on A__c (before insert) { H.m0(Trigger.new); }');
+  try {
+    const t = Date.now();
+    const g = r.read(dir);
+    const ms = Date.now() - t;
+    assert.equal(g.edges.filter((e) => e.from === 'ApexClass:H' && e.kind === 'writes').length, 6400);
+    assert.ok(ms < 1000, `read took ${ms} ms`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('read stays linear on a wide handler: 8000 ifs of four names each, three writes per block, under 1 s', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
   let body = '';

@@ -198,10 +198,24 @@ test('scan.js: a sync handler one level below an after trigger that makes a call
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } fetch(); update ups; } static void fetch() { ${http} } }`), null, 'a callout between the row and the DML that saves it');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { Other.fetch(); ${write} } static void fetch() { ${http} } }`), 'ApexClass:Handler', "another class's fetch is not this class's");
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { loop(2); ${write} run(rows); fetch(); } static void loop(Integer n) { if (n > 0) { loop(n - 1); } } static void fetch() { ${http} } }`), 'ApexClass:Handler', 'calls that recurse end');
+  // D6: a helper's other caller is not on this write's path; a caller of a caller is.
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { helper(); ${write} } static void helper() {} @future(callout=true) static void n() { ${http} helper(); } }`), 'ApexClass:Handler', "a callout in the helper's other caller");
+  assert.equal(named(`public class Handler { public static void top(List<A__c> rows) { ${http} mid(rows); } static void mid(List<A__c> rows) { run(rows); } public static void run(List<A__c> rows) { ${write} } }`), null, 'a callout in the caller of the caller');
+  // D7: the DML that saves a write is in the write's own method, never a later method's.
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { A__c a = new A__c(Id = rows[0].Id); a.S__c = 'x'; } public static void b(Id x) { ${http} update new A__c(Id = x); } }`), 'ApexClass:Handler', 'a callout before a same-object DML in another method');
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (before insert) { Handler.run(Trigger.new); }');
+  assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { for (A__c r : rows) { r.S__c = 'x'; } } public static void b(Id x) { ${http} update new A__c(Id = x, T__c = 'y'); } }`), 'ApexClass:Handler', 'a before-trigger row write and a callout DML in another method');
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (after insert) { Handler.run(Trigger.new); }');
   // A write in an @future(callout=true) method or an AllowsCallouts class whose HTTP is in a class the scan does not read.
   fs.writeFileSync(path.join(dir, 'classes', 'Client.cls'), 'public class Client { public static Decimal fetch() { return 1; } }');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { go(); } @future(callout=true) static void go() { Decimal s = Client.fetch(); ${write} } }`), null, 'a write in an @future(callout=true) method');
-  assert.equal(named(`public class Handler implements Queueable, Database.AllowsCallouts { public static void run(List<A__c> rows) { Decimal s = Client.fetch(); ${write} } public void execute(QueueableContext c) {} }`), null, 'a write in an AllowsCallouts class');
+  // AllowsCallouts lets only the job's closure call out: a sync static method the trigger calls is named.
+  assert.equal(named(`public class Handler implements Queueable, Database.AllowsCallouts { public static void run(List<A__c> rows) { Decimal s = Client.fetch(); ${write} } public void execute(QueueableContext c) {} }`), 'ApexClass:Handler', 'a sync method of an AllowsCallouts class');
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (after insert) { System.enqueueJob(new Handler()); }');
+  const rows = 'List<A__c> rows = [SELECT Id FROM A__c];';
+  assert.equal(named(`public class Handler implements Queueable, Database.AllowsCallouts { public void execute(QueueableContext c) { ${rows} Decimal s = Client.fetch(); ${write} } }`), null, "a write in an AllowsCallouts job's execute");
+  assert.equal(named(`public class Handler implements Queueable, Database.AllowsCallouts { public void execute(QueueableContext c) { save(); } static void save() { ${rows} Decimal s = Client.fetch(); ${write} } }`), null, 'a static helper the job calls');
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (after insert) { Handler.run(Trigger.new); }');
   fs.rmSync(path.join(dir, 'classes', 'Client.cls'));
   fs.rmSync(dir, { recursive: true, force: true });
 });

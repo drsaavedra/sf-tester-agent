@@ -86,10 +86,11 @@ node automation-scan/score.js --observed <raw.json>
 - The scan reads one level of Apex calls. It does not read a class that a called class calls.
 - A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
 - The scan cannot see a callout response. Thus, it does not name a writer that makes a callout on the path to its
-  write: before the write or before the DML that saves it, in the same method, in a method of the same class that this
-  method calls first, or before a call to this method. A write in an `@future(callout=true)` method or in a class that
-  implements `Database.AllowsCallouts` is also not named. A callout in another `@future` method, or in a method that
-  the writer does not call before its write, does not hide the write. The scan reads the methods of one class only,
+  write: before the write or before the DML in the same method that saves it, in a method of the same class that this
+  method calls first, or before a call to this method. A write in an `@future(callout=true)` method, or in the
+  `execute`, `start` or `finish` of a class that implements `Database.AllowsCallouts` (or a method they call), is also
+  not named; a sync method of that class is. A callout in another `@future` method, or in a method that the writer
+  does not call before its write, does not hide the write. The scan reads the methods of one class only,
   and reads the methods of an inner class as methods of the outer class.
 - The scan does not know the running user, so criteria that read a global value such as `$Permission` or `$User` are `UNKNOWN`.
 - A static guard is a static Boolean or number field that a trigger or a handler reads in an `if` (or an early

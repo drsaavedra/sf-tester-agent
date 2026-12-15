@@ -136,33 +136,51 @@ const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 
 // 'queueable' or 'scheduled' when at is the job argument: the first of enqueueJob, executeBatch and scheduleBatch, the third of schedule.
 const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); return arg === 0 && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*$/i.test(callee) ? 'queueable' : arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee) ? 'scheduled' : null; };
 // A callout on the path to at: an Http call earlier in its method (a trigger body is one method), in a method of this class
-// it calls first, or before a call to it; a write in an @future(callout=true) method or an AllowsCallouts class. An
-// @future callee runs later. ponytail: one class only, inner classes read as methods.
+// it calls first, or before a call to it; a write in an @future(callout=true) method, or in an AllowsCallouts job's
+// execute, start or finish closure. An @future callee runs later. ponytail: one class only, inner classes read as methods.
 const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
 const NOT_CALLS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new']);
 const closeOf = (code, open) => { let end = open; for (let k = 0; end < code.length; end++) if (code[end] === '{') k++; else if (code[end] === '}' && --k === 0) break; return end; };
-function calloutBefore(code, at, own, ms, seen = new Set()) {
-  const open = []; for (let i = 0; i < at; i++) { if (code[i] === '{') open.push(i); else if (code[i] === '}') open.pop(); }
-  const o = open[own ? 1 : 0] ?? 0;
-  const run = code.slice(o, at);
-  if (HTTP.test(run)) return true;
-  if (!own) return false;
-  if (/\bAllowsCallouts\b/i.test(code.slice(0, open[0] ?? 0))) return true;
-  const header = code.slice(Math.max(code.lastIndexOf('}', o - 1), code.lastIndexOf(';', o - 1), code.lastIndexOf('{', o - 1)) + 1, o);
-  if (/@future\s*\(\s*callout\s*=\s*true\s*\)/i.test(header)) return true;
-  const via = (name) => new RegExp(`(?<![\\w.])(?:(?:this|${own})\\s*\\.\\s*)?${name}\\s*\\(`, 'gi');
-  // A sync callee's reach (methodsOf), or every sync method when it is opaque: an Http call in it is before this write.
-  for (const m of run.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
-    const name = m[2].toLowerCase();
-    if ((m[1] && !['this', own.toLowerCase()].includes(m[1].toLowerCase())) || !(name in ms.reach) || ms.fut.has(name)) continue;
-    const xs = ms.reach[name] ?? ms.ranges.filter((r) => !r.future).map((r) => r.name);
-    if (ms.ranges.some((r) => xs.includes(r.name) && HTTP.test(code.slice(r.open, r.close)))) return true;
+// Built once per body: { block(at): [open, close] of at's method block, before(at) }, the blocks at depth 0 and 1 from one pass.
+function callouts(code, own, ms) {
+  const blocks = [[], []];
+  const stack = [];
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '{') { if (stack.length < 2) blocks[stack.length].push([i, code.length]); stack.push(i); }
+    else if (code[i] === '}' && stack.length) { stack.pop(); if (stack.length < 2) blocks[stack.length].at(-1)[1] = i; }
   }
-  // The method's callers in this class: a callout before the call is before this write too.
-  const name = (header.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
-  if (!name || seen.has(`<${name.toLowerCase()}`)) return false;
-  seen.add(`<${name.toLowerCase()}`);
-  return [...code.matchAll(via(name))].some((c) => (c.index < o - header.length || c.index > o) && calloutBefore(code, c.index, own, ms, seen));
+  const depth = own ? 1 : 0;
+  const block = (at, d = depth) => { const bs = blocks[d]; let lo = 0; let hi = bs.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (bs[mid][0] < at) lo = mid + 1; else hi = mid; } const b = bs[lo - 1]; return b && b[1] >= at ? b : null; };
+  const http = new Set(own ? ms.ranges.filter((r) => HTTP.test(code.slice(r.open, r.close))).map((r) => r.name) : []);
+  const allows = !!own && /\bAllowsCallouts\b/i.test(code.slice(0, blocks[0][0]?.[0] ?? 0));
+  const all = own ? ms.ranges.filter((r) => !r.future).map((r) => r.name) : [];
+  const job = new Set(['execute', 'start', 'finish'].filter((n) => n in (ms?.reach ?? {})).flatMap((n) => ms.reach[n] ?? all));
+  const callers = new Map();
+  // Every own-class call site by lower-case name, from one pass.
+  const sites = new Map();
+  if (own) for (const m of code.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) if (!m[1] || ['this', own.toLowerCase()].includes(m[1].toLowerCase())) (sites.get(m[2].toLowerCase()) ?? sites.set(m[2].toLowerCase(), []).get(m[2].toLowerCase())).push(m.index);
+  const before = (at) => {
+    const o = block(at)?.[0] ?? 0;
+    const run = code.slice(o, at);
+    if (HTTP.test(run)) return true;
+    if (!own) return false;
+    const header = code.slice(Math.max(code.lastIndexOf('}', o - 1), code.lastIndexOf(';', o - 1), code.lastIndexOf('{', o - 1)) + 1, o);
+    const name = (header.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
+    // AllowsCallouts lets only the job's closure call out; a sync method a trigger calls cannot.
+    if (allows && (!name || !ms.ranges.some((r) => r.open === o) || job.has(name.toLowerCase()))) return true;
+    if (/@future\s*\(\s*callout\s*=\s*true\s*\)/i.test(header)) return true;
+    // A sync callee's reach (methodsOf), or every sync method when it is opaque: an Http call in it is before this write.
+    for (const m of run.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
+      const n = m[2].toLowerCase();
+      if ((m[1] && !['this', own.toLowerCase()].includes(m[1].toLowerCase())) || !(n in ms.reach) || ms.fut.has(n)) continue;
+      if ((ms.reach[n] ?? all).some((x) => http.has(x))) return true;
+    }
+    // The method's callers in this class: a callout before the call is before this write too (once per method).
+    if (!name) return false;
+    if (!callers.has(o)) { callers.set(o, false); callers.set(o, (sites.get(name.toLowerCase()) ?? []).some((c) => (c < o - header.length || c > o) && before(c))); }
+    return callers.get(o);
+  };
+  return { block, before };
 }
 const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
 
@@ -328,7 +346,11 @@ function apexFacts(code, classes, own = null) {
   }
   // A write after a callout on its path, up to the DML that saves it: if the callout fails it writes nothing.
   const ms = own ? methodsOf(code, own) : null;
-  if (CALLOUT.test(code)) for (const w of writes) { const d = dml.find((x) => x.at >= w.at && x.obj.toLowerCase() === w.obj.toLowerCase()); if (calloutBefore(code, d?.at ?? w.at, own, ms)) w.afterCallout = true; }
+  if (CALLOUT.test(code)) {
+    // The saving DML is one in the write's own method; with none, the write's position.
+    const co = callouts(code, own, ms);
+    for (const w of writes) { const end = co.block(w.at)?.[1] ?? code.length; const d = dml.find((x) => x.at >= w.at && x.at < end && x.obj.toLowerCase() === w.obj.toLowerCase()); if (co.before(d?.at ?? w.at)) w.afterCallout = true; }
+  }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
