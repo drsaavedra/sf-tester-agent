@@ -687,3 +687,32 @@ test('scan.js: a flag the guarded scope never sets (a bypass set by off()) is no
   assert.deepEqual(run(), ['ApexTrigger:TX', 'after-triggers'], 'control: an outer flag the block sets is a once-guard');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('scan.js: a once-flag set after the guarded DML is spent only after its cascade: the nested run re-enters', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  fs.mkdirSync(path.join(dir, 'triggers'));
+  fs.mkdirSync(path.join(dir, 'classes'));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  put('', 'r.json', JSON.stringify({ A__c: { count: 1 } }));
+  const run = () => {
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--record', path.join(dir, 'r.json'), '--out', out]);
+    const w = JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter;
+    return w ? [w.component, w.at.length - 1, w.stage] : [null, null, null];  // depth from the step path
+  };
+  // TA writes S__c, inserts kids, then sets its flag; TB (kid insert) writes S__c on the parent, whose update reruns TA.
+  put('classes', 'G.cls', 'public class G { public static Boolean done = false; }');
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; }");
+  const kids = 'List<B__c> kids = new List<B__c>(); for (A__c a : Trigger.new) { kids.add(new B__c()); }';
+  const ta = (body) => put('triggers', 'TA.trigger', `trigger TA on A__c (before insert, before update) { if (!G.done) { ${body} } }`);
+  ta(`for (A__c a : Trigger.new) { a.S__c = 'a'; } ${kids} insert kids; G.done = true;`);
+  assert.deepEqual(run(), ['ApexTrigger:TA', 2, 'before-triggers'], 'flag set after the DML: the nested before-update run writes last');
+  ta(`G.done = true; for (A__c a : Trigger.new) { a.S__c = 'a'; } ${kids} insert kids;`);
+  assert.deepEqual(run(), ['ApexTrigger:TB', 1, 'after-triggers'], 'control: flag set before the DML, the nested run is spent');
+  // Two blocks under one flag set at two positions: still one write edge (setAt is not part of the edge key).
+  put('triggers', 'TA.trigger', 'trigger TA on A__c (before insert) { H.a(Trigger.new); H.b(Trigger.new); }');
+  const blk = (v) => `if (!done) { done = true; for (A__c r : rows) { r.S__c = '${v}'; } }`;
+  put('classes', 'H.cls', `public class H { static Boolean done = false; public static void a(List<A__c> rows) { ${blk('a')} } public static void b(List<A__c> rows) { ${blk('b')} } }`);
+  assert.equal(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexClass:H' && e.kind === 'writes').length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -169,13 +169,16 @@ function chain(graph, { object, event, field, record }) {
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
-      for (const x of [...item.writes, ...item.dml]) if (x.once) ran.add(`${e.component}|${x.once}`);
+      // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
+      const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
       for (const d of dml) {
+        mark(d.at);
         cascade(e, d);
         const r = resumed.get(d);
         if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) written.add(w.toLowerCase()); }
       }
+      mark(Infinity);
     }
     // A case-flip tie counts only flows still in the chain after criteria: a dropped flow cannot tie its peers.
     const kept = entries.slice(start).filter((e) => e.save === save.n && e.type === 'Flow' && nodes.get(e.component).order != null);

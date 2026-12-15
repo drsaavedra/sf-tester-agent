@@ -168,10 +168,11 @@ function guardAt(code, at, classes, own) {
     if (!g) continue;
     let end = code.length;
     for (let i = at, d = stack.length - 1; i < code.length; i++) { if (code[i] === '{') d++; else if (code[i] === '}' && --d < k) { end = i; break; } }
-    const sets = [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))]
-      .map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
+    const found = [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))];
+    const sets = found.map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
     if (!sets.length) outside ??= { ...g, once: false };
-    else if (sets[0] === sets.at(-1)) return g;
+    // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
+    else if (sets[0] === sets.at(-1)) return { ...g, setAt: g.from + found[0].index };
   }
   return outside;
 }
@@ -179,7 +180,7 @@ function guardAt(code, at, classes, own) {
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 function apexFacts(code, classes, own = null) {
-  const guard = (at) => { const g = guardAt(code, at, classes, own); return g ? { guard: g.id, ...(g.once ? { once: g.once } : {}) } : {}; };
+  const guard = (at) => { const g = guardAt(code, at, classes, own); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
@@ -303,7 +304,7 @@ function triggerGraph(name, src, meta, classes, source) {
   const out = { nodes: [node], edges: [] };
   const ctx = (at) => opsAt(body, at, ops);
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
-  const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once } : {}) } : {});
+  const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once, setAt: x.setAt } : {}) } : {});
   const guards = new Set();
   for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
@@ -357,7 +358,7 @@ function read(dir) {
   // A body position (`at`) never splits an edge: a write keeps its last position, a DML its first.
   const edges = new Map();
   for (const e of graphs.flatMap((g) => g.edges)) {
-    const { at, ...k } = e;
+    const { at, setAt, ...k } = e;
     const o = edges.get(JSON.stringify(k));
     if (!o || (e.kind === 'writes' ? at > o.at : at < o.at)) edges.set(JSON.stringify(k), e);
   }
