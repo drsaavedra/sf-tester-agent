@@ -78,7 +78,8 @@ function score(key, r) {
   row.wrong = yn(wrong);
   // Recursion: the key's path starts at the entry point; its closing edge is the step that starts the loop again.
   const rec = key.recursion ?? (e.cycle ? { path: e.cycle, closingEdge: { from: e.cycle[e.cycle.length - 2] } } : null);
-  if (typeof rec === 'string') {
+  // No cycle: the key says so as text, in place of the object or of its closing edge.
+  if (typeof rec === 'string' || /^none\b/.test(rec?.closingEdge)) {
     row.entry = row.closing = r.cycles.length ? 'n (cycle named)' : 'y (none)';
   } else if (rec) {
     row.entry = yn(r.cycles.some((c) => c.entry === rec.path[0]));

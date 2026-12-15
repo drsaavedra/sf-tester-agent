@@ -106,6 +106,23 @@ test('a recursion case scores the entry point and the closing edge apart', () =>
   assert.equal(score(c04, cycle('ApexTrigger:A', 'Flow:B')).closing, 'y');
 });
 
+test('a recursion object whose closing edge is text starting none is scored as no cycle', () => {
+  const k = (closingEdge) => key({ component: 'Flow:A' }, { recursion: { entry: 'x', path: ['Flow:A'], closingEdge } });
+  const cells = (closingEdge, cycles) => { const r = score(k(closingEdge), res(null, { cycles })); return [r.entry, r.closing]; };
+  const cycle = { entry: 'Flow:A', path: [], closingEdge: { from: 'Flow:A' } };
+  assert.deepEqual(cells('none: no cycle; why', []), ['y (none)', 'y (none)']);
+  assert.deepEqual(cells('none: no cycle; why', [cycle]), ['n (cycle named)', 'n (cycle named)']);
+  // Other text, and a real edge, still ask for the cycle.
+  assert.deepEqual(cells('a save of none of A', []), ['n', 'n']);
+  assert.deepEqual(cells({ from: 'Flow:A' }, [cycle]), ['y', 'y']);
+});
+
+test('only the seven cases keyed with no cycle take the no-cycle cells from a recursion object', () => {
+  const { key: all, rows } = run();
+  const got = rows.filter((x) => /\(/.test(x.entry) && typeof all[x.case].recursion === 'object').map((x) => [x.case.slice(0, 2), x.arm, x.entry, x.closing].join(' '));
+  assert.deepEqual(got, ['70', '72', '73', '74', '76', '81', '82'].flatMap((c) => ['B1', 'B2'].map((arm) => `${c} ${arm} y (none) y (none)`)));
+});
+
 test('every case runs in both B arms, each cohort totals apart, and a refused argument is an error row', () => {
   const { key: all, rows } = run();
   const ids = Object.keys(all);
