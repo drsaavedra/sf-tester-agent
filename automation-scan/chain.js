@@ -56,8 +56,8 @@ function chain(graph, { object, event, field, record }) {
       // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
       const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
       const tw = ws.find((w) => same(w.to, target));
-      const guard = e.writesField && (tw.guard ?? (!held(tw) && own.length && own.every((d) => d.guard) ? own[0].guard : null));
-      if (guard) e.guard = guard;
+      const g = e.writesField && (tw.guard ? tw : !held(tw) && own.length && own.every((d) => d.guard) ? own[0] : null);
+      if (g) Object.assign(e, { guard: g.guard }, g.once ? { once: g.once } : {});
       if (tw?.afterCallout) e.afterCallout = true;
       // A change-only flow on an update may not run (criteria.js `changeOnly`).
       if (changeOnly(node.entry, save.event)) e.changeOnly = true;
@@ -255,8 +255,10 @@ function chain(graph, { object, event, field, record }) {
   // Queued work runs in its own transaction (statics fresh): it is never a root-save run.
   const st = record?.[Object.keys(record).find((k) => same(k, object))];
   const runs = st?.count ?? st?.rows?.length ?? null;
-  const unsure = new Set(runs === 1 ? [] : entries.filter((e) => e.guard && !e.depth && !e.async).map((e) => e.guard));
-  for (const g of unsure) {
+  // A sync writer is unsure under a root guard of its class, unless both are flags (`once`) and the flags differ.
+  const roots = runs === 1 ? [] : entries.filter((e) => e.guard && !e.depth && !e.async);
+  const unsure = (w) => !w.async && roots.some((r) => r.guard === w.guard && (!r.once || !w.once || r.once === w.once));
+  for (const g of new Set(roots.map((e) => e.guard))) {
     const e = entries.find((x) => x.guard === g);
     blindSpots.push({ component: g, at: e.at, stage: e.stage, reasons: ['static guard: which records the first run holds is not in the docs'], afterLastWriter: false });
   }
@@ -265,7 +267,7 @@ function chain(graph, { object, event, field, record }) {
     // A change-only flow that may not run leaves the writer before it as the other candidate.
     const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last]).map(head))];
     // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing.
-    const hiddenBy = [...new Set([...(last.afterCallout ? [last.component] : []), ...(unsure.has(last.guard) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
+    const hiddenBy = [...new Set([...(last.afterCallout ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,

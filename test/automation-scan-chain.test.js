@@ -308,7 +308,10 @@ test('scan.js: a write under a static once-guard is unsure unless the state says
   assert.deepEqual(run(flag, G, { count: 1 }), { named: 'ApexTrigger:T', spots: [], hidden: [] }, 'count 1: one run, named');
   assert.equal(run(flag, G, { rows: ['OK'] }).named, 'ApexTrigger:T', 'one row: one run, named');
   for (const count of ['1', 0, -1, 1.5]) assert.throws(() => run(flag, G, { count }), /A__c\.count must be a positive integer/, `count ${JSON.stringify(count)}`);
-  assert.throws(() => run(flag, G, { rows: 'OK' }), /A__c\.rows must be a list/, 'rows not a list');
+  assert.throws(() => run(flag, G, { rows: 'OK' }), /A__c\.rows must be a non-empty list/, 'rows not a list');
+  assert.throws(() => run(flag, G, { rows: [] }), /A__c\.rows must be a non-empty list/, 'rows empty');
+  assert.throws(() => run(flag, G, { count: 1, rows: ['OK', 'FAIL'] }), /A__c\.count and A__c\.rows\.length differ/, 'count and rows disagree');
+  assert.equal(run(flag, G, { count: 1, rows: ['OK'] }).named, 'ApexTrigger:T', 'count and rows agree: named');
   const dmlOnly = "trigger T on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } if (!G.ran) { G.ran = true; update ups; } }";
   assert.deepEqual(run(dmlOnly, G), { named: null, spots: ['ApexClass:G'], hidden: ['ApexClass:G'] }, 'rows built outside, saved inside the guard');
   assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.kind === 'dml').map((e) => e.guard), ['ApexClass:G']);
@@ -424,6 +427,38 @@ test('scan.js: a guarded write in work queued from the root save is not unsure: 
   assert.deepEqual(run('trigger T on A__c (before insert) { J.go(); }', future), ['ApexClass:J', 'post-commit', []], 'future method from a root before trigger');
   const sync = `public class J { public static void go() { ${body} } }`;
   assert.deepEqual(run('trigger T on A__c (before insert) { J.go(); }', sync), [null, 'before-triggers', ['ApexClass:G']], 'control: the same guard called in the save is unsure');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+  const out = path.join(dir, 'out.json');
+  const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
+  const run = () => {
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+    const w = JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter;
+    return [w.component, w.hiddenBy ?? []];
+  };
+  put('classes', 'G.cls', 'public class G { public static Boolean a = false; public static Boolean b = false; }');
+  // The root before trigger writes S__c under G.a, then queues J, whose write is under a flag of G.
+  const ups = "List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'j')); } update ups;";
+  put('triggers', 'T.trigger', "trigger T on A__c (before insert) { if (!G.a) { G.a = true; for (A__c r : Trigger.new) { r.S__c = 't'; } } System.enqueueJob(new J()); }");
+  const job = (f) => put('classes', 'J.cls', `public class J implements Queueable { public void execute(QueueableContext c) { List<A__c> rows = [SELECT Id FROM A__c]; if (!G.${f}) { G.${f} = true; ${ups} } } }`);
+  job('a');
+  assert.deepEqual(run(), ['ApexClass:J', []], 'queued job under the root flag: fresh statics, named');
+  job('b');
+  assert.deepEqual(run(), ['ApexClass:J', []], 'queued job under another flag: named');
+  // A cascaded sync writer under another flag of G (G.b) is not the root's unsure G.a run.
+  put('classes', 'J.cls', 'public class J implements Queueable { public void execute(QueueableContext c) {} }');
+  put('triggers', 'T.trigger', "trigger T on A__c (before insert) { if (!G.a) { G.a = true; for (A__c r : Trigger.new) { r.S__c = 't'; } } List<B__c> kids = new List<B__c>(); for (A__c r : Trigger.new) { kids.add(new B__c()); } insert kids; }");
+  const tb = (f) => put('triggers', 'TB.trigger', `trigger TB on B__c (after insert) { if (!G.${f}) { G.${f} = true; List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; } }`);
+  tb('b');
+  assert.deepEqual(run(), ['ApexTrigger:TB', []], 'cascaded writer under G.b: named');
+  tb('a');
+  assert.deepEqual(run()[1], ['ApexClass:G'], 'control: the cascaded writer under the root flag G.a is hidden');
+  put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { if (!G.a) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; } G.a = true; }");
+  assert.deepEqual(run()[1], ['ApexClass:G'], 'G.a set after its block (a guard with no once flag) reads as the class: hidden');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

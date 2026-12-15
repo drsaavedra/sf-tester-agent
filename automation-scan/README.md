@@ -114,7 +114,7 @@ node automation-scan/score.js --observed <raw.json>
   transaction, so the guard does not stop it.
 - The DML statements of one trigger or handler cascade in the order of the body. Each statement cascades, except one
   that repeats the statement before it (same object and operation) with no write between: that save adds nothing. A field write lands at the first
-  later DML on the object of the field, because that DML saves it. A before trigger (or its handler) that sets a
+  DML at or after it on the object of the field, because that DML saves it. A before trigger (or its handler) that sets a
   field of its own object sets a `Trigger.new` record, which the triggering save saves: the write stays at the
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a
   before trigger also stays at the trigger. A new row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
