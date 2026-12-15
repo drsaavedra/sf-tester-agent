@@ -355,12 +355,13 @@ function read(dir) {
   // A guard-only class node never replaces the full node of a class some trigger calls.
   const nodes = new Map();
   for (const n of graphs.flatMap((g) => g.nodes)) nodes.set(n.id, n.staticGuard ? { ...n, ...nodes.get(n.id) } : { ...nodes.get(n.id), ...n });
-  // A body position (`at`) never splits an edge: a write keeps its last position, a DML its first.
+  // A write keeps its last body position (`at`); each DML position is its own edge, since each one saves and cascades.
   const edges = new Map();
   for (const e of graphs.flatMap((g) => g.edges)) {
     const { at, setAt, ...k } = e;
-    const o = edges.get(JSON.stringify(k));
-    if (!o || (e.kind === 'writes' ? at > o.at : at < o.at)) edges.set(JSON.stringify(k), e);
+    const key = JSON.stringify(e.kind === 'dml' ? { ...k, at } : k);
+    const o = edges.get(key);
+    if (!o || at > o.at) edges.set(key, e);
   }
   const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return {

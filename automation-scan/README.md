@@ -106,7 +106,8 @@ node automation-scan/score.js --observed <raw.json>
   `ApexClass:<C>.<flag>`), so another component, or a block under another flag, is not stopped. A handler class is
   one text: the first call to one of its methods sets the flags of all its methods. Queued work runs in its own
   transaction, so the guard does not stop it.
-- The DML statements of one trigger or handler cascade in the order of the body. A field write lands at the first
+- The DML statements of one trigger or handler cascade in the order of the body. Each statement cascades, so two
+  identical statements (`update rows;` twice) are two saves. A field write lands at the first
   later DML on the object of the field, because that DML saves it. Thus a write on a `Trigger.new` record in a before
   trigger that has a later DML on the same object lands at that DML, not at the trigger. A class body is read as one
   text, so a write in one method after a DML in another method lands after that DML.

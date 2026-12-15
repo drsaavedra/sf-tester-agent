@@ -566,10 +566,20 @@ test("scan.js: a write after the component's own DML lands after that DML's casc
   // The probe shape: a handler class one level down inserts the children, then sets and updates the parent.
   const H = { H: `public class H { public static void run(List<A__c> news) { List<B__c> kids = new List<B__c>(); for (A__c r : news) { kids.add(new B__c(P__c = r.Id)); } Database.insert(kids); List<A__c> ups = new List<A__c>(); for (A__c r : news) { A__c u = new A__c(Id = r.Id); u.S__c = 'h'; ups.add(u); } update ups; } }` };
   assert.equal(run('trigger T on A__c (after insert) { H.run(Trigger.new); }', H).lastWriter.component, 'ApexClass:H', 'handler class: Database.insert, then the write');
-  // One edge per write and per DML: a write keeps its last position, a DML its first, so two `update rows;` are one cascade.
+  // A write keeps its last position; each DML position is its own edge, so two `update rows;` are two cascades.
   const twice = `trigger T on A__c (after insert) { ${rows} update rows; ${kids} insert kids; ${rows} update rows; }`;
   assert.equal(run(twice).lastWriter.component, 'ApexTrigger:T', 'written before and after the insert: the late write counts');
-  assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexTrigger:T').map((e) => `${e.kind} ${e.to}`), ['dml CustomObject:A__c', 'dml CustomObject:B__c', 'writes Field:A__c.S__c', 'writes Field:B__c.P__c']);
+  assert.deepEqual(require('../automation-scan/read').read(dir).edges.filter((e) => e.from === 'ApexTrigger:T').map((e) => `${e.kind} ${e.to}`), ['dml CustomObject:A__c', 'dml CustomObject:A__c', 'dml CustomObject:B__c', 'writes Field:A__c.S__c', 'writes Field:B__c.P__c']);
+  // A write between two identical DMLs is saved by the second, whose update trigger then writes last.
+  const set = (v) => `for (A__c r : rows) { r.S__c = '${v}'; }`;
+  const between = `trigger T on A__c (after insert) { ${rows} update rows; ${set('t')} update rows; }`;
+  const three = `trigger T on A__c (after insert) { ${rows} update rows; ${set('t')} update rows; ${set('u')} update rows; }`;
+  assert.equal(run(between).lastWriter.component, 'ApexTrigger:T', 'control: no update trigger, the write is last');
+  fs.writeFileSync(path.join(dir, 'triggers', 'TU.trigger'), "trigger TU on A__c (before update) { for (A__c a : Trigger.new) { a.S__c = 'x'; } }");
+  assert.equal(run(between).lastWriter.component, 'ApexTrigger:TU', 'the second update saves the write');
+  assert.equal(run(three).lastWriter.component, 'ApexTrigger:TU', 'three updates, a write between each');
+  assert.deepEqual(run(three).chain.filter((e) => e.component === 'ApexTrigger:T').map((e) => e.resumedAfter ?? null), [null, 'A__c update'], 'one resumed entry, after the second update');
+  fs.rmSync(path.join(dir, 'triggers', 'TU.trigger'));
   // A queued job runs after the commit with all its writes, whatever its body order (its own saves are not followed).
   const Q = { Q: "public class Q implements Queueable { Set<Id> ids; public Q(Set<Id> i) { ids = i; } public void execute(QueueableContext c) { List<B__c> kids = new List<B__c>(); insert kids; List<A__c> ups = new List<A__c>(); for (Id i : ids) { ups.add(new A__c(Id = i, S__c = 'q')); } update ups; } }" };
   assert.equal(run('trigger T on A__c (after insert) { System.enqueueJob(new Q(Trigger.newMap.keySet())); }', Q).lastWriter.component, 'ApexClass:Q', 'queued job');
