@@ -198,10 +198,10 @@ test('scan.js: a sync handler one level below an after trigger that makes a call
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } fetch(); update ups; } static void fetch() { ${http} } }`), null, 'a callout between the row and the DML that saves it');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { Other.fetch(); ${write} } static void fetch() { ${http} } }`), 'ApexClass:Handler', "another class's fetch is not this class's");
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { loop(2); ${write} run(rows); fetch(); } static void loop(Integer n) { if (n > 0) { loop(n - 1); } } static void fetch() { ${http} } }`), 'ApexClass:Handler', 'calls that recurse end');
-  // D6: a helper's other caller is not on this write's path; a caller of a caller is.
+  // A helper's other caller is not on this write's path; a caller of a caller is.
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { helper(); ${write} } static void helper() {} @future(callout=true) static void n() { ${http} helper(); } }`), 'ApexClass:Handler', "a callout in the helper's other caller");
   assert.equal(named(`public class Handler { public static void top(List<A__c> rows) { ${http} mid(rows); } static void mid(List<A__c> rows) { run(rows); } public static void run(List<A__c> rows) { ${write} } }`), null, 'a callout in the caller of the caller');
-  // D7: the DML that saves a write is in the write's own method, never a later method's.
+  // The DML that saves a write is in the write's own method, never a later method's.
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { A__c a = new A__c(Id = rows[0].Id); a.S__c = 'x'; } public static void b(Id x) { ${http} update new A__c(Id = x); } }`), 'ApexClass:Handler', 'a callout before a same-object DML in another method');
   fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (before insert) { Handler.run(Trigger.new); }');
   assert.equal(named(`public class Handler { public static void run(List<A__c> rows) { for (A__c r : rows) { r.S__c = 'x'; } } public static void b(Id x) { ${http} update new A__c(Id = x, T__c = 'y'); } }`), 'ApexClass:Handler', 'a before-trigger row write and a callout DML in another method');
@@ -226,7 +226,7 @@ test('a class write belongs to the entry of the method it is in: a sync call run
   const ups = (f, v) => `List<A__c> ups = new List<A__c>(); for (Id i : ids) { ups.add(new A__c(Id = i, ${f} = '${v}')); } update ups;`;
   const run = (body, cls, field = 'S__c') => chain(triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, new Map([['h', { name: 'H', src: cls, source: 'classes/H.cls' }]]), 'triggers/T.trigger'), { object: 'A__c', event: 'insert', field });
   const last = (...a) => { const w = run(...a).lastWriter; return w && `${w.component} ${w.stage}`; };
-  // The 8i-14 review input: a sync writing method and a separate @future(callout=true) method that writes nothing.
+  // A sync writing method and a separate @future(callout=true) method that writes nothing.
   const review = `public class H { public static void run(Set<Id> ids) { ${ups('S__c', 'x')} } @future(callout=true) public static void notify() { ${http} } }`;
   const r = run('H.run(Trigger.newMap.keySet()); H.notify();', review);
   assert.equal(`${r.lastWriter.component} ${r.lastWriter.stage}`, 'ApexClass:H after-triggers');
@@ -253,7 +253,7 @@ test('an own-class call the method closure cannot follow carries the whole class
   const last = (...a) => { const w = run(...a).lastWriter; return w && `${w.component} ${w.stage}`; };
   const W = "for (A__c r : rows) { r.S__c = 'h'; }";
   const named = 'ApexClass:H before-triggers';
-  // D1: a lazy and an eager singleton, an instance call on a variable typed H, new H().m( in a method, a constructor write.
+  // A lazy and an eager singleton, an instance call on a variable typed H, new H().m( in a method, a constructor write.
   assert.equal(last('H.getInstance().run(Trigger.new);', `public class H { static H inst; public static H getInstance() { if (inst == null) inst = new H(); return inst; } public void run(List<A__c> rows) { ${W} } }`), named, 'lazy getInstance().run()');
   assert.equal(last('H.getInstance().run(Trigger.new);', `public class H { static H inst = new H(); public static H getInstance() { return inst; } public void run(List<A__c> rows) { ${W} } }`), named, 'eager getInstance().run(): a chained call');
   assert.equal(last('H.handle(Trigger.new);', `public class H { public static void handle(List<A__c> rows) { H inst = new H(); inst.process(rows); } public void process(List<A__c> rows) { ${W} } }`), named, 'an instance call on a variable typed H');
@@ -269,13 +269,13 @@ test('an own-class call the method closure cannot follow carries the whole class
   assert.equal(run('H.handle(Trigger.new);', `public class H { static H inst = new H(); public static void handle(List<A__c> rows) { prep(); ${W} } static void prep() { inst.fetch(); } void fetch() { new Http().send(new HttpRequest()); } }`).lastWriter.component, null, 'a callout reached through an opaque method is before the write');
   const b = `public class H implements Database.Batchable<SObject> { static H inst = new H(); public Database.QueryLocator start(Database.BatchableContext c) { return null; } public void execute(Database.BatchableContext c, List<A__c> rows) { inst.apply(rows); } public void apply(List<A__c> rows) { ${W} } public void finish(Database.BatchableContext c) {} }`;
   assert.equal(last('Database.executeBatch(new H());', b, 'after update'), 'ApexClass:H post-commit', 'an opaque execute beside a plain start and finish');
-  // Control: a call on a variable of another class is not an own-class call (the 8i-19 closure still splits).
+  // Control: a call on a variable of another class is not an own-class call (the method closure still splits).
   assert.equal(last('H.handle(Trigger.new);', `public class H { public static void handle(List<A__c> rows) { Util u = new Util(); u.process(rows); } public void process(List<A__c> rows) { ${W} } }`), null, 'u.process on a Util is not H.process');
-  // D2: a queued job's declared constructor runs in the trigger's stage; execute still runs after commit.
+  // A queued job's declared constructor runs in the trigger's stage; execute still runs after commit.
   const q = `public class H implements Queueable { public H(List<A__c> rows) { ${W} } public void execute(QueueableContext c) {} }`;
   assert.equal(last('System.enqueueJob(new H(Trigger.new));', q, 'before insert'), named, 'a constructor write in a queued job');
   assert.deepEqual(run('System.enqueueJob(new H(Trigger.new));', q, 'before insert').chain.filter((e) => e.component === 'ApexClass:H').map((e) => [e.stage, e.writes.length]), [['before-triggers', 1], ['post-commit', 0]]);
-  // D3: one reach: a sync method's @future callee runs after commit, and its callout is not before the sync write.
+  // One reach: a sync method's @future callee runs after commit, and its callout is not before the sync write.
   const ups = "List<A__c> ups = new List<A__c>(); for (Id i : ids) { ups.add(new A__c(Id = i, S__c = 'x')); } update ups;";
   assert.equal(last('H.run(Trigger.newMap.keySet());', `public class H { public static void run(Set<Id> ids) { later(ids); } @future public static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a sync method');
   assert.equal(last('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { later(ids); } @future public static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a chained (whole-class) call');
@@ -771,7 +771,7 @@ test("scan.js: an entry's own DMLs cascade in body order; a write lands at the D
     const r = JSON.parse(fs.readFileSync(out, 'utf8'));
     return [r.lastWriter.component, r.blindSpots.map((b) => b.component)];
   };
-  // The review probe: TI inserts kids, then updates its rows; TB (kid insert) updates the parent; TU writes behind a flag.
+  // TI inserts kids, then updates its rows; TB (kid insert) updates the parent; TU writes behind a flag.
   put('classes', 'G.cls', 'public class G { public static Boolean on = false; }');
   put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, T__c = 'b')); } update ps; }");
   const tu = (reset) => put('triggers', 'TU.trigger', `trigger TU on A__c (after update) { if (!G.on) { G.on = true; List<A__c> us = new List<A__c>(); for (A__c a : Trigger.new) { us.add(new A__c(Id = a.Id, S__c = 'u')); } update us; ${reset ? 'G.on = false; ' : ''}} }`);
@@ -846,7 +846,7 @@ test('scan.js: an identical DML after another DML cascades again (update cs; upd
     return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
   };
   const body = 'List<C__c> cs = [SELECT Id FROM C__c]; List<D__c> ds = [SELECT Id FROM D__c]; update cs; update ds; update cs;';
-  // The review probe: TC's once-guard is spent at the first C update, so TD, after it, is last (not TC at the last C update).
+  // TC's once-guard is spent at the first C update, so TD, after it, is last (not TC at the last C update).
   fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
   t('T', 'A__c', 'after update', body);
   t('TC', 'C__c', 'after update', "if (!G.done) { G.done = true; update new A__c(Id = Trigger.new[0].A__c, S__c = 'c'); }");
@@ -988,7 +988,7 @@ test("scan.js: a before trigger's write on Trigger.new is saved by the triggerin
   const t = (head, body) => put('triggers', 'T.trigger', `trigger T on A__c (${head}) { ${body} }`);
   t('before update', `${own} ${bs} ${others}`);
   let r = run();
-  assert.equal(r.lastWriter.component, 'ApexTrigger:TB', 'the review input: the write stays before the B__c cascade');
+  assert.equal(r.lastWriter.component, 'ApexTrigger:TB', 'a Trigger.new write stays before the B__c cascade');
   assert.deepEqual(r.chain.filter((e) => e.component === 'ApexTrigger:T' && e.save === 0).map((e) => [e.writesField, e.resumedAfter ?? null]), [[true, null]]);
   // The probe: a handler that receives Trigger.new writes its rows, then updates B__c and inserts A__c.
   put('classes', 'H.cls', `public class H { public static void run(List<A__c> news) { for (A__c r : news) { r.S__c = 'h'; } ${bs} ${others} } }`);
