@@ -190,9 +190,13 @@ function chain(graph, { object, event, field, record }) {
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
+      // Identical DMLs (from, object, op) cascade once, at the last: it saves every write before it (K^depth saves otherwise).
+      // ponytail: the earlier saves are not followed; a flag set between them reads as set there. Positions still land writes.
+      const key = (d) => `${d.from}|${d.to}|${d.op}`.toLowerCase();
+      const lastOf = new Map(dml.map((d) => [key(d), d]));
       for (const d of dml) {
         mark(d.at);
-        cascade(e, d);
+        if (lastOf.get(key(d)) === d) cascade(e, d);
         const r = resumed.get(d);
         if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) written.add(w.toLowerCase()); }
       }

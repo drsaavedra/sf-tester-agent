@@ -507,6 +507,18 @@ test('objects that all update each other: the walk stops at its save budget and 
   assert.ok(r.blindSpots.some((b) => b.reasons.some((x) => /not followed: more than 500 saves/.test(x))));
 });
 
+test('three identical updates per trigger across six chained objects cascade once each: no save cap, the writer named', () => {
+  const objs = Array.from({ length: 7 }, (_, i) => `O${i}__c`);
+  const g = {
+    nodes: [...objs.slice(0, 6).map((o) => trig(`T${o}`, o, ['after update'])), trig('W', 'O1__c', ['before update'])],
+    edges: [...objs.slice(0, 6).flatMap((o, i) => [10, 20, 30].map((at) => dml(`ApexTrigger:T${o}`, objs[i + 1], 'update', { ops: ['after update'], at }))), writes('ApexTrigger:W', 'O1__c.S__c', { ops: ['before update'] })],
+  };
+  const r = chain(g, { object: 'O0__c', event: 'update', field: 'O1__c.S__c' });
+  assert.equal(r.lastWriter.component, 'ApexTrigger:W');
+  assert.deepEqual(r.blindSpots, []);
+  assert.equal(r.chain.length, 7, `${r.chain.length} entries`);
+});
+
 test('a constructor call to an async class (X q = new X(); System.enqueueJob(q);) runs after the commit', () => {
   const job = { id: 'ApexClass:Job', type: 'ApexClass', queueable: true, limits: [] };
   const g = {
