@@ -92,10 +92,10 @@ function score(key, r) {
 }
 
 // Whether the org ran the key's cycle, from the longest trace the event left on any row (what setup stamped is cut off): true
-// when a member is stamped twice or more, false when none is, null when there is no keyed cycle or the trace is no proof.
+// when a member is stamped twice or more, false when none is, null when the trace is no proof.
 function loopRan(k, o) {
   const rec = cycleOf(k);
-  if (!cyclic(rec)) return null;
+  if (!rec?.path) return null;
   const before = tracesOf(o.setup?.obs);
   const traces = [...tracesOf(lastRead(o))].map(([id, t]) => (t.startsWith(before.get(id) ?? '') ? t.slice((before.get(id) ?? '').length) : t));
   const longest = traces.reduce((a, b) => (b.length > a.length ? b : a), '');
@@ -119,9 +119,9 @@ function observedKey(k, o) {
   const ids = [...new Set([e.component, ...(e.candidates ?? []), ...(e.ambiguous ?? []), ...(e.cycle ?? []), ...(k.recursion?.path ?? []),
     ...(k.writers ?? []).map((w) => w.component), e.overwrites, e.notWriter].filter(Boolean))];
   const hit = [...new Set(named.map((w) => ids.find((id) => same(w, id))).filter(Boolean))];
-  // An event that failed as a whole stored nothing: a value in the read-back is the one from setup.
-  const empty = !!wholeError(o) || !Object.keys(values).some((x) => x !== 'null');
+  const empty = !Object.keys(values).some((x) => x !== 'null');
   if (v === 'settled') {
+    // An event that failed as a whole stored nothing, so there is no writer whatever the key's shape.
     if (shapeOf(e) !== 'outcome' && !wholeError(o)) return k;
     if (empty) return { ...k, expected: 'none' };
     if (hit.length === 1) return { ...k, expected: { component: hit[0] } };
@@ -135,14 +135,15 @@ function observedKey(k, o) {
   // Key wrong: only a trace shows whether the keyed cycle ran, so without proof the cycle cells are n/a.
   const ran = loopRan(k, o);
   const rec = cycleOf(k);
-  const cycle = !cyclic(rec) ? {} : ran === null ? { recursion: undefined, cycleNa: 'no trace shows whether the loop ran' }
-    : { recursion: ran ? rec : 'none: the trace repeats no member of the cycle' };
+  const cycle = cyclic(rec) ? (ran === null ? { recursion: undefined, cycleNa: 'no trace shows whether the loop ran' } : { recursion: ran ? rec : 'none: the trace repeats no member of the cycle' })
+    // A key with no cycle keeps its answer, unless a component of its path ran twice: that may be a loop, or may not.
+    : ran ? { recursion: undefined, cycleNa: 'the trace repeats a component, which does not prove a loop' } : {};
   // The save failed: no writer, as for a settled empty field.
   if (empty && errorOf(o)) return { ...k, ...cycle, expected: 'none' };
   // No writer of the key in the value: the org shows who did not write it, not who did, so the writer cells are n/a.
   if (!hit.length) {
     const na = `key wrong ${JSON.stringify(Object.keys(values))}: no writer in the key named in the value`;
-    return ran === null ? { na } : { ...k, ...cycle, writerNa: na };
+    return !rec || cycle.cycleNa ? { na } : { ...k, ...cycle, writerNa: na };
   }
   if (hit.length === 1) return { ...k, ...cycle, expected: { component: hit[0] } };
   return { ...k, ...cycle, expected: { outcome: 'unverified until org', candidates: ids.filter((id) => hit.includes(id)) } };

@@ -315,10 +315,18 @@ test('a wrong key that says there is no cycle keeps its own cycle cells', () => 
   const k = require('../automation-scan/cases/answer-key.json').cases[id];
   const w = k.recursion.path[0];
   const stamp = w.replace(/^\w+:/, '');
-  const o = observedKey(k, { ...obs('key wrong', {}, 'org: saved'), event: { obs: { values: { [stamp]: 1 }, [k.object]: [{ Id: 'a', Trace__c: `|${stamp}` }] } } });
+  const of = (saved, trace) => observedKey(k, { ...obs('key wrong', {}, 'org: saved'), event: { obs: { values: { [saved]: 1 }, [k.object]: [{ Id: 'a', Trace__c: trace }] } } });
+  const o = of(stamp, `|${stamp}`);
   assert.deepEqual([o.expected, o.cycleNa], [{ component: w }, undefined]);
   const cell = (cycles) => score(o, res(null, { cycles })).entry;
   assert.deepEqual([cell([]), cell([{ entry: w, path: [], closingEdge: { from: w } }])], ['y (none)', 'n (cycle named)']);
+  // A saved value that names no known writer takes the writer cells only; a component that ran twice takes the cycle cells.
+  const nobody = of('Nobody', `|${stamp}`);
+  assert.match(nobody.writerNa, /no writer in the key/);
+  assert.equal(score(nobody, res(null)).entry, 'y (none)');
+  const twice = of(stamp, `|${stamp}|${stamp}`);
+  assert.deepEqual([twice.expected, twice.cycleNa], [{ component: w }, 'the trace repeats a component, which does not prove a loop']);
+  assert.match(of('Nobody', `|${stamp}|${stamp}`).na, /no writer in the key/);
 });
 
 test('the trace of a wrong key counts only what the event stamped, and only for a keyed cycle', () => {
@@ -330,7 +338,14 @@ test('the trace of a wrong key counts only what the event stamped, and only for 
   assert.equal(cycle(ran04(T + F + T, undefined, T + F + T)), 'na');
   // A trace the event started afresh is read whole.
   assert.equal(cycle(ran04(T + F + T, undefined, F)), 'keyed');
-  for (const recursion of ['none: guarded', { path: k.expected.cycle, closingEdge: 'none: no cycle' }]) assert.equal(cycle(ran04(T + F + T), { ...k, recursion }), 'na');
+  // The poll's last read counts, not the read at the end of the event.
+  const late = ran04(T + F);
+  assert.match(cycle(late), /^none/);
+  assert.equal(cycle({ ...late, final: ran04(T + F + T).event.obs }), 'keyed');
+  // A key with no cycle keeps its answer, unless the trace repeats a component of its path.
+  const none = { path: k.expected.cycle, closingEdge: 'none: no cycle' };
+  for (const recursion of ['none: guarded', none]) assert.deepEqual(observedKey({ ...k, recursion }, ran04(T + F)).recursion, recursion);
+  assert.equal(cycle(ran04(T + F + T), { ...k, recursion: none }), 'na');
   assert.equal(cycle(ran04(T + F + T), { ...k, expected: { component: k.expected.component } }), 'na');
 });
 

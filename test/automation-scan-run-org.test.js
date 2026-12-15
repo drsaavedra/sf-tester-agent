@@ -510,6 +510,14 @@ test('verdict: the checked record is found by setup ids in either form, and a re
   assert.deepEqual(run.verdict(id, key[id], big), { verdict: 'not observable: the read-back holds more than 20 rows, so the checked record is unread', why: 'count 21' });
 });
 
+test('verdict: a value left from setup is not read as saved when the whole event failed', () => {
+  const id = '62-two-object-cycle-trigger-to-flow';
+  const of = (obs) => run.verdict(id, key[id], { setup: { obs: { [key[id].object]: [{ Last__c: 'start' }] } }, event: { obs: { values: { start: 1 }, ...obs } } });
+  const error = 'System.DmlException: maximum trigger depth exceeded';
+  assert.deepEqual(of({ error }), { verdict: 'settled', why: 'field empty; error: ' + error });
+  assert.equal(of({}).verdict, 'key wrong', 'control: the save went through');
+});
+
 test('verdict: a rule the key says blocks the save is confirmed by the validation error', () => {
   const c = key['77-flow-update-reruns-validation-rules'];
   const r = { event: { obs: { values: {}, error: 'System.DmlException: Insert failed. first error: FIELD_CUSTOM_VALIDATION_EXCEPTION, blocked' } } };

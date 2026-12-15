@@ -208,8 +208,10 @@ function checkedRows(c, run) {
   return (Array.isArray(rows) ? rows : []).filter((r) => (c.event === 'insert' ? String(r.Name).startsWith(run.tag + '-') : made.includes(r.Id)));
 }
 
-// The value counts that judge() and score.js read. A key with an exact trace is about the checked records only.
+// The value counts that judge() and score.js read. An event that failed as a whole stored nothing: a value still there is
+// from setup. A key with an exact trace is about the checked records only.
 function savedValues(c, run) {
+  if (wholeError(run)) return {};
   if (!c.expected.traceExact) return observedValues(lastRead(run));
   const values = {};
   for (const r of checkedRows(c, run)) { const k = String(r[c.field] ?? null); values[k] = (values[k] || 0) + 1; }
@@ -275,7 +277,6 @@ function verdict(id, c, run) {
 
 function judge(c, run) {
   const ex = c.expected;
-  const ev = run.event || {};
   const err = errorOf(run);
   const values = Object.keys(savedValues(c, run)).filter((v) => v !== 'null');
   const writers = writersOf(values);
