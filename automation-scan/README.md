@@ -11,7 +11,7 @@ The scan is not part of sf-tester. No `sf_*` tool and no `verify` command uses i
 ## Run the scan
 
 ```
-node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete> --field <Field> [--record <state.json>] --out <file.json>
+node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete|undelete> --field <Field> [--record <state.json>] --out <file.json>
 ```
 
 - `<metadata dir>` is a folder in source format: a repo or a retrieve. The scan does not connect to an org.
@@ -32,7 +32,7 @@ The output file has these fields:
 | `lastWriter` | The last component that writes the field, or `null` when the scan cannot name one. |
 | `ambiguous` | The components whose order the Salesforce documentation does not give. |
 | `cycles` | The recursion that the scan finds, with its entry point. |
-| `blindSpots` | The components past which the scan cannot see, for example a callout or `Type.forName`. |
+| `blindSpots` | The components past which the scan cannot see, for example a callout, `Type.forName` or a Process Builder process. |
 | `dropped`, `blockedBy`, `ignoredState` | Only with `--record`. See below. |
 
 With `--record`:
@@ -60,8 +60,8 @@ Each node has an ID in the form `Flow:<ApiName>`, `ApexTrigger:<Name>`, `ApexCla
 | `criteria.js` | Evaluates flow entry conditions and validation formulas against a record state: true, false or `UNKNOWN`. |
 | `chain.js` | Orders the save, follows the cascades and names the last writer. |
 | `scan.js` | The command. |
-| `score.js` | Runs the scan on each seeded case and gives the score against the answer key. |
-| `cases/` | 88 seeded cases, the answer key and the coverage matrix. Read `cases/README.md`. |
+| `score.js` | Runs the scan on each seeded case and gives the score against the answer key and, with `--observed`, against the org. |
+| `cases/` | 96 seeded cases, the answer key and the coverage matrix. Read `cases/README.md`. |
 
 ## Measure the scan
 
@@ -79,9 +79,56 @@ node automation-scan/cases/run-org.js --org <scratch org alias> --out <raw.json>
 node automation-scan/score.js --observed <raw.json>
 ```
 
-`run-org.js` writes records and runs anonymous Apex. Use it on a scratch org only.
+`run-org.js` writes records and runs anonymous Apex. For case 04 it also sets one flow to inactive during the setup
+and then to active again. Use it on a scratch org only.
+
+## Results
+
+This is the score against what a scratch org saved (December 2026). `cases/README.md` tells you how to read it.
+
+| Cases | Record state | Right component | Right stage | Wrong cause named |
+|---|---|---|---|---|
+| 01 to 12 | no | 7 of 8 | 6 of 7 | 1 |
+| 01 to 12 | yes | 8 of 8 | 7 of 7 | 0 |
+| 13 to 96 | no | 68 of 80 | 40 of 44 | 4 |
+| 13 to 96 | yes | 69 of 80 | 40 of 44 | 5 |
+
+The wrong causes are cases 06 (only with no record state), 77, 80, 89 (only with the record state), 92 and 96. "Known
+limits" gives the reason for each.
+
+The answer key has a cycle in 25 of the counted cases. The scan names the closing edge of 12 of them. It names no
+cycle in the 7 cases whose key says that there is none.
 
 ## Known limits
+
+The seeded cases show these limits. The org agrees with the answer key on 06, 77, 89, 92 and 96.
+
+- With no `--record`, the scan reads all criteria as possibly true. Thus, it can name a flow that does not run
+  (case 06).
+- The scan knows that an active Process Builder process runs, but it does not read what the process does. The process
+  is a blind spot with the limit `process: not read`. The scan does not name a writer that runs before the process
+  (cases 16, 23, 28 and 33). It names a writer that runs after the process. It never names a process as the writer. Two
+  processes on one object and event are `ambiguous`.
+- The scan can name a writer in a save that fails. It does not know if a validation rule in a cascaded save is true:
+  the rule is in `chain` as a possible block, not in `blockedBy` (case 77). It does not use the trigger depth limit of
+  16: in case 80 it finds the cycle and also names a writer, but the org saves nothing.
+- A once-flag that the code sets after its guarded block, not in it, does not stop a later run in the scan. With one
+  record in the state, the scan then names the guarded trigger, although the flag stopped its second run (case 89).
+  With no state, the scan names no writer.
+- The scan does not know that a new record is not yet in the database. When a before insert handler updates the parent,
+  the scan lets the trigger of the parent write the new record. In the org, the query of that trigger does not find the
+  record (case 92).
+- The scan does not tell two records of one object apart. When a handler writes the checked record and also inserts a
+  second record of the same object, the scan reads the writes of that insert as writes to the checked record
+  (case 96).
+- The scan does not follow the saves of async work, and it does not read platform events. Thus, it does not name a loop
+  through a Queueable job (case 83) or through a platform event (case 84). Both loops continue in the org, and the
+  output shows no blind spot for them. In case 84 the scan also names no writer.
+- The scan names a cycle only when the same DML or roll-up starts again in the saves that it started. It does not name
+  as a cycle a trigger rerun after a workflow field update, a retry after a partial success, or an after-save flow that
+  updates records of its own object.
+
+These limits come from how the scan reads the metadata:
 
 - The scan reads one level of Apex calls. It does not read a class that a called class calls.
 - A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
@@ -121,7 +168,8 @@ node automation-scan/score.js --observed <raw.json>
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a
   before trigger also stays at the trigger. A new row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
   class runs only the writes and DML of the called method and the methods of its class that it calls; a queued job
-  runs `execute` (`start` and `finish` too) after commit, and its constructor in the caller's stage. An `@future`
+  runs `execute` (`start` and `finish` too) after commit, and its constructor in the caller's stage (the org
+  confirmed this order in case 94). An `@future`
   method that a sync method calls runs after commit, and its callout is not on the sync method's path. A call to a
   method the scan cannot find, a chained call (`H.getInstance().run()`, `new H().run()`), a method that calls its
   own class through an instance (`h.run()` on a variable typed `H`, `getInstance().run()`), or a write outside every

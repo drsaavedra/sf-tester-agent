@@ -8,8 +8,9 @@ expects its before trigger, and naming its after-save flow, which does not run, 
 
 Cases 01 to 12 were keyed before any scan existed, so the scan is measured against them, not fitted
 to them. One key changed later: case 06 expected `none` until December 15, 2026, though its trigger does
-write the field. Cases 13 and up were keyed after the scan existed, by an author who did not read the scan
-code; each carries `keyed: "after-scan"` and is scored as its own cohort.
+write the field. Cases 13 and up were keyed after the scan existed; each carries `keyed: "after-scan"` and is
+scored as its own cohort. The author of 13 to 88 did not read the scan code. Cases 89 to 96 test rules for Apex
+bodies that had no case before. Their keys were written before the scan ran on them, and did not change after.
 
 Cases 08 to 12 are complex cases, so a yes is not proven on single-mechanism cases only. They add
 these shapes to the key:
@@ -21,27 +22,66 @@ these shapes to the key:
 - `expected.criteria: "UNKNOWN"`: the component runs only for some users (case 08 reads
   `$Permission`). The scan has no running user, so it must never evaluate the criteria true or
   false.
-- `expected.notWriter`: a component on the path that must not be named as the writer (cases 06 and 09).
+- `expected.notWriter`: a component on the path that must not be named as the writer (for example cases 06, 09, 92 and 96).
 - `field` as `<Object>.<Field>`: the field is on another object than the entry DML (case 12, a
   parent field changed by a child insert through a roll-up summary).
 - `Field:<Object>.<Field>` in `via`: a field node of the graph (case 12, the roll-up field).
 
-All 88 cases deploy to a scratch org with no change, and `run-org.js` runs each key's event there
-and reads back what the org saved (December 2026). Of the 88, the org confirmed 49 keys and settled
-31 outcomes that the key left to the org. It could not observe 8: 07 and 87 need a named credential,
-08 needs a second user, the setup of 04 and 11 changes the key's record state, 76 is time-based, and
-83 and 84 loop past the end of the poll. Case 07 needs a named credential `ScanCase07_Service` that is
-not in its folder.
+## What the org did
+
+All 96 cases deploy to a scratch org with no change, and `run-org.js` runs each key's event there
+and reads back what the org saved (December 2026):
+
+| Verdict | Cases | Meaning |
+|---|---|---|
+| `key confirmed` | 57 | The org did what the key says. |
+| `settled` | 31 | The key left the outcome to the org, and the org gave one. |
+| `loop observed` | 2 | 83 and 84: `Trace__c` grew in every read while the key field kept one value. |
+| `key wrong` | 1 | 04: the key expects the trigger depth error, but the org saved the record. |
+| `not observable` | 5 | 07 and 87 need a named credential, 08 needs a second user, the setup of 11 changes the key's record state, and 76 is time-based. |
+
+- Case 04: `run-org.js` sets the flow of the case to inactive during the setup, so that the setup does not start the
+  loop. Empty traces before the event show that the loop did not run. After the event, the trace shows that the trigger
+  ran twice and the flow wrote once, so the loop is real, but it stopped with no error. The key is not changed.
+- Case 80: the cycle runs in the org, and the insert fails. An earlier version of its flow updated the wrong object, so
+  no cycle could run. The correction also removed that flow from the key's `candidates`.
+- Cases 83 and 84: the verdict needs a longer trace in every read. A run in which two reads are equal gives `not
+  observable`. This occurred once for case 83. Run the case again.
+- Case 94: the constructor of the job runs in the save, before the trigger's own update. `run-org.js` does not judge
+  that order.
+- Case 07 needs a named credential `ScanCase07_Service` that is not in its folder.
+
+## How `score.js` scores a case
+
+Each case has two rows: B1 runs the scan with no record state, and B2 runs it with the key's record state.
+
+- A wrong cause is a named writer that is not the expected one. A save that a rule or an error stops has no
+  writer, so each named writer is a wrong cause there.
+- A validation rule as the expected cause (cases 02 and 77): the component is right when the scan has the rule in the
+  chain and did not find it false. This shows a possible block. It does not prove that the rule blocked the save. Thus,
+  case 77 has a right component and also a wrong cause, because the scan names the flow as the writer.
+- A tie in the key (`ambiguous`, or `candidates` that the docs do not order): right when the scan marks the tie and does not name one writer as sure.
+- `y (none)` in the cycle columns: the key says that there is no cycle, and the scan names none.
+- `n/a` in the org columns: the org gives no answer to compare with. In case 04 the saved value names no writer, so
+  only the cycle columns have a score.
+- `loop observed`: the expected writer is the one that the key field kept in every read.
+- `outOfScope` in a key entry gives the reason why the case is not in the totals. `score.js` shows its rows as
+  `(excluded)` and prints the reason. Case 78 is the only one: it asks which value a flow read, and the scan names
+  writers.
+
+The exit code of `score.js` is 1 while the scan names the decoy flow of case 06 in one of the two rows.
 
 ## Coverage matrix (cases 13 and up)
 
 `coverage.json` maps every cell of the save order to a case folder, or to `not covered: <reason>`:
 (a) writer-stage pairs over stages 3, 4, 8, 11, 13, 14, 16, 17 and 20, plus the same-stage pairs a
 rule in `../stages.json` orders or ties; (b) each rule in `../stages.json`; (c) the events insert,
-update, delete and undelete; (d) recursion shapes, which cases 57 to 88 fill. The cases test
+update, delete and undelete; (d) recursion shapes, which cases 57 to 88 fill, except case 78,
+which is out of scope. The cases test
 derives (a) to (c) from `stages.json` and prints covered n of N per axis.
 
-`generate.js` writes cases 13 to 56, their key entries and their cells (`node automation-scan/cases/generate.js`).
+`generate.js` writes cases 13 and up, their key entries and their cells (`node automation-scan/cases/generate.js`).
+Cases 13 to 56 are for axes (a) to (c).
 It keeps every other key entry and the recursion axis. Every writer writes its own name into
 `Last__c`, so the org run reads the last writer. Every writer in a pair case runs on insert only,
 so the nested update save of a later DML writer reruns none of them.
@@ -83,5 +123,24 @@ Records with `count`, `rows` or `change` in the key's record state are loaded th
 Cases 79 to 88 fill the rest of axis (d): a three-object cycle, a cycle through a roll-up, a
 grandparent roll-up chain, a cross-object workflow field update on a master-detail parent (`targetObject`), a Queueable chain, a platform event subscriber, and more shapes from those reports (two triggers'
 Queueables, a nested after update inside an after insert, a future callout into the same org, a same-object
-hierarchy cascade). Case 87 needs a named credential `ScanCase87_Self` that is not in its folder. The managed
+hierarchy cascade). In case 80 the after-save flow of the child updates the parent, the roll-up saves the parent again,
+and the trigger of the parent updates the children. Case 87 needs a named credential `ScanCase87_Self` that is not in its folder. The managed
 package and two-org shapes are `not covered`, with the reason in the cell.
+
+## Apex body cases (89 to 96)
+
+Each of these cases tests one way in which the scan reads an Apex body. They fill no cell of `coverage.json`. Every
+writer writes its name into `Last__c` and appends it to `Trace__c`. The org confirmed all 8 keys.
+
+| Case | Shape | Scan against the org |
+|---|---|---|
+| 89 | A static once-flag that the trigger sets after its guarded block | B1 names no writer, B2 names a wrong cause |
+| 90 | A write in an inline DML of an after trigger, with another writer after it | right |
+| 91 | The same DML twice, with another DML between | right |
+| 92 | A before insert handler that writes the new rows and also updates the parent | wrong cause |
+| 93 | A class with a callout in a method that the write does not call | right |
+| 94 | A Queueable whose constructor and `execute` both write | right |
+| 95 | An `@future` method that a Queueable calls | right |
+| 96 | A handler that writes the checked record and inserts a second record of the same object | wrong cause |
+
+"Known limits" in `../README.md` gives the reason for 89, 92 and 96.
