@@ -33,7 +33,7 @@ function chain(graph, { object, event, field, record }) {
   const deferred = [];
   const dropped = [];
   const written = new Set();
-  let unread = false;
+  let unreadFrom = Infinity;
   const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
@@ -185,7 +185,7 @@ function chain(graph, { object, event, field, record }) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
         const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
-        const get = getter(state, (f) => unread || written.has(`field:${save.object}.${f}`.toLowerCase()));
+        const get = getter(state, (f) => e.step >= unreadFrom || written.has(`field:${save.object}.${f}`.toLowerCase()));
         const n = nodes.get(e.component);
         e.criteria = e.stage === 'process-builder' ? UNKNOWN : e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
         // A cascaded rule that is true throws into the parent's DML, whose try/catch the scan does not read.
@@ -197,8 +197,9 @@ function chain(graph, { object, event, field, record }) {
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.writes) written.add(w.toLowerCase());
-      // A process may have written any field: no later criterion is read from the state.
-      unread ||= e.stage === 'process-builder';
+      // A process may have written any field: no later criterion is read from the state. One in a nested save cannot change
+      // the root record before step 7: the root save still holds it in memory.
+      if (e.stage === 'process-builder') unreadFrom = Math.min(unreadFrom, save.depth ? STEP.save : 0);
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);

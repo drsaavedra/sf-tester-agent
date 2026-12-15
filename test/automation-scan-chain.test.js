@@ -1134,3 +1134,18 @@ test('a Process Builder process may be a later writer: it hides a writer before 
   assert.deepEqual([r.dropped, r.chain.map((e) => [e.component, e.criteria])], [[], [['Flow:P', UNKNOWN], ['Flow:F', true], ['Flow:When', UNKNOWN]]]);
   assert.deepEqual(run(nodes, edges, 'insert', state).dropped.map((d) => d.component), ['Flow:When'], 'control: no process, the state decides');
 });
+
+// A before insert trigger on A__c updates B__c, and B__c has a process; the rule on A__c blocks while Code__c is 1.
+test('a process in a save nested before the root record is saved leaves the root rules readable, not the later criteria', () => {
+  const proc = { id: 'Flow:P', type: 'Flow', object: 'B__c', timing: 'after', stage: 'process-builder', events: ['update'], order: null, limits: ['process: not read'] };
+  const rule = { id: 'ValidationRule:A__c.R', type: 'ValidationRule', object: 'A__c', events: ['insert'], formula: 'Code__c = 1' };
+  const when = { ...flow('When', 'A__c', 'after', ['insert']), entry: { filters: [{ field: 'Code__c', operator: 'EqualTo', value: { numberValue: '1' } }] } };
+  const run = (nodes, Code__c, op = 'before insert') => chain({ nodes: [trig('T', 'A__c', [op]), rule, when, ...nodes],
+    edges: [writes('ApexTrigger:T', 'A__c.S__c', { ops: [op] }), dml('ApexTrigger:T', 'B__c', 'update', { ops: [op] })] }, { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Code__c } } });
+  for (const nodes of [[], [proc]]) assert.deepEqual([run(nodes, 1).blockedBy, run(nodes, 1).lastWriter], ['ValidationRule:A__c.R', null]);
+  // The rule is false, so the save goes on: the after-save flow reads a state the process may have changed.
+  const criteria = (r, c) => r.chain.find((e) => e.component === c)?.criteria ?? r.dropped.find((d) => d.component === c)?.reason;
+  assert.deepEqual([criteria(run([], 2), 'Flow:When'), criteria(run([proc], 2), 'Flow:When')], ['criteria false', UNKNOWN]);
+  assert.equal(criteria(run([proc], 2), 'ValidationRule:A__c.R'), 'criteria false');
+  assert.equal(criteria(run([proc], 2, 'after insert'), 'Flow:When'), UNKNOWN, 'nested in an after trigger');
+});
