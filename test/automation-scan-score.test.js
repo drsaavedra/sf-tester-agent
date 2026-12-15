@@ -167,6 +167,19 @@ test('the org oracle: a wrong key whose saved value names no writer in the key h
   assert.deepEqual(observedKey(key(OUT), obs('key wrong', { G: 1, P_Rollup_Flow: 1 })).expected.candidates, OUT.candidates);
 });
 
+test('the org oracle: a wrong key whose save failed has no writer, so any named one is a wrong cause', () => {
+  const k = key({ component: 'Flow:A', stage: STAGE14 });
+  const failed = (event) => observedKey(k, { ...obs('key wrong'), event });
+  const errors = [{ obs: { values: {}, error: 'System.DmlException: x' } }, { obs: { values: { null: 1 }, rowErrors: [{ success: false }] } }, { exception: 'System.LimitException: x' }];
+  for (const event of errors) {
+    assert.equal(failed(event).expected, 'none');
+    assert.deepEqual([score(failed(event), res(lw('Flow:A'))).wrong, score(failed(event), res(null)).component], ['y', 'y']);
+  }
+  // No error: an empty field stays without an oracle. A saved writer beside an error stays the writer.
+  assert.match(failed({ obs: { values: { null: 1 }, rowErrors: [] } }).na, /no writer in the key/);
+  assert.deepEqual(failed({ obs: { values: { A: 1 }, rowErrors: [{ success: false }] } }).expected, { component: 'Flow:A' });
+});
+
 test('the org oracle: a wrong key is scored on any component the key names, and a tie on the saved ones only', () => {
   // The saved row is for the keys with an exact trace, which read the checked record.
   const one = (k, v) => observedKey(k, { ...obs('key wrong'), tag: 'obsx', setup: { obs: { ids: { v0: ['a'] } } }, event: { obs: { values: { [v]: 1 }, [k.object]: [{ Id: 'a', Name: 'obsx-0', [k.field]: v }] } } }).expected;

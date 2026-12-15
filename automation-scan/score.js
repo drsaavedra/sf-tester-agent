@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./scan');
 const STAGES = require('./stages.json');
-const { writersOf, same, cyclic, tracesOf, savedValues } = require('./cases/run-org');
+const { writersOf, same, cyclic, tracesOf, savedValues, errorOf } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -128,6 +128,8 @@ function observedKey(k, o) {
     if (hit.length !== 1) return { na: `loop observed ${JSON.stringify(Object.keys(values))}: no single writer in the value` };
     return hit[0] === e.blindSpot ? k : { ...k, expected: { component: hit[0] } };
   }
+  // Key wrong because the save failed: no writer, as for a settled empty field.
+  if (empty && errorOf(o)) return { ...k, expected: 'none' };
   // Key wrong and no writer of the key in the value: the org shows who did not write it, not who did. A trace can still show
   // whether the keyed cycle ran, so then only the writer cells are n/a.
   if (!hit.length) {
