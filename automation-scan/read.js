@@ -525,10 +525,10 @@ function read(dir) {
     const { at, setAt, built, afterCallout, ...k } = e;
     const key = JSON.stringify(e.kind === 'dml' ? { ...k, at } : k);
     const o = edges.get(key);
-    // A merged write is a new row (`built`), or after a callout, if either write was; `mixed` if only one was on a new row.
+    // A merged write is a new row (`built`), or after a callout, if either write was.
     const keep = !o || at > o.at ? e : o;
     const or = (f) => ((o?.[f] || e[f]) && !keep[f] ? { [f]: true } : {});
-    edges.set(key, { ...keep, ...or('built'), ...or('afterCallout'), ...(o && (o.mixed || !o.built !== !built) ? { mixed: true } : {}) });
+    edges.set(key, { ...keep, ...or('built'), ...or('afterCallout') });
   }
   const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return {

@@ -134,7 +134,8 @@ These limits come from how the scan reads the metadata:
 - A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind spot.
 - With `--record`, the scan does not use the state after a Process Builder process. Later criteria in that save are
   `UNKNOWN`. Thus, the scan can name a later flow that does not run. A nested save that starts before the root record is
-  saved does not change the before-save criteria of the root record. After a flow with a subflow or an action, or Apex
+  saved does not change the before-save criteria of the root record. But when a trigger
+  itself inserts a new record of the same object, a rule that reads the same field is `UNKNOWN`, not a sure block. After a flow with a subflow or an action, or Apex
   that selects its handler at run time, the scan still uses the state. Thus, it can drop a later flow that does run, and
   then it can name an earlier writer as sure.
 - The scan cannot see a callout response. Thus, it does not name a writer that makes a callout on the path to its

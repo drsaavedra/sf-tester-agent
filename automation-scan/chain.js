@@ -32,10 +32,10 @@ function chain(graph, { object, event, field, record }) {
   const cycleKeys = new Set();
   const deferred = [];
   const dropped = [];
-  // Field ('*' is any field) to the step from which no root criterion reads it from the state. A write in a nested save, or on
-  // a new row only, counts from step 7: until then the root save holds its record in memory.
+  // Field ('*' is any field) to the step from which no root criterion reads it from the state. A write in a nested save counts
+  // from step 7 only: until then the root save holds its record in memory.
   const unread = new Map();
-  const wrote = (w, save) => { const k = w.to.toLowerCase(); if (!save.depth && (!w.built || w.mixed)) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
+  const wrote = (f, save) => { const k = f.toLowerCase(); if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
   const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
@@ -51,7 +51,7 @@ function chain(graph, { object, event, field, record }) {
     const make = (ws) => {
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
-        stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to), edges: ws,
+        stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
         writesField: ws.some((w) => same(w.to, target)), confidence: ws.find((w) => same(w.to, target))?.confidence ?? null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
       };
@@ -198,7 +198,7 @@ function chain(graph, { object, event, field, record }) {
       entries.push(e);
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
-      for (const w of e.edges) wrote(w, save);
+      for (const w of e.writes) wrote(w, save);
       // A process may have written any field. It runs after step 7, so from there no criterion is read from the state.
       if (e.stage === 'process-builder') unread.set('*', STEP.save);
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
@@ -216,7 +216,7 @@ function chain(graph, { object, event, field, record }) {
         spentBefore = now;
         prev = d;
         const r = resumed.get(d);
-        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.edges) wrote(w, save); }
+        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) wrote(w, save); }
       }
       mark(Infinity);
     }
@@ -285,7 +285,7 @@ function chain(graph, { object, event, field, record }) {
       confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),
     };
   }
-  for (const e of entries) { delete e.sort; delete e.edges; }
+  for (const e of entries) delete e.sort;
   // The state applies to the root save only: say which objects of it went unused.
   const ignoredState = record ? Object.keys(record).filter((k) => !same(k, object)) : [];
   return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped, blockedBy, ignoredState } : {}) };
