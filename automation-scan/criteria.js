@@ -130,7 +130,7 @@ function flowEntry(entry, get, event) {
   return changeOnly(entry, event) && v === true ? UNKNOWN : v;
 }
 
-// get(name) for one object's state: case-insensitive; a field not given, or written earlier in the chain, is UNKNOWN.
+// get(name) for one object's state: case-insensitive; a field not given, or that the caller reports as no longer readable, is UNKNOWN.
 function getter(state, written = () => false) {
   return (name) => {
     if (!state || written(name)) return UNKNOWN;
