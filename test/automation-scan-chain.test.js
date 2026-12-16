@@ -1165,3 +1165,26 @@ test('a write in a save nested before the root record is saved leaves the root r
   // The root trigger's own write of the field counts at once, before or after the nested one.
   for (const at of [1, 3]) assert.equal(run(1, [writes('ApexTrigger:T', 'A__c.Code__c', { ...op, at })]).blockedBy, null, `write at ${at}`);
 });
+
+test('a new row that the root before trigger inserts leaves the root rules readable; its own Trigger.new write does not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  const out = path.join(dir, 'out.json');
+  const state = path.join(dir, 'state.json');
+  const put = (file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };
+  put('state.json', JSON.stringify({ A__c: { Code__c: 1 } }));
+  put('objects/A__c/validationRules/R.validationRule-meta.xml', '<ValidationRule><fullName>R</fullName><active>true</active><errorConditionFormula>Code__c = 1</errorConditionFormula></ValidationRule>');
+  const run = (body) => {
+    put('triggers/T.trigger', `trigger T on A__c (before update) { ${body} }`);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--record', state, '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  const own = 'for (A__c r : Trigger.new) { r.Code__c = 2; }';
+  const other = 'insert new A__c(Code__c = 1);';
+  const blocked = run(other);
+  assert.equal(blocked.blockedBy, 'ValidationRule:A__c.R');
+  assert.ok(blocked.chain.every((e) => !('edges' in e)), 'the edges stay out of the output');
+  assert.equal(run(own).blockedBy, null, 'control: the trigger sets the root record');
+  // One edge carries both writes, whichever comes first, and a third one on a new row changes nothing.
+  for (const body of [own + other, other + own, other + own + other]) assert.equal(run(body).blockedBy, null, body);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
