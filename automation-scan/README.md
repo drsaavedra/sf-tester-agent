@@ -194,8 +194,8 @@ These limits come from how the scan reads the metadata:
   the checked record. Only the `Id` field of the row counts: a lookup from the row, for example `r.Parent__c`, names
   another record. A loop variable `r` over `Trigger.new` (or `Trigger.newMap.values()`) is a row only in the body of
   its loop. In the two-step form, `u` is that row until the code sets `u` again, for example to a query result, or
-  until a later for-each loop declares `u` again (`for (Obj__c u : rows)`). The scan compares Apex names without
-  regard to case, thus `U = ...` also sets `u` again. A new
+  until a later for-each loop declares `u` again (`for (Obj__c u : rows)`). The rebind check ignores the case of the
+  name, thus `U = ...` also sets `u` again. A new
   row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
   class runs only the writes and DML of the called method and the methods of its class that it calls; a queued job
   runs `execute` (`start` and `finish` too) after commit, and its constructor in the caller's stage (the org
