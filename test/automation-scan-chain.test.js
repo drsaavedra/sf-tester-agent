@@ -580,6 +580,13 @@ test('an update of rows built with Trigger.new Ids in a cascaded insert of the r
   put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) ups.add(new A__c(Id = r.Id, S__c = 'i')); update ups; }");
   scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
   assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter, null, 'a loop with no braces holds the row too');
+  const twoStep = (rows) => {
+    put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { A__c u = new A__c(Id = r.Id); u.S__c = 'i'; ups.add(u); } update ups; }`);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+  };
+  assert.equal(twoStep('Trigger.new'), null, 'u = new A__c(Id = r.Id); u.S__c = x saves the inserted rows too');
+  assert.equal(twoStep("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: the two-step form over queried rows can be the checked record');
   // H.a() loops Trigger.new as r; H.b() loops queried rows under the same name: b's r is another record.
   put('triggers', 'TI.trigger', 'trigger TI on A__c (after insert) { H.a(); H.b(); }');
   const h = (rows) => {

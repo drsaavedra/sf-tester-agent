@@ -369,12 +369,22 @@ function apexFacts(code, classes, own = null) {
   const innerOf = (at) => (ms ? holder(ms.inners, at) : undefined);
   const methodAt = (at) => (ms ? holder(ms.ranges, at) : undefined);
   // Indexed so a write looks up only its own name: each method's first u = new by name, and those outside every method.
+  // An Id taken from a Trigger.new row saves the trigger's own rows; a loop name is a row only inside its loop.
+  // ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
+  const rowLoops = [...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => {
+    const s = m.index + m[0].length; const b = code.slice(s).match(/^\s*\{/);
+    return { name: m[1], from: s, to: b ? closeOf(code, s + b[0].length - 1) : code.indexOf(';', s) };
+  });
+  const triggerRow = (v, at) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowLoops.some((l) => l.from < at && at < l.to && l.name === (v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
+  const argsOf = (paren) => topLevel(argsAt(code, paren)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
+  const rowId = (paren, at) => argsOf(paren).some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, at));
   const newIn = new Map();
   const newOut = new Map();
   for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
     const r = methodAt(m.index);
-    if (r) { const k = newIn.get(r) ?? newIn.set(r, new Map()).get(r); if (!k.has(m[1])) k.set(m[1], m.index); }
-    else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push({ at: m.index, c: innerOf(m.index) });
+    const n = { at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) };
+    if (r) { const k = newIn.get(r) ?? newIn.set(r, new Map()).get(r); if (!k.has(m[1])) k.set(m[1], n); }
+    else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push(n);
   }
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
@@ -384,20 +394,18 @@ function apexFacts(code, classes, own = null) {
     const r = methodAt(m.index);
     // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
     const shadowed = () => { if (!r) return false; const ds = decls.get(m[1]) ?? []; return ds[atOrAfter(ds, r.head, (d) => d)] < m.index; };
-    const built = newIn.get(r)?.get(m[1]) < m.index || (newOut.get(m[1]) ?? []).some((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
-    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
+    const ni = newIn.get(r)?.get(m[1]);
+    const by = ni?.at < m.index ? [ni] : (newOut.get(m[1]) ?? []).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
+    // u = new Obj(Id = <a Trigger.new row>.Id); u.F = x saves the trigger's own rows, as the one-step form does.
+    const built = by.length > 0;
+    const rows = built && by.every((n) => n.rows);
+    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
   }
-  // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor. An Id taken from a Trigger.new row
-  // saves the trigger's own rows; a loop name is a row only inside its loop. ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
-  const rowLoops = [...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => {
-    const s = m.index + m[0].length; const b = code.slice(s).match(/^\s*\{/);
-    return { name: m[1], from: s, to: b ? closeOf(code, s + b[0].length - 1) : code.indexOf(';', s) };
-  });
-  const triggerRow = (v, at) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowLoops.some((l) => l.from < at && at < l.to && l.name === (v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
+  // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
-    const args = topLevel(argsAt(code, m.index + m[0].length - 1)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
-    const own = args.some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, m.index));
+    const args = argsOf(m.index + m[0].length - 1);
+    const own = rowId(m.index + m[0].length - 1, m.index);
     for (const [, f] of args) if (f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', built: true, ...(own ? { triggerRows: true } : {}), ...guard(m.index) });
   }
   const typeOf = (expr) => {
