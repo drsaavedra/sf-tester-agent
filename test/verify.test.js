@@ -172,8 +172,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, heldBy, Tier 1a computed, persona control and runAs session-set org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 15);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, heldBy, Tier 1a computed, persona control, runAs session-set and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 16);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', { timeout: 30_000 }, (t) => {
@@ -2302,6 +2302,23 @@ const NO_ROWS = (o) => new RegExp(`^ERROR g ${o} no permission set in the org ho
 const gone = (o) => { const call = o.api.call; o.api.call = async (s, q) => { if (q.startsWith('/sobjects/')) throw Object.assign(new Error('GET describe answered 404'), { evidence: { status: 404 } }); return call(s, q); }; return o; };
 
 // 11b W3: a persona alias reads an org filtered by its own access, so a missing object was a wrong cause.
+test('sf_preflight reads an object for its real user from UserEntityAccess: true passes, false fails naming who grants it, no row is no answer', { timeout: 30_000 }, async () => {
+  const c = grants('o0', { read: true });
+  const go = async (o) => verify.userObjectRead([c], { s: { production: false }, api: o.api, proj: { root: process.cwd(), dirs: [], namespace: null }, self: '005U' });
+  const [pass] = await go(computedOrg(org(), { uea: { '005U': [1, 0, 0, 0] } }));
+  assert.deepEqual([pass.status, pass.evidence, pass.detail], ['pass', 'verified', "the user's UserEntityAccess row"]);
+  const no = computedOrg(org({ grantors: ['Typed_One'] }), { uea: { '005U': [0, 1, 1, 1] } });
+  const [fail] = await go(no);
+  assert.equal(fail.status, 'fail');
+  assert.match(fail.error, /^Standard Platform User \+ SfUi_Probe cannot read SfUiProbe__c; granted by: Typed_One \(org\)$/, fail.error);
+  assert.ok(no.asked.some((q) => /FROM UserEntityAccess WHERE UserId = '005U' AND EntityDefinitionId = '01I0'/.test(q)), 'the data API row for that user');
+  // A false row is no access; no row is no answer, never a FAIL.
+  const [none] = await go(computedOrg(org(), { uea: {} }));
+  assert.deepEqual([none.status, none.error], ['error', 'UserEntityAccess has no row for 005U on SfUiProbe__c, so it gives no answer']);
+  const [gone] = await go(computedOrg(org({ describe404: true }), { uea: { '005U': ALL } }));
+  assert.deepEqual([gone.status, gone.error], ['error', 'no object SfUiProbe__c in the org']);
+});
+
 test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALIAS naming the user, not a missing object', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true })]);
   const as = (viewAllData) => {

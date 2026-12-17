@@ -1962,6 +1962,28 @@ async function runGrants(checks, ctx) {
   return out;
 }
 
+// sf_preflight's object read for its real user (ctx.self): the platform's UserEntityAccess row, through the data API
+// (Tooling gave three columns wrong). A false row is no access; no row is no answer, so an ERROR, never a FAIL.
+async function userObjectRead(checks, ctx) {
+  const rest = queryOf(ctx.s, ctx.api);
+  return Promise.all(checks.map(async (c) => {
+    const row = { check: c.id, name: c.object };
+    try {
+      const d = await describeOf(ctx, c.object);
+      if (!d) return { ...row, status: 'error', error: `no object ${c.object} in the org` };
+      const [entity] = await rest(`SELECT DurableId FROM EntityDefinition WHERE QualifiedApiName = '${sq(d.name)}'`);
+      const [uea] = entity?.DurableId ? await rest(`SELECT IsReadable FROM UserEntityAccess WHERE UserId = '${sq(ctx.self)}' AND EntityDefinitionId = '${sq(entity.DurableId)}'`) : [];
+      if (!uea) return { ...row, status: 'error', error: `UserEntityAccess has no row for ${ctx.self} on ${c.object}, so it gives no answer` };
+      if (uea.IsReadable) return { ...row, status: 'pass', evidence: 'verified', detail: "the user's UserEntityAccess row" };
+      return { ...row, status: 'fail', evidence: 'verified', error: `${whoOf(c)} cannot read ${c.object}; ${await grantedBy(ctx, () => false, objectFrom(d.name, 'read'), 'Parent.')}` };
+    } catch (e) {
+      if (ctx.signal?.aborted) throw e;
+      notUsage(e);
+      return { ...row, status: 'error', error: e.message };
+    }
+  }));
+}
+
 // flowAccess: the run line's context sentence by runInMode (absent is DefaultMode); only the two user modes get data lines.
 const RUN_MODES = {
   DefaultMode: 'runs in user context when launched from the UI (measured: a quick action): object, field and sharing limits apply, restriction rules too; a system-context caller runs it in system context',
@@ -2586,4 +2608,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
+module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
