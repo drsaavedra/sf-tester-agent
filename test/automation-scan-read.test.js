@@ -239,3 +239,23 @@ test('a flag set after its block is once only when no other set in that block re
     assert.deepEqual(onceOf(''), ['ApexClass:G.done'], 'control: no reset, once');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a once value must close its guard: true for if (!F), false for if (F), true after if (F) return', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
+  const w = 'for (A__c r : Trigger.new) { r.S__c = \'t\'; }';
+  const onceOf = (body) => {
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { ${body} }`);
+    return r.read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
+  };
+  try {
+    assert.deepEqual(onceOf(`if (!G.done) { ${w} } G.done = false;`), [false], 'set after the block re-opens it');
+    assert.deepEqual(onceOf(`if (!G.done) { G.done = false; ${w} }`), [false], 'set inside the block re-opens it');
+    assert.deepEqual(onceOf(`if (G.done) { G.done = true; ${w} }`), [false], 'if (F) closes on false only');
+    assert.deepEqual(onceOf(`if (!G.done) { G.done = true; ${w} }`), ['ApexClass:G.done'], 'control: true closes if (!F)');
+    assert.deepEqual(onceOf(`if (!G.done) { ${w} } G.done = true;`), ['ApexClass:G.done'], 'control: true after the block');
+    assert.deepEqual(onceOf(`if (G.done) { G.done = false; ${w} }`), ['ApexClass:G.done'], 'control: false closes if (F)');
+    assert.deepEqual(onceOf(`if (G.done) return; G.done = true; ${w}`), ['ApexClass:G.done'], 'control: if (F) return closes on true');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
