@@ -388,7 +388,13 @@ function apexFacts(code, classes, own = null) {
   const newOut = new Map();
   const rowNews = new Set();
   // The name's last plain assignment or declaration before at: u = <a query>, or a later for (A__c u : ...), rebinds u.
-  const lastSet = (name, at) => { let p = -1; for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'g'))) p = a.index; for (const d of decls.get(name) ?? []) if (d > p && d < at) p = d; return p; };
+  // Apex names ignore case, so U = ... and for (A__c U : ...) rebind u too.
+  const lastSet = (name, at) => {
+    let p = -1;
+    for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'gi'))) p = a.index;
+    for (const [k, ds] of decls) if (k.toLowerCase() === name.toLowerCase()) for (const d of ds) if (d > p && d < at) p = d;
+    return p;
+  };
   for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
     const r = methodAt(m.index);
     const n = { at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) };

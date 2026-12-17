@@ -594,6 +594,10 @@ test('an update of rows built with Trigger.new Ids in a cascaded insert of the r
     put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { A__c u = new A__c(Id = r.Id); u.Name = 'a'; ups.add(u); } for (A__c u : [SELECT Id FROM A__c WHERE Name = 'p']) { u.S__c = 'x'; ups.add(u); } update ups; }");
     scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
     assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null, 'ApexTrigger:TI', 'a later loop that declares u again binds it to queried rows');
+    assert.equal(twoStep('Trigger.new', "U = [SELECT Id FROM A__c WHERE Name = 'p' LIMIT 1]; "), 'ApexTrigger:TI', 'Apex names ignore case: U = <a query> rebinds u');
+    put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { A__c u = new A__c(Id = r.Id); u.Name = 'a'; ups.add(u); } for (A__c U : [SELECT Id FROM A__c WHERE Name = 'p']) { u.S__c = 'x'; ups.add(u); } update ups; }");
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null, 'ApexTrigger:TI', 'Apex names ignore case: a loop that declares U binds u');
     // H.a() loops Trigger.new as r; H.b() loops queried rows under the same name: b's r is another record.
     put('triggers', 'TI.trigger', 'trigger TI on A__c (after insert) { H.a(); H.b(); }');
     const h = (rows) => {
