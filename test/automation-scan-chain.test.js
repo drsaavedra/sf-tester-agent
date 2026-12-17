@@ -548,6 +548,23 @@ test('a cascaded insert of the root object writes its new rows, not the checked 
   assert.equal(chain(g('before insert', { at: 10 }, [writes('ApexTrigger:TI', 'B__c.S__c', { at: 30 })]), { object: 'A__c', event: 'update', field: 'B__c.S__c' }).lastWriter.component, 'ApexTrigger:TI', 'control: a field on another object is not the new row');
 });
 
+test('an update of rows built with Trigger.new Ids in a cascaded insert of the root object writes the new rows', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-trigger-rows-'));
+  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+  put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new A__c(Name = 'n'); }");
+  const out = path.join(dir, 'out.json');
+  const run = (rows, id = 'r.Id') => {
+    put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { ups.add(new A__c(Id = ${id}, S__c = 'i')); } update ups; }`);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+  };
+  assert.equal(run('Trigger.new'), null, 'the update saves the inserted rows, not the checked record');
+  assert.equal(run('Trigger.newMap.values()'), null, 'Trigger.newMap.values() holds the same rows');
+  assert.equal(run('Trigger.new', 'Trigger.new[0].Id'), null, 'an Id read from Trigger.new by index is a new row too');
+  assert.equal(run("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: queried rows can be the checked record');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));

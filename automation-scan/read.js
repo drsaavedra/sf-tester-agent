@@ -371,13 +371,15 @@ function apexFacts(code, classes, own = null) {
     const built = newIn.get(r)?.get(m[1]) < m.index || (newOut.get(m[1]) ?? []).some((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
-  // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
+  // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor. An Id taken from a Trigger.new row
+  // saves the trigger's own rows. ponytail: loop names are file-wide; Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
+  const rowVars = new Set([...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => m[1]));
+  const triggerRow = (v) => /^Trigger\s*\.\s*new\s*\[/i.test(v) || rowVars.has((v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
-    for (const a of topLevel(argsAt(code, m.index + m[0].length - 1))) {
-      const f = (a.match(/^\s*(\w+)\s*=(?!=)/) || [])[1];
-      if (f && f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', built: true, ...guard(m.index) });
-    }
+    const args = topLevel(argsAt(code, m.index + m[0].length - 1)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
+    const own = args.some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v));
+    for (const [, f] of args) if (f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', built: true, ...(own ? { triggerRows: true } : {}), ...guard(m.index) });
   }
   const typeOf = (expr) => {
     const e = expr.trim().replace(/^\(\s*/, '');
@@ -489,7 +491,7 @@ function triggerGraph(name, src, meta, classes, source) {
   // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
   const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once, setAt: x.setAt } : {}) } : {});
   const guards = new Set();
-  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
+  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
   for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
   for (const c of f.calls) {
@@ -504,7 +506,7 @@ function triggerGraph(name, src, meta, classes, source) {
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
     out.nodes.push(cls);
-    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.in ? { in: w.in } : {}), ...(w.built ? { built: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.in ? { in: w.in } : {}), ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
     for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...(d.in ? { in: d.in } : {}), ...g(d) });
     for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
   }

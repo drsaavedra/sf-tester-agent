@@ -50,9 +50,9 @@ function chain(graph, { object, event, field, record }) {
     // A before trigger's assignment on its own object is on Trigger.new: the triggering save saves it, never a later DML.
     // ponytail: an assigned row of the object queried in the trigger reads the same; only `new Obj(...)` rows tell apart.
     const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
-    // A cascaded insert of the root object saves new rows: only a write it carries to an update of that object reaches the checked record.
+    // A cascaded insert of the root object saves new rows: only a write it carries to an update of other rows (not Trigger.new's) reaches the checked record.
     // ponytail: a write with no body position (a flow's) reads as on the new rows; a flow updating older rows needs its element's filter.
-    const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(fObj, object) && EVENT[carrier(w)?.op] !== 'update';
+    const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(fObj, object) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
     const make = (ws) => {
       const tws = ws.find((w) => same(w.to, target));
       // Queued work runs after the commit, when the inserted record exists, whenever its save started.
