@@ -141,13 +141,12 @@ writer writes its name into `Last__c` and appends it to `Trace__c`. The org conf
 
 | Case | Shape | Scan against the org |
 |---|---|---|
-| 89 | A static once-flag that the trigger sets after its guarded block | B1 names no writer, B2 names a wrong cause |
+| 89 | A static once-flag that the trigger sets after its guarded block | right |
 | 90 | A write in an inline DML of an after trigger, with another writer after it | right |
 | 91 | The same DML twice, with another DML between | right |
-| 92 | A before insert handler that writes the new rows and also updates the parent | wrong cause |
+| 92 | A before insert handler that writes the new rows and also updates the parent | right |
 | 93 | A class with a callout in a method that the write does not call | right |
 | 94 | A Queueable whose constructor and `execute` both write | right |
 | 95 | An `@future` method that a Queueable calls | right |
-| 96 | A handler that writes the checked record and inserts a second record of the same object | wrong cause |
+| 96 | A handler that writes the checked record and inserts a second record of the same object | right |
 
-"Known limits" in `../README.md` gives the reason for 89, 92 and 96.

@@ -96,12 +96,16 @@ This is the score against what a scratch org saved (December 2026). `cases/READM
 The wrong causes are cases 06 (only with no record state), 77 and 80. A component is right only when the scan names no
 wrong writer, so case 77 has no right component. "Known limits" gives the reason for each wrong cause.
 
+The scan names the right writer on cases 89, 92 and 96. It reads a flag that the code sets right after its guarded
+block as a once-flag (case 89). A save that starts before an insert saves its new record cannot write that record
+(case 92). A write in a cascaded insert of the checked object goes to the new rows, not to the checked record (case 96).
+
 The cycle counts are against the answer key, not against the org. The key has a cycle in 25 of the counted cases. The
 scan names the closing edge of 12 of them. It names no cycle in the 7 cases whose key says that there is none.
 
 ## Known limits
 
-The seeded cases show these limits. The org agrees with the answer key on 06, 77, 89, 92 and 96.
+The seeded cases show these limits. The org agrees with the answer key on 06 and 77.
 
 - With no `--record`, the scan reads all criteria as possibly true. Thus, it can name a flow that does not run
   (case 06).
@@ -112,15 +116,6 @@ The seeded cases show these limits. The org agrees with the answer key on 06, 77
 - The scan can name a writer in a save that fails. It does not know if a validation rule in a cascaded save is true:
   the rule is in `chain` as a possible block, not in `blockedBy` (case 77). It does not use the trigger depth limit of
   16: in case 80 it finds the cycle and also names a writer, but the org saves nothing.
-- A once-flag that the code sets after its guarded block, not in it, does not stop a later run in the scan. With one
-  record in the state, the scan then names the guarded trigger, although the flag stopped its second run (case 89).
-  With no state, the scan names no writer.
-- The scan does not know that a new record is not yet in the database. When a before insert handler updates the parent,
-  the scan lets the trigger of the parent write the new record. In the org, the query of that trigger does not find the
-  record (case 92).
-- The scan does not tell two records of one object apart. When a handler writes the checked record and also inserts a
-  second record of the same object, the scan reads the writes of that insert as writes to the checked record
-  (case 96).
 - The scan does not follow the saves of async work, and it does not read platform events. Thus, it does not name a loop
   through a Queueable job (case 83) or through a platform event (case 84). Both loops continue in the org, and the
   output shows no blind spot for them. In case 84 the scan also names no writer.
