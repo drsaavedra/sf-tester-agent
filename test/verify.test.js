@@ -2114,6 +2114,12 @@ test('sf_preflight reads an object for its real user from UserEntityAccess: true
   assert.deepEqual([none.status, none.error], ['error', 'UserEntityAccess has no row for 005U on SfUiProbe__c, so it gives no answer']);
   const [gone] = await go(computedOrg(org({ describe404: true }), { uea: { '005U': ALL } }));
   assert.deepEqual([gone.status, gone.error], ['error', 'no object SfUiProbe__c in the org']);
+  // A failed read is an ERROR with its message, never a FAIL.
+  const down = computedOrg(org(), { uea: { '005U': ALL } });
+  const call = down.api.call;
+  down.api.call = async (x, p, ...more) => { if (/FROM UserEntityAccess/.test(decodeURIComponent(p))) throw new (require('../src/errors').SfUiError)('API_ERROR', 'down'); return call(x, p, ...more); };
+  const [err] = await go(down);
+  assert.deepEqual([err.status, err.error], ['error', 'API_ERROR: down']);
 });
 
 // ---- grants on a field: only its BAD_CHECK here, as runAs answers it ----
