@@ -1,12 +1,12 @@
 'use strict';
 
 // Writes the ordering cases (13 and up) and their key entries and coverage cells, keyed after the scan
-// existed. Run: node automation-scan/cases/generate.js. Keeps every other key entry and the recursion axis.
+// existed. Run: node test/automation-scan/cases/generate.js. Keeps every other key entry and the recursion axis.
 const fs = require('node:fs');
 const path = require('node:path');
 
 const DIR = __dirname;
-const STAGES = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'stages.json'), 'utf8'));
+const STAGES = JSON.parse(fs.readFileSync(path.join(DIR, '..', '..', '..', 'automation-scan', 'stages.json'), 'utf8'));
 const LABEL = Object.fromEntries(STAGES.stages.map((s) => [s.step, s.label]));
 const WRITER_STAGES = [3, 4, 8, 11, 13, 14, 16, 17, 20];
 const SILENT_ROLLUP = 'Salesforce docs: the docs say the parent and grandparent go '

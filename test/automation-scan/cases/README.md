@@ -87,7 +87,7 @@ update, delete and undelete; (d) recursion shapes, which cases 57 to 88 fill, ex
 which is out of scope. The cases test
 derives (a) to (c) from `stages.json` and prints covered n of N per axis.
 
-`generate.js` writes cases 13 and up, their key entries and their cells (`node automation-scan/cases/generate.js`).
+`generate.js` writes cases 13 and up, their key entries and their cells (`node test/automation-scan/cases/generate.js`).
 Cases 13 to 56 are for axes (a) to (c).
 It keeps every other key entry and the recursion axis. Every writer writes its own name into
 `Last__c`, so the org run reads the last writer. Every writer in a pair case runs on insert only,

@@ -60,23 +60,25 @@ Each node has an ID in the form `Flow:<ApiName>`, `ApexTrigger:<Name>`, `ApexCla
 | `criteria.js` | Evaluates flow entry conditions and validation formulas against a record state: true, false or `UNKNOWN`. |
 | `chain.js` | Orders the save, follows the cascades and names the last writer. |
 | `scan.js` | The command. |
-| `score.js` | Runs the scan on each seeded case and gives the score against the answer key and, with `--observed`, against the org. |
-| `cases/` | 96 seeded cases, the answer key and the coverage matrix. Read `cases/README.md`. |
 
 ## Measure the scan
+
+The tests of the scan are in `test/automation-scan/`: `score.js`, which runs the scan on each seeded case and gives the
+score against the answer key and, with `--observed`, against the org, and `cases/`, the 96 seeded cases, the answer key
+and the coverage matrix. Read `test/automation-scan/cases/README.md`.
 
 To score the scan against the answer key, with no org:
 
 ```
-node automation-scan/score.js
+node test/automation-scan/score.js
 ```
 
 To find what an org really saves for each case, deploy the cases to a scratch org and run the org oracle. Then score
 the scan against the result:
 
 ```
-node automation-scan/cases/run-org.js --org <scratch org alias> --out <raw.json>
-node automation-scan/score.js --observed <raw.json>
+node test/automation-scan/cases/run-org.js --org <scratch org alias> --out <raw.json>
+node test/automation-scan/score.js --observed <raw.json>
 ```
 
 `run-org.js` writes records and runs anonymous Apex. For case 04 it also sets one flow to inactive during the setup
@@ -84,7 +86,8 @@ and then to active again. Use it on a scratch org only.
 
 ## Results
 
-This is the score against what a scratch org saved (December 2026). `cases/README.md` tells you how to read it.
+This is the score against what a scratch org saved (December 2026). `test/automation-scan/cases/README.md` tells you how
+to read it.
 
 | Cases | Record state | Right component | Right stage | Wrong cause named |
 |---|---|---|---|---|

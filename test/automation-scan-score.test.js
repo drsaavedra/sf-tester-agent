@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { score, observedKey, run, runArm, totals, table } = require('../automation-scan/score');
+const { score, observedKey, run, runArm, totals, table } = require('./automation-scan/score');
 
 const lw = (component, extra = {}) => ({ component, candidates: [component], stage: 'after-save-flows', at: [14], via: [], confidence: 'extracted', ...extra });
 const res = (lastWriter, extra = {}) => ({ chain: [], lastWriter, ambiguous: [], cycles: [], blindSpots: [], ...extra });
@@ -185,7 +185,7 @@ test('the org oracle: a wrong key whose save failed has no writer, so any named 
 
 test('the org oracle: an event that failed as a whole stored nothing, so a value left from setup is no writer', () => {
   const id = '96-handler-sets-own-row-and-inserts-another';
-  const k = require('../automation-scan/cases/answer-key.json').cases[id];
+  const k = require('./automation-scan/cases/answer-key.json').cases[id];
   const B = 'ScanCase96BeforeInsert';
   const ran96 = (verdict, event) => ({ result: { verdict, why: '' }, setup: { obs: { ids: { v0: ['a'] } } }, event: { ...event, obs: event.obs && { values: { [B]: 1 }, [k.object]: [{ Id: 'a', Last__c: B }], ...event.obs } } });
   const expected = (kk, verdict, event) => observedKey(kk, ran96(verdict, event)).expected;
@@ -208,7 +208,7 @@ test('the org oracle: a wrong key is scored on any component the key names, and 
   for (const k of [key(base, { writers: [X] }), key({ ambiguous: ['Flow:A', 'ApexTrigger:X'] }), key({ ...base, overwrites: 'ApexTrigger:X' }), key({ ...base, notWriter: 'ApexTrigger:X' })]) assert.deepEqual(one(k, 'X'), X);
   // Each writer that each key lists finds its own component.
   let n = 0;
-  for (const k of Object.values(require('../automation-scan/cases/answer-key.json').cases)) for (const w of k.writers ?? []) {
+  for (const k of Object.values(require('./automation-scan/cases/answer-key.json').cases)) for (const w of k.writers ?? []) {
     n++;
     assert.equal(one(k, w.component.replace(/^\w+:/, ''))?.component, w.component);
   }
@@ -279,7 +279,7 @@ test('a wrong key with no writer in the value scores its cycle cells from the tr
 
 test('a wrong key that names its saved writer also scores its cycle cells from the trace, and n/a only without one', () => {
   const id = '79-three-object-cycle';
-  const k = require('../automation-scan/cases/answer-key.json').cases[id];
+  const k = require('./automation-scan/cases/answer-key.json').cases[id];
   const name = (c) => c.replace(/^\w+:/, '');
   const [first, second] = k.recursion.path.map(name);
   const cells = (trace, why = 'key: fails on trigger depth; org: saved ["x"]') => {
@@ -296,7 +296,7 @@ test('a wrong key that names its saved writer also scores its cycle cells from t
 });
 
 test('a trace with no repeat is no proof against a cycle that the key says is stopped, or whose path has no repeat', () => {
-  const all = require('../automation-scan/cases/answer-key.json').cases;
+  const all = require('./automation-scan/cases/answer-key.json').cases;
   const of = (k, stamps) => observedKey(k, { ...obs('key wrong', { [stamps[0]]: 1 }), event: { obs: { values: { [stamps[0]]: 1 }, X__c: [{ Id: 'a', Trace__c: '|' + stamps.join('|') }] } } });
   const path = ['Flow:A', 'Flow:B', 'Flow:A'];
   const edge = { from: 'Flow:B', to: 'Flow:A' };
@@ -315,7 +315,7 @@ test('a trace with no repeat is no proof against a cycle that the key says is st
 
 test('a wrong key that says there is no cycle keeps its own cycle cells', () => {
   const id = '74-before-save-flow-reads-before-trigger-field';
-  const k = require('../automation-scan/cases/answer-key.json').cases[id];
+  const k = require('./automation-scan/cases/answer-key.json').cases[id];
   const w = k.recursion.path[0];
   const stamp = w.replace(/^\w+:/, '');
   const of = (saved, trace) => observedKey(k, { ...obs('key wrong', {}, 'org: saved'), event: { obs: { values: { [saved]: 1 }, [k.object]: [{ Id: 'a', Trace__c: trace }] } } });
@@ -333,7 +333,7 @@ test('a wrong key that says there is no cycle keeps its own cycle cells', () => 
 });
 
 test('the trace of a wrong key counts only what the event stamped, and only for a keyed cycle', () => {
-  const k = require('../automation-scan/cases/answer-key.json').cases[ID04];
+  const k = require('./automation-scan/cases/answer-key.json').cases[ID04];
   const cycle = (o, kk = k) => { const r = observedKey(kk, o); return r.na ? 'na' : /^none/.test(r.recursion) ? r.recursion : 'keyed'; };
   assert.equal(cycle(ran04(T + F + T)), 'keyed');
   // Setup stamped the first pass: one pass is left, or none when the event was rolled back.
@@ -390,7 +390,7 @@ test('the command reads --observed: with an empty org run every org cell says wh
   const path = require('node:path');
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scan-obs-')), 'obs.json');
   fs.writeFileSync(f, '{}');
-  const out = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '../automation-scan/score.js'), '--observed', f], { encoding: 'utf8' }).stdout;
+  const out = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'automation-scan/score.js'), '--observed', f], { encoding: 'utf8' }).stdout;
   assert.match(out, /\| 01-flow-overwrites-trigger \| 01-12 \| component \| B1 \|[^\n]*\| n\/a: not observable: no org run \|/);
 });
 

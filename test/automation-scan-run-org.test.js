@@ -3,10 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const run = require('../automation-scan/cases/run-org.js');
+const run = require('./automation-scan/cases/run-org.js');
 
-const CASES = path.join(__dirname, '..', 'automation-scan', 'cases');
-const key = require('../automation-scan/cases/answer-key.json').cases;
+const CASES = path.join(__dirname, 'automation-scan', 'cases');
+const key = require('./automation-scan/cases/answer-key.json').cases;
 
 // Shaped like a real envelope from a scratch org: the log echoes the source line, then the USER_DEBUG line.
 const envelope = (debugJson, extra = {}) => JSON.stringify({

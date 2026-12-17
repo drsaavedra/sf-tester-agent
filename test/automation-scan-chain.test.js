@@ -170,7 +170,7 @@ test('scan.js: the command scans an undelete save and writes its chain; an unkno
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   const out = path.join(dir, 'out.json');
   const cmd = (event) => require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '../automation-scan/scan.js'),
-    path.join(__dirname, '../automation-scan/cases/56-event-undelete'), '--object', 'ScanCase56__c', '--event', event, '--field', 'Last__c', '--out', out], { encoding: 'utf8' });
+    path.join(__dirname, 'automation-scan/cases/56-event-undelete'), '--object', 'ScanCase56__c', '--event', event, '--field', 'Last__c', '--out', out], { encoding: 'utf8' });
   try {
     const bad = cmd('merge');
     assert.deepEqual([bad.status, fs.existsSync(out)], [2, false]);
@@ -397,7 +397,7 @@ test('a static guard first run in a cascaded save is read as one run: its writer
 
 test('a static flag guard runs once per transaction: a later run writes nothing and starts no save; a cycle back into the stack stays', () => {
   const { read } = require('../automation-scan/read');
-  const cases = path.join(__dirname, '..', 'automation-scan', 'cases');
+  const cases = path.join(__dirname, 'automation-scan', 'cases');
   const shape = (r) => r.chain.map((e) => [e.save, e.component.split(':')[1], e.writesField, e.guardSet?.rule ?? null]);
   // Reached again through another object: the nested after update set the guard, so the resumed after insert writes last.
   const c86 = chain(read(path.join(cases, '86-nested-after-update-before-after-insert')), { object: 'ScanCase86__c', event: 'insert', field: 'Last__c' });
@@ -465,7 +465,7 @@ test('scan.js: a guarded write in work queued from the root save is not unsure: 
 test('a flag set right after its guarded block, in the same block, is a once-guard: the later run is spent', () => {
   const { read } = require('../automation-scan/read');
   // Case 89: the before trigger sets the flag after its block, so its before update run in the cascade writes nothing.
-  const c89 = read(path.join(__dirname, '..', 'automation-scan', 'cases', '89-once-flag-set-outside-its-block'));
+  const c89 = read(path.join(__dirname, 'automation-scan', 'cases', '89-once-flag-set-outside-its-block'));
   const at = { object: 'ScanCase89__c', event: 'insert', field: 'Last__c' };
   for (const record of [undefined, { ScanCase89__c: { Last__c: null, Trace__c: null, count: 1 } }]) {
     assert.equal(chain(c89, { ...at, record }).lastWriter.component, 'ApexTrigger:ScanCase89AfterInsert', record ? 'with the state' : 'without it');
@@ -490,7 +490,7 @@ test('a flag set right after its guarded block, in the same block, is a once-gua
 test('a save started before an inserted record is saved (step 7) cannot write it: the before writer stays last', () => {
   const { read } = require('../automation-scan/read');
   // Case 92: the before handler updates the parent; the parent's trigger queries children before the new row exists.
-  const c92 = read(path.join(__dirname, '..', 'automation-scan', 'cases', '92-before-handler-sets-new-rows-and-runs-dml'));
+  const c92 = read(path.join(__dirname, 'automation-scan', 'cases', '92-before-handler-sets-new-rows-and-runs-dml'));
   const r92 = chain(c92, { object: 'ScanCase92__c', event: 'insert', field: 'Last__c' });
   assert.equal(r92.lastWriter.component, 'ApexClass:ScanCase92Handler', 'case 92');
   const pa = r92.chain.find((e) => e.component === 'ApexTrigger:ScanCase92PAfter');
@@ -513,7 +513,7 @@ test('a save started before an inserted record is saved (step 7) cannot write it
 test('a cascaded insert of the root object writes its new rows, not the checked record', () => {
   const { read } = require('../automation-scan/read');
   // Case 96: the before update handler sets its own row and inserts another; the before insert trigger writes only that one.
-  const c96 = read(path.join(__dirname, '..', 'automation-scan', 'cases', '96-handler-sets-own-row-and-inserts-another'));
+  const c96 = read(path.join(__dirname, 'automation-scan', 'cases', '96-handler-sets-own-row-and-inserts-another'));
   const r96 = chain(c96, { object: 'ScanCase96__c', event: 'update', field: 'Last__c' });
   assert.equal(r96.lastWriter.component, 'ApexClass:ScanCase96Handler', 'case 96');
   const bi = r96.chain.find((e) => e.component === 'ApexTrigger:ScanCase96BeforeInsert');
@@ -853,7 +853,7 @@ test("scan.js: a write after the component's own DML lands after that DML's casc
   assert.equal(run(`trigger T on A__c (after insert) { ${rows} update rows; ${kids} insert kids; }`).lastWriter.component, 'ApexTrigger:TB', 'control: write first');
   // Case 86: the after-insert trigger's write resumes after the child save's cascade (saves 1 to 3), before its own update's
   // (whose after update run finds the static guard set: no write, no save 5).
-  const c86 = path.join(__dirname, '..', 'automation-scan', 'cases', '86-nested-after-update-before-after-insert');
+  const c86 = path.join(__dirname, 'automation-scan', 'cases', '86-nested-after-update-before-after-insert');
   const r86 = chain(require('../automation-scan/read').read(c86), { object: 'ScanCase86__c', event: 'insert', field: 'Last__c' });
   assert.deepEqual(r86.chain.map((e) => `${e.component.split(':')[1]} ${e.save}${e.writesField ? ' w' : ''}`), ['ScanCase86AfterInsert 0', 'ScanCase86BAfterInsert 1 w', 'ScanCase86AfterUpdate 2 w', 'ScanCase86AfterUpdate 3', 'ScanCase86AfterInsert 0 w', 'ScanCase86AfterUpdate 4']);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -930,7 +930,7 @@ test('scan.js: K identical self-updates in one body report one cycle, as K = 1 d
   fs.rmSync(dir, { recursive: true, force: true });
   // Two distinct loops (case 45: one entry, two closing edges) stay two.
   const { read } = require('../automation-scan/read');
-  const c45 = chain(read(path.join(__dirname, '..', 'automation-scan', 'cases', '45-pair-16-17')), { object: 'ScanCase45__c', event: 'insert', field: 'Last__c' });
+  const c45 = chain(read(path.join(__dirname, 'automation-scan', 'cases', '45-pair-16-17')), { object: 'ScanCase45__c', event: 'insert', field: 'Last__c' });
   assert.deepEqual(c45.cycles.map((c) => [c.entry, c.closingEdge.from]), [['Field:ScanCase45P__c.Total__c', 'Flow:ScanCase45P_Rollup_Flow'], ['Field:ScanCase45P__c.Total__c', 'Flow:ScanCase45G_Rollup_Flow']]);
 });
 

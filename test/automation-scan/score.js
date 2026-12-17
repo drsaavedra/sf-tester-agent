@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 
-// score: node automation-scan/score.js [--raw <file.json>] [--observed <org run file.json>]. Runs the scan on every case, arm B1
+// score: node test/automation-scan/score.js [--raw <file.json>] [--observed <org run file.json>]. Runs the scan on every case, arm B1
 // (no record) and B2 (the key's record state), scores each against cases/answer-key.json, and with --observed also against what
 // the org did (cases/run-org.js output); prints the coverage counts, the table and the totals.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { main } = require('./scan');
-const STAGES = require('./stages.json');
+const { main } = require('../../automation-scan/scan');
+const STAGES = require('../../automation-scan/stages.json');
 const { writersOf, same, cyclic, tracesOf, savedValues, lastRead, wholeError, errorOf } = require('./cases/run-org');
 
 const CASES = path.join(__dirname, 'cases');

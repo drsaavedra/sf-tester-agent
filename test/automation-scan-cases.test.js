@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const CASES = path.join(__dirname, '..', 'automation-scan', 'cases');
+const CASES = path.join(__dirname, 'automation-scan', 'cases');
 const ID = /^(Flow|ApexTrigger|ApexClass|ValidationRule|WorkflowRule|Field):(.+)$/;
 
 function componentFile(id) {
@@ -224,7 +224,7 @@ function coverageProblems(dir, stages, log = () => {}) {
   return out;
 }
 
-const STAGES_JSON = JSON.parse(fs.readFileSync(path.join(CASES, '..', 'stages.json'), 'utf8'));
+const STAGES_JSON = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'automation-scan', 'stages.json'), 'utf8'));
 
 test('every coverage cell names a case or a reason', (t) => {
   const want = expectedCells(STAGES_JSON);
