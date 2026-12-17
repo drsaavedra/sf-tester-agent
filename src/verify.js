@@ -18,7 +18,7 @@ const { esc } = require('./xml');
 const { under, within } = require('./select');
 
 const SUITE = 'sf-tester verify';
-const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
+const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref> | --items <file>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
 const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects']);
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
@@ -2284,6 +2284,18 @@ function accessChecks(c, proj, all = []) {
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
 const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess, flowAccess: runFlowAccess };
+// --items: sf_map_feature's answer as saved, or its items alone (a tool caller passes the list); never beside --since.
+function itemsOf(given, since) {
+  if (since) throw new Usage('--items and --since are two sources of items: give one');
+  let got = given;
+  if (typeof given === 'string') {
+    // readIn: a file that resolves into the bench key is refused, as every other read of verify's.
+    try { got = JSON.parse(readIn(given, 'utf8')); } catch (e) { throw e instanceof Usage ? e : new Usage(`--items ${given} is not a readable JSON file: ${e.message}`); }
+  }
+  const keys = Array.isArray(got) ? got : got?.items;
+  if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string' || !k)) throw new Usage('--items needs a list of item keys, or sf_map_feature\'s answer with its items');
+  return [...new Set(keys)];
+}
 // A grants object or field check runs in the record validate under runAs; a permission check reads (and sf_preflight
 // reads every grants check, for a real user, deploying nothing). grantsByReads: the read engine's own tests.
 const runnerFor = (c, o = {}) => (c.kind === 'grants' && c.permission == null && !o.grantsByReads ? runRecords : RUNNERS[c.kind]);
@@ -2326,6 +2338,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   let proj;
   let file;
   let only;
+  let mappedKeys = null;
   try {
     const checks = a.checks || process.env.SF_TESTER_CHECKS;
     if (!checks) throw new Usage('name the check file with --checks or SF_TESTER_CHECKS');
@@ -2346,6 +2359,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     try { only = a.only && new RegExp(a.only); } catch { throw new Usage(`--only ${a.only} is not a regular expression`); }
     // A pattern that names no check in the file is a typo; one that names checks no change reaches is a NOT RUN.
     if (only && !file.checks.some((c) => only.test(c.id))) throw new Usage(`--only ${a.only} matches no check`);
+    if (a.items != null) mappedKeys = itemsOf(a.items, a.since);
   } catch (e) {
     if (!(e instanceof Usage)) throw e;
     warn(`${e.message}\n${USAGE}`);
@@ -2436,6 +2450,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     }
     time.diff = Math.round(performance.now() - tDiff);
   }
+  // A page map's items, with no ref: the checks all run, and what none covers is UNCOVERED, as a diff's would be.
+  if (mappedKeys) items = new Map(mappedKeys.map((k) => [k, []]));
   const uncovered = [...items.keys()].filter((k) => !covering(k).length);
   const wanted = (c) => (!a.since || [...items.keys()].some((k) => c.keys.includes(k) || c.selects.includes(k))) && (!only || only.test(c.id));
   const selected = file.checks.filter(wanted);
@@ -2535,7 +2551,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     time.report = Math.round(performance.now() - tReport);
     log(timeLine(time, Math.round(performance.now() - began)));
     counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass') });
-    log(`changed ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
+    log(`${mappedKeys ? 'mapped' : 'changed'} ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
   }
   // Nothing ran is never green, unless --only or a deletion left a covered item with nothing to run, which was printed.
   if (!results.length && !uncovered.length && !notRun.size) { warn('no check ran: check --checks, --since and --only'); return 2; }

@@ -64,6 +64,14 @@ test('only org, the check file, since and only reach verify: no --cascade deploy
   assert.equal(typeof calls[0].o.git, 'function', 'a git runner, as the CLI passes');
 });
 
+test('items reach verify as keys, never with since', { timeout: 30_000 }, async () => {
+  const { calls, main } = stub();
+  await run({ org: 'o', checksFile: FILE, items: ['lwc/probeCard'] }, { main });
+  assert.deepEqual(calls[0].a.items, ['lwc/probeCard']);
+  await assert.rejects(run({ org: 'o', checksFile: FILE, items: ['lwc/x'], since: 'main' }, { main }), { code: 'BAD_ARGS' });
+  assert.equal(calls.length, 1);
+});
+
 test('only is check ids, matched whole and literally, never a pattern', { timeout: 30_000 }, async () => {
   const { calls, main } = stub();
   await run({ org: 'o', checksFile: FILE, only: ['probe-ping', '(a+)+$', 'x.y'] }, { main });

@@ -14,7 +14,7 @@ const { select, rootOf } = require('./select');
 const verify = require('./verify');
 
 const USAGE = 'usage: sf-tester replay --org <alias> [--app <app>] [--catalogue <file>] [--only <regex>] [--since <git-ref>] [--plan] [--values <file>] [--junit <out.xml>] [--side-effects] [--baseline]';
-const OPTIONS = { org: { type: 'string' }, app: { type: 'string' }, catalogue: { type: 'string' }, only: { type: 'string' }, since: { type: 'string' }, plan: { type: 'boolean' }, matrix: { type: 'boolean' }, values: { type: 'string' }, junit: { type: 'string' }, 'side-effects': { type: 'boolean' }, baseline: { type: 'boolean' }, checks: { type: 'string' }, cascade: { type: 'boolean' } };
+const OPTIONS = { org: { type: 'string' }, app: { type: 'string' }, catalogue: { type: 'string' }, only: { type: 'string' }, since: { type: 'string' }, plan: { type: 'boolean' }, matrix: { type: 'boolean' }, values: { type: 'string' }, junit: { type: 'string' }, 'side-effects': { type: 'boolean' }, baseline: { type: 'boolean' }, checks: { type: 'string' }, cascade: { type: 'boolean' }, items: { type: 'string' } };
 // Past the 1 MiB default: git show prints the whole base catalogue.
 const gitRun = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 

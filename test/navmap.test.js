@@ -27,6 +27,12 @@ test('read finds a component\'s children and the dialogs its buttons open', () =
   assert.ok(['sfUiStates', 'sfUiWidgets', 'sfUiExtra'].every((c) => more.children.includes(c)), JSON.stringify(more.children));
 });
 
+test('items are the map\'s pages and the components it read source for, as verify item keys', () => {
+  const map = { pages: { P_Record: [{ component: 'probeCard' }, { component: 'report' }] }, components: { probeCard: { children: [], dialogs: [] }, probeHelp: { children: [], dialogs: [] } } };
+  // A placed standard component (report) has no source, so no item: no check could cover it as an lwc bundle.
+  assert.deepEqual(navmap.items(map), ['flexipages/P_Record', 'lwc/probeCard', 'lwc/probeHelp']);
+});
+
 test('route goes through the placed parent, its tabs and the button to a dialog, and names what it cannot reach', () => {
   const map = {
     pages: { Page: [{ component: 'parent', tabs: ['More'], tabsets: ['ts'] }] },
@@ -85,6 +91,7 @@ test('navmap on the fixture org', { skip, timeout: 300_000 }, async (t) => {
   assert.equal(built.isError, false, JSON.stringify(built.body).slice(0, 500));
   // The nested help component is in no FlexiPage: only a source round finds it.
   assert.ok(built.body.components.sfUiProbeHelp, JSON.stringify(built.body.rounds));
+  assert.ok(['flexipages/SfUi_Probe_Record_Page', 'lwc/sfUiProbeHelp'].every((k) => built.body.items.includes(k)), JSON.stringify(built.body.items));
   assert.ok(built.body.rounds.length >= 3 && built.body.rounds.length <= 5, JSON.stringify(built.body.rounds));
   console.log(`navmap rounds ${JSON.stringify(built.body.rounds)} in ${built.body.seconds} s, ${JSON.stringify(built.body).length} chars`);
 

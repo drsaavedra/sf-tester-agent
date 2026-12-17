@@ -595,6 +595,27 @@ test('with --since the payload carries every changed permission set, the persona
   assert.deepEqual([c.seen[0].args.slice(0, 3), sets(c.seen[0])], [['project', 'deploy', 'validate'], []]);
 });
 
+test('with no ref, --items marks each mapped item no check covers UNCOVERED, and every check still runs', { timeout: 30_000 }, async (t) => {
+  const { dir, file, seen, sf } = selecting(t);
+  const items = path.join(dir, 'map.json');
+  // sf_map_feature's answer as saved, or the keys alone.
+  fs.writeFileSync(items, JSON.stringify({ seconds: 1, items: [RULE, 'flexipages/P_Record', 'lwc/probeCard'] }));
+  const r = await run(['verify', '--org', 'o', '--checks', file, '--items', items], { sf });
+  assert.deepEqual(r.out.filter((l) => l.startsWith('UNCOVERED')), ['UNCOVERED flexipages/P_Record', 'UNCOVERED lwc/probeCard']);
+  assert.equal(seen[0].args[2], 'validate', 'the checks run as with no ref');
+  assert.match(r.out.at(-1), /^mapped 3, covered 1, uncovered 2, ran 3, /);
+  fs.writeFileSync(items, JSON.stringify(['lwc/probeCard']));
+  assert.deepEqual((await run(['verify', '--org', 'o', '--checks', file, '--items', items], { sf: selecting(t).sf })).out.filter((l) => l.startsWith('UNCOVERED')), ['UNCOVERED lwc/probeCard']);
+  // Control: no items, no UNCOVERED.
+  const plain = await run(['verify', '--org', 'o', '--checks', file], { sf: selecting(t).sf });
+  assert.deepEqual([plain.out.filter((l) => l.startsWith('UNCOVERED')).length, /^changed 0, /.test(plain.out.at(-1))], [0, true]);
+  // A diff and a map are two answers to one question; a file that is not a list of keys is a usage error.
+  assert.equal((await run(['verify', '--org', 'o', '--checks', file, '--items', items, '--since', 'main'], { git: gitOf([]), sf })).code, 2);
+  fs.writeFileSync(items, JSON.stringify({ items: [3] }));
+  assert.equal((await run(['verify', '--org', 'o', '--checks', file, '--items', items], { sf })).code, 2);
+  assert.equal((await run(['verify', '--org', 'o', '--checks', file, '--items', path.join(dir, 'none.json')], { sf })).code, 2);
+});
+
 test('a covered item the branch deletes fails its checks, which do not run', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE]), rec('other', ['objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000'])]);
   const git = gitOf([`${D}${RULE}.validationRule-meta.xml`]);
