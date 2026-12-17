@@ -737,14 +737,15 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
   const { apex, methods, acts } = generate(run, proj.namespace);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-verify-'));
   try {
-    // Every changed rule and field goes in, covered or not, and so does a flow verify can run or one that fires on create; layouts, pages and other flows could fail the validate.
+    // Every changed rule, field and permission set goes in, covered or not, so runAs answers with the branch's grants;
+    // so does a flow verify can run or one that fires on create. Layouts, pages and other flows could fail the validate.
     // The org's latest API version: from 67.0 Apex runs in user context, so runAs enforces the persona's CRUD and FLS.
     const apiVersion = s.orgApiVersion;
     // Every changed class goes in with the branch's tests that name one, so the repo's own tests supply the coverage.
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...classes]);
+    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules', 'permissionsets'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;

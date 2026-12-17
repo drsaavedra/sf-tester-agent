@@ -581,6 +581,20 @@ test('with --since the payload carries every changed rule and field, covered or 
   assert.deepEqual(seen[0].files.filter((f) => /\.xml$|\.cls$/.test(f)), ['classes/SfTesterVerifyTest.cls', 'classes/SfTesterVerifyTest.cls-meta.xml', 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative.validationRule-meta.xml']);
 });
 
+test('with --since the payload carries every changed permission set, the persona\'s and a new one, and no deleted one', { timeout: 30_000 }, async (t) => {
+  const sets = (s) => s.files.filter((f) => f.startsWith('permissionsets/') && f.endsWith('.xml'));
+  const { dir, file, seen, sf } = selecting(t);
+  const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/SfUi_Probe.permissionset-meta.xml`, `${D}permissionsets/SfUiBenchNew.permissionset-meta.xml`, `${D}permissionsets/Gone.permissionset-meta.xml`];
+  touch(dir, files.slice(0, 3));
+  await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf(files), sf });
+  assert.deepEqual(sets(seen[0]), ['permissionsets/SfUiBenchNew.permissionset-meta.xml', 'permissionsets/SfUi_Probe.permissionset-meta.xml']);
+  // Control: the same branch with no set files changed sends none, so the persona saves with the org's grants.
+  const c = selecting(t);
+  touch(c.dir, files.slice(0, 1));
+  await run(['verify', '--org', 'o', '--checks', c.file, '--since', 'main'], { git: gitOf(files.slice(0, 1)), sf: c.sf });
+  assert.deepEqual([c.seen[0].args.slice(0, 3), sets(c.seen[0])], [['project', 'deploy', 'validate'], []]);
+});
+
 test('a covered item the branch deletes fails its checks, which do not run', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [rec('count-rule', [RULE]), rec('other', ['objects/SfUiProbe__c/validationRules/SfUi_Due_Not_Before_2000'])]);
   const git = gitOf([`${D}${RULE}.validationRule-meta.xml`]);
