@@ -387,8 +387,8 @@ function apexFacts(code, classes, own = null) {
   const newIn = new Map();
   const newOut = new Map();
   const rowNews = new Set();
-  // The name's last plain assignment before at, so u = <a query> after the new rebinds u to another row.
-  const lastSet = (name, at) => { let p = -1; for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'g'))) p = a.index; return p; };
+  // The name's last plain assignment or declaration before at: u = <a query>, or a later for (A__c u : ...), rebinds u.
+  const lastSet = (name, at) => { let p = -1; for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'g'))) p = a.index; for (const d of decls.get(name) ?? []) if (d > p && d < at) p = d; return p; };
   for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
     const r = methodAt(m.index);
     const n = { at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) };
@@ -400,7 +400,7 @@ function apexFacts(code, classes, own = null) {
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
-    // u.F = x where u = new Obj(...): a new row, saved by its DML, never a Trigger.new row.
+    // u.F = x where u = new Obj(...): a row saved by its DML, a Trigger.new row when built with that row's Id.
     const r = methodAt(m.index);
     // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
     const shadowed = () => { if (!r) return false; const ds = decls.get(m[1]) ?? []; return ds[atOrAfter(ds, r.head, (d) => d)] < m.index; };
