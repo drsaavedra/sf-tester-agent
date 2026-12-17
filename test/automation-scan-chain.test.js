@@ -612,6 +612,27 @@ test('a filtered flow update in a cascaded insert of the root object is a possib
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a filtered flow update in a cascaded insert of the root object leaves a later root criterion unknown', () => {
+  const { read } = require('../automation-scan/read');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-flow-unread-'));
+  try {
+    const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+    const flowXml = (obj, type, body, start = '') => `<Flow><processType>AutoLaunchedFlow</processType><start><object>${obj}</object><recordTriggerType>${type}</recordTriggerType><triggerType>RecordAfterSave</triggerType>${start}</start><status>Active</status>${body}</Flow>`;
+    // U (after update) inserts a B__c, whose G inserts an A__c; C (after insert of A__c) updates A__c Amount__c.
+    // R (root after-save flow) runs only when Amount__c > 10; the state says 5.
+    put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new B__c(Name = 'n'); }");
+    put('flows', 'G.flow-meta.xml', flowXml('B__c', 'Create', '<recordCreates><inputAssignments><field>Parent__c</field></inputAssignments><name>Child</name><object>A__c</object></recordCreates>'));
+    put('flows', 'R.flow-meta.xml', flowXml('A__c', 'Update', '<recordUpdates><inputAssignments><field>S__c</field></inputAssignments><inputReference>$Record</inputReference><name>SetS</name></recordUpdates>', '<filters><field>Amount__c</field><operator>GreaterThan</operator><value><numberValue>10</numberValue></value></filters>'));
+    const run = (update) => {
+      put('flows', 'C.flow-meta.xml', flowXml('A__c', 'Create', `<recordUpdates>${update}<inputAssignments><field>Amount__c</field></inputAssignments><name>Up</name></recordUpdates>`));
+      const r = chain(read(dir), { object: 'A__c', event: 'update', field: 'S__c', record: { A__c: { Amount__c: 5 } } });
+      return [r.chain.find((e) => e.component === 'Flow:R')?.criteria ?? null, r.dropped.map((x) => x.component)];
+    };
+    assert.deepEqual(run('<filters><field>Id</field><operator>EqualTo</operator><value><elementReference>$Record.Parent__c</elementReference></value></filters><object>A__c</object>'), [UNKNOWN, []], 'C may change the checked record: R stays, unknown');
+    assert.deepEqual(run('<inputReference>$Record</inputReference>'), [null, ['Flow:R']], 'control: an update of $Record writes the new rows, so the state decides R');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
