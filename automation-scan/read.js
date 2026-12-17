@@ -388,13 +388,16 @@ function apexFacts(code, classes, own = null) {
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor. An Id taken from a Trigger.new row
-  // saves the trigger's own rows. ponytail: loop names are file-wide; Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
-  const rowVars = new Set([...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => m[1]));
-  const triggerRow = (v) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowVars.has((v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
+  // saves the trigger's own rows; a loop name is a row only inside its loop. ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
+  const rowLoops = [...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => {
+    const s = m.index + m[0].length; const b = code.slice(s).match(/^\s*\{/);
+    return { name: m[1], from: s, to: b ? closeOf(code, s + b[0].length - 1) : code.indexOf(';', s) };
+  });
+  const triggerRow = (v, at) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowLoops.some((l) => l.from < at && at < l.to && l.name === (v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
     const args = topLevel(argsAt(code, m.index + m[0].length - 1)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
-    const own = args.some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v));
+    const own = args.some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, m.index));
     for (const [, f] of args) if (f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', built: true, ...(own ? { triggerRows: true } : {}), ...guard(m.index) });
   }
   const typeOf = (expr) => {

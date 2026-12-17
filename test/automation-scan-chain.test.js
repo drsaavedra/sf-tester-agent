@@ -577,6 +577,18 @@ test('an update of rows built with Trigger.new Ids in a cascaded insert of the r
   assert.equal(run('Trigger.new', 'Trigger.new[0].Id'), null, 'an Id read from Trigger.new by index is a new row too');
   assert.equal(run('Trigger.new', 'Trigger.new[0].Parent__c'), 'ApexTrigger:TI', 'a lookup read from a Trigger.new row is another record');
   assert.equal(run("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: queried rows can be the checked record');
+  put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) ups.add(new A__c(Id = r.Id, S__c = 'i')); update ups; }");
+  scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter, null, 'a loop with no braces holds the row too');
+  // H.a() loops Trigger.new as r; H.b() loops queried rows under the same name: b's r is another record.
+  put('triggers', 'TI.trigger', 'trigger TI on A__c (after insert) { H.a(); H.b(); }');
+  const h = (rows) => {
+    put('classes', 'H.cls', `public class H { public static void a() { for (A__c r : Trigger.new) { System.debug(r.Name); } } public static void b() { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups; } }`);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+  };
+  assert.equal(h("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexClass:H', 'a Trigger.new loop name in another method does not make queried rows the new rows');
+  assert.equal(h('Trigger.new'), null, 'control: the same loop over Trigger.new saves the new rows');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
