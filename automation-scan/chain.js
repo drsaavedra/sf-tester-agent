@@ -37,7 +37,8 @@ function chain(graph, { object, event, field, record }) {
   const unread = new Map();
   // An inserted root record is saved at step 7: a save started before then cannot query it, so its root-object writes miss it.
   const unborn = (save, f) => event === 'insert' && save.depth > 0 && save.at[0] < STEP.save && same(f.slice(6).split('.')[0], object);
-  const wrote = (f, save) => { const k = f.toLowerCase(); if (unborn(save, f)) return; if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
+  // Takes only writes that reach the checked record (an entry's `reaches`, from `misses`).
+  const wrote = (f, save) => { const k = f.toLowerCase(); if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
   const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
@@ -52,17 +53,19 @@ function chain(graph, { object, event, field, record }) {
     const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
     // A cascaded insert of the root object saves new rows: only a write it carries to an update of other rows (not Trigger.new's) reaches the checked record.
     // ponytail: a write with no body position (a flow's) reads as on the new rows; a flow updating older rows needs its element's filter.
-    const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(fObj, object) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
+    const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(w.to.slice(6).split('.')[0], object) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
+    // Queued work runs after the commit, when the inserted record exists, whenever its save started.
+    const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
     const make = (ws) => {
       const tws = ws.find((w) => same(w.to, target));
-      // Queued work runs after the commit, when the inserted record exists, whenever its save started.
-      const miss = tws && (stage !== 'post-commit' && unborn(save, target) ?'started before the new record is saved (step 7)' : newRows(tws) ? 'writes the rows this insert creates, not the checked record' : null);
+      const miss = tws && misses(tws);
       const reach = !miss;
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
         writesField: reach && !!tws, confidence: (reach && tws?.confidence) || null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
+        reaches: ws.filter((w) => !misses(w)).map((w) => w.to),
       };
       if (miss) e.missesRecord = miss;
       if (node.blindSpot) e.blindSpot = node.blindSpotReason;
@@ -209,7 +212,7 @@ function chain(graph, { object, event, field, record }) {
       entries.push(e);
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
-      for (const w of e.writes) wrote(w, save);
+      for (const w of e.reaches) wrote(w, save);
       // A process may have written any field. It runs after step 7, so from there no criterion is read from the state.
       if (e.stage === 'process-builder') unread.set('*', STEP.save);
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
@@ -227,7 +230,7 @@ function chain(graph, { object, event, field, record }) {
         spentBefore = now;
         prev = d;
         const r = resumed.get(d);
-        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.writes) wrote(w, save); }
+        if (r) { entries.push(r); resumedOf.set(r, e); for (const w of r.reaches) wrote(w, save); }
       }
       mark(Infinity);
     }
@@ -296,7 +299,7 @@ function chain(graph, { object, event, field, record }) {
       confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),
     };
   }
-  for (const e of entries) delete e.sort;
+  for (const e of entries) { delete e.sort; delete e.reaches; }
   // The state applies to the root save only: say which objects of it went unused.
   const ignoredState = record ? Object.keys(record).filter((k) => !same(k, object)) : [];
   return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped, blockedBy, ignoredState } : {}) };

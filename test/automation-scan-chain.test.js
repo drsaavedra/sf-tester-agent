@@ -548,6 +548,20 @@ test('a cascaded insert of the root object writes its new rows, not the checked 
   assert.equal(chain(g('before insert', { at: 10 }, [writes('ApexTrigger:TI', 'B__c.S__c', { at: 30 })]), { object: 'A__c', event: 'update', field: 'B__c.S__c' }).lastWriter.component, 'ApexTrigger:TI', 'control: a field on another object is not the new row');
 });
 
+test('a write to a cascaded insert\'s new rows leaves the root record state readable for a later root flow', () => {
+  // U (after update) inserts A__c; TI writes Amount__c on the new rows (before insert) or, after insert, on queried rows it updates.
+  // G (root after-save flow) runs only when Amount__c > 10; the state says 5.
+  const g = (ti, d = []) => ({
+    nodes: [trig('U', 'A__c', ['after update']), trig('TI', 'A__c', [ti]), { ...flow('G', 'A__c', 'after', ['update']), entry: { formula: 'Amount__c > 10' } }],
+    edges: [dml('ApexTrigger:U', 'A__c', 'insert', { ops: ['after update'] }), writes('ApexTrigger:TI', 'A__c.Amount__c', { at: 10 }), writes('Flow:G', 'A__c.S__c'), ...d],
+  });
+  const opts = { object: 'A__c', event: 'update', field: 'S__c', record: { A__c: { Amount__c: 5 } } };
+  const r = chain(g('before insert'), opts);
+  assert.deepEqual([r.dropped.map((x) => x.component), r.lastWriter], [['Flow:G'], null], 'the state decides G: false, dropped');
+  const c = chain(g('after insert', [dml('ApexTrigger:TI', 'A__c', 'update', { at: 20 })]), opts);
+  assert.equal(c.chain.find((e) => e.component === 'Flow:G').criteria, UNKNOWN, 'control: an update of other rows may change the checked record');
+});
+
 test('an update of rows built with Trigger.new Ids in a cascaded insert of the root object writes the new rows', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-trigger-rows-'));
   const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
@@ -1260,13 +1274,16 @@ test('a write in a save nested before the root record is saved leaves the root r
   const rule = { id: 'ValidationRule:A__c.R', type: 'ValidationRule', object: 'A__c', events: ['update'], formula: 'Code__c = 1' };
   const when = { ...flow('When', 'A__c', 'after', ['update']), entry: { filters: [{ field: 'Code__c', operator: 'EqualTo', value: { numberValue: '1' } }] } };
   const op = { ops: ['before update'] };
-  const run = (Code__c, edges = []) => chain({ nodes: [trig('T', 'A__c', ['before update']), flow('SetCode', 'A__c', 'before', ['insert']), rule, when],
+  const run = (Code__c, edges = []) => chain({ nodes: [trig('T', 'A__c', ['before update']), flow('SetCode', 'A__c', 'before', ['insert']), trig('TI', 'A__c', ['after insert']), rule, when],
     edges: [writes('ApexTrigger:T', 'A__c.S__c', { ...op, at: 1 }), dml('ApexTrigger:T', 'A__c', 'insert', { ...op, at: 2 }), writes('Flow:SetCode', 'A__c.Code__c'), ...edges] },
   { object: 'A__c', event: 'update', field: 'S__c', record: { A__c: { Code__c } } });
   assert.deepEqual([run(1).blockedBy, run(1).lastWriter], ['ValidationRule:A__c.R', null]);
   assert.ok(run(1).chain.some((e) => e.component === 'Flow:SetCode' && e.depth === 1), 'the nested flow ran');
-  const r = run(2);
-  assert.deepEqual([r.dropped.map((d) => d.component), r.chain.find((e) => e.component === 'Flow:When').criteria], [['ValidationRule:A__c.R'], UNKNOWN]);
+  // SetCode writes only the row the nested insert creates: the root state still decides the later flow.
+  assert.deepEqual(run(2).dropped.map((d) => d.component), ['ValidationRule:A__c.R', 'Flow:When']);
+  // TI updates other rows, which can be the checked record: from step 7 the field is not read from the state.
+  const r = run(2, [writes('ApexTrigger:TI', 'A__c.Code__c', { at: 10 }), dml('ApexTrigger:TI', 'A__c', 'update', { at: 20 })]);
+  assert.deepEqual([r.dropped.map((d) => d.component), r.chain.find((e) => e.component === 'Flow:When' && !e.depth).criteria], [['ValidationRule:A__c.R'], UNKNOWN]);
   // The root trigger's own write of the field counts at once, before or after the nested one.
   for (const at of [1, 3]) assert.equal(run(1, [writes('ApexTrigger:T', 'A__c.Code__c', { ...op, at })]).blockedBy, null, `write at ${at}`);
 });
