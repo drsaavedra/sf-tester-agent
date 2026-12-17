@@ -1,12 +1,12 @@
 # Static automation scan
 
-This folder is an experiment. It tests one question: can a scan of the metadata, without a debug log, name the
-automation that caused a field value?
+This folder is the engine of the sf-tester explain layer for automation. The scan answers one question: which
+automation caused a field value? It reads only the metadata. It does not use a debug log.
 
 You give the scan one object, one DML event and one field. The scan reads the metadata folder and puts the
 automation of that save in the Salesforce order of execution. Then it names the last component that writes the field.
 
-The scan is not part of sf-tester. No `sf_*` tool and no `verify` command uses it.
+No `sf_*` tool and no `verify` command uses the scan yet.
 
 ## Run the scan
 
