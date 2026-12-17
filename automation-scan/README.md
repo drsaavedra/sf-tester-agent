@@ -169,7 +169,9 @@ These limits come from how the scan reads the metadata:
   guard, and a flag that the code always sets to one value is a once guard. The scan does not read a flag as a once
   guard, and names its write, in these conditions:
   - The code sets the flag to its open value before the `if` of the block, in the same block as the `if`, and does
-    not set the flag again before that `if`.
+    not set the flag again before that `if`. This is true also when the block, or the code after the block, sets the
+    flag to its closed value. Only a set in the same block as the `if` counts: a set in a block inside that block (for
+    example in another `if` before this `if`) is not this reset.
   - The block sets the flag only to its open value.
   - A `return` in the block, or between the block and a set after the block, lets a run skip the set.
 - A static Boolean flag guard stays set for the transaction (`stages.json` rule `static-once-per-transaction`). After
@@ -191,7 +193,9 @@ These limits come from how the scan reads the metadata:
   `u.Field__c = x`. Thus, an update of these rows in a cascaded insert of the checked object writes the new rows, not
   the checked record. Only the `Id` field of the row counts: a lookup from the row, for example `r.Parent__c`, names
   another record. A loop variable `r` over `Trigger.new` (or `Trigger.newMap.values()`) is a row only in the body of
-  its loop. In the two-step form, `u` is that row until the code sets `u` again, for example to a query result. A new
+  its loop. In the two-step form, `u` is that row until the code sets `u` again, for example to a query result, or
+  until a later for-each loop declares `u` again (`for (Obj__c u : rows)`). The scan compares Apex names without
+  regard to case, thus `U = ...` also sets `u` again. A new
   row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
   class runs only the writes and DML of the called method and the methods of its class that it calls; a queued job
   runs `execute` (`start` and `finish` too) after commit, and its constructor in the caller's stage (the org
