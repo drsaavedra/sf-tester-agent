@@ -260,13 +260,15 @@ function guards(code, classes, own) {
   };
   const setsOf = (s, name) => [...s.matchAll(new RegExp(`${name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${name}|--\\s*${name}`, 'gi'))];
   const valueOf = (m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down');
+  // Whether v is the literal that opens a once guard (the opposite of what closes it).
+  const opens = (g, v) => g.once && g.closes !== null && v === String(g.closes === 'false');
   return (at) => {
     const stack = [];
     for (let f = frameAt(at); f; f = f.up) stack.push(f);
     stack.reverse();
-    // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`): no guard,
-    // every run writes; set right after a block `if`, in the `if`'s own block: as if inside; set only elsewhere (a bypass
-    // `off()`, a counter before the `if`): a guard, never `once`.
+    // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`, a flag
+    // set only to its open value), or reset to it right before a block `if`: no guard, every run writes; set right after a
+    // block `if`, in the `if`'s own block: as if inside; set only elsewhere (a bypass `off()`): a guard, never `once`.
     let outside = null;
     for (let k = stack.length - 1; k > 0; k--) {
       const g = stack[k].g;
@@ -277,8 +279,9 @@ function guards(code, classes, own) {
       const found = scopes.get(key);
       const sets = found.map(valueOf);
       // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
-      // A Boolean set to the value that opens the guard (`if (!F) { F = false; ... }`) re-opens it on every run: not once.
+      // A Boolean set only to the value that opens the guard (`if (!F) { F = false; ... }`): no guard, unless set after the block.
       if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (!g.once || g.closes === null || sets[0] === g.closes) return { ...g, setAt: g.from + found[0].index }; }
+      const reopens = sets.length > 0 && opens(g, sets[0]);
       // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
       const up = stack[k - 1];
       if (g.from === stack[k].open) {
@@ -286,10 +289,14 @@ function guards(code, classes, own) {
         if (!scopes.has(uk)) scopes.set(uk, setsOf(code.slice(up.open + 1, close.get(up.open) ?? code.length), g.name).map((m) => ({ at: up.open + 1 + m.index, v: valueOf(m) })));
         const all = scopes.get(uk);
         const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
-        // Any other set in that block (a reset before the `if`) re-opens the guard on every run: not once.
-        // A return in the block or before the set lets a run skip the set: not once.
-        if (after.length && after.length === all.length && after[0].v === after.at(-1).v && (!g.once || g.closes === null || after[0].v === g.closes) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
+        // An unconditional reset to the open value right before the `if` lets every run in: no guard.
+        if (opens(g, all.filter((m) => m.at < g.from && frameAt(m.at) === up).at(-1)?.v)) continue;
+        // Any other set in that block outside the guarded one (a conditional reset) re-opens the guard: not once; a set inside
+        // the guarded block does not count. A return in the block or before the set lets a run skip the set: not once.
+        const others = all.filter((m) => m.at < g.from || m.at > end);
+        if (after.length && after.length === others.length && after[0].v === after.at(-1).v && (!g.once || g.closes === null || after[0].v === g.closes) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
       }
+      if (reopens) continue;
       outside ??= { ...g, once: false };
     }
     return outside;

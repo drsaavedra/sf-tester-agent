@@ -234,9 +234,10 @@ test('a flag set after its block is once only when no other set in that block re
     return r.read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
   };
   try {
-    assert.deepEqual(onceOf('G.done = false;'), [false], 'reset before the if: every run re-opens the guard');
+    assert.deepEqual(onceOf('G.done = false;'), [], 'reset before the if: every run writes, no guard');
     assert.deepEqual(onceOf('if (Trigger.new.size() > 1) { G.done = false; }'), [false], 'a reset under another if');
     assert.deepEqual(onceOf(''), ['ApexClass:G.done'], 'control: no reset, once');
+    assert.deepEqual(onceOf('G.done = true;'), [false], 'control: a set to the closed value before the if is no reset to open');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -251,8 +252,9 @@ test('a once value must close its guard: true for if (!F), false for if (F), tru
   };
   try {
     assert.deepEqual(onceOf(`if (!G.done) { ${w} } G.done = false;`), [false], 'set after the block re-opens it');
-    assert.deepEqual(onceOf(`if (!G.done) { G.done = false; ${w} }`), [false], 'set inside the block re-opens it');
-    assert.deepEqual(onceOf(`if (G.done) { G.done = true; ${w} }`), [false], 'if (F) closes on false only');
+    assert.deepEqual(onceOf(`if (!G.done) { G.done = false; ${w} }`), [], 'set only to its open value: no guard');
+    assert.deepEqual(onceOf(`if (!G.done) { G.done = false; ${w} } G.done = true;`), ['ApexClass:G.done'], 'an inner set is no reset: once');
+    assert.deepEqual(onceOf(`if (G.done) { G.done = true; ${w} }`), [], 'if (F) closes on false only: true opens it, no guard');
     assert.deepEqual(onceOf(`if (!G.done) { G.done = true; ${w} }`), ['ApexClass:G.done'], 'control: true closes if (!F)');
     assert.deepEqual(onceOf(`if (!G.done) { ${w} } G.done = true;`), ['ApexClass:G.done'], 'control: true after the block');
     assert.deepEqual(onceOf(`if (G.done) { G.done = false; ${w} }`), ['ApexClass:G.done'], 'control: false closes if (F)');
@@ -274,9 +276,9 @@ test('a once guard reads the flag through parentheses and a literal on the left'
     assert.deepEqual(onceOf(`if (!(G.done)) { G.done = true; ${w} }`), once, '!(F) closes on true');
     assert.deepEqual(onceOf(`if (false == G.done) { G.done = true; ${w} }`), once, 'false == F closes on true');
     assert.deepEqual(onceOf(`if (true != G.done) { G.done = true; ${w} }`), once, 'true != F closes on true');
-    assert.deepEqual(onceOf(`if (!(G.done)) { G.done = false; ${w} }`), [false], 'control: false re-opens !(F)');
+    assert.deepEqual(onceOf(`if (!(G.done)) { G.done = false; ${w} }`), [], 'control: false re-opens !(F)');
     assert.deepEqual(onceOf(`if ((G.done)) { G.done = false; ${w} }`), once, 'control: ((F)) closes on false, as before');
-    assert.deepEqual(onceOf(`if ((G.done)) { G.done = true; ${w} }`), [false], 'control: true re-opens ((F))');
+    assert.deepEqual(onceOf(`if ((G.done)) { G.done = true; ${w} }`), [], 'control: true re-opens ((F))');
     // A comparison with a non-literal leaves the polarity unread: a consistent set is once either way.
     assert.deepEqual(onceOf(`if (G.done != Trigger.isInsert) { G.done = true; ${w} }`), once, 'unread polarity, set true');
     assert.deepEqual(onceOf(`if (G.done != Trigger.isInsert) { G.done = false; ${w} }`), once, 'unread polarity, set false');
