@@ -14,6 +14,8 @@ const MAX_SAVES = 500;
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
 const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+// The object of a `Field:Obj.Name` id.
+const objOf = (f) => f.slice(6).split('.')[0];
 const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === b[i]) continue; if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; return a[i] < b[i] ? -1 : 1; } return 0; };
 
 // Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
@@ -36,7 +38,7 @@ function chain(graph, { object, event, field, record }) {
   // from step 7 only: until then the root save holds its record in memory.
   const unread = new Map();
   // An inserted root record is saved at step 7: a save started before then cannot query it, so its root-object writes miss it.
-  const unborn = (save, f) => event === 'insert' && save.depth > 0 && save.at[0] < STEP.save && same(f.slice(6).split('.')[0], object);
+  const unborn = (save, f) => event === 'insert' && save.depth > 0 && save.at[0] < STEP.save && same(objOf(f), object);
   // Takes only writes that reach the checked record (an entry's `reaches`, from `misses`).
   const wrote = (f, save) => { const k = f.toLowerCase(); if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
   const ran = new Set();
@@ -50,10 +52,10 @@ function chain(graph, { object, event, field, record }) {
   function entry(save, node, stage, rank, { writes, dml, via = [], pass = 1, extra = {}, split = true }) {
     // A before trigger's assignment on its own object is on Trigger.new: the triggering save saves it, never a later DML.
     // ponytail: an assigned row of the object queried in the trigger reads the same; only `new Obj(...)` rows tell apart.
-    const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
+    const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(objOf(w.to), save.object);
     // A cascaded insert of the root object saves new rows: only a write it carries to an update of other rows (not Trigger.new's) reaches the checked record.
     // A flow's write lands at its own element's DML; a flow update not of $Record may miss the checked record: possible.
-    const inserted = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(w.to.slice(6).split('.')[0], object);
+    const inserted = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(objOf(w.to), object);
     const newRows = (w) => inserted(w) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
     const possible = (w) => inserted(w) && !!w.element && !newRows(w);
     // Queued work runs after the commit, when the inserted record exists, whenever its save started.
@@ -87,7 +89,7 @@ function chain(graph, { object, event, field, record }) {
     // Own DMLs cascade in body order. A write lands at the first DML at or after it on its object, else where it is.
     // ponytail: the methods one call reaches are one text, so a write in one after a DML in another reads as late.
     dml = [...dml].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    const carrier = (w) => (held(w) ? undefined : w.element ? dml.find((d) => d.element === w.element) : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`)));
+    const carrier = (w) => (held(w) ? undefined : w.element ? dml.find((d) => d.element === w.element) : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${objOf(w.to)}`)));
     const lands = (w) => carrier(w)?.at ?? w.at;
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
     const late = new Map();

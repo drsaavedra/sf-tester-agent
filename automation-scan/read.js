@@ -262,6 +262,8 @@ function guards(code, classes, own) {
   const valueOf = (m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down');
   // Whether v is the literal that opens a once guard (the opposite of what closes it).
   const opens = (g, v) => g.once && g.closes !== null && v === String(g.closes === 'false');
+  // Whether a flag set to v keeps every later run out: a plain guard, an unread polarity, or v is the value that closes it.
+  const shuts = (g, v) => !g.once || g.closes === null || v === g.closes;
   return (at) => {
     const stack = [];
     for (let f = frameAt(at); f; f = f.up) stack.push(f);
@@ -280,7 +282,7 @@ function guards(code, classes, own) {
       const sets = found.map(valueOf);
       // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
       // A Boolean set only to the value that opens the guard (`if (!F) { F = false; ... }`): no guard, unless set after the block.
-      if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (!g.once || g.closes === null || sets[0] === g.closes) return { ...g, setAt: g.from + found[0].index }; }
+      if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (shuts(g, sets[0])) return { ...g, setAt: g.from + found[0].index }; }
       const reopens = sets.length > 0 && opens(g, sets[0]);
       // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
       const up = stack[k - 1];
@@ -294,7 +296,7 @@ function guards(code, classes, own) {
         // Any other set in that block outside the guarded one (a conditional reset) re-opens the guard: not once; a set inside
         // the guarded block does not count. A return in the block or before the set lets a run skip the set: not once.
         const others = all.filter((m) => m.at < g.from || m.at > end);
-        if (after.length && after.length === others.length && after[0].v === after.at(-1).v && (!g.once || g.closes === null || after[0].v === g.closes) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
+        if (after.length && after.length === others.length && after[0].v === after.at(-1).v && shuts(g, after[0].v) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
       }
       if (reopens) continue;
       outside ??= { ...g, once: false };
