@@ -510,6 +510,25 @@ test('a save started before an inserted record is saved (step 7) cannot write it
   assert.equal(chain(g('before'), { object: 'A__c', event: 'insert', field: 'P__c.S__c' }).lastWriter.component, 'ApexTrigger:PA', 'control: a field on the parent is not the new row');
 });
 
+test('a cascaded insert of the root object writes its new rows, not the checked record', () => {
+  const { read } = require('../automation-scan/read');
+  // Case 96: the before update handler sets its own row and inserts another; the before insert trigger writes only that one.
+  const c96 = read(path.join(__dirname, '..', 'automation-scan', 'cases', '96-handler-sets-own-row-and-inserts-another'));
+  const r96 = chain(c96, { object: 'ScanCase96__c', event: 'update', field: 'Last__c' });
+  assert.equal(r96.lastWriter.component, 'ApexClass:ScanCase96Handler', 'case 96');
+  const bi = r96.chain.find((e) => e.component === 'ApexTrigger:ScanCase96BeforeInsert');
+  assert.deepEqual([bi.writesField, !!bi.missesRecord], [false, true], 'the insert trigger runs but misses the checked row');
+  // F (after update) inserts A__c; TI writes S__c on the inserted rows, or (after insert) on queried rows it updates.
+  const g = (ti, w, d = []) => ({
+    nodes: [{ ...flow('F', 'A__c', 'after', ['update']) }, trig('TI', 'A__c', [ti])],
+    edges: [writes('Flow:F', 'A__c.S__c'), dml('Flow:F', 'A__c', 'insert'), writes('ApexTrigger:TI', 'A__c.S__c', w), ...d],
+  });
+  assert.equal(chain(g('before insert', { at: 10 }), { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.component, 'Flow:F', 'before insert: Trigger.new is the new row');
+  assert.equal(chain(g('after insert', { at: 10 }, [dml('ApexTrigger:TI', 'A__c', 'insert', { at: 20 })]), { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.component, 'Flow:F', 'a row it inserts is new too');
+  assert.equal(chain(g('after insert', { at: 10 }, [dml('ApexTrigger:TI', 'A__c', 'update', { at: 20 })]), { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.component, 'ApexTrigger:TI', 'control: an update it carries the write to can reach the checked row');
+  assert.equal(chain(g('before insert', { at: 10 }, [writes('ApexTrigger:TI', 'B__c.S__c', { at: 30 })]), { object: 'A__c', event: 'update', field: 'B__c.S__c' }).lastWriter.component, 'ApexTrigger:TI', 'control: a field on another object is not the new row');
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));

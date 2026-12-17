@@ -50,16 +50,20 @@ function chain(graph, { object, event, field, record }) {
     // A before trigger's assignment on its own object is on Trigger.new: the triggering save saves it, never a later DML.
     // ponytail: an assigned row of the object queried in the trigger reads the same; only `new Obj(...)` rows tell apart.
     const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
-    const reach = !unborn(save, target);
+    // A cascaded insert of the root object saves new rows: only a write it carries to an update of that object reaches the checked record.
+    // ponytail: a write with no body position (a flow's) reads as on the new rows; a flow updating older rows needs its element's filter.
+    const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(fObj, object) && EVENT[carrier(w)?.op] !== 'update';
     const make = (ws) => {
       const tws = ws.find((w) => same(w.to, target));
+      const miss = tws && (unborn(save, target) ? 'started before the new record is saved (step 7)' : newRows(tws) ? 'writes the rows this insert creates, not the checked record' : null);
+      const reach = !miss;
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
         writesField: reach && !!tws, confidence: (reach && tws?.confidence) || null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
       };
-      if (tws && !reach) e.missesRecord = 'started before the new record is saved (step 7)';
+      if (miss) e.missesRecord = miss;
       if (node.blindSpot) e.blindSpot = node.blindSpotReason;
       // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
       const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
@@ -75,7 +79,8 @@ function chain(graph, { object, event, field, record }) {
     // Own DMLs cascade in body order. A write lands at the first DML at or after it on its object, else where it is.
     // ponytail: the methods one call reaches are one text, so a write in one after a DML in another reads as late.
     dml = [...dml].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    const lands = (w) => (held(w) ? w.at : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`))?.at ?? w.at);
+    const carrier = (w) => (held(w) ? undefined : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`)));
+    const lands = (w) => carrier(w)?.at ?? w.at;
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
     const late = new Map();
     for (const w of writes) { const d = after(w); if (d) (late.get(d) ?? late.set(d, []).get(d)).push(w); }
