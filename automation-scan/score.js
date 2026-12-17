@@ -79,6 +79,8 @@ function score(key, r) {
     wrong = !!named && named !== e.component;
   }
   row.wrong = yn(wrong);
+  // A component is right only when no wrong writer is named on that save.
+  if (wrong && row.component === 'y') row.component = 'n';
   // Recursion: the key's path starts at the entry point; its closing edge is the step that starts the loop again.
   const rec = cycleOf(key);
   // No cycle: the key says so as text, in place of the object or of its closing edge.

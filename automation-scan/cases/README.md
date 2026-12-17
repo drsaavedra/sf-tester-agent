@@ -64,8 +64,9 @@ Each case has two rows: B1 runs the scan with no record state, and B2 runs it wi
   and 79; in case 67 the scan names no writer). The save of case 80 fails in the same way, but its key has no `fails`.
   Thus, a named writer is a wrong cause there.
 - A validation rule as the expected cause (cases 02 and 77): the component is right when the scan has the rule in the
-  chain and did not find it false. This shows a possible block. It does not prove that the rule blocked the save. Thus,
-  case 77 has a right component and also a wrong cause, because the scan names the flow as the writer.
+  chain and did not find it false. This shows a possible block. It does not prove that the rule blocked the save.
+- A component is right only when the scan names no wrong writer. Thus, case 77 has a wrong cause and no right
+  component, because the scan names the flow as the writer.
 - A tie in the key (`ambiguous`, or `candidates` that the docs do not order): right when the scan marks the tie and does not name one writer as sure.
 - `y (none)` in the cycle columns: the key says that there is no cycle, and the scan names none.
 - `n/a` in the org columns: the org gives no answer to compare with. In case 04 the saved value names no writer, so

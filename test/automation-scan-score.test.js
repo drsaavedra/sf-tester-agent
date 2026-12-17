@@ -48,6 +48,9 @@ test('UNKNOWN criteria are right only while the scan keeps them unevaluated', ()
   assert.equal(score(k, entry(false)).component, 'n');
   assert.equal(score(k, entry(true)).component, 'n');
   assert.equal(score(k, res(null)).component, 'n');
+  // Another writer named beside the unevaluated rule is a wrong cause, so the component is not right.
+  const other = { ...entry('UNKNOWN'), lastWriter: lw('Flow:A') };
+  assert.deepEqual([score(k, other).component, score(k, other).wrong], ['n', 'y']);
 });
 
 test('a blocking rule is right when the chain holds it and its criteria are not false, or the scan says it blocks', () => {
@@ -63,15 +66,15 @@ test('a blocking rule is right when the chain holds it and its criteria are not 
   assert.equal(cells(res(null, { chain: [rule(false), rule('UNKNOWN')] }))[1], 'y');
   assert.equal(cells(res(null, { blockedBy: R }))[1], 'y');
   assert.equal(cells(res(null, { blockedBy: 'ValidationRule:O.Other' }))[1], 'n');
-  // A writer named on the save the rule stopped stays a wrong cause.
-  assert.deepEqual(cells(res(lw('Flow:A'), { chain: [rule(undefined)] })), ['blocks', 'y', 'y', 'y']);
+  // A writer named on the save the rule stopped stays a wrong cause, and the rule is then no right component.
+  assert.deepEqual(cells(res(lw('Flow:A'), { chain: [rule(undefined)] })), ['blocks', 'n', 'y', 'y']);
   // Criteria the key says are UNKNOWN keep their own shape.
   assert.equal(score(key({ component: R, criteria: 'UNKNOWN', stage: { step: 5 } }), res(null, { chain: [rule(true)] })).shape, 'criteria');
 });
 
-test('only the two cases a rule stops take the blocks shape, right on the rule in both arms', () => {
+test('only the two cases a rule stops take the blocks shape, right on the rule only where no writer is named', () => {
   const rows = run().rows.filter((x) => x.shape === 'blocks').map((x) => [x.case.slice(0, 2), x.arm, x.component, x.stage, x.wrong].join(' '));
-  assert.deepEqual(rows, ['02 B1 y y n', '02 B2 y y n', '77 B1 y y y', '77 B2 y y y']);
+  assert.deepEqual(rows, ['02 B1 y y n', '02 B2 y y n', '77 B1 n y y', '77 B2 n y y']);
 });
 
 test('the passing save is right on its trigger when the record state is known, and the flow that does not run is a wrong cause', () => {

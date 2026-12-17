@@ -90,11 +90,11 @@ This is the score against what a scratch org saved (December 2026). `cases/READM
 |---|---|---|---|---|
 | 01 to 12 | no | 7 of 8 | 6 of 7 | 1 |
 | 01 to 12 | yes | 8 of 8 | 7 of 7 | 0 |
-| 13 to 96 | no | 68 of 80 | 40 of 44 | 4 |
-| 13 to 96 | yes | 69 of 80 | 40 of 44 | 5 |
+| 13 to 96 | no | 70 of 80 | 40 of 44 | 2 |
+| 13 to 96 | yes | 71 of 80 | 40 of 44 | 2 |
 
-The wrong causes are cases 06 (only with no record state), 77, 80, 89 (only with the record state), 92 and 96. "Known
-limits" gives the reason for each.
+The wrong causes are cases 06 (only with no record state), 77 and 80. A component is right only when the scan names no
+wrong writer, so case 77 has no right component. "Known limits" gives the reason for each wrong cause.
 
 The cycle counts are against the answer key, not against the org. The key has a cycle in 25 of the counted cases. The
 scan names the closing edge of 12 of them. It names no cycle in the 7 cases whose key says that there is none.
