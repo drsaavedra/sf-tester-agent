@@ -59,13 +59,15 @@ function chain(graph, { object, event, field, record }) {
     // Queued work runs after the commit, when the inserted record exists, whenever its save started.
     const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
     const make = (ws) => {
-      const tws = ws.find((w) => same(w.to, target));
-      const miss = tws && misses(tws);
+      // The target write that reaches the record decides; the entry misses it only when every target write does.
+      const tws = ws.filter((w) => same(w.to, target));
+      const tw = tws.find((w) => !misses(w)) ?? tws[0];
+      const miss = tw && misses(tw);
       const reach = !miss;
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
-        writesField: reach && !!tws, confidence: (reach && tws?.confidence) || null,
+        writesField: reach && !!tw, confidence: (reach && tw?.confidence) || null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
         reaches: ws.filter((w) => !misses(w)).map((w) => w.to),
       };
@@ -73,7 +75,6 @@ function chain(graph, { object, event, field, record }) {
       if (node.blindSpot) e.blindSpot = node.blindSpotReason;
       // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
       const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
-      const tw = ws.find((w) => same(w.to, target));
       const g = e.writesField && (tw.guard ? tw : !held(tw) && own.length && own.every((d) => d.guard) ? own[0] : null);
       if (g) Object.assign(e, { guard: g.guard }, g.once ? { once: g.once } : {});
       if (tw?.afterCallout) e.afterCallout = true;

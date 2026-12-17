@@ -579,6 +579,19 @@ test('an update of rows built with Trigger.new Ids in a cascaded insert of the r
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a component that writes both the new rows and queried rows of a cascaded insert still reaches the checked record', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-trigger-both-'));
+  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+  put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new A__c(Name = 'n'); }");
+  put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { ups.add(new A__c(Id = r.Id, S__c = 'i')); } for (A__c o : [SELECT Id FROM A__c WHERE Name = 'p']) { o.S__c = 'x'; ups.add(o); } update ups; }");
+  const out = path.join(dir, 'out.json');
+  scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+  const r = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(r.lastWriter?.component ?? null, 'ApexTrigger:TI', 'the queried rows may be the checked record');
+  assert.equal(r.chain.find((e) => e.component === 'ApexTrigger:TI').missesRecord, undefined, 'one write reaches it, so the component does not miss it');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a filtered flow update in a cascaded insert of the root object is a possible writer, not a sure one', () => {
   const { read } = require('../automation-scan/read');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-flow-rows-'));
