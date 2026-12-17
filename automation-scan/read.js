@@ -279,7 +279,8 @@ function guards(code, classes, own) {
         const all = scopes.get(uk);
         const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
         // Any other set in that block (a reset before the `if`) re-opens the guard on every run: not once.
-        if (after.length && after.length === all.length && after[0].v === after.at(-1).v && (!g.once || after[0].v === g.closes)) return { ...g, setAt: after[0].at };
+        // A return in the block or before the set lets a run skip the set: not once.
+        if (after.length && after.length === all.length && after[0].v === after.at(-1).v && (!g.once || after[0].v === g.closes) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
       }
       outside ??= { ...g, once: false };
     }

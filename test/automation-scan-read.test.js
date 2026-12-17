@@ -259,3 +259,19 @@ test('a once value must close its guard: true for if (!F), false for if (F), tru
     assert.deepEqual(onceOf(`if (G.done) return; G.done = true; ${w}`), ['ApexClass:G.done'], 'control: if (F) return closes on true');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a return before a flag set after its block lets a run skip the set: not once', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; public static Boolean off = false; public static void stop() { off = true; } }');
+  const w = 'for (A__c r : Trigger.new) { r.S__c = \'t\'; }';
+  const onceOf = (body) => {
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { ${body} }`);
+    return r.read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
+  };
+  try {
+    assert.deepEqual(onceOf(`if (!G.done) { ${w} } if (G.off) return; G.done = true;`), [false], 'return between the block and the set');
+    assert.deepEqual(onceOf(`if (!G.done) { ${w} return; } G.done = true;`), [false], 'return inside the guarded block');
+    assert.deepEqual(onceOf(`if (!G.done) { ${w} } G.done = true;`), ['ApexClass:G.done'], 'control: no return, once');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
