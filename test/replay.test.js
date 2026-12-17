@@ -432,15 +432,16 @@ test('the CLI replay sends a verify step\'s relative path from the --catalogue f
 test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-ceiling-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, 'grants.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'pageRequired' }] }));
+  fs.writeFileSync(path.join(dir, 'grants.json'), JSON.stringify({ checks: [{ kind: 'grants', permission: 'P' }, { kind: 'pageRequired' }] }));
   fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'flow' }] }));
   fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json');
   fs.writeFileSync(path.join(dir, 'nochecks.json'), JSON.stringify({ checks: 'grants' }));
   const v = (args) => ({ tool: 'sf_verify_checks', args });
   const UI = 300_000;
   const VAL = 30 * 60_000;
-  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants' }] })]), UI, 'a grants-only step runs no validate');
-  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'grants.json') })]), UI, 'a grants-only check file runs no validate');
+  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants', permission: 'P' }] })]), UI, 'a grants permission step runs no validate');
+  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants', object: 'O' }] })]), UI + VAL, 'a grants object step runs one under runAs');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'grants.json') })]), UI, 'a grants permission check file runs no validate');
   assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'record' }] })]), UI + VAL, 'a record step adds its validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'record.json') })]), UI + VAL, 'a flow check in a file adds its validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'none.json') })]), UI + VAL, 'a missing file counts as a validate');

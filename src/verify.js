@@ -493,9 +493,21 @@ function generate(checks, namespace = null) {
   const methods = new Map();
   const body = [];
   const spans = [];
-  checks.forEach((c, i) => c.cases.forEach((k, j) => {
+  // A grants check's cases are its verbs.
+  const casesOf = (c) => (c.kind === 'grants' ? Object.entries(c.expect).map(([verb, want]) => ({ name: `${verb} ${c.field ? `${c.object}.${c.field}` : c.object}`, verb, want })) : c.cases);
+  checks.forEach((c, i) => casesOf(c).forEach((k, j) => {
     const m = `c${i}_${j}`;
     methods.set(m, { check: c.id, name: k.name });
+    if (c.kind === 'grants') {
+      const what = `${k.verb} ${c.field ? `${c.object}.${c.field}` : c.object}`;
+      const fail = k.want ? `${whoOf(c)} cannot ${what}` : `${whoOf(c)} can ${what}, the requirement says not`;
+      body.push(`    @IsTest static void ${m}() {
+        User u = persona(${aq(c.persona.profile)}, new List<String>{${c.persona.permissionSets.map(aq).join(', ')}});
+        String no = denied(u, ${aq(c.object)}, ${c.field ? aq(c.field) : 'null'}, ${aq(k.verb)});
+        if ((no == null) != ${k.want}) System.assert(false, ${aq(fail)}${k.want ? ' + no' : ''});
+    }`);
+      return;
+    }
     if (c.kind === 'apex') {
       // The act is code, inserted as written; the asserts are the generator's, from expect.
       if (j === 0) {
@@ -572,6 +584,25 @@ ${want}
         return a.equals(b);
     }
 ` : '';
+  // Existence is read outside runAs (the field map lists a field whatever its FLS, measured); the verbs as the persona,
+  // whose describe may lack an object it cannot see. Null when granted, else what follows the FAIL's verb.
+  const denied = checks.some((c) => c.kind === 'grants') ? `    static String denied(User u, String obj, String fld, String verb) {
+        System.assertNotEquals(null, Schema.getGlobalDescribe().get(obj), 'SETUP: object not found: ' + obj);
+        System.assert(fld == null || Schema.getGlobalDescribe().get(obj).getDescribe().fields.getMap().containsKey(fld), 'SETUP: field not found: ' + obj + '.' + fld);
+        Boolean o = false;
+        Boolean fl = true;
+        System.runAs(u) {
+            Schema.SObjectType t = Schema.getGlobalDescribe().get(obj);
+            if (t != null) {
+                Schema.DescribeSObjectResult d = t.getDescribe();
+                o = verb == 'create' ? d.isCreateable() : verb == 'delete' ? d.isDeletable() : verb == 'edit' ? d.isUpdateable() : d.isAccessible();
+                Schema.SObjectField f = fld == null ? null : d.fields.getMap().get(fld);
+                if (fld != null) { Schema.DescribeFieldResult x = f?.getDescribe(); fl = x != null && (verb == 'edit' ? x.isUpdateable() : x.isAccessible()); }
+            }
+        }
+        return !fl ? '' : !o && fld != null ? ': it cannot ' + verb + ' ' + obj : !o ? '' : null;
+    }
+` : '';
   const head = `@IsTest
 private class SfTesterVerifyTest {
     static User persona(String profileName, List<String> names) {
@@ -610,7 +641,7 @@ private class SfTesterVerifyTest {
         }
         return usr;
     }
-${same}`;
+${same}${denied}`;
   const apex = `${head}${body.join('\n')}\n}\n`;
   // Each act's line range in the class, so a compile error maps back to its check.
   const base = head.split('\n').length - 1;
@@ -726,6 +757,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     // A record check only inserts, so a rule whose formula reads ISNEW, ISCHANGED or PRIORVALUE is tried on one branch only: an update would try the other.
     const upd = c.kind === 'record' && c.covers.filter((k) => keyType(k) === 'validationRules').map((k) => /\b(ISNEW|ISCHANGED|PRIORVALUE)\s*\(/i.exec(block(branchFile(proj, `${k}.validationRule-meta.xml`) ?? '', 'errorConditionFormula').join('\n'))?.[1]).find(Boolean);
     if (upd) notes.set(c.id, `insert only: the rule reads ${upd.toUpperCase()}, which an update would exercise and this check does not`);
+    if (c.kind === 'grants') notes.set(c.id, "the persona's describe under runAs: it proves the grant, not that a save succeeds");
     if (c.kind !== 'flow') return [c];
     const p = flowCheck(c, proj, items);
     if (!p.apex) { early.push({ check: c.id, name: c.flow, status: p.status, error: p.error }); return []; }
@@ -2242,8 +2274,11 @@ function accessChecks(c, proj, all = []) {
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy.
 const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess, flowAccess: runFlowAccess };
+// A grants object or field check runs in the record validate under runAs; a permission check reads (and sf_preflight
+// reads every grants check, for a real user, deploying nothing). grantsByReads: the read engine's own tests.
+const runnerFor = (c, o = {}) => (c.kind === 'grants' && c.permission == null && !o.grantsByReads ? runRecords : RUNNERS[c.kind]);
 // A kind that runs in the record kind's check-only validate (the replay's ceiling counts its time).
-const validates = (kind) => RUNNERS[kind] === runRecords;
+const validates = (c) => runnerFor(c ?? {}) === runRecords;
 
 async function defaultConnect(org, api, signal) {
   const session = require('./session');
@@ -2275,7 +2310,7 @@ async function main(a, o = {}) {
   }
 }
 // counts gets the last line's numbers, so a caller reads how many checks passed without parsing a line.
-async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts } = {}) {
+async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts, grantsByReads } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
   let proj;
@@ -2407,7 +2442,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     const ran = [...selected.map((c) => c.id), ...runnable.flatMap((c) => accessChecks(c, proj, runnable)).map((g) => `${g.id} ${g.class}`)];
     log(`would run: ${ran.join(', ') || 'nothing'}`);
     // The run carries classes only in the record validate, and not a class the branch deletes.
-    if (runnable.some((c) => validates(c.kind))) {
+    if (runnable.some((c) => validates(c))) {
       const carry = carriedClasses(proj, files);
       if (carry.live.length) log(`would carry: ${[...carry.live, ...carry.tests].join(', ')}`);
     }
@@ -2448,7 +2483,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   for (const runner of new Set(Object.values(RUNNERS))) {
     // After Ctrl-C the next kind does not start.
     if (signal?.aborted) break;
-    const group = [...runnable, ...generated].filter((c) => RUNNERS[c.kind] === runner);
+    const group = [...runnable, ...generated].filter((c) => runnerFor(c, { grantsByReads }) === runner);
     if (!group.length) continue;
     for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;

@@ -1994,10 +1994,43 @@ test('a classless check whose bundle is deleted or has no Apex import is an ERRO
   assert.match((await goc(p, org({}))).out[0], /^ERROR c c no class/);
 });
 
-// ---- grants: object permissions read, no deploy ----
+// ---- grants under runAs: object and field verbs from the persona's describe, in the record validate ----
 const grants = (id, expect, extra = {}) => ({ id, kind: 'grants', requirement: `req ${id}`, covers: ['permissionsets/SfUi_Probe'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiProbe__c', expect, ...extra });
+
+test('a grants object or field check becomes one runAs method per verb, each failing with what the persona can or cannot do', () => {
+  const { apex, methods } = verify.generate([grants('g1', { create: true, delete: false }), grants('g2', { read: false, edit: true }, { field: 'Count__c' })]);
+  assert.deepEqual([...methods], [['c0_0', { check: 'g1', name: 'create SfUiProbe__c' }], ['c0_1', { check: 'g1', name: 'delete SfUiProbe__c' }],
+    ['c1_0', { check: 'g2', name: 'read SfUiProbe__c.Count__c' }], ['c1_1', { check: 'g2', name: 'edit SfUiProbe__c.Count__c' }]]);
+  assert.ok(apex.includes("String no = denied(u, 'SfUiProbe__c', null, 'create');\n        if ((no == null) != true) System.assert(false, 'Standard Platform User + SfUi_Probe cannot create SfUiProbe__c' + no);"));
+  assert.ok(apex.includes("String no = denied(u, 'SfUiProbe__c', null, 'delete');\n        if ((no == null) != false) System.assert(false, 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not');"));
+  assert.ok(apex.includes("denied(u, 'SfUiProbe__c', 'Count__c', 'edit')"));
+  assert.equal(apex.split('static String denied(').length, 2, 'one helper');
+  // The object and field must exist before runAs: else a typo would read as "cannot". The verbs are read as the persona.
+  for (const part of ["'SETUP: object not found: ' + obj", "'SETUP: field not found: ' + obj + '.' + fld", 'System.runAs(u) {', 'd.isCreateable()', 'd.isDeletable()', 'd.isUpdateable()', 'd.isAccessible()', 'x.isUpdateable()', 'x.isAccessible()']) assert.ok(apex.includes(part), part);
+  assert.ok(!verify.generate([rec('r0', ['k'])]).apex.includes('denied('), 'a record-only class has no helper');
+});
+
+test('verify runs grants object and field checks in the record validate, verified, and a permission check still reads', { timeout: 30_000 }, async (t) => {
+  const { file } = project(t, [grants('g1', { create: true, delete: false }), rec('count-rule', [RULE])]);
+  const seen = [];
+  const sf = async (args, { cwd }) => {
+    seen.push({ args, src: fs.existsSync(cwd) ? fs.readFileSync(path.join(cwd, D, 'classes/SfTesterVerifyTest.cls'), 'utf8') : '' });
+    return seen.length === 1 ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c1_0', 'c1_1'], { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
+  };
+  const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
+  assert.equal(seen.filter((s) => s.args[2] === 'validate').length, 1, 'one validate for both kinds');
+  assert.ok(seen[0].src.includes('static String denied('));
+  const note = "(the persona's describe under runAs: it proves the grant, not that a save succeeds)";
+  assert.ok(r.out.includes(`PASS g1 create SfUiProbe__c ${note} [verified]`), r.out.join('\n'));
+  assert.ok(r.out.includes(`FAIL g1 delete SfUiProbe__c Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not ${note} [verified] (requirement: req g1)`), r.out.join('\n'));
+  assert.deepEqual([verify.validates({ kind: 'grants', object: 'X' }), verify.validates({ kind: 'grants', permission: 'X' })], [true, false], "the replay's ceiling counts the validate");
+  // A permission check deploys nothing: no validate runs for it.
+  const p = project(t, [grants('p1', { held: true }, { object: undefined, permission: 'SfUi_See_More' })]);
+  const o = org();
+  await run(['verify', '--org', 'o', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a permission check runs no sf') });
+});
 const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(tags).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}<object>SfUiProbe__c</object></objectPermissions></PermissionSet>`;
-const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
+const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, grantsByReads: true, sf: async () => assert.fail('a grants check runs no sf') });
 const NOTE = 'a grant read: it proves the grant, not that a save succeeds';
 // The Tier 1a note when no admin is known (the test connect gives none), for a branch answer, and for a field with no row.
 const VOID = 'computed void: the connecting user is not known, so the admin control cannot run';
@@ -2231,7 +2264,7 @@ test('an org alias whose user lacks View All Data is not run, with NOT_ADMIN_ALI
   const p = project(t, [grants('g', { read: true })]);
   const as = (viewAllData) => {
     const o = gone(org({ objectGrants: [], objectRows: false }));
-    return run(['verify', '--org', 'persona', '--checks', p.file], { api: o.api, connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'p@o', viewAllData }), sf: async () => assert.fail('a grants check runs no sf') });
+    return run(['verify', '--org', 'persona', '--checks', p.file], { api: o.api, grantsByReads: true, connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'p@o', viewAllData }), sf: async () => assert.fail('a grants check runs no sf') });
   };
   const r = await as(false);
   assert.equal(r.code, 2, r.out.join('\n'));
@@ -2736,7 +2769,7 @@ const computedOrg = (o, { uea = {}, ufa = {}, fieldDef = '01I0.00N0', customFiel
 };
 const ADMIN = '005ADM';
 const ALL = [1, 1, 1, 1];
-const go1a = (p, o, s = { tokenUserId: ADMIN }) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, connect: async () => ({ production: false, orgApiVersion: '68.0', ...s }), sf: async () => assert.fail('a grants check runs no sf') });
+const go1a = (p, o, s = { tokenUserId: ADMIN }) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, grantsByReads: true, connect: async () => ({ production: false, orgApiVersion: '68.0', ...s }), sf: async () => assert.fail('a grants check runs no sf') });
 
 test('grants Tier 1a: the persona user\'s UserEntityAccess beside the declared answer: agree keeps the verdict, a split is NEEDS BROWSER', { timeout: 30_000 }, async (t) => {
   const p = project(t, [grants('g', { read: true, edit: false })]);
@@ -2804,7 +2837,7 @@ test('grants Tier 1a: a stop during the computed read is STOPPED and a bug in it
     if (/FROM UserEntityAccess/.test(decodeURIComponent(q))) { ac.abort(); if (o?.signal?.aborted) throw o.signal.reason; }
     return call(s, q, o, ...x);
   };
-  const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: stop.api, signal: ac.signal, connect: async () => ({ production: false, orgApiVersion: '68.0', tokenUserId: ADMIN }), sf: async () => assert.fail('a grants check runs no sf') });
+  const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: stop.api, grantsByReads: true, signal: ac.signal, connect: async () => ({ production: false, orgApiVersion: '68.0', tokenUserId: ADMIN }), sf: async () => assert.fail('a grants check runs no sf') });
   assert.ok(r.out.includes('STOPPED g (stopped by a signal)'), r.out.join('\n'));
   assert.ok(!r.out.some((l) => /^(PASS|ERROR) g /.test(l)), r.out.join('\n'));
   // A coded fault after the stop (a reset mid-body) is the stop too, not a void.
@@ -2812,7 +2845,7 @@ test('grants Tier 1a: a stop during the computed read is STOPPED and a bug in it
   const late = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': ALL, [ADMIN]: ALL } });
   const call3 = late.api.call;
   late.api.call = async (s, q, ...x) => { if (/FROM UserEntityAccess/.test(decodeURIComponent(q))) { ac2.abort(); throw new SfUiError('API_ERROR', 'fetch failed (ECONNRESET)'); } return call3(s, q, ...x); };
-  const r2 = await run(['verify', '--org', 'x', '--checks', p.file], { api: late.api, signal: ac2.signal, connect: async () => ({ production: false, orgApiVersion: '68.0', tokenUserId: ADMIN }), sf: async () => assert.fail('a grants check runs no sf') });
+  const r2 = await run(['verify', '--org', 'x', '--checks', p.file], { api: late.api, grantsByReads: true, signal: ac2.signal, connect: async () => ({ production: false, orgApiVersion: '68.0', tokenUserId: ADMIN }), sf: async () => assert.fail('a grants check runs no sf') });
   assert.ok(r2.out.includes('STOPPED g (stopped by a signal)'), r2.out.join('\n'));
   // A TypeError is a bug, not an unread row.
   const bug = computedOrg(org({ objectGrants: ['Read'] }), { uea: { '005A': ALL, [ADMIN]: ALL } });
@@ -3542,7 +3575,7 @@ test('generated classAccess checks are STOPPED and skipped in JUnit after a stop
 
 test('one runner per kind, for every kind a check can have, drives the run loop', () => {
   assert.deepEqual(Object.keys(verify.RUNNERS).sort(), ['apex', 'classAccess', 'componentVisible', 'flow', 'flowAccess', 'grants', 'pageRequired', 'record', 'recordAccess']);
-  assert.equal(verify.validates('flowAccess'), false, 'a flowAccess check reads, with no validate');
+  assert.equal(verify.validates({ kind: 'flowAccess' }), false, 'a flowAccess check reads, with no validate');
   assert.equal(verify.RUNNERS.apex, verify.RUNNERS.record, 'apex rides in the record validate');
   assert.equal(verify.RUNNERS.flow, verify.RUNNERS.record, 'a flow check is generated as apex, in the same validate');
 });
