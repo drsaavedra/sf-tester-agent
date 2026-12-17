@@ -168,7 +168,8 @@ These limits come from how the scan reads the metadata:
   When the code compares the flag with a value that is not a literal, the scan does not read which value closes the
   guard, and a flag that the code always sets to one value is a once guard. The scan does not read a flag as a once
   guard, and names its write, in these conditions:
-  - The code sets the flag to its open value with no condition, immediately before the `if` of the block.
+  - The code sets the flag to its open value before the `if` of the block, in the same block as the `if`, and does
+    not set the flag again before that `if`.
   - The block sets the flag only to its open value.
   - A `return` in the block, or between the block and a set after the block, lets a run skip the set.
 - A static Boolean flag guard stays set for the transaction (`stages.json` rule `static-once-per-transaction`). After
