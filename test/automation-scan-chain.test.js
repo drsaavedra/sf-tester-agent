@@ -487,28 +487,52 @@ test('a flag set right after its guarded block, in the same block, is a once-gua
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a save started before an inserted record is saved (step 7) cannot write it: the before writer stays last', () => {
+  const { read } = require('../automation-scan/read');
+  // Case 92: the before handler updates the parent; the parent's trigger queries children before the new row exists.
+  const c92 = read(path.join(__dirname, '..', 'automation-scan', 'cases', '92-before-handler-sets-new-rows-and-runs-dml'));
+  const r92 = chain(c92, { object: 'ScanCase92__c', event: 'insert', field: 'Last__c' });
+  assert.equal(r92.lastWriter.component, 'ApexClass:ScanCase92Handler', 'case 92');
+  const pa = r92.chain.find((e) => e.component === 'ApexTrigger:ScanCase92PAfter');
+  assert.deepEqual([pa.writesField, !!pa.missesRecord], [false, true], 'the parent trigger runs but misses the new row');
+  const g = (timing, own = true) => ({
+    nodes: [trig('T', 'A__c', [`${timing} insert`, `${timing} update`]), trig('PA', 'P__c', ['after update']), { ...flow('F', 'A__c', 'after', ['insert']), entry: { filters: [{ field: 'S__c', operator: 'IsNull', value: { booleanValue: 'true' } }] } }],
+    edges: [...(own ? [writes('ApexTrigger:T', 'A__c.S__c')] : []), dml('ApexTrigger:T', 'P__c', 'update'), writes('ApexTrigger:PA', 'A__c.S__c'), writes('ApexTrigger:PA', 'P__c.S__c')],
+  });
+  const record = { A__c: { S__c: null } };
+  const before = chain(g('before'), { object: 'A__c', event: 'insert', field: 'S__c', record });
+  assert.equal(before.lastWriter.component, 'ApexTrigger:T', 'before insert: PA cannot find the new row');
+  const flowOf = (own) => chain(g('before', own), { object: 'A__c', event: 'insert', field: 'S__c', record }).chain.find((e) => e.component === 'Flow:F').criteria;
+  assert.equal(flowOf(false), true, 'a write that misses the new row leaves S__c read from the state');
+  assert.equal(flowOf(true), UNKNOWN, "control: the root trigger's own write is not read from the state");
+  assert.equal(chain(g('after'), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter.component, 'ApexTrigger:PA', 'control: after insert the row is saved');
+  assert.equal(chain(g('before'), { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.component, 'ApexTrigger:PA', 'control: on update the row exists');
+  assert.equal(chain(g('before'), { object: 'A__c', event: 'insert', field: 'P__c.S__c' }).lastWriter.component, 'ApexTrigger:PA', 'control: a field on the parent is not the new row');
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
   const out = path.join(dir, 'out.json');
   const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
   const run = () => {
-    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
     const w = JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter;
     return [w.component, w.hiddenBy ?? []];
   };
   put('classes', 'G.cls', 'public class G { public static Boolean a = false; public static Boolean b = false; }');
   // The root before trigger writes S__c under G.a, then queues J, whose write is under a flag of G.
   const ups = "List<A__c> ups = new List<A__c>(); for (A__c r : rows) { ups.add(new A__c(Id = r.Id, S__c = 'j')); } update ups;";
-  put('triggers', 'T.trigger', "trigger T on A__c (before insert) { if (!G.a) { G.a = true; for (A__c r : Trigger.new) { r.S__c = 't'; } } System.enqueueJob(new J()); }");
+  put('triggers', 'T.trigger', "trigger T on A__c (before update) { if (!G.a) { G.a = true; for (A__c r : Trigger.new) { r.S__c = 't'; } } System.enqueueJob(new J()); }");
   const job = (f) => put('classes', 'J.cls', `public class J implements Queueable { public void execute(QueueableContext c) { List<A__c> rows = [SELECT Id FROM A__c]; if (!G.${f}) { G.${f} = true; ${ups} } } }`);
   job('a');
   assert.deepEqual(run(), ['ApexClass:J', []], 'queued job under the root flag: fresh statics, named');
   job('b');
   assert.deepEqual(run(), ['ApexClass:J', []], 'queued job under another flag: named');
   // A cascaded sync writer under another flag of G (G.b) is not the root's unsure G.a run.
+  // An update root: a before insert row has no Id yet, so a cascade could not update it back.
   put('classes', 'J.cls', 'public class J implements Queueable { public void execute(QueueableContext c) {} }');
-  put('triggers', 'T.trigger', "trigger T on A__c (before insert) { if (!G.a) { G.a = true; for (A__c r : Trigger.new) { r.S__c = 't'; } } List<B__c> kids = new List<B__c>(); for (A__c r : Trigger.new) { kids.add(new B__c()); } insert kids; }");
+  put('triggers', 'T.trigger', "trigger T on A__c (before update) { if (!G.a) { G.a = true; for (A__c r : Trigger.new) { r.S__c = 't'; } } List<B__c> kids = new List<B__c>(); for (A__c r : Trigger.new) { kids.add(new B__c()); } insert kids; }");
   const tb = (f) => put('triggers', 'TB.trigger', `trigger TB on B__c (after insert) { if (!G.${f}) { G.${f} = true; List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; } }`);
   tb('b');
   assert.deepEqual(run(), ['ApexTrigger:TB', []], 'cascaded writer under G.b: named');
@@ -1006,11 +1030,12 @@ test('scan.js: a once-flag set after the guarded DML is spent only after its cas
   const put = (sub, name, src) => fs.writeFileSync(path.join(dir, sub, name), src);
   put('', 'r.json', JSON.stringify({ A__c: { count: 1 } }));
   const run = () => {
-    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--record', path.join(dir, 'r.json'), '--out', out]);
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--record', path.join(dir, 'r.json'), '--out', out]);
     const w = JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter;
     return w ? [w.component, w.at.length - 1, w.stage] : [null, null, null];  // depth from the step path
   };
   // TA writes S__c, inserts kids, then sets its flag; TB (kid insert) writes S__c on the parent, whose update reruns TA.
+  // An update root: a before insert row has no Id yet, so TB could not update it back.
   put('classes', 'G.cls', 'public class G { public static Boolean done = false; }');
   put('triggers', 'TB.trigger', "trigger TB on B__c (after insert) { List<A__c> ps = new List<A__c>(); for (B__c b : Trigger.new) { ps.add(new A__c(Id = b.Parent__c, S__c = 'b')); } update ps; }");
   const kids = 'List<B__c> kids = new List<B__c>(); for (A__c a : Trigger.new) { kids.add(new B__c()); }';

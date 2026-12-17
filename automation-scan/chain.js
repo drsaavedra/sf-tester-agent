@@ -35,7 +35,9 @@ function chain(graph, { object, event, field, record }) {
   // Field ('*' is any field) to the step from which no root criterion reads it from the state. A write in a nested save counts
   // from step 7 only: until then the root save holds its record in memory.
   const unread = new Map();
-  const wrote = (f, save) => { const k = f.toLowerCase(); if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
+  // An inserted root record is saved at step 7: a save started before then cannot query it, so its root-object writes miss it.
+  const unborn = (save, f) => event === 'insert' && save.depth > 0 && save.at[0] < STEP.save && same(f.slice(6).split('.')[0], object);
+  const wrote = (f, save) => { const k = f.toLowerCase(); if (unborn(save, f)) return; if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
   const ran = new Set();
   const resumedOf = new Map();
   const head = (x) => resumedOf.get(x) ?? x;
@@ -48,13 +50,16 @@ function chain(graph, { object, event, field, record }) {
     // A before trigger's assignment on its own object is on Trigger.new: the triggering save saves it, never a later DML.
     // ponytail: an assigned row of the object queried in the trigger reads the same; only `new Obj(...)` rows tell apart.
     const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
+    const reach = !unborn(save, target);
     const make = (ws) => {
+      const tws = ws.find((w) => same(w.to, target));
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
-        writesField: ws.some((w) => same(w.to, target)), confidence: ws.find((w) => same(w.to, target))?.confidence ?? null,
+        writesField: reach && !!tws, confidence: (reach && tws?.confidence) || null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
       };
+      if (tws && !reach) e.missesRecord = 'started before the new record is saved (step 7)';
       if (node.blindSpot) e.blindSpot = node.blindSpotReason;
       // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
       const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
