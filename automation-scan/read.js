@@ -380,9 +380,13 @@ function apexFacts(code, classes, own = null) {
   const rowId = (paren, at) => argsOf(paren).some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, at));
   const newIn = new Map();
   const newOut = new Map();
+  const rowNews = new Set();
+  // The name's last plain assignment before at, so u = <a query> after the new rebinds u to another row.
+  const lastSet = (name, at) => { let p = -1; for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'g'))) p = a.index; return p; };
   for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
     const r = methodAt(m.index);
     const n = { at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) };
+    if (n.rows) rowNews.add(m.index);
     if (r) { const k = newIn.get(r) ?? newIn.set(r, new Map()).get(r); if (!k.has(m[1])) k.set(m[1], n); }
     else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push(n);
   }
@@ -398,7 +402,7 @@ function apexFacts(code, classes, own = null) {
     const by = ni?.at < m.index ? [ni] : (newOut.get(m[1]) ?? []).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
     // u = new Obj(Id = <a Trigger.new row>.Id); u.F = x saves the trigger's own rows, as the one-step form does.
     const built = by.length > 0;
-    const rows = built && by.every((n) => n.rows);
+    const rows = built && by.every((n) => n.rows) && rowNews.has(lastSet(m[1], m.index));
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
