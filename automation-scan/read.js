@@ -49,7 +49,7 @@ function flowGraph(name, xml, source) {
     source, confidence: 'extracted', limits: [],
   };
   const edges = [];
-  const write = (obj, field, element, via) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via });
+  const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra });
   for (const a of all(xml, 'assignments')) {
     for (const item of all(a, 'assignmentItems')) {
       const m = (one(item, 'assignToReference') || '').match(/^\$Record\.(\w+)$/);
@@ -65,7 +65,8 @@ function flowGraph(name, xml, source) {
       // A before-save flow's update of $Record is the in-memory fast field update, not a DML.
       const inMemory = before && ref === '$Record';
       if (!inMemory) edges.push({ from: id, to: `CustomObject:${target}`, kind: 'dml', op, confidence: 'extracted', element: el });
-      for (const ia of all(u, 'inputAssignments')) write(target, one(ia, 'field'), el, inMemory ? 'record' : 'dml');
+      // A DML on $Record saves the triggering rows; filters or another reference may reach other records.
+      for (const ia of all(u, 'inputAssignments')) write(target, one(ia, 'field'), el, inMemory ? 'record' : 'dml', ref === '$Record' ? { triggerRows: true } : {});
     }
   }
   if (/<scheduledPaths>/.test(start)) node.limits.push('scheduled path: runs later, in its own transaction');

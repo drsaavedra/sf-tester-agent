@@ -52,8 +52,10 @@ function chain(graph, { object, event, field, record }) {
     // ponytail: an assigned row of the object queried in the trigger reads the same; only `new Obj(...)` rows tell apart.
     const held = (w) => (stage === 'before-triggers' || extra.rerunOf === 'before-triggers') && !w.built && same(w.to.slice(6).split('.')[0], save.object);
     // A cascaded insert of the root object saves new rows: only a write it carries to an update of other rows (not Trigger.new's) reaches the checked record.
-    // ponytail: a write with no body position (a flow's) reads as on the new rows; a flow updating older rows needs its element's filter.
-    const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(w.to.slice(6).split('.')[0], object) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
+    // A flow's write lands at its own element's DML; a flow update not of $Record may miss the checked record: possible.
+    const inserted = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(w.to.slice(6).split('.')[0], object);
+    const newRows = (w) => inserted(w) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
+    const possible = (w) => inserted(w) && !!w.element && !newRows(w);
     // Queued work runs after the commit, when the inserted record exists, whenever its save started.
     const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
     const make = (ws) => {
@@ -75,6 +77,7 @@ function chain(graph, { object, event, field, record }) {
       const g = e.writesField && (tw.guard ? tw : !held(tw) && own.length && own.every((d) => d.guard) ? own[0] : null);
       if (g) Object.assign(e, { guard: g.guard }, g.once ? { once: g.once } : {});
       if (tw?.afterCallout) e.afterCallout = true;
+      if (e.writesField && possible(tw)) Object.assign(e, { confidence: 'ambiguous', possible: true });
       // A change-only flow on an update may not run (criteria.js `changeOnly`).
       if (changeOnly(node.entry, save.event)) e.changeOnly = true;
       e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
@@ -83,7 +86,7 @@ function chain(graph, { object, event, field, record }) {
     // Own DMLs cascade in body order. A write lands at the first DML at or after it on its object, else where it is.
     // ponytail: the methods one call reaches are one text, so a write in one after a DML in another reads as late.
     dml = [...dml].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-    const carrier = (w) => (held(w) ? undefined : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`)));
+    const carrier = (w) => (held(w) ? undefined : w.element ? dml.find((d) => d.element === w.element) : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${w.to.slice(6).split('.')[0]}`)));
     const lands = (w) => carrier(w)?.at ?? w.at;
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
     const late = new Map();
@@ -291,8 +294,8 @@ function chain(graph, { object, event, field, record }) {
   if (last) {
     // A change-only flow that may not run leaves the writer before it as the other candidate.
     const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last]).map(head))];
-    // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing.
-    const hiddenBy = [...new Set([...(last.afterCallout ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
+    // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing. So is a possible one.
+    const hiddenBy = [...new Set([...(last.afterCallout || last.possible ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,

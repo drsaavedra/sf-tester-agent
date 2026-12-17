@@ -579,6 +579,26 @@ test('an update of rows built with Trigger.new Ids in a cascaded insert of the r
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a filtered flow update in a cascaded insert of the root object is a possible writer, not a sure one', () => {
+  const { read } = require('../automation-scan/read');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-flow-rows-'));
+  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+  const flowXml = (obj, type, body) => `<Flow><processType>AutoLaunchedFlow</processType><start><object>${obj}</object><recordTriggerType>${type}</recordTriggerType><triggerType>RecordAfterSave</triggerType></start><status>Active</status>${body}</Flow>`;
+  const creates = (obj) => `<recordCreates><inputAssignments><field>Parent__c</field></inputAssignments><name>Child</name><object>${obj}</object></recordCreates>`;
+  // W (workflow, root save only) writes S__c; F (after update) inserts a B__c, whose G inserts a child A__c (a same-object
+  // save skips after-save flows); C (after insert of A__c) updates A__c.
+  put('workflows', 'A__c.workflow-meta.xml', '<Workflow><fieldUpdates><fullName>SetS</fullName><field>S__c</field></fieldUpdates><rules><fullName>W</fullName><active>true</active><triggerType>onAllChanges</triggerType><actions><name>SetS</name><type>FieldUpdate</type></actions></rules></Workflow>');
+  put('flows', 'F.flow-meta.xml', flowXml('A__c', 'Update', creates('B__c')));
+  put('flows', 'G.flow-meta.xml', flowXml('B__c', 'Create', creates('A__c')));
+  const run = (update) => { put('flows', 'C.flow-meta.xml', flowXml('A__c', 'Create', `<recordUpdates>${update}<name>Up</name></recordUpdates>`)); return chain(read(dir), { object: 'A__c', event: 'update', field: 'S__c' }); };
+  const r = run('<filters><field>Id</field><operator>EqualTo</operator><value><elementReference>$Record.Parent__c</elementReference></value></filters><inputAssignments><field>S__c</field></inputAssignments><object>A__c</object>');
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates], [null, ['Flow:C']], 'C may update the checked record: no sure last writer');
+  assert.deepEqual(r.chain.filter((e) => e.component === 'Flow:C').map((e) => [e.writesField, e.confidence]), [[true, 'ambiguous']], 'C is a possible writer');
+  const ctl = run('<inputAssignments><field>S__c</field></inputAssignments><inputReference>$Record</inputReference>');
+  assert.equal(ctl.lastWriter.component, 'WorkflowRule:A__c.W', 'control: an update of $Record writes the new rows');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));

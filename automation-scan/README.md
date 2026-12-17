@@ -105,6 +105,8 @@ wrong writer, so case 77 has no right component. "Known limits" gives the reason
 The scan names the right writer on cases 89, 92 and 96. It reads a flag that the code sets right after its guarded
 block as a once-flag (case 89). A save that starts before an insert saves its new record cannot write that record
 (case 92). A write in a cascaded insert of the checked object goes to the new rows, not to the checked record (case 96).
+A flow in that insert that updates records by filters can update the checked record. The scan shows that flow as a
+possible writer (`ambiguous`), never as the sure last writer.
 
 The cycle counts are against the answer key, not against the org. The key has a cycle in 25 of the counted cases. The
 scan names the closing edge of 12 of them. It names no cycle in the 7 cases whose key says that there is none.
