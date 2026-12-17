@@ -748,6 +748,10 @@ function deployTimes(rep) {
 const timeLine = (t, total) => `time: ${[...['connect', 'diff', 'generate', 'validate', 'report'].filter((k) => t[k] != null)
   .map((k) => `${k} ${t[k]} ms${k === 'validate' && t.queue != null ? ` (queue ${t.queue} ms, deploy ${t.deploy} ms, tests ${t.tests} ms)` : ''}`), `total ${total} ms`].join(', ')}`;
 
+// What a runAs PASS of each kind does not show: a test user of the profile and named sets, in a test that sees no org data.
+const REAL = "real records and their sharing, a real user's role and groups";
+const NOT_CHECKED = { grants: "a save, Apex class access, the page layer, record sharing, a real user's role and groups", record: `Apex class access, the page layer, ${REAL}`,
+  apex: `Apex class access (runAs ignores it: pair a classAccess check), the page layer, ${REAL}`, flow: `flow access, Apex class access, the page layer, ${REAL}` };
 // Every selected record and apex check's cases in one validate: one deploy, one report.
 async function runRecords(checks, { s, proj, sf, org, items, files = [], signal, cascade: cas, time = {} }) {
   // A flow check becomes an apex check, or a result of its own when verify cannot run that flow.
@@ -757,7 +761,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     // A record check only inserts, so a rule whose formula reads ISNEW, ISCHANGED or PRIORVALUE is tried on one branch only: an update would try the other.
     const upd = c.kind === 'record' && c.covers.filter((k) => keyType(k) === 'validationRules').map((k) => /\b(ISNEW|ISCHANGED|PRIORVALUE)\s*\(/i.exec(block(branchFile(proj, `${k}.validationRule-meta.xml`) ?? '', 'errorConditionFormula').join('\n'))?.[1]).find(Boolean);
     if (upd) notes.set(c.id, `insert only: the rule reads ${upd.toUpperCase()}, which an update would exercise and this check does not`);
-    if (c.kind === 'grants') notes.set(c.id, "the persona's describe under runAs: it proves the grant, not that a save succeeds");
+    if (c.kind === 'grants') notes.set(c.id, "the persona's describe under runAs");
     if (c.kind !== 'flow') return [c];
     const p = flowCheck(c, proj, items);
     if (!p.apex) { early.push({ check: c.id, name: c.flow, status: p.status, error: p.error }); return []; }
@@ -765,6 +769,12 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     return [p.apex];
   });
   if (!run.length) return early;
+  // A note on a PASS or FAIL, and on a PASS what its kind did not check (the check's own kind: a flow runs as apex).
+  const kindOf = new Map(checks.map((c) => [c.id, c.kind]));
+  const detailOf = (check, status) => {
+    const d = [['pass', 'fail'].includes(status) && notes.get(check), status === 'pass' && `not checked: ${NOT_CHECKED[kindOf.get(check)]}`].filter(Boolean).join('; ');
+    return d ? { detail: d } : {};
+  };
   const t0 = performance.now();
   const { apex, methods, acts } = generate(run, proj.namespace);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-verify-'));
@@ -797,7 +807,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     const noLog = cas && !logged && ranTests;
     const rows = [...methods].map(([m, { check, name }]) => {
       const t = seen?.tests[`SfTesterVerifyTest.${m}`];
-      return tagged({ check, name, ...got.get(m), ...(notes.has(check) && ['pass', 'fail'].includes(got.get(m).status) && { detail: notes.get(check) }), ...(t ? { t, cascade: ranlog.line(t) } : logged ? { logCut: seen.truncated, cascade: `NO LOG for this method${seen.truncated ? `: the log was cut before it${carry.tests.length ? ` (the carried tests ${carry.tests.join(', ')} share its 1 MiB)` : ''}` : ''}` } : {}) }, 'verified');
+      return tagged({ check, name, ...got.get(m), ...detailOf(check, got.get(m).status), ...(t ? { t, cascade: ranlog.line(t) } : logged ? { logCut: seen.truncated, cascade: `NO LOG for this method${seen.truncated ? `: the log was cut before it${carry.tests.length ? ` (the carried tests ${carry.tests.join(', ')} share its 1 MiB)` : ''}` : ''}` } : {}) }, 'verified');
     });
     // aside: a row of the cascade itself, not a case of any check.
     if (noLog) rows.push({ check: 'cascade', name: 'run', status: 'error', error: 'the validate ran the tests and returned no debug log of them', aside: true });

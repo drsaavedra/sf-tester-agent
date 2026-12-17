@@ -524,7 +524,7 @@ test('the sf route takes the test level and time limit from VALIDATE', { timeout
 test('a validate report maps each method: pass, fail with its message, and a method in neither is ERROR', { timeout: 30_000 }, async (t) => {
   const { file, seen, sf } = selecting(t);
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
-  assert.deepEqual(r.out.slice(0, 3), ['PASS count-rule rejects negative [verified]', 'PASS count-rule accepts zero [verified]', 'FAIL count-rule wrong expectation E1 CONTROL: Count cannot be negative [verified] (requirement: req count-rule)']);
+  assert.deepEqual(r.out.slice(0, 3), ['PASS count-rule rejects negative (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts zero (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'FAIL count-rule wrong expectation E1 CONTROL: Count cannot be negative [verified] (requirement: req count-rule)']);
   assert.equal(r.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 3, passed 2, failed 1');
   assert.equal(r.code, 1);
   assert.deepEqual(seen[0].args, ['project', 'deploy', 'validate', '--source-dir', 'force-app', '--test-level', 'RunSpecifiedTests', '--tests', 'SfTesterVerifyTest', '-o', 'o', '--wait', '30', '--json']);
@@ -2020,9 +2020,10 @@ test('verify runs grants object and field checks in the record validate, verifie
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
   assert.equal(seen.filter((s) => s.args[2] === 'validate').length, 1, 'one validate for both kinds');
   assert.ok(seen[0].src.includes('static String denied('));
-  const note = "(the persona's describe under runAs: it proves the grant, not that a save succeeds)";
-  assert.ok(r.out.includes(`PASS g1 create SfUiProbe__c ${note} [verified]`), r.out.join('\n'));
-  assert.ok(r.out.includes(`FAIL g1 delete SfUiProbe__c Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not ${note} [verified] (requirement: req g1)`), r.out.join('\n'));
+  assert.ok(r.out.includes("PASS g1 create SfUiProbe__c (the persona's describe under runAs; not checked: a save, Apex class access, the page layer, record sharing, a real user's role and groups) [verified]"), r.out.join('\n'));
+  assert.ok(r.out.includes("FAIL g1 delete SfUiProbe__c Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not (the persona's describe under runAs) [verified] (requirement: req g1)"), r.out.join('\n'));
+  // Every runAs PASS says what it did not check, by kind; a FAIL already answers, so it does not.
+  assert.ok(r.out.includes("PASS count-rule rejects (not checked: Apex class access, the page layer, real records and their sharing, a real user's role and groups) [verified]"), r.out.join('\n'));
   assert.deepEqual([verify.validates({ kind: 'grants', object: 'X' }), verify.validates({ kind: 'grants', permission: 'X' })], [true, false], "the replay's ceiling counts the validate");
   // A permission check deploys nothing: no validate runs for it.
   const p = project(t, [grants('p1', { held: true }, { object: undefined, permission: 'SfUi_See_More' })]);
@@ -3289,8 +3290,9 @@ test('record and apex checks share one class and one validate, and each apex cas
   };
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
   assert.equal(seen.filter((s) => s.args[1] === 'deploy' && s.args[2] === 'validate').length, 1, 'one validate');
+  assert.ok(r.out.some((l) => l.startsWith('PASS probe-ping ') && l.includes("(not checked: Apex class access (runAs ignores it: pair a classAccess check), the page layer, real records and their sharing, a real user's role and groups) [verified]")), r.out.join('\n'));
   assert.ok(/act_c1/.test(seen[0].src) && /void c0_0/.test(seen[0].src) && /void c1_1/.test(seen[0].src), 'both kinds in the one class');
-  assert.deepEqual(r.out.slice(0, 4), ['PASS count-rule rejects [verified]', 'PASS count-rule accepts [verified]', 'PASS probe-ping returns pong [verified]',
+  assert.deepEqual(r.out.slice(0, 4), ['PASS count-rule rejects (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS probe-ping returns pong (not checked: Apex class access (runAs ignores it: pair a classAccess check), the page layer, real records and their sharing, a real user\'s role and groups) [verified]',
     'FAIL probe-ping a bad id throws expected an error containing Invalid id, got: System.StringException: nope [verified] (requirement: req probe-ping)']);
   assert.equal(r.code, 1);
   assert.match(r.out.at(-1), /ran 4, passed 3, failed 1/);
@@ -3347,7 +3349,7 @@ test('an apex check that covers an @AuraEnabled class also gets a generated clas
   };
   const AURA = 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }';
   const r = await once([apex('probe-ping')], AURA);
-  assert.deepEqual(r.out.slice(0, 3), ['PASS probe-ping returns pong [verified]', 'PASS probe-ping a bad id throws [verified]', 'PASS probe-ping/classAccess SfUiProbeController (org; class API 66.0 from org) [verified]']);
+  assert.deepEqual(r.out.slice(0, 3), ['PASS probe-ping returns pong (not checked: Apex class access (runAs ignores it: pair a classAccess check), the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS probe-ping a bad id throws (not checked: Apex class access (runAs ignores it: pair a classAccess check), the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS probe-ping/classAccess SfUiProbeController (org; class API 66.0 from org) [verified]']);
   assert.match(r.out.at(-1), /ran 3, passed 3, failed 0/);
   // A persona the class is not granted to fails the generated check, naming the check and the requirement.
   const p = project(t, [apex('probe-ping')]);
@@ -3450,12 +3452,12 @@ test('a record check on a rule whose formula reads ISNEW, ISCHANGED or PRIORVALU
     put(p, `${RULE}.validationRule-meta.xml`, `<ValidationRule>${around}<errorConditionFormula>${formula}</errorConditionFormula></ValidationRule>`);
     return (await run(['verify', '--org', 'o', '--checks', p.file], { sf })).out.slice(0, 2);
   };
-  assert.deepEqual(await once('AND(ischanged(Count__c), Count__c &lt; 0)'), ['PASS count-rule rejects (insert only: the rule reads ISCHANGED, which an update would exercise and this check does not) [verified]', 'PASS count-rule accepts (insert only: the rule reads ISCHANGED, which an update would exercise and this check does not) [verified]']);
+  assert.deepEqual(await once('AND(ischanged(Count__c), Count__c &lt; 0)'), ['PASS count-rule rejects (insert only: the rule reads ISCHANGED, which an update would exercise and this check does not; not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts (insert only: the rule reads ISCHANGED, which an update would exercise and this check does not; not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]']);
   assert.match((await once('PRIORVALUE(Count__c) &gt; Count__c'))[0], /reads PRIORVALUE,/);
   // An insert makes ISNEW() true, so a NOT(ISNEW()) rule never fires on one; a description that names ISCHANGED( is no formula.
   assert.match((await once('AND(NOT(ISNEW()), Count__c &lt; 0)'))[0], /^PASS count-rule rejects \(insert only: the rule reads ISNEW, which an update would exercise/);
-  assert.deepEqual(await once('Count__c &lt; 0', '<description>Unlike ISCHANGED(Count__c), a business rule</description><errorMessage>PRIORVALUE( is not read</errorMessage>'), ['PASS count-rule rejects [verified]', 'PASS count-rule accepts [verified]']);
-  assert.deepEqual(await once('Count__c &lt; 0'), ['PASS count-rule rejects [verified]', 'PASS count-rule accepts [verified]'], 'control: a plain rule');
+  assert.deepEqual(await once('Count__c &lt; 0', '<description>Unlike ISCHANGED(Count__c), a business rule</description><errorMessage>PRIORVALUE( is not read</errorMessage>'), ['PASS count-rule rejects (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]']);
+  assert.deepEqual(await once('Count__c &lt; 0'), ['PASS count-rule rejects (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]'], 'control: a plain rule');
 });
 
 test('the report step keeps a stop\'s or a code bug\'s own message; only the org or the CLI failing there is "did not answer"', { timeout: 30_000 }, async (t) => {
@@ -3474,14 +3476,14 @@ test('a carried repo test that fails is a row of its own beside the case rows, w
   const bad = [{ name: 'OtherTest', methodName: 't', message: 'System.AssertException: Assertion Failed: nope' }];
   const r = await go2(rep(bad));
   assert.equal(r.code, 1, r.out.join('\n'));
-  assert.deepEqual(r.out.slice(0, 3).map((l) => l.replace(/ \(requirement.*/, '')), ['PASS count-rule rejects [verified]', 'PASS count-rule accepts [verified]', 'ERROR carried OtherTest.t carried test failed: System.AssertException: Assertion Failed: nope']);
+  assert.deepEqual(r.out.slice(0, 3).map((l) => l.replace(/ \(requirement.*/, '')), ['PASS count-rule rejects (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'ERROR carried OtherTest.t carried test failed: System.AssertException: Assertion Failed: nope']);
   assert.equal(r.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 2, passed 2, failed 0, errors 1');
   // A case that fails beside it: both are named.
   const mixed = await go2(rep([...bad, { name: 'SfTesterVerifyTest', methodName: 'c0_0', message: 'System.AssertException: Assertion Failed: expected a rejection, but it saved' }], ['c0_1']));
-  assert.deepEqual(mixed.out.slice(0, 3).map((l) => l.replace(/ \(requirement.*/, '')), ['FAIL count-rule rejects expected a rejection, but it saved [verified]', 'PASS count-rule accepts [verified]', 'ERROR carried OtherTest.t carried test failed: System.AssertException: Assertion Failed: nope']);
+  assert.deepEqual(mixed.out.slice(0, 3).map((l) => l.replace(/ \(requirement.*/, '')), ['FAIL count-rule rejects expected a rejection, but it saved [verified]', 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'ERROR carried OtherTest.t carried test failed: System.AssertException: Assertion Failed: nope']);
   // A carried test method that shares a generated method's name is the carried row's, never that case's FAIL.
   const twin = await go2(rep([{ name: 'RepoTest', methodName: 'c0_0', message: 'repo boom' }]));
-  assert.deepEqual(twin.out.slice(0, 3).map((l) => l.replace(/ \(requirement.*/, '')), ['PASS count-rule rejects [verified]', 'PASS count-rule accepts [verified]', 'ERROR carried RepoTest.c0_0 carried test failed: repo boom']);
+  assert.deepEqual(twin.out.slice(0, 3).map((l) => l.replace(/ \(requirement.*/, '')), ['PASS count-rule rejects (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]', 'ERROR carried RepoTest.c0_0 carried test failed: repo boom']);
   const passTwin = JSON.parse(rep([], ['c0_1']));
   passTwin.result.details.runTestResult.successes.push({ name: 'RepoTest', methodName: 'c0_0' });
   assert.match((await go2(JSON.stringify(passTwin))).out[0], /^ERROR count-rule rejects no result for c0_0/, 'a carried success is not our pass');
