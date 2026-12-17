@@ -462,6 +462,31 @@ test('scan.js: a guarded write in work queued from the root save is not unsure: 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a flag set right after its guarded block, in the same block, is a once-guard: the later run is spent', () => {
+  const { read } = require('../automation-scan/read');
+  // Case 89: the before trigger sets the flag after its block, so its before update run in the cascade writes nothing.
+  const c89 = read(path.join(__dirname, '..', 'automation-scan', 'cases', '89-once-flag-set-outside-its-block'));
+  const at = { object: 'ScanCase89__c', event: 'insert', field: 'Last__c' };
+  for (const record of [undefined, { ScanCase89__c: { Last__c: null, Trace__c: null, count: 1 } }]) {
+    assert.equal(chain(c89, { ...at, record }).lastWriter.component, 'ApexTrigger:ScanCase89AfterInsert', record ? 'with the state' : 'without it');
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
+  const onceOf = (tail) => {
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { if (!G.done) { for (A__c r : Trigger.new) { r.S__c = 't'; } } ${tail} }`);
+    return read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
+  };
+  assert.deepEqual(onceOf('G.done = true;'), ['ApexClass:G.done'], 'set after the block, same level');
+  assert.deepEqual(onceOf("if (Trigger.new.size() > 1) { G.done = true; }"), [false], 'control: set after the block under another if');
+  assert.deepEqual(onceOf('for (A__c r : Trigger.new) { G.done = true; }'), [false], 'control: set after the block inside a loop');
+  // An early return is not a block: the flag's class-level declaration after the method is not a set after it.
+  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (before insert) { H.run(Trigger.new); }');
+  fs.writeFileSync(path.join(dir, 'classes', 'H.cls'), "public class H { public static void run(List<A__c> rows) { if (done) return; for (A__c r : rows) { r.S__c = 'h'; } } public static Boolean done = false; public static void stop() { done = true; } }");
+  assert.deepEqual(read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false), [false], 'control: an early-return guard set only in another method');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));

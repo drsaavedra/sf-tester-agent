@@ -243,26 +243,40 @@ function guards(code, classes, own) {
     pos.push(i);
     frames.push(top);
   }
-  return (at) => {
+  const frameAt = (at) => {
     let lo = 0;
     for (let hi = pos.length; lo < hi;) { const mid = (lo + hi) >> 1; if (pos[mid] < at) lo = mid + 1; else hi = mid; }
+    return lo ? frames[lo - 1] : root;
+  };
+  const setsOf = (s, name) => [...s.matchAll(new RegExp(`${name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${name}|--\\s*${name}`, 'gi'))];
+  const valueOf = (m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down');
+  return (at) => {
     const stack = [];
-    for (let f = lo ? frames[lo - 1] : root; f; f = f.up) stack.push(f);
+    for (let f = frameAt(at); f; f = f.up) stack.push(f);
     stack.reverse();
     // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`): no guard,
-    // every run writes; set only outside it (a bypass `off()`, a counter before the `if`): a guard, never `once`.
+    // every run writes; set right after a block `if`, in the `if`'s own block: as if inside; set only elsewhere (a bypass
+    // `off()`, a counter before the `if`): a guard, never `once`.
     let outside = null;
     for (let k = stack.length - 1; k > 0; k--) {
       const g = stack[k].g;
       if (!g) continue;
       const end = close.get(stack[k].open) ?? code.length;
       const key = `${g.from}|${end}|${g.name}`;
-      if (!scopes.has(key)) scopes.set(key, [...code.slice(g.from, end).matchAll(new RegExp(`${g.name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${g.name}|--\\s*${g.name}`, 'gi'))]);
+      if (!scopes.has(key)) scopes.set(key, setsOf(code.slice(g.from, end), g.name));
       const found = scopes.get(key);
-      const sets = found.map((m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down'));
-      if (!sets.length) outside ??= { ...g, once: false };
+      const sets = found.map(valueOf);
       // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
-      else if (sets[0] === sets.at(-1)) return { ...g, setAt: g.from + found[0].index };
+      if (sets.length) { if (sets[0] === sets.at(-1)) return { ...g, setAt: g.from + found[0].index }; continue; }
+      // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
+      const up = stack[k - 1];
+      if (g.from === stack[k].open) {
+        const uk = `${up.open}|${g.name}`;
+        if (!scopes.has(uk)) scopes.set(uk, setsOf(code.slice(up.open + 1, close.get(up.open) ?? code.length), g.name).map((m) => ({ at: up.open + 1 + m.index, v: valueOf(m) })));
+        const after = scopes.get(uk).filter((m) => m.at > end && frameAt(m.at) === up);
+        if (after.length && after[0].v === after.at(-1).v) return { ...g, setAt: after[0].at };
+      }
+      outside ??= { ...g, once: false };
     }
     return outside;
   };
