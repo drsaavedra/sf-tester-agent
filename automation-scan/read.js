@@ -220,13 +220,20 @@ function guards(code, classes, own) {
     const name = `${q ? `${q}\\s*\\.\\s*` : '(?<![\\w.])'}${n}\\b`;
     return new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code) ? { id: `ApexClass:${c.name}`, name, once: /^boolean$/i.test(decl[1]) && `ApexClass:${c.name}.${decl[2]}` } : null;
   };
-  // closes: the flag value that shuts the guarded code out; `if (!F) {` and `if (F) return;` close on true.
+  // Whether cond negates the flag (`!(F)`, `F == false`, `true != F`); null when it compares F with a non-literal.
+  const negates = (cond, name) => {
+    let c = cond;
+    for (let p; p !== c;) { p = c; c = c.replace(new RegExp(`\\(\\s*(${name})\\s*\\)`, 'gi'), '$1'); }
+    if (new RegExp(`!\\s*${name}|${name}\\s*(?:==\\s*false|!=\\s*true)\\b|\\b(?:false\\s*==|true\\s*!=)\\s*${name}`, 'i').test(c)) return true;
+    return new RegExp(`${name}\\s*[!=]=(?!\\s*(?:true|false)\\b)|(?<!\\b(?:true|false)\\s*)[!=]=\\s*${name}|!\\s*\\([^()]*${name}`, 'i').test(c) ? null : false;
+  };
+  // closes: the flag value that shuts the guarded code out; `if (!F) {` and `if (F) return;` close on true; null: unread polarity.
   const ref = (cond, from, ret = false) => {
     for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
       const key = `${m[1] ?? ''}.${m[2]}`;
       if (!refs.has(key)) refs.set(key, lookup(m[1], m[2]));
       const hit = refs.get(key);
-      if (hit) return { ...hit, from, closes: String(new RegExp(`!\\s*${hit.name}|${hit.name}\\s*(?:==\\s*false|!=\\s*true)`, 'i').test(cond) !== ret) };
+      if (hit) { const neg = negates(cond, hit.name); return { ...hit, from, closes: neg === null ? null : String(neg !== ret) }; }
     }
     return null;
   };
@@ -271,7 +278,7 @@ function guards(code, classes, own) {
       const sets = found.map(valueOf);
       // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
       // A Boolean set to the value that opens the guard (`if (!F) { F = false; ... }`) re-opens it on every run: not once.
-      if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (!g.once || sets[0] === g.closes) return { ...g, setAt: g.from + found[0].index }; }
+      if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (!g.once || g.closes === null || sets[0] === g.closes) return { ...g, setAt: g.from + found[0].index }; }
       // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
       const up = stack[k - 1];
       if (g.from === stack[k].open) {
@@ -281,7 +288,7 @@ function guards(code, classes, own) {
         const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
         // Any other set in that block (a reset before the `if`) re-opens the guard on every run: not once.
         // A return in the block or before the set lets a run skip the set: not once.
-        if (after.length && after.length === all.length && after[0].v === after.at(-1).v && (!g.once || after[0].v === g.closes) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
+        if (after.length && after.length === all.length && after[0].v === after.at(-1).v && (!g.once || g.closes === null || after[0].v === g.closes) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
       }
       outside ??= { ...g, once: false };
     }

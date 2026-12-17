@@ -260,6 +260,30 @@ test('a once value must close its guard: true for if (!F), false for if (F), tru
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a once guard reads the flag through parentheses and a literal on the left', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
+  const w = 'for (A__c r : Trigger.new) { r.S__c = \'t\'; }';
+  const onceOf = (body) => {
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { ${body} }`);
+    return r.read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
+  };
+  const once = ['ApexClass:G.done'];
+  try {
+    assert.deepEqual(onceOf(`if (!(G.done)) { G.done = true; ${w} }`), once, '!(F) closes on true');
+    assert.deepEqual(onceOf(`if (false == G.done) { G.done = true; ${w} }`), once, 'false == F closes on true');
+    assert.deepEqual(onceOf(`if (true != G.done) { G.done = true; ${w} }`), once, 'true != F closes on true');
+    assert.deepEqual(onceOf(`if (!(G.done)) { G.done = false; ${w} }`), [false], 'control: false re-opens !(F)');
+    assert.deepEqual(onceOf(`if ((G.done)) { G.done = false; ${w} }`), once, 'control: ((F)) closes on false, as before');
+    assert.deepEqual(onceOf(`if ((G.done)) { G.done = true; ${w} }`), [false], 'control: true re-opens ((F))');
+    // A comparison with a non-literal leaves the polarity unread: a consistent set is once either way.
+    assert.deepEqual(onceOf(`if (G.done != Trigger.isInsert) { G.done = true; ${w} }`), once, 'unread polarity, set true');
+    assert.deepEqual(onceOf(`if (G.done != Trigger.isInsert) { G.done = false; ${w} }`), once, 'unread polarity, set false');
+    assert.deepEqual(onceOf(`if (G.done != Trigger.isInsert) { ${w} } G.done = false;`), once, 'unread polarity, set after the block');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a return before a flag set after its block lets a run skip the set: not once', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
