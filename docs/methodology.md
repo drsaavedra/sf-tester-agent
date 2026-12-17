@@ -77,17 +77,9 @@ score the entry point and the closing edge of the cycle.
 
 ### The result
 
-This table is a copy of the table in `automation-scan/README.md`, section "Results". It is the score against what a
-scratch org saved (December 2026). If the two tables are different, the README is correct.
-
-| Cases | Record state | Right component | Right stage | Wrong cause named |
-|---|---|---|---|---|
-| 01 to 12 | no | 7 of 8 | 6 of 7 | 1 |
-| 01 to 12 | yes | 8 of 8 | 7 of 7 | 0 |
-| 13 to 96 | no | 70 of 80 | 40 of 44 | 2 |
-| 13 to 96 | yes | 71 of 80 | 40 of 44 | 2 |
-
-The README section "Known limits" gives the reason for each wrong cause.
+The score against what a scratch org saved is in [`automation-scan/README.md`, section "Results"](../automation-scan/README.md#results).
+This document does not copy the table, so the two cannot be different. The README section "Known limits" gives the
+reason for each wrong cause.
 
 ### Make the table again
 
