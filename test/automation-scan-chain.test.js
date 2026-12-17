@@ -471,20 +471,21 @@ test('a flag set right after its guarded block, in the same block, is a once-gua
     assert.equal(chain(c89, { ...at, record }).lastWriter.component, 'ApexTrigger:ScanCase89AfterInsert', record ? 'with the state' : 'without it');
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
-  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
-  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
-  const onceOf = (tail) => {
-    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { if (!G.done) { for (A__c r : Trigger.new) { r.S__c = 't'; } } ${tail} }`);
-    return read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
-  };
-  assert.deepEqual(onceOf('G.done = true;'), ['ApexClass:G.done'], 'set after the block, same level');
-  assert.deepEqual(onceOf("if (Trigger.new.size() > 1) { G.done = true; }"), [false], 'control: set after the block under another if');
-  assert.deepEqual(onceOf('for (A__c r : Trigger.new) { G.done = true; }'), [false], 'control: set after the block inside a loop');
-  // An early return is not a block: the flag's class-level declaration after the method is not a set after it.
-  fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (before insert) { H.run(Trigger.new); }');
-  fs.writeFileSync(path.join(dir, 'classes', 'H.cls'), "public class H { public static void run(List<A__c> rows) { if (done) return; for (A__c r : rows) { r.S__c = 'h'; } } public static Boolean done = false; public static void stop() { done = true; } }");
-  assert.deepEqual(read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false), [false], 'control: an early-return guard set only in another method');
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+    fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
+    const onceOf = (tail) => {
+      fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { if (!G.done) { for (A__c r : Trigger.new) { r.S__c = 't'; } } ${tail} }`);
+      return read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
+    };
+    assert.deepEqual(onceOf('G.done = true;'), ['ApexClass:G.done'], 'set after the block, same level');
+    assert.deepEqual(onceOf("if (Trigger.new.size() > 1) { G.done = true; }"), [false], 'control: set after the block under another if');
+    assert.deepEqual(onceOf('for (A__c r : Trigger.new) { G.done = true; }'), [false], 'control: set after the block inside a loop');
+    // An early return is not a block: the flag's class-level declaration after the method is not a set after it.
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), 'trigger T on A__c (before insert) { H.run(Trigger.new); }');
+    fs.writeFileSync(path.join(dir, 'classes', 'H.cls'), "public class H { public static void run(List<A__c> rows) { if (done) return; for (A__c r : rows) { r.S__c = 'h'; } } public static Boolean done = false; public static void stop() { done = true; } }");
+    assert.deepEqual(read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false), [false], 'control: an early-return guard set only in another method');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a save started before an inserted record is saved (step 7) cannot write it: the before writer stays last', () => {
@@ -512,21 +513,22 @@ test('a save started before an inserted record is saved (step 7) cannot write it
 
 test('work queued from a save started before step 7 runs after the commit, so it finds the inserted record', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-unborn-async-'));
-  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
-  put('triggers', 'BI.trigger', 'trigger BI on A__c (before insert) { update [SELECT Id FROM P__c LIMIT 1]; }');
-  put('triggers', 'PA.trigger', 'trigger PA on P__c (after update) { System.enqueueJob(new J()); }');
-  const ups = "List<A__c> rows = [SELECT Id FROM A__c]; for (A__c r : rows) { r.S__c = 'j'; } update rows;";
-  const out = path.join(dir, 'out.json');
-  const run = (cls) => {
-    put('classes', 'J.cls', cls);
-    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
-    return JSON.parse(fs.readFileSync(out, 'utf8')).chain.filter((e) => e.component === 'ApexClass:J').map((e) => [e.stage, e.writesField, !!e.missesRecord]);
-  };
-  assert.deepEqual(run(`public class J implements Queueable { public void execute(QueueableContext c) { ${ups} } }`), [['post-commit', true, false]], 'a queued job runs after the commit');
-  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter.component, 'ApexClass:J');
-  put('triggers', 'PA.trigger', 'trigger PA on P__c (after update) { J.go(); }');
-  assert.deepEqual(run(`public class J { public static void go() { ${ups} } }`), [['after-triggers', false, true]], 'control: a sync call in the same save misses the new row');
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+    put('triggers', 'BI.trigger', 'trigger BI on A__c (before insert) { update [SELECT Id FROM P__c LIMIT 1]; }');
+    put('triggers', 'PA.trigger', 'trigger PA on P__c (after update) { System.enqueueJob(new J()); }');
+    const ups = "List<A__c> rows = [SELECT Id FROM A__c]; for (A__c r : rows) { r.S__c = 'j'; } update rows;";
+    const out = path.join(dir, 'out.json');
+    const run = (cls) => {
+      put('classes', 'J.cls', cls);
+      scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+      return JSON.parse(fs.readFileSync(out, 'utf8')).chain.filter((e) => e.component === 'ApexClass:J').map((e) => [e.stage, e.writesField, !!e.missesRecord]);
+    };
+    assert.deepEqual(run(`public class J implements Queueable { public void execute(QueueableContext c) { ${ups} } }`), [['post-commit', true, false]], 'a queued job runs after the commit');
+    assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter.component, 'ApexClass:J');
+    put('triggers', 'PA.trigger', 'trigger PA on P__c (after update) { J.go(); }');
+    assert.deepEqual(run(`public class J { public static void go() { ${ups} } }`), [['after-triggers', false, true]], 'control: a sync call in the same save misses the new row');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a cascaded insert of the root object writes its new rows, not the checked record', () => {
@@ -564,73 +566,76 @@ test('a write to a cascaded insert\'s new rows leaves the root record state read
 
 test('an update of rows built with Trigger.new Ids in a cascaded insert of the root object writes the new rows', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-trigger-rows-'));
-  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
-  put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new A__c(Name = 'n'); }");
-  const out = path.join(dir, 'out.json');
-  const run = (rows, id = 'r.Id') => {
-    put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { ups.add(new A__c(Id = ${id}, S__c = 'i')); } update ups; }`);
+  try {
+    const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+    put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new A__c(Name = 'n'); }");
+    const out = path.join(dir, 'out.json');
+    const run = (rows, id = 'r.Id') => {
+      put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { ups.add(new A__c(Id = ${id}, S__c = 'i')); } update ups; }`);
+      scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+      return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+    };
+    assert.equal(run('Trigger.new'), null, 'the update saves the inserted rows, not the checked record');
+    assert.equal(run('Trigger.newMap.values()'), null, 'Trigger.newMap.values() holds the same rows');
+    assert.equal(run('Trigger.new', 'Trigger.new[0].Id'), null, 'an Id read from Trigger.new by index is a new row too');
+    assert.equal(run('Trigger.new', 'Trigger.new[0].Parent__c'), 'ApexTrigger:TI', 'a lookup read from a Trigger.new row is another record');
+    assert.equal(run("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: queried rows can be the checked record');
+    put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) ups.add(new A__c(Id = r.Id, S__c = 'i')); update ups; }");
     scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
-    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
-  };
-  assert.equal(run('Trigger.new'), null, 'the update saves the inserted rows, not the checked record');
-  assert.equal(run('Trigger.newMap.values()'), null, 'Trigger.newMap.values() holds the same rows');
-  assert.equal(run('Trigger.new', 'Trigger.new[0].Id'), null, 'an Id read from Trigger.new by index is a new row too');
-  assert.equal(run('Trigger.new', 'Trigger.new[0].Parent__c'), 'ApexTrigger:TI', 'a lookup read from a Trigger.new row is another record');
-  assert.equal(run("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: queried rows can be the checked record');
-  put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) ups.add(new A__c(Id = r.Id, S__c = 'i')); update ups; }");
-  scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
-  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter, null, 'a loop with no braces holds the row too');
-  const twoStep = (rows, rebind = '') => {
-    put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { A__c u = new A__c(Id = r.Id); ${rebind}u.S__c = 'i'; ups.add(u); } update ups; }`);
-    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
-    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
-  };
-  assert.equal(twoStep('Trigger.new'), null, 'u = new A__c(Id = r.Id); u.S__c = x saves the inserted rows too');
-  assert.equal(twoStep("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: the two-step form over queried rows can be the checked record');
-  assert.equal(twoStep('Trigger.new', "u = [SELECT Id FROM A__c WHERE Name = 'p' LIMIT 1]; "), 'ApexTrigger:TI', 'u rebound to a queried row after the new is another record');
-  // H.a() loops Trigger.new as r; H.b() loops queried rows under the same name: b's r is another record.
-  put('triggers', 'TI.trigger', 'trigger TI on A__c (after insert) { H.a(); H.b(); }');
-  const h = (rows) => {
-    put('classes', 'H.cls', `public class H { public static void a() { for (A__c r : Trigger.new) { System.debug(r.Name); } } public static void b() { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups; } }`);
-    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
-    return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
-  };
-  assert.equal(h("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexClass:H', 'a Trigger.new loop name in another method does not make queried rows the new rows');
-  assert.equal(h('Trigger.new'), null, 'control: the same loop over Trigger.new saves the new rows');
-  fs.rmSync(dir, { recursive: true, force: true });
+    assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter, null, 'a loop with no braces holds the row too');
+    const twoStep = (rows, rebind = '') => {
+      put('triggers', 'TI.trigger', `trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { A__c u = new A__c(Id = r.Id); ${rebind}u.S__c = 'i'; ups.add(u); } update ups; }`);
+      scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+      return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+    };
+    assert.equal(twoStep('Trigger.new'), null, 'u = new A__c(Id = r.Id); u.S__c = x saves the inserted rows too');
+    assert.equal(twoStep("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: the two-step form over queried rows can be the checked record');
+    assert.equal(twoStep('Trigger.new', "u = [SELECT Id FROM A__c WHERE Name = 'p' LIMIT 1]; "), 'ApexTrigger:TI', 'u rebound to a queried row after the new is another record');
+    // H.a() loops Trigger.new as r; H.b() loops queried rows under the same name: b's r is another record.
+    put('triggers', 'TI.trigger', 'trigger TI on A__c (after insert) { H.a(); H.b(); }');
+    const h = (rows) => {
+      put('classes', 'H.cls', `public class H { public static void a() { for (A__c r : Trigger.new) { System.debug(r.Name); } } public static void b() { List<A__c> ups = new List<A__c>(); for (A__c r : ${rows}) { ups.add(new A__c(Id = r.Id, S__c = 'x')); } update ups; } }`);
+      scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+      return JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter?.component ?? null;
+    };
+    assert.equal(h("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexClass:H', 'a Trigger.new loop name in another method does not make queried rows the new rows');
+    assert.equal(h('Trigger.new'), null, 'control: the same loop over Trigger.new saves the new rows');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a component that writes both the new rows and queried rows of a cascaded insert still reaches the checked record', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-trigger-both-'));
-  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
-  put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new A__c(Name = 'n'); }");
-  put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { ups.add(new A__c(Id = r.Id, S__c = 'i')); } for (A__c o : [SELECT Id FROM A__c WHERE Name = 'p']) { o.S__c = 'x'; ups.add(o); } update ups; }");
-  const out = path.join(dir, 'out.json');
-  scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
-  const r = JSON.parse(fs.readFileSync(out, 'utf8'));
-  assert.equal(r.lastWriter?.component ?? null, 'ApexTrigger:TI', 'the queried rows may be the checked record');
-  assert.equal(r.chain.find((e) => e.component === 'ApexTrigger:TI').missesRecord, undefined, 'one write reaches it, so the component does not miss it');
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+    put('triggers', 'U.trigger', "trigger U on A__c (after update) { insert new A__c(Name = 'n'); }");
+    put('triggers', 'TI.trigger', "trigger TI on A__c (after insert) { List<A__c> ups = new List<A__c>(); for (A__c r : Trigger.new) { ups.add(new A__c(Id = r.Id, S__c = 'i')); } for (A__c o : [SELECT Id FROM A__c WHERE Name = 'p']) { o.S__c = 'x'; ups.add(o); } update ups; }");
+    const out = path.join(dir, 'out.json');
+    scan.main([dir, '--object', 'A__c', '--event', 'update', '--field', 'S__c', '--out', out]);
+    const r = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(r.lastWriter?.component ?? null, 'ApexTrigger:TI', 'the queried rows may be the checked record');
+    assert.equal(r.chain.find((e) => e.component === 'ApexTrigger:TI').missesRecord, undefined, 'one write reaches it, so the component does not miss it');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a filtered flow update in a cascaded insert of the root object is a possible writer, not a sure one', () => {
   const { read } = require('../automation-scan/read');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-flow-rows-'));
-  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
-  const flowXml = (obj, type, body) => `<Flow><processType>AutoLaunchedFlow</processType><start><object>${obj}</object><recordTriggerType>${type}</recordTriggerType><triggerType>RecordAfterSave</triggerType></start><status>Active</status>${body}</Flow>`;
-  const creates = (obj) => `<recordCreates><inputAssignments><field>Parent__c</field></inputAssignments><name>Child</name><object>${obj}</object></recordCreates>`;
-  // W (workflow, root save only) writes S__c; F (after update) inserts a B__c, whose G inserts a child A__c (a same-object
-  // save skips after-save flows); C (after insert of A__c) updates A__c.
-  put('workflows', 'A__c.workflow-meta.xml', '<Workflow><fieldUpdates><fullName>SetS</fullName><field>S__c</field></fieldUpdates><rules><fullName>W</fullName><active>true</active><triggerType>onAllChanges</triggerType><actions><name>SetS</name><type>FieldUpdate</type></actions></rules></Workflow>');
-  put('flows', 'F.flow-meta.xml', flowXml('A__c', 'Update', creates('B__c')));
-  put('flows', 'G.flow-meta.xml', flowXml('B__c', 'Create', creates('A__c')));
-  const run = (update) => { put('flows', 'C.flow-meta.xml', flowXml('A__c', 'Create', `<recordUpdates>${update}<name>Up</name></recordUpdates>`)); return chain(read(dir), { object: 'A__c', event: 'update', field: 'S__c' }); };
-  const r = run('<filters><field>Id</field><operator>EqualTo</operator><value><elementReference>$Record.Parent__c</elementReference></value></filters><inputAssignments><field>S__c</field></inputAssignments><object>A__c</object>');
-  assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates], [null, ['Flow:C']], 'C may update the checked record: no sure last writer');
-  assert.deepEqual(r.chain.filter((e) => e.component === 'Flow:C').map((e) => [e.writesField, e.confidence]), [[true, 'ambiguous']], 'C is a possible writer');
-  const ctl = run('<inputAssignments><field>S__c</field></inputAssignments><inputReference>$Record</inputReference>');
-  assert.equal(ctl.lastWriter.component, 'WorkflowRule:A__c.W', 'control: an update of $Record writes the new rows');
-  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+    const flowXml = (obj, type, body) => `<Flow><processType>AutoLaunchedFlow</processType><start><object>${obj}</object><recordTriggerType>${type}</recordTriggerType><triggerType>RecordAfterSave</triggerType></start><status>Active</status>${body}</Flow>`;
+    const creates = (obj) => `<recordCreates><inputAssignments><field>Parent__c</field></inputAssignments><name>Child</name><object>${obj}</object></recordCreates>`;
+    // W (workflow, root save only) writes S__c; F (after update) inserts a B__c, whose G inserts a child A__c (a same-object
+    // save skips after-save flows); C (after insert of A__c) updates A__c.
+    put('workflows', 'A__c.workflow-meta.xml', '<Workflow><fieldUpdates><fullName>SetS</fullName><field>S__c</field></fieldUpdates><rules><fullName>W</fullName><active>true</active><triggerType>onAllChanges</triggerType><actions><name>SetS</name><type>FieldUpdate</type></actions></rules></Workflow>');
+    put('flows', 'F.flow-meta.xml', flowXml('A__c', 'Update', creates('B__c')));
+    put('flows', 'G.flow-meta.xml', flowXml('B__c', 'Create', creates('A__c')));
+    const run = (update) => { put('flows', 'C.flow-meta.xml', flowXml('A__c', 'Create', `<recordUpdates>${update}<name>Up</name></recordUpdates>`)); return chain(read(dir), { object: 'A__c', event: 'update', field: 'S__c' }); };
+    const r = run('<filters><field>Id</field><operator>EqualTo</operator><value><elementReference>$Record.Parent__c</elementReference></value></filters><inputAssignments><field>S__c</field></inputAssignments><object>A__c</object>');
+    assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates], [null, ['Flow:C']], 'C may update the checked record: no sure last writer');
+    assert.deepEqual(r.chain.filter((e) => e.component === 'Flow:C').map((e) => [e.writesField, e.confidence]), [[true, 'ambiguous']], 'C is a possible writer');
+    const ctl = run('<inputAssignments><field>S__c</field></inputAssignments><inputReference>$Record</inputReference>');
+    assert.equal(ctl.lastWriter.component, 'WorkflowRule:A__c.W', 'control: an update of $Record writes the new rows');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a filtered flow update in a cascaded insert of the root object leaves a later root criterion unknown', () => {
