@@ -172,8 +172,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, heldBy and Tier 1a computed and persona control org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 14);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, heldBy, Tier 1a computed, persona control and runAs session-set org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 15);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', { timeout: 30_000 }, (t) => {
@@ -2051,6 +2051,26 @@ test('verify runs grants object and field checks in the record validate, verifie
   const o = org();
   await run(['verify', '--org', 'o', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a permission check runs no sf') });
 });
+test('a runAs no on an expected grants yes, for a persona with a session-based set, is NEEDS BROWSER naming it; a no stays a PASS', { timeout: 30_000 }, async (t) => {
+  const { file } = project(t, [grants('g1', { read: true, delete: false })]);
+  const go = (o, bad) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(bad ? [] : ['c0_1'], bad ?? { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c' })) });
+  // A test cannot activate a session-based set (measured), so runAs cannot show a grant that rests on one.
+  const r = await go(org({ sessionSets: ['SfUi_Probe'] }));
+  assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g1 read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe') && l.includes('sf_login_as runs no login flow')), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith('PASS g1 delete SfUiProbe__c ')), 'an expected no is unchanged');
+  // Control: the same answer with no session-based set stays a FAIL.
+  assert.ok((await go(org())).out.some((l) => l.startsWith('FAIL g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c')));
+  // A runAs yes on an expected no is a FAIL whatever the sets: activation only adds grants.
+  const yes = await go(org({ sessionSets: ['SfUi_Probe'] }), { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
+  assert.ok(yes.out.some((l) => l.startsWith('FAIL g1 delete SfUiProbe__c ')), yes.out.join('\n'));
+  // A failed set read is an ERROR that keeps the runAs answer, never a silent FAIL.
+  const down = org();
+  const call = down.api.call;
+  down.api.call = async (x, p, ...more) => { if (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p))) throw new (require('../src/errors').SfUiError)('API_ERROR', 'down'); return call(x, p, ...more); };
+  const dn = await go(down);
+  assert.ok(dn.out.includes('ERROR g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c; whether a set is session-based could not be read: API_ERROR: down (requirement: req g1)'), dn.out.join('\n'));
+});
+
 const OBJ_SET = (tags) => `<PermissionSet><objectPermissions>${Object.entries(tags).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}<object>SfUiProbe__c</object></objectPermissions></PermissionSet>`;
 const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, grantsByReads: true, sf: async () => assert.fail('a grants check runs no sf') });
 const NOTE = 'a grant read: it proves the grant, not that a save succeeds';

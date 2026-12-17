@@ -753,7 +753,7 @@ const REAL = "real records and their sharing, a real user's role and groups";
 const NOT_CHECKED = { grants: "a save, Apex class access, the page layer, record sharing, a real user's role and groups", record: `Apex class access, the page layer, ${REAL}`,
   apex: `Apex class access (runAs ignores it: pair a classAccess check), the page layer, ${REAL}`, flow: `flow access, Apex class access, the page layer, ${REAL}` };
 // Every selected record and apex check's cases in one validate: one deploy, one report.
-async function runRecords(checks, { s, proj, sf, org, items, files = [], signal, cascade: cas, time = {} }) {
+async function runRecords(checks, { s, api, proj, sf, org, items, files = [], signal, cascade: cas, time = {} }) {
   // A flow check becomes an apex check, or a result of its own when verify cannot run that flow.
   const early = [];
   const notes = new Map();
@@ -812,8 +812,36 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     // aside: a row of the cascade itself, not a case of any check.
     if (noLog) rows.push({ check: 'cascade', name: 'run', status: 'error', error: 'the validate ran the tests and returned no debug log of them', aside: true });
     for (const x of got.extra ?? []) rows.push({ check: 'carried', ...x, status: 'error', aside: true });
-    return [...early, ...rows];
+    return [...early, ...await sessionHandoffs(rows, checks, { s, api, proj })];
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// A test has no session, so runAs cannot activate a session-based set (measured): a no on an expected grants yes, for a
+// persona naming one, goes to the page, where a session that activates it may grant it. An expected no stays as it is.
+async function sessionHandoffs(rows, checks, { s, api, proj }) {
+  const byId = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c]));
+  const memo = new Map();
+  const sessionOf = (c) => {
+    const k = c.persona.permissionSets.join('|');
+    if (!memo.has(k)) {
+      memo.set(k, (async () => {
+        const out = [];
+        for (const full of c.persona.permissionSets) {
+          const xml = ownFile(proj, setFile, full) ?? ownFile(proj, groupFile, full);
+          if (xml != null ? sessionFile(xml) : (await queryOf(s, api)(setQuery(full, proj)))[0]?.HasActivationRequired === true) out.push(full);
+        }
+        return out;
+      })());
+    }
+    return memo.get(k);
+  };
+  return Promise.all(rows.map(async (r) => {
+    const c = byId.get(r.check);
+    if (!c || r.status !== 'fail' || c.expect[r.name.split(' ')[0]] !== true) return r;
+    let sets;
+    try { sets = await sessionOf(c); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a set is session-based could not be read: ${e.message}` }; }
+    return sets.length ? { check: r.check, name: r.name, status: 'handoff', error: `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}` } : r;
+  }));
 }
 
 // Fields and how each is held, from the XML a branch holds. Small regexes over the blocks, no XML dependency.
