@@ -280,19 +280,23 @@ function guards(code, classes, own) {
       if (!scopes.has(key)) scopes.set(key, setsOf(code.slice(g.from, end), g.name));
       const found = scopes.get(key);
       const sets = found.map(valueOf);
+      // A block `if`: its flag's sets in the same block as the `if`.
+      const up = stack[k - 1];
+      let all = null;
+      if (g.from === stack[k].open) {
+        const uk = `${up.open}|${g.name}`;
+        if (!scopes.has(uk)) scopes.set(uk, setsOf(code.slice(up.open + 1, close.get(up.open) ?? code.length), g.name).map((m) => ({ at: up.open + 1 + m.index, v: valueOf(m) })));
+        all = scopes.get(uk);
+        // An unconditional reset to the open value right before the `if` lets every run in, whatever the block sets: no guard.
+        if (opens(g, all.filter((m) => m.at < g.from && frameAt(m.at) === up).at(-1)?.v)) continue;
+      }
       // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
       // A Boolean set only to the value that opens the guard (`if (!F) { F = false; ... }`): no guard, unless set after the block.
       if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (shuts(g, sets[0])) return { ...g, setAt: g.from + found[0].index }; }
       const reopens = sets.length > 0 && opens(g, sets[0]);
       // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
-      const up = stack[k - 1];
-      if (g.from === stack[k].open) {
-        const uk = `${up.open}|${g.name}`;
-        if (!scopes.has(uk)) scopes.set(uk, setsOf(code.slice(up.open + 1, close.get(up.open) ?? code.length), g.name).map((m) => ({ at: up.open + 1 + m.index, v: valueOf(m) })));
-        const all = scopes.get(uk);
+      if (all) {
         const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
-        // An unconditional reset to the open value right before the `if` lets every run in: no guard.
-        if (opens(g, all.filter((m) => m.at < g.from && frameAt(m.at) === up).at(-1)?.v)) continue;
         // Any other set in that block outside the guarded one (a conditional reset) re-opens the guard: not once; a set inside
         // the guarded block does not count. A return in the block or before the set lets a run skip the set: not once.
         const others = all.filter((m) => m.at < g.from || m.at > end);

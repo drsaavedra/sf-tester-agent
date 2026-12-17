@@ -259,6 +259,8 @@ test('a once value must close its guard: true for if (!F), false for if (F), tru
     assert.deepEqual(onceOf(`if (!G.done) { ${w} } G.done = true;`), ['ApexClass:G.done'], 'control: true after the block');
     assert.deepEqual(onceOf(`if (G.done) { G.done = false; ${w} }`), ['ApexClass:G.done'], 'control: false closes if (F)');
     assert.deepEqual(onceOf(`if (G.done) return; G.done = true; ${w}`), ['ApexClass:G.done'], 'control: if (F) return closes on true');
+    assert.deepEqual(onceOf(`G.done = false; if (!G.done) { G.done = true; ${w} }`), [], 'a reset before the if wins over a set inside it: no guard');
+    assert.deepEqual(onceOf(`G.done = true; if (!G.done) { G.done = true; ${w} }`), ['ApexClass:G.done'], 'control: a closed set before the if, once');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
