@@ -67,6 +67,9 @@ The tests of the scan are in `test/automation-scan/`: `score.js`, which runs the
 score against the answer key and, with `--observed`, against the org, and `cases/`, the 96 seeded cases, the answer key
 and the coverage matrix. Read `test/automation-scan/cases/README.md`.
 
+[`docs/methodology.md`](../docs/methodology.md) tells a reviewer how a case is keyed, how the org run observes it,
+how a row is scored, and how to make the result table again.
+
 To score the scan against the answer key, with no org:
 
 ```
