@@ -376,7 +376,7 @@ function apexFacts(code, classes, own = null) {
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor. An Id taken from a Trigger.new row
   // saves the trigger's own rows. ponytail: loop names are file-wide; Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
   const rowVars = new Set([...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => m[1]));
-  const triggerRow = (v) => /^Trigger\s*\.\s*new\s*\[/i.test(v) || rowVars.has((v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
+  const triggerRow = (v) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowVars.has((v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
     if (!sobject(m[1])) continue;
     const args = topLevel(argsAt(code, m.index + m[0].length - 1)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);

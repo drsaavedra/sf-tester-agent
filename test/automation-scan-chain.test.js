@@ -575,6 +575,7 @@ test('an update of rows built with Trigger.new Ids in a cascaded insert of the r
   assert.equal(run('Trigger.new'), null, 'the update saves the inserted rows, not the checked record');
   assert.equal(run('Trigger.newMap.values()'), null, 'Trigger.newMap.values() holds the same rows');
   assert.equal(run('Trigger.new', 'Trigger.new[0].Id'), null, 'an Id read from Trigger.new by index is a new row too');
+  assert.equal(run('Trigger.new', 'Trigger.new[0].Parent__c'), 'ApexTrigger:TI', 'a lookup read from a Trigger.new row is another record');
   assert.equal(run("[SELECT Id FROM A__c WHERE Name = 'x']"), 'ApexTrigger:TI', 'control: queried rows can be the checked record');
   fs.rmSync(dir, { recursive: true, force: true });
 });
