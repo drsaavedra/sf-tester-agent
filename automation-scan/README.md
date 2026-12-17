@@ -104,7 +104,9 @@ wrong writer, so case 77 has no right component. "Known limits" gives the reason
 
 The scan names the right writer on cases 89, 92 and 96. It reads a flag that the code sets right after its guarded
 block as a once-flag (case 89). A save that starts before an insert saves its new record cannot write that record
-(case 92). A write in a cascaded insert of the checked object goes to the new rows, not to the checked record (case 96).
+(case 92). But work that this save queues runs after the commit, when the new record exists. Thus, the scan names a
+queued job of that save as a writer, but not a sync call in it. A write in a cascaded insert of the checked object goes
+to the new rows, not to the checked record (case 96).
 A flow in that insert that updates records by filters can update the checked record. The scan shows that flow as a
 possible writer (`ambiguous`), never as the sure last writer.
 
@@ -161,6 +163,14 @@ These limits come from how the scan reads the metadata:
   so each trigger run writes. The scan does not read a return inside braces
   (`if (done) { return; }`) as a guard, and reads a flag set anywhere in the same code (for example a bypass flag that
   another method sets) as a guard.
+- A static flag guard is a once guard only when the code sets the flag to the value that closes the guard: `true` for
+  `if (!F)` and `if (F) return`, `false` for `if (F)`. The scan reads `!(F)`, `false == F` and `true != F` as `!F`.
+  When the code compares the flag with a value that is not a literal, the scan does not read which value closes the
+  guard, and a flag that the code always sets to one value is a once guard. The scan does not read a flag as a once
+  guard, and names its write, in these conditions:
+  - The code sets the flag to its open value with no condition, immediately before the `if` of the block.
+  - The block sets the flag only to its open value.
+  - A `return` in the block, or between the block and a set after the block, lets a run skip the set.
 - A static Boolean flag guard stays set for the transaction (`stages.json` rule `static-once-per-transaction`). After
   the guarded block of a component runs once, later runs of that component in the chain write nothing and start no
   save, but a DML back into a save that is still running is still reported as a cycle. The flag is set at the
@@ -175,7 +185,13 @@ These limits come from how the scan reads the metadata:
   DML at or after it on the object of the field, because that DML saves it. A before trigger (or its handler) that sets a
   field of its own object sets a `Trigger.new` record, which the triggering save saves: the write stays at the
   trigger. The scan cannot tell a `Trigger.new` row from a queried row of the same object, so a queried row set in a
-  before trigger also stays at the trigger. A new row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
+  before trigger also stays at the trigger. A row that the code builds with the Id of a `Trigger.new` row is that
+  row (`triggerRows`): `new Obj__c(Id = Trigger.new[i].Id, Field__c = x)`, or `u = new Obj__c(Id = r.Id)` and then
+  `u.Field__c = x`. Thus, an update of these rows in a cascaded insert of the checked object writes the new rows, not
+  the checked record. Only the `Id` field of the row counts: a lookup from the row, for example `r.Parent__c`, names
+  another record. A loop variable `r` over `Trigger.new` (or `Trigger.newMap.values()`) is a row only in the body of
+  its loop. In the two-step form, `u` is that row until the code sets `u` again, for example to a query result. A new
+  row (`new Obj__c(Field__c = x)`, or `u = new Obj__c(...)` and then `u.Field__c = x`) still lands at its DML. A call to a
   class runs only the writes and DML of the called method and the methods of its class that it calls; a queued job
   runs `execute` (`start` and `finish` too) after commit, and its constructor in the caller's stage (the org
   confirmed this order in case 94). An `@future`
@@ -187,3 +203,7 @@ These limits come from how the scan reads the metadata:
   returns (`H.getIds(x).isEmpty()`) is also read as a chained call, so it runs with the whole class.
 - A row that a constructor builds into a field (`acc = new Obj__c();`), or a field set below the method that writes it,
   is not read as a new row: in a before trigger its write stays at the trigger.
+- A flow in a cascaded insert of the checked object writes at the DML of its own element. A flow that updates
+  `$Record` writes the new rows, so the scan drops it. A flow that updates records by filters can update the checked
+  record, but the scan does not read the filters. Thus, the scan shows that flow as a possible writer (`ambiguous`,
+  with the flow in `hiddenBy`), and it does not name the last writer as sure.
