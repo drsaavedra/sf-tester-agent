@@ -273,8 +273,10 @@ function guards(code, classes, own) {
       if (g.from === stack[k].open) {
         const uk = `${up.open}|${g.name}`;
         if (!scopes.has(uk)) scopes.set(uk, setsOf(code.slice(up.open + 1, close.get(up.open) ?? code.length), g.name).map((m) => ({ at: up.open + 1 + m.index, v: valueOf(m) })));
-        const after = scopes.get(uk).filter((m) => m.at > end && frameAt(m.at) === up);
-        if (after.length && after[0].v === after.at(-1).v) return { ...g, setAt: after[0].at };
+        const all = scopes.get(uk);
+        const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
+        // Any other set in that block (a reset before the `if`) re-opens the guard on every run: not once.
+        if (after.length && after.length === all.length && after[0].v === after.at(-1).v) return { ...g, setAt: after[0].at };
       }
       outside ??= { ...g, once: false };
     }

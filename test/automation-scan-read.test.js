@@ -224,3 +224,18 @@ test('read stays linear on guards: an early-return guard in a handler, over 8000
     assert.ok(took < 1000, `read took ${took} ms`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a flag set after its block is once only when no other set in that block resets it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
+  for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));
+  fs.writeFileSync(path.join(dir, 'classes', 'G.cls'), 'public class G { public static Boolean done = false; }');
+  const onceOf = (head) => {
+    fs.writeFileSync(path.join(dir, 'triggers', 'T.trigger'), `trigger T on A__c (before insert) { ${head} if (!G.done) { for (A__c r : Trigger.new) { r.S__c = 't'; } } G.done = true; }`);
+    return r.read(dir).edges.filter((e) => e.kind === 'writes' && e.guard).map((e) => e.once ?? false);
+  };
+  try {
+    assert.deepEqual(onceOf('G.done = false;'), [false], 'reset before the if: every run re-opens the guard');
+    assert.deepEqual(onceOf('if (Trigger.new.size() > 1) { G.done = false; }'), [false], 'a reset under another if');
+    assert.deepEqual(onceOf(''), ['ApexClass:G.done'], 'control: no reset, once');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
