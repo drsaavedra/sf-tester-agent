@@ -510,6 +510,25 @@ test('a save started before an inserted record is saved (step 7) cannot write it
   assert.equal(chain(g('before'), { object: 'A__c', event: 'insert', field: 'P__c.S__c' }).lastWriter.component, 'ApexTrigger:PA', 'control: a field on the parent is not the new row');
 });
 
+test('work queued from a save started before step 7 runs after the commit, so it finds the inserted record', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-unborn-async-'));
+  const put = (sub, name, text) => { fs.mkdirSync(path.join(dir, sub), { recursive: true }); fs.writeFileSync(path.join(dir, sub, name), text); };
+  put('triggers', 'BI.trigger', 'trigger BI on A__c (before insert) { update [SELECT Id FROM P__c LIMIT 1]; }');
+  put('triggers', 'PA.trigger', 'trigger PA on P__c (after update) { System.enqueueJob(new J()); }');
+  const ups = "List<A__c> rows = [SELECT Id FROM A__c]; for (A__c r : rows) { r.S__c = 'j'; } update rows;";
+  const out = path.join(dir, 'out.json');
+  const run = (cls) => {
+    put('classes', 'J.cls', cls);
+    scan.main([dir, '--object', 'A__c', '--event', 'insert', '--field', 'S__c', '--out', out]);
+    return JSON.parse(fs.readFileSync(out, 'utf8')).chain.filter((e) => e.component === 'ApexClass:J').map((e) => [e.stage, e.writesField, !!e.missesRecord]);
+  };
+  assert.deepEqual(run(`public class J implements Queueable { public void execute(QueueableContext c) { ${ups} } }`), [['post-commit', true, false]], 'a queued job runs after the commit');
+  assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).lastWriter.component, 'ApexClass:J');
+  put('triggers', 'PA.trigger', 'trigger PA on P__c (after update) { J.go(); }');
+  assert.deepEqual(run(`public class J { public static void go() { ${ups} } }`), [['after-triggers', false, true]], 'control: a sync call in the same save misses the new row');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a cascaded insert of the root object writes its new rows, not the checked record', () => {
   const { read } = require('../automation-scan/read');
   // Case 96: the before update handler sets its own row and inserts another; the before insert trigger writes only that one.

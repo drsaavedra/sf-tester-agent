@@ -55,7 +55,8 @@ function chain(graph, { object, event, field, record }) {
     const newRows = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(fObj, object) && EVENT[carrier(w)?.op] !== 'update';
     const make = (ws) => {
       const tws = ws.find((w) => same(w.to, target));
-      const miss = tws && (unborn(save, target) ? 'started before the new record is saved (step 7)' : newRows(tws) ? 'writes the rows this insert creates, not the checked record' : null);
+      // Queued work runs after the commit, when the inserted record exists, whenever its save started.
+      const miss = tws && (stage !== 'post-commit' && unborn(save, target) ?'started before the new record is saved (step 7)' : newRows(tws) ? 'writes the rows this insert creates, not the checked record' : null);
       const reach = !miss;
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
