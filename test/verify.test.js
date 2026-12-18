@@ -2037,6 +2037,12 @@ test('a grants object or field check becomes one runAs method per verb, each fai
   assert.ok(!verify.generate([rec('r0', ['k'])]).apex.includes('denied('), 'a record-only class has no helper');
 });
 
+test('a namespaced object and field in a grants check reach the runAs Apex as written', () => {
+  const c = grants('n1', { read: true }, { object: 'ns__Obj__c', field: 'ns__F__c' });
+  const { apex } = verify.generate([c], 'ns');
+  assert.ok(apex.includes("String no = denied(u, 'ns__Obj__c', 'ns__F__c', 'read');"), apex);
+});
+
 test('verify runs grants object and field checks in the record validate, verified, and a permission check still reads', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('g1', { create: true, delete: false }), rec('count-rule', [RULE])]);
   const seen = [];
