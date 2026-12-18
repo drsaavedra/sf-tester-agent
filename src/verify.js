@@ -615,6 +615,7 @@ private class SfTesterVerifyTest {
         System.runAs(new User(Id = UserInfo.getUserId())) {
             try { insert as system usr; } catch (DmlException e) { System.assert(false, 'SETUP: ' + e.getMessage()); }
             List<PermissionSetAssignment> a = new List<PermissionSetAssignment>();
+            List<String> psgs = new List<String>();
             for (String full : names) {
                 String ns = null;
                 String nm = full;
@@ -635,7 +636,10 @@ private class SfTesterVerifyTest {
                 }
                 System.assert(!groups.isEmpty(), 'SETUP: permission set or group not found: ' + full);
                 a.add(new PermissionSetAssignment(AssigneeId = usr.Id, PermissionSetGroupId = groups[0].Id));
+                psgs.add(groups[0].Id);
             }
+            // A group's aggregate is recalculated here, so it holds the members the payload carries.
+            if (!psgs.isEmpty()) Test.calculatePermissionSetGroup(psgs);
             try { insert as system a; } catch (DmlException e) { System.assert(false, 'SETUP: ' + e.getMessage()); }
         }
         return usr;
@@ -2209,25 +2213,29 @@ function accessChecks(c, proj, all = []) {
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
-// The branch set files the selected grants object or field checks' personas name; under since, changed ones only.
-// No other set goes in: one could reference a tab, app or object the payload lacks and fail the whole validate.
-// A group the persona names gives its member sets, from the branch group file else the org's components; a failed
-// lookup carries none of them and lands in missed (name: error), never failing the run.
+// The branch set and group files the selected grants object or field checks' personas name; under since, changed ones
+// only. A group gives its own file and its member sets (branch file, else the org's components); a failed lookup carries
+// none and lands in missed (name: error). A file that names metadata the org lacks fails the validate, and runRecords retries without them.
 async function personaSets(checks, proj, { since, items }, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   const missed = new Map();
-  // [set, the persona name that brings it in]
-  const sets = (await Promise.all([...names].map(async (full) => {
-    if (ownPath(proj, setFile, full)) return [[full, full]];
-    try { return ((await groupOf(full, proj, rest))?.members ?? []).map((m) => [m.name, full]); } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return []; }
+  // [file kind, set or group name, the persona name that brings it in]
+  const parts = (await Promise.all([...names].map(async (full) => {
+    if (ownPath(proj, setFile, full)) return [[setFile, full, full]];
+    const own = ownPath(proj, groupFile, full) ? [[groupFile, full, full]] : [];
+    try { return [...own, ...((await groupOf(full, proj, rest))?.members ?? []).map((m) => [setFile, m.name, full])]; } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return own; }
   }))).flat();
-  const files = [...new Set(sets.map(([n]) => n))].flatMap((full) => {
-    const f = ownPath(proj, setFile, full);
-    const rel = f && `permissionsets/${path.basename(f)}`;
-    const key = rel && rel.replace(/\.permissionset-meta\.xml$/, '');
-    return f && (!since || items.has(key)) ? [{ file: path.relative(proj.root, f), rel, name: path.basename(key), from: sets.filter(([n]) => n === full).map(([, by]) => by) }] : [];
-  });
-  return { files, missed };
+  const seen = new Map();
+  for (const [kind, n, by] of parts) {
+    const f = ownPath(proj, kind, n);
+    if (!f) continue;
+    const rel = `${kind('x').split('/')[0]}/${path.basename(f)}`;
+    const key = rel.replace(/\.[a-z]+-meta\.xml$/, '');
+    if (since && !items.has(key)) continue;
+    if (!seen.has(rel)) seen.set(rel, { file: path.relative(proj.root, f), rel, name: path.basename(key), from: [] });
+    seen.get(rel).from.push(by);
+  }
+  return { files: [...seen.values()], missed };
 }
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy. grants is the permission read: runnerFor routes.

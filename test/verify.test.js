@@ -616,6 +616,27 @@ test('the payload carries a permission set only when a selected grants object or
   assert.deepEqual(sets(e.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
 });
 
+test('a persona group carries its branch group file and member sets, an org group its members, and runAs recalculates groups', { timeout: 30_000 }, async (t) => {
+  const carriedOf = async (persona, setup) => {
+    const s = selecting(t, { checks: [THREE, grants('g', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: [persona] } })] });
+    setup(s);
+    await run(['verify', '--org', 'o', '--checks', s.file], { sf: s.sf, api: org({ members: [['Org_Group', 'Sales_PS'], ['Org_Group', 'Org_Only_PS']] }).api });
+    return s.seen[0].files.filter((f) => /^permissionset(group)?s\/.*-meta\.xml$/.test(f));
+  };
+  // A branch group: its own file goes in with its member set, so runAs sees the branch's membership.
+  const branch = await carriedOf('Sales_Group', (s) => {
+    put(s, 'permissionsetgroups/Sales_Group.permissionsetgroup-meta.xml', '<PermissionSetGroup><permissionSets>Sales_PS</permissionSets></PermissionSetGroup>');
+    put(s, 'permissionsets/Sales_PS.permissionset-meta.xml', SET_XML(true));
+  });
+  assert.deepEqual(branch, ['permissionsetgroups/Sales_Group.permissionsetgroup-meta.xml', 'permissionsets/Sales_PS.permissionset-meta.xml']);
+  // An org group: the org's components name its members, and the one the branch holds goes in.
+  const orgGroup = await carriedOf('Org_Group', (s) => put(s, 'permissionsets/Sales_PS.permissionset-meta.xml', SET_XML(true)));
+  assert.deepEqual(orgGroup, ['permissionsets/Sales_PS.permissionset-meta.xml']);
+  // The persona's groups are recalculated in the test, so their aggregate holds the carried sets' grants.
+  const { apex } = verify.generate([grants('g', { read: true })]);
+  assert.ok(apex.includes('Test.calculatePermissionSetGroup(psgs);'), apex);
+});
+
 test('a carried set that fails the validate runs it again without the sets: only that persona\'s grants rows are ERROR', { timeout: 30_000 }, async (t) => {
   const go = async (failure) => {
     const p = project(t, [grants('g1', { read: true }), rec('r', [RULE])]);
