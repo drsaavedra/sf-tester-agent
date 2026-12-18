@@ -599,6 +599,14 @@ test('the payload carries a permission set only when a selected grants object or
   touch(c.dir, files.slice(1, 3));
   await run(['verify', '--org', 'o', '--checks', c.file], { sf: c.sf });
   assert.deepEqual(sets(c.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
+  // A group the persona names carries its changed member set, read from the branch group file.
+  const grouped = grants('g2', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Sales_Group'] }, covers: ['permissionsets/Sales_PS'] });
+  const d = selecting(t, { checks: [THREE, grouped] });
+  const gfiles = [`${D}permissionsetgroups/Sales_Group.permissionsetgroup-meta.xml`, `${D}permissionsets/Sales_PS.permissionset-meta.xml`, `${D}permissionsets/Other_PS.permissionset-meta.xml`];
+  touch(d.dir, gfiles);
+  fs.writeFileSync(path.join(d.dir, gfiles[0]), '<PermissionSetGroup><permissionSets>Sales_PS</permissionSets></PermissionSetGroup>');
+  await run(['verify', '--org', 'o', '--checks', d.file, '--since', 'main'], { git: gitOf(gfiles), sf: d.sf });
+  assert.deepEqual(sets(d.seen[0]), ['permissionsets/Sales_PS.permissionset-meta.xml']);
 });
 
 test('with no ref, --items marks each mapped item no check covers UNCOVERED, and every check still runs', { timeout: 30_000 }, async (t) => {
@@ -2056,7 +2064,8 @@ test('verify runs grants object and field checks in the record validate, verifie
     seen.push({ args, src: fs.existsSync(cwd) ? fs.readFileSync(path.join(cwd, D, 'classes/SfTesterVerifyTest.cls'), 'utf8') : '' });
     return seen.length === 1 ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c1_0', 'c1_1'], { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
   };
-  const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
+  // The org answers whether SfUi_Probe, which has no branch file, is a group whose member sets go in.
+  const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: org().api });
   assert.equal(seen.filter((s) => s.args[2] === 'validate').length, 1, 'one validate for both kinds');
   assert.ok(seen[0].src.includes('static String denied('));
   assert.ok(r.out.includes("PASS g1 create SfUiProbe__c (the persona's describe under runAs; not checked: a save, Apex class access, the page layer, record sharing, a real user's role and groups) [verified]"), r.out.join('\n'));

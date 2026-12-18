@@ -786,7 +786,7 @@ async function runRecords(checks, { s, api, proj, sf, org, items, files = [], si
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...personaSets(run, proj, items), ...classes]);
+    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...await personaSets(run, proj, items, queryOf(s, api)), ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -2182,9 +2182,11 @@ function accessChecks(c, proj, all = []) {
 
 // The branch set files the selected grants object or field checks' personas name; under since (items), changed ones only.
 // No other set goes in: one could reference a tab, app or object the payload lacks and fail the whole validate.
-function personaSets(checks, proj, items) {
+// A group the persona names gives its member sets, from the branch group file else the org's components.
+async function personaSets(checks, proj, items, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
-  return [...names].flatMap((full) => {
+  const sets = (await Promise.all([...names].map(async (full) => (ownPath(proj, setFile, full) ? [full] : (await groupOf(full, proj, rest))?.members.map((m) => m.name) ?? [])))).flat();
+  return [...new Set(sets)].flatMap((full) => {
     const f = ownPath(proj, setFile, full);
     const rel = f && `permissionsets/${path.basename(f)}`;
     return f && (!items.size || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
