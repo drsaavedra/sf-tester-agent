@@ -229,7 +229,11 @@ for example the load of the check file and the reads of a `pageRequired` check.
   Three limits. The test only inserts, so a rule whose formula reads `ISNEW`, `ISCHANGED` or `PRIORVALUE` is tried on one
   branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
   name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
-  red. No permission set from the branch goes into the validate, so the persona saves with the grants of the org.
+  red. With `--since`, each changed permission set file goes into the validate too, so the persona saves with the
+  grants of the branch. A set that the branch deletes stays out. Without `--since`, the persona has the grants of the
+  org. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
+  their sharing, and the role and groups of a real user. An `apex` PASS adds that `runAs` ignores class access, so
+  pair it with a `classAccess` check. A `flow` PASS adds flow access.
   A save error in a FAIL line starts with its status code and ends with its fields, when it has fields, for example
   `INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c]`. An expected error still matches on the message only.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
@@ -251,53 +255,33 @@ for example the load of the check file and the reads of a `pageRequired` check.
   class. The result names the class's API version, as from 67.0 Apex runs in user mode by default. Author Apex on the
   profile or a set reaches every class, as Salesforce Help says; Modify All Data and View All Data are not modelled, as
   no page checked says what they do to class access.
-- **`grants` checks** say whether the persona holds a grant, with no deploy, so the `time:` line shows no `validate`.
-  Give an `object` and `expect` with one or more of `read`, `create`, `edit` and `delete`; or an `object`, a `field` and
-  `expect` with `read`, `edit` or both; or a `permission` (a custom permission or a user permission, with no object)
-  and `expect.held`. Each verb gives one result. A permission set file on the branch decides for itself, else the org's
-  `ObjectPermissions`, `FieldPermissions` or `SetupEntityAccess` for the profile, the named sets and the groups decide,
-  as for `classAccess`. View All and Modify All on the object grant the verbs they include. Modify All Data grants
-  each object verb, and View All Data grants read of each object. Neither grants a field: Salesforce Help says that
-  they "don't override field-level security". View All Fields on the object grants read of its fields. A field verb
-  also needs the same verb on the object: read needs object read, and edit needs object edit. When the object does
-  not grant it, the FAIL names the object verb that is missing.
-  When the persona does not hold the grant, the FAIL also names the sets that give it. First it names the permission
-  sets on the branch that give it (`granted by: SfUi_Probe (branch)`). If none does, one org query names a maximum of
-  five org permission sets that give it, custom sets first, with no profile and no group (`granted by: ... (org)`).
-  If no set gives it, the FAIL says `no set in the branch or the org grants it`.
-  When the persona holds an object verb that the requirement says it must not have, and the org's rows give it, the
-  FAIL names a maximum of five of the persona's own profile and org sets that hold it, the profile first
-  (`granted by: profile Standard Platform User (org)`). A branch set or Modify All Data is already in the detail.
-  A field that is not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted for
-  read. For edit, the describe must also say that the field is `updateable` or `createable`. `CreatedDate` and an
-  auto-number field are neither, so edit is not granted. A master-detail field that the record cannot move to a new
-  parent is `createable` only, and edit is granted. A required custom field, which its file on the branch makes not
-  permissionable, counts as granted for read and edit. A part of a compound field (`BillingCity`) has no
-  `FieldPermissions` row of its own, so the check reads the row of its compound field (`BillingAddress`). A branch set
-  row for the part decides first. `pageRequired` and `componentVisible` checks read a part in the same way.
-  Some cases give an ERROR and no answer. An object that no permission set in the org holds rows for (Task, Event) is
-  not decided by permission rows, and a field on that object gives the same ERROR. An object or a field that only the
-  branch holds is an ERROR when no persona set on the branch holds a row for it, because the org has no row to read.
-  A permission name that is neither a custom permission nor a user permission is an ERROR. The ERROR line of a field
-  check names `object.field`. Each result says that it proves the grant,
-  not that a save succeeds: a save that a validation rule, a trigger or a flow stops still has the grant. To check
-  what a save does, write a `record`, `apex` or `flow` check.
-  An expected yes that only a session-based set or group gives is NEEDS BROWSER: it holds only in a session that
-  activates it. `sf_login_as` runs no login flow, so its session can be without the set: a "no" there is not a FAIL.
-  An unexpected yes from such a source stays a FAIL.
-  The check also reads the computed access of the persona's real user (`UserEntityAccess` for an object,
-  `UserFieldAccess` for a field), the same user that `recordAccess` reads. When the computed answer agrees, the
-  detail says `computed agrees`. When it does not agree and the declared answer is a PASS, the line is NEEDS BROWSER
-  (`declared yes, computed no`): read `/ui-api/object-info/<object>` with `sf_api` `as=user`, and open the page only
-  when that read cannot answer. A declared FAIL stays FAIL, and its detail names the difference.
-  Before it trusts a computed read, the check reads the admin's own row and compares it with the admin's describe.
-  When they do not agree, the computed reads of that table and object are void for the run, and the detail says why.
-  A declared PASS on a read that a failed control voids is NEEDS BROWSER. A declared FAIL stays FAIL.
-  On a field check, give `controls: { deny, allow }`: a field of the same object that the persona's user cannot read,
-  and a field that it can read. One active profile or set must give or not give each, and each must be
-  permissionable and not compound. Without them, the detail says `no persona control`. When the computed read of a
-  control is wrong, that read is void: `not determinable at the tiers this user has`, and a declared PASS is NEEDS
-  BROWSER.
+- **`grants` checks** say whether the persona holds a grant. Give an `object` and `expect` with one or more of `read`,
+  `create`, `edit` and `delete`; or an `object`, a `field` and `expect` with `read`, `edit` or both; or a `permission`
+  (a custom permission or a user permission, with no object) and `expect.held`. Each verb gives one result.
+  An object or field check runs in the check-only validate of the `record` checks, so the `time:` line shows a
+  `validate`. Each verb is one generated test method. The method makes the persona user, as a `record` check does,
+  and reads the object describe and the field describe as that user under `runAs`. Thus the platform gives the
+  answer for muting, View All Fields, Modify All Data and View All Data. With `--since`, the changed permission set
+  files are in the same validate, so the answer is for the branch's grants. A field verb also needs the same verb on
+  the object. When the object does not give it, the FAIL names the object verb that is missing.
+  A permission check does not deploy. A permission set file on the branch decides for itself, else the org's
+  `SetupEntityAccess` or user permission columns for the profile, the named sets and the groups decide, as for
+  `classAccess`. When the persona does not hold the permission, the FAIL names the sets that give it: first the sets
+  on the branch (`granted by: SfUi_Probe (branch)`), else a maximum of five org sets, custom sets first, with no profile
+  and no group (`granted by: ... (org)`). If no set gives it, the FAIL says `no set in the branch or the org grants it`.
+  A permission name that is neither a custom permission nor a user permission is an ERROR.
+  An object or a field that the org and the validate do not have is an ERROR (`SETUP: object not found`, `SETUP:
+  field not found`). A profile or a set that the test cannot find is an ERROR too.
+  Each PASS says that it proves the grant, not that a save succeeds: a save that a validation rule, a trigger or a
+  flow stops still has the grant. An object or field PASS ends with `not checked:` and the items that `runAs` cannot
+  see: a save, Apex class access, the page layer, record sharing, and the role and groups of a real user. To check what
+  a save does, write a `record`, `apex` or `flow` check. A FAIL has no such list.
+  A test has no session, so `runAs` cannot activate a session-based set. When the persona names a session-based set
+  and `runAs` says "no" to an expected yes, the line is NEEDS BROWSER and names the set. An expected no stays as it is.
+  A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
+  cases, the grant holds only in a session that activates the set. `sf_login_as` runs no login flow, so its session
+  can be without the set: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  The `controls` key is a `BAD_CHECK` (`controls is no longer read: runAs answers field access`).
   A `grants` check covers `permissionsets`, `fields` and
   `customPermissions` keys. A `permissionsets` key must be one of the persona's own sets, a `fields` key must name the
   check's object and field, and a `customPermissions` key must name the check's `permission`. A `fields` key thus
@@ -423,8 +407,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   - **The screens line** (`<flow> screens`) is NEEDS BROWSER: a browser test must check what the screens show and
     save. The check gives it only when the persona can run the flow and `expect.run` is true.
 
-  The field reads are those of a `grants` check: a field that is not permissionable is granted, and View All Fields
-  gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
+  The field reads use the permission rows of the persona's profile, sets and groups: a field that is not
+  permissionable is granted, and View All Fields gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
   own flow, and a `permissionsets` key must be one of the persona's sets. A `fields` key counts only when a data
   element on that object in a user-context flow names the field, and the flow file has the `Active` status. On a
   check with `expect.run` false, it never counts.
@@ -654,9 +638,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   run prints no "has no" line for a link. A failed read is one note. The cross-check never changes the map or the exit code.
 - The last line counts: `changed N, covered M, uncovered K, ran A, passed B, failed C`.
 - Each PASS or FAIL line ends with an evidence tag. `[verified]` shows that the org answered the question: a `record`,
-  `apex` or `flow` check under `runAs`, a `grants` or `classAccess` answer read from the org, and each `recordAccess`
-  line. `[predicted]` shows that a file or metadata gave the answer, and the org did not answer yet: a `grants` or
-  `classAccess` answer that a branch file gave, each `pageRequired` and `componentVisible` line, and an item that the
+  `apex` or `flow` check under `runAs`, a `grants` object or field check under `runAs`, a `grants` permission or
+  `classAccess` answer read from the org, and each `recordAccess` line. `[predicted]` shows that a file or metadata
+  gave the answer, and the org did not answer yet: a `grants` permission or `classAccess` answer that a branch file gave, each `pageRequired` and `componentVisible` line, and an item that the
   branch deletes. A `componentVisible` line also says that its evaluator matched the rendered page at the tested
   release (checked 270, matched 270). Report a `[predicted]` PASS as predicted, not as verified. ERROR, UNCOVERED and
   NEEDS BROWSER lines have no tag. A `grants` line that is `[verified]` proves the grant, not what the persona can do.
@@ -697,11 +681,9 @@ On a new release, read these pages before you trust a green:
    `classAccess` reads `SetupEntityAccess`.
 3. `AccessLevel.withPermissionSetId`: a developer preview in scratch orgs with `ApexUserModeWithPermset`. If it is
    generally available, a check could test a permission set without making a user.
-4. Tooling `UserEntityAccess` and `UserFieldAccess`: at 68.0 `UserEntityAccess` returned `IsCreatable`, `IsDeletable`
-   and `IsUpdatable` false for a System Administrator on Account. Thus a `grants` check reads the admin's own row
-   first, and a row that does not agree with the admin's describe makes the computed reads of that object void.
-   `UserFieldAccess` matched `FieldPermissions` for three users, filtered by a `DurableId` of
-   `<object id>.<field id>.<user id>`. Does the admin row still disagree?
+4. Tooling `UserEntityAccess`: at 68.0 it returned `IsCreatable`, `IsDeletable` and `IsUpdatable` false for a System
+   Administrator on Account. Thus `sf_preflight` reads `UserEntityAccess` through the data API, not Tooling, and asks
+   only `IsReadable`. Does the Tooling row still disagree?
 5. `UserRecordAccess`: does it still ignore restriction rules?
 
 Then run `npm test` with `SF_TESTER_ORG` and `SF_TESTER_USER` (see "Tests") on a scratch org of the new release and
