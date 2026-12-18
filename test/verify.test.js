@@ -641,7 +641,7 @@ test('layout and FlexiPage XML read to field maps, entities decoded; the fixture
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [], sessions = [], sessionSets = [], allDataIds = ['0PSprofile'] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [], sessions = [], sessionSets = [], allDataIds = ['0PSprofile'], grantIds = null } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
@@ -676,6 +676,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM CustomApplication/.test(q)) return { records: appMd ? [{ Metadata: appMd }] : [] };
     // objectReadable: the persona's sets hold a read grant; objectRows: any set holds a row for the object at all.
     // objectGrants: the verbs (Read, Create, Edit, Delete) the persona's org sets hold, asked by Permissions<Verb> = true.
+    // grantIds: only these set ids hold the persona's object or field rows (objectGrants still names the verbs).
+    if (/FROM (Object|Field)Permissions/.test(q) && grantIds && /ParentId IN/.test(q)) return { records: grantIds.some((x) => q.includes(`'${x}'`)) && (!objectGrants || objectGrants.some((v) => q.includes(`Permissions${v} = true`))) ? [{ Id: '0o' }] : [] };
     if (/FROM ObjectPermissions/.test(q) && objectGrants && /ParentId IN/.test(q)) return { records: objectGrants.some((v) => q.includes(`Permissions${v} = true`)) ? [{ Id: '0o' }] : [] };
     if (/FROM ObjectPermissions/.test(q)) return { records: (/ParentId IN/.test(q) ? objectReadable : objectRows) ? [{ Id: '0o' }] : [] };
     // fieldGrants: the columns (Read, Edit) the persona's org sets hold for the field, asked by Permissions<Verb> = true.
@@ -2051,17 +2053,20 @@ test('verify runs grants object and field checks in the record validate, verifie
   const o = org();
   await run(['verify', '--org', 'o', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a permission check runs no sf') });
 });
-test('a runAs no on an expected grants yes, for a persona with a session-based set, is NEEDS BROWSER naming it; a no stays a PASS', { timeout: 30_000 }, async (t) => {
+test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-based set that grants it; a no stays a PASS', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('g1', { read: true, delete: false })]);
   const go = (o, bad) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(bad ? [] : ['c0_1'], bad ?? { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c' })) });
   // A test cannot activate a session-based set (measured), so runAs cannot show a grant that rests on one.
-  const r = await go(org({ sessionSets: ['SfUi_Probe'] }));
+  const r = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] }));
   assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g1 read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe') && l.includes('sf_login_as runs no login flow')), r.out.join('\n'));
+  // Control: the session-based set grants delete, not read, so it cannot be why read is missing: the FAIL stands.
+  const other = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'], objectGrants: ['Delete'] }));
+  assert.ok(other.out.some((l) => l.startsWith('FAIL g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c')), other.out.join('\n'));
   assert.ok(r.out.some((l) => l.startsWith('PASS g1 delete SfUiProbe__c ')), 'an expected no is unchanged');
   // Control: the same answer with no session-based set stays a FAIL.
   assert.ok((await go(org())).out.some((l) => l.startsWith('FAIL g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c')));
   // A runAs yes on an expected no is a FAIL whatever the sets: activation only adds grants.
-  const yes = await go(org({ sessionSets: ['SfUi_Probe'] }), { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
+  const yes = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] }), { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
   assert.ok(yes.out.some((l) => l.startsWith('FAIL g1 delete SfUiProbe__c ')), yes.out.join('\n'));
   // A failed set read is an ERROR that keeps the runAs answer, never a silent FAIL.
   const down = org();

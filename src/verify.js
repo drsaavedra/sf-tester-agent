@@ -818,6 +818,7 @@ async function runRecords(checks, { s, api, proj, sf, org, items, files = [], si
 // A test has no session, so runAs cannot activate a session-based set (measured): a no on an expected grants yes, for a
 // persona naming one, goes to the page, where a session that activates it may grant it. An expected no stays as it is.
 async function sessionHandoffs(rows, checks, { s, api, proj }) {
+  const ctx = { s, api, proj };
   const byId = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c]));
   const memo = new Map();
   const sessionOf = (c) => {
@@ -839,7 +840,10 @@ async function sessionHandoffs(rows, checks, { s, api, proj }) {
     if (!c || r.status !== 'fail' || c.expect[r.name.split(' ')[0]] !== true) return r;
     let sets;
     try { sets = await sessionOf(c); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a set is session-based could not be read: ${e.message}` }; }
-    return sets.length ? { check: r.check, name: r.name, status: 'handoff', error: `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}` } : r;
+    if (!sets.length) return r;
+    // Only a session-based set that grants this verb can be why runAs said no; one that grants something else leaves the FAIL.
+    try { sets = await sessionGrant(c, r.name.split(' ')[0], ctx); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a session-based set grants it could not be read: ${e.message}` }; }
+    return sets?.length ? { check: r.check, name: r.name, status: 'handoff', error: `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}` } : r;
   }));
 }
 
@@ -1714,6 +1718,15 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
     throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
   }
   return { ok, from: pick?.from ?? got.from, branch: pick ? pick.branch : got.branch, session: pick ? pick.session : got.session };
+}
+
+// The session-based sets a grants object or field check's verb rests on, from objectGrant or fieldLevel; none when another source grants it or nothing does.
+async function sessionGrant(c, verb, ctx) {
+  const d = await describeOf(ctx, c.object);
+  const sobject = d?.name ?? c.object;
+  if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
+  const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
+  return g.fls ? g.session : undefined;
 }
 
 // The sets that grant one verb on the object, for a fail.
