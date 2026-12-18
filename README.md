@@ -37,7 +37,7 @@ The same requirement on the same scratch org, as the same user, with the same mo
 
 | | A generic agent (Playwright MCP + read-only sf CLI) | sf-tester |
 |---|---|---|
-| **Order** | Opened the browser first. Read the profile's permissions last, with the CLI | Checked access first: Apex under `runAs` in a check-only deploy, 4 of 4 green, before any page |
+| **Order** | Opened the browser first. Read the profile's permissions last, with the CLI | Checked access first: Apex under `runAs` in a check-only deploy, 4 of 4 passed, before any page |
 | **Finding the way** | Explored the UI: 21 model turns, 25 tool calls | Took a saved route from its catalogue, the JSON file that holds them: 10 model turns, 16 tool calls |
 | **Proof** | No Delete in the page's menus, and the profile's permission | `deletable: false` from the UI API as that user, and the Subject on the page and in the saved record |
 | **The next run** | Wrote a 66-line Playwright script when the brief asked for one. It needed one fix, then replays with no model: PASS in 46 s | The saved route replays with no model: PASS in 36 s |
@@ -63,7 +63,7 @@ flowchart LR
 2. **Access.** It runs your check file, or writes `grants` and `recordAccess` checks that you can keep.
 3. **The page.** It tests each requirement as each user, on a route from the org's metadata.
 4. **The report.** What to fix comes first, then the records it made, then each scenario's evidence and control. A missing permission or placement is a FAIL with its cause. It never fixes the org to make a test pass.
-5. **Explain, on a red.** After a FAIL, it reads metadata for the likely cause: the automation that last writes a field that didn't hold, the validation rule or required field that blocked a save, or the Apex call that failed. It also reloads a page that showed another value than the record, to see whether it was stale. A cause is marked predicted, and it never changes the verdict ([Explain a red](docs/reference.md#explain-a-red)).
+5. **Explain, on a FAIL.** It reads metadata for the likely cause: the automation that last writes a field that didn't hold, the validation rule or required field that blocked a save, or the Apex call that failed. It also reloads a page that showed another value than the record, to see whether it was stale. A cause is marked predicted, and it never changes the verdict ([Explain a red](docs/reference.md#explain-a-red)).
 6. **The route.** It's saved with its persona, for CI.
 
 From a checkout of this repo:
@@ -73,7 +73,7 @@ node path/to/sf-tester/src/cli.js verify --org my-scratch --checks verify-checks
 node path/to/sf-tester/src/cli.js replay --org my-scratch --catalogue my-routes.json --junit replay.xml
 ```
 
-Both run with no model and exit 0 green, 1 red, 2 bad usage. `verify` needs no browser. Every flag: [docs/reference.md](docs/reference.md).
+Both run with no model and exit 0 on a pass, 1 on a failure, 2 on bad usage. `verify` needs no browser. Every flag: [docs/reference.md](docs/reference.md).
 
 ## Why its own tools, not a skill and Playwright
 
@@ -104,7 +104,7 @@ Salesforce decides access in layers. sf-tester checks each one on its own, with 
 
 - **A hand-off is cheap.** When a lower layer can't give a final answer (NEEDS BROWSER), it reads the UI API as the user, and opens the page only if that can't answer. A hand-off never counts as a pass.
 - **Every PASS still goes to the browser,** because access isn't the page.
-- **The checks run in CI** with no model. The Apex ones use a check-only validate, so no data or metadata stays in the org. A changed rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red.
+- **The checks run in CI** with no model. The Apex ones use a check-only validate, so no data or metadata stays in the org. A changed rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run.
 
 Check kinds, restriction rules, muting, `--cascade` and `--matrix`: [Verify a metadata change](docs/reference.md#verify-a-metadata-change-with-no-browser). Measured releases: [Tested versions](docs/reference.md#tested-versions).
 
@@ -123,7 +123,7 @@ Check kinds, restriction rules, muting, `--cascade` and `--matrix`: [Verify a me
 
 But a test proves the access it sets up. I measured where that stops on a 14-item permission bench: one scratch org, one profile, a key I wrote. A plain `runAs` test class got 12 of 14 right. The two it missed:
 
-- **Apex class access.** `runAs` ignores it, so the test went green for a user the page blocks. `classAccess` reads it.
+- **Apex class access.** `runAs` ignores it, so the test passed for a user the page blocks. `classAccess` reads it.
 - **A field only a layout makes required.** The API doesn't enforce it, so the test saw no required field. `pageRequired` reads the layout, and its answer is marked predicted.
 
 And two it can't see by design:
@@ -172,8 +172,8 @@ Every tool: [All tools](docs/reference.md#all-tools). Every error code: [Error c
 A passing run's tool calls are saved as a route. `cli.js replay` runs them with no model and no tokens, and each step fails on a wrong result. So every push can get a UI regression check. What each line means, and how CI counts it: [Verdicts](docs/testing-fundamentals.md#verdicts).
 
 - **Routes save themselves,** with their persona. Record Ids, and Names of records the run made, become `{{name}}` placeholders, so a route travels to another org.
-- **Each route checks the org first.** With no browser, it hashes the app, the end page and each persona's grants. If any changed, no step runs, `STALE_ROUTE` names the change, and the route can't merge green.
-- **A route starts with its access check.** Flip that check and the route goes red at step 0.
+- **Each route checks the org first.** With no browser, it hashes the app, the end page and each persona's grants. If any changed, no step runs, `STALE_ROUTE` names the change, and the route fails in CI.
+- **A route starts with its access check.** Flip that check and the route fails at step 0.
 - **Expected values come from the requirement,** never from the first run's screen, so a renamed tab fails the replay.
 - **The agent is held to a known route.** When a tested route matches a positive scenario, the page tools are refused with `ROUTE_FIRST` until the agent replays it.
 - **A PR replays what it can reach.** `--since <ref>` picks routes by component, catalogue change, tool file and renamed label, plus a smoke slice of about 36. It errs toward more routes, never fewer.
@@ -231,7 +231,7 @@ All three passed 18 of 18. The Lightning tools alone barely beat the generic age
 
 ## Known limits
 
-- **Break runs.** I tried to break it on three test orgs: 93 findings, each reproduced by a second agent. By class: 13 false greens, 39 false reds, 19 unclear errors, 13 components with no tool, 9 crashes or hangs. The fix list has 55 entries, 42 from that run and 13 since. 52 are fixed, and 3 in part. Until those 3 are fixed, a PASS or FAIL in [their open cases](docs/known-limits.md#open-a-verdict-can-be-wrong) can be wrong.
+- **Break runs.** I tried to break it on three test orgs: 93 findings, each reproduced by a second agent. By class: 13 false passes, 39 false failures, 19 unclear errors, 13 components with no tool, 9 crashes or hangs. The fix list has 55 entries, 42 from that run and 13 since. 52 are fixed, and 3 in part. Until those 3 are fixed, a PASS or FAIL in [their open cases](docs/known-limits.md#open-a-verdict-can-be-wrong) can be wrong.
 - **Lightning Experience only.** No Experience Cloud sites yet, and no Setup pages, because it never changes org settings. For Setup automation, see [sfdx-browserforce-plugin](https://github.com/amtrack/sfdx-browserforce-plugin).
 - **English Lightning UI only.** Another language stops at once with `UNSUPPORTED_LANGUAGE`.
 - **Screen flows are read, not run, in the access check.** Salesforce refuses to start one from Apex, so the browser runs the screens.
@@ -263,12 +263,12 @@ Requirement 1: The alias owner creates a Case from the New button with a Subject
 Requirement 2: standard.user@my-scratch.example can open the Case but cannot delete it.
 ```
 
-Both requirements passed on a scratch org. The route saved for requirement 2 went red on both of its controls: a flipped check, and a run as the admin.
+Both requirements passed on a scratch org. The route saved for requirement 2 failed on both of its controls: a flipped check, and a run as the admin.
 
 The route for requirement 2, from a brief that named the Standard User by profile, replayed as the Standard User:
 
 ```
-step 0  sf_verify_checks  Standard User: Case read true, create true, delete false     green, no browser
+step 0  sf_verify_checks  Standard User: Case read true, create true, delete false     PASS, no browser
 step 1  sf_open_record    the Case, as the Standard User
 step 2  sf_actions        the actions the page offers this user
 step 3  sf_api            /ui-api/object-info/Case as the user: deletable false
