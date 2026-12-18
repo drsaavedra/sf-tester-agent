@@ -970,8 +970,10 @@ tool('sf_save', 'Save the open form. Returns outcome saved (with recordId, the n
     const r = await lib.form.save(f);
     if (r.outcome === 'saved') state.form = null;
     // A block is kept for explain, which reads it only if its scenario ends FAIL: a negative scenario expects one.
+    // A later save of the same form resolves its blocks.
     const led = ledgers.get(state.id);
-    if (r.outcome === 'blocked' && led?.open) led.blocked.push({ object: f.model.objectApiName, fieldErrors: r.fieldErrors, pageErrors: r.pageErrors });
+    if (r.outcome === 'blocked' && led?.open) led.blocked.push({ object: f.model.objectApiName, fieldErrors: r.fieldErrors, pageErrors: r.pageErrors, form: f });
+    if (r.outcome === 'saved' && led?.blocked) led.blocked = led.blocked.filter((b) => b.form !== f);
     return r;
   });
 

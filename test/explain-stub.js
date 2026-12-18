@@ -18,7 +18,9 @@ lib.form.createRecord = async (s, objectApiName) => {
 lib.form.save = async (f) => {
   // Req__c: Amount__c is on the form and empty; Hidden Field is required and only the page names it.
   if (f.model.objectApiName === 'Req__c') return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Complete this field.' }], pageErrors: ['These required fields must be completed: Hidden Field'] };
-  if (['Blocked__c', 'Unread__c', 'Hang__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
+  // Retry__c: blocked by its rule once, then saved on the same form.
+  if (f.model.objectApiName === 'Retry__c' && (f.tries = (f.tries || 0) + 1) > 1) return { outcome: 'saved', recordId: 'a0RETRYSAVED', toasts: [] };
+  if (['Blocked__c', 'Unread__c', 'Hang__c', 'Retry__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
   throw new SfUiError('CREATE_UNCONFIRMED', 'stub: it does not hold Status__c', { recordId: 'a01x', object: 'ScanCase01__c', values: { checked: [], mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }], notChecked: [] } });
 };
 // a0STALE and a0WRONG: the page shows Open while the record holds Won; a reload shows Won on a0STALE only.

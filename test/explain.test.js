@@ -137,7 +137,7 @@ test('sf_scenario end explains a blocked save on a FAIL from the org rules, and 
   // A block before any scenario is the tester's to read, not a scenario's red.
   await call('sf_create_record', { objectApiName: 'Blocked__c' });
   assert.equal((await call('sf_save', {})).body.outcome, 'blocked');
-  await call('sf_scenario', { plan: [{ title: 'P', kind: 'positive' }, { title: 'N', kind: 'negative' }, { title: 'U', kind: 'positive' }] });
+  await call('sf_scenario', { plan: [{ title: 'P', kind: 'positive' }, { title: 'N', kind: 'negative' }, { title: 'U', kind: 'positive' }, { title: 'R', kind: 'positive' }] });
   const blocked = async (title, objectApiName, result) => {
     await call('sf_scenario', { start: title });
     await call('sf_create_record', { objectApiName });
@@ -150,6 +150,13 @@ test('sf_scenario end explains a blocked save on a FAIL from the org rules, and 
   assert.deepEqual([n.verdict, 'explain' in n], ['PASS', false], JSON.stringify(n));
   const u = await blocked('U', 'Unread__c', 'FAIL');
   assert.deepEqual(u.explain, ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Unread__c validation rules not read: API_ERROR: stub: tooling refused'], JSON.stringify(u));
+  // A block the same form then saved past is resolved: it is no cause of a later red.
+  await call('sf_scenario', { start: 'R' });
+  await call('sf_create_record', { objectApiName: 'Retry__c' });
+  assert.equal((await call('sf_save', {})).body.outcome, 'blocked');
+  assert.equal((await call('sf_save', {})).body.outcome, 'saved');
+  const r = (await call('sf_scenario', { end: 'R', result: 'FAIL', reason: 'red' })).body;
+  assert.deepEqual(r.explain, ['NO CAUSE: searched 0'], JSON.stringify(r));
 });
 
 // 1b: a save blocked for a required field, traced by a pageRequired check of that field as the persona.
