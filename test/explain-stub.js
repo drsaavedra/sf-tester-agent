@@ -31,6 +31,9 @@ lib.assert.fieldValue = async (s, recordId, apiName, expected) => {
     if (ui === expected) return { api: 'Won', apiDisplay: 'Won', ui };
     throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, api: 'Won', apiDisplay: 'Won', ui, object: 'Split__c' });
   }
+  // a0RETRY: async automation not done yet on the first read; the retry passes.
+  if (recordId === 'a0RETRY' && shown.has(recordId)) return { api: expected, apiDisplay: expected, ui: expected };
+  shown.set(recordId, true);
   throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, api: 'Done', ui: 'Done', object: 'ScanCase01__c' });
 };
 lib.discover.objectContext = async (s, objectApiName) => {

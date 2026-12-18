@@ -668,7 +668,7 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       // Read after the verdict, so a cause never decides one.
       // sf_start's explain: false leaves a run's reds unexplained, as a bench arm without explain needs.
       if (out.verdict === 'FAIL' && led.explain !== false) {
-        const failed = [...out.checks.filter((c) => c.pass === false), ...(led.missed || [])];
+        const failed = [...checks.latest(out.checks).filter((c) => c.pass === false), ...(led.missed || [])];
         out.explain = explain({ failed, steps: steps.map((x) => x.tool), verify: led.verifyAt, blocked: led.blocked, apex: led.apexFailed, ...(await gather(state.s, led.blocked, { org: led.org, verify: led.verifyAt, failed, form: !!state.form })) });
       }
       led.steps = [];

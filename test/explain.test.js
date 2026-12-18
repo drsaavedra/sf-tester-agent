@@ -94,7 +94,13 @@ test('sf_scenario end explains a red from the session\'s verify project, its cre
   await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
   assert.equal((await call('sf_assert_field', { recordId: 'a01x', field: 'Status__c', expected: 'New' })).body.code, 'FIELD_VALUE_MISMATCH');
   const a = await call('sf_scenario', { end: 'A', result: 'PASS' });
-  assert.deepEqual([a.body.verdict, a.body.overruled, a.body.explain], ['FAIL', true, [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]], JSON.stringify(a.body));
+  assert.deepEqual([a.body.verdict, a.body.overruled, a.body.explain], ['FAIL', true, [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]], JSON.stringify(a.body));  // A check whose retry passed is not a red: explain reads the last record per check, as the verdict does.
+  await call('sf_scenario', { start: 'R' });
+  await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
+  assert.equal((await call('sf_assert_field', { recordId: 'a0RETRY', field: 'Status__c', expected: 'New' })).body.code, 'FIELD_VALUE_MISMATCH');
+  assert.equal((await call('sf_assert_field', { recordId: 'a0RETRY', field: 'Status__c', expected: 'New' })).isError, undefined);
+  const r = await call('sf_scenario', { end: 'R', result: 'FAIL', reason: 'another step failed' });
+  assert.deepEqual([r.body.verdict, r.body.explain], ['FAIL', ['NO CAUSE: searched 0']], JSON.stringify(r.body));
 });
 
 test('a replay red explains from the route\'s own verify step and the steps up to the one that failed', () => {

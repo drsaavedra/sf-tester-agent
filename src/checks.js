@@ -70,9 +70,10 @@ function finish(led, title, result) {
 // stands; a negative keeps the tester's result, since an expected failure is its pass.
 function decide(checks, kind, result) {
   if (kind === 'negative') return result;
-  const last = new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c]));
-  return [...last.values()].some((c) => c.pass === false) ? 'FAIL' : result;
+  return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
+// The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
+const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c])).values()];
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
 // the run's improvements. Nothing at all when none of those has anything.
 function drain(led) {
@@ -167,4 +168,4 @@ function map(tool, args, out, err) {
   return make('rendered', args.marker, pass, pick(args, ['recordId', 'lwcApiName']));
 }
 
-module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, drain, recorded, map, FAIL };
+module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
