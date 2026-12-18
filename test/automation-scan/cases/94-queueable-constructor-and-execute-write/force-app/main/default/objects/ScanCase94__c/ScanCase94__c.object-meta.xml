@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <label>Scan Case 94</label>
+    <nameField>
+        <label>Scan Case 94 Name</label>
+        <type>Text</type>
+    </nameField>
+    <pluralLabel>Scan Case 94s</pluralLabel>
+    <sharingModel>ReadWrite</sharingModel>
+</CustomObject>

@@ -140,7 +140,8 @@ The roadmap is in the [README](../README.md#roadmap). This section says why sf-t
   `src/cli.js replay` runs them with no model, for CI.
 - `src/verify.js`: `src/cli.js verify`, checks of a metadata change with no browser and no model.
 - `bench/`: the benchmark that compares a known route, free exploration and a generic Playwright driver.
-- `docs/`: this reference, and the diagrams above.
+- `docs/`: this reference, the diagrams above, and [the methodology](methodology.md): how the measurements are made,
+  and how a reviewer makes them again.
 - `test/`: the tests, and `test/fixture`, the scratch org metadata they run against.
 
 ## Setup
