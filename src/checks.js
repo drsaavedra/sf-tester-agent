@@ -43,7 +43,8 @@ function begin(led, title) {
   if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is still open: end it before starting "${title}"`, { open: led.open, start: title });
   led.open = title;
   led.checks = [];
-  led.missed = []; // saves that did not hold, for explain
+  led.missed = []; // saves that did not hold, and saves blocked, for explain
+  led.blocked = [];
   led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }

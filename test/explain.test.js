@@ -104,3 +104,44 @@ test('a replay red explains from the route\'s own verify step and the steps up t
   assert.deepEqual(failure(red, steps).explain, [`${FLOW}; observed: Status__c held "Done", expected "New"`], 'the edit after the failed step is not the save');
   assert.deepEqual(failure(red, steps.slice(1)).explain, ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)']);
 });
+
+// 1b: a blocked save whose shown message is exactly one active org validation rule's.
+const { saveBlocked } = require('../src/explain/blocked');
+const RULES = [{ name: 'Amount_Positive', field: 'Amount__c', message: 'Amount must be positive' }, { name: 'Close_Date', field: null, message: 'Close date is past' }];
+const block = (...pageErrors) => ({ object: 'Opp__c', fieldErrors: [], pageErrors });
+const RULE = '[predicted] validation rule Opp__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive"';
+
+test('a blocked save names the one org rule whose message it shows, once, and no rule for none or two', () => {
+  const blocked = [{ object: 'Opp__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Amount must be positive ' }], pageErrors: ['Amount must be positive'] }];
+  assert.deepEqual(explain({ blocked, rules: { Opp__c: RULES } }), [RULE], 'a field and the page showing one message is one cause');
+  assert.deepEqual(explain({ blocked: [block('Amount must be')], rules: { Opp__c: RULES } }), ['NO CAUSE: searched 2'], 'part of a message is no match');
+  assert.deepEqual(explain({ blocked: [block('Amount must be positive')], rules: { Opp__c: [...RULES, { name: 'Twin', field: null, message: 'Amount must be positive' }] } }), ['NO CAUSE: searched 3'], 'two rules share it');
+  assert.deepEqual(explain({ blocked: [block('Amount must be positive')], rules: { Opp__c: 'not read: refused' } }), ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Opp__c validation rules not read: refused']);
+  assert.equal(saveBlocked({}), undefined, 'no blocked save: the family stays out');
+});
+
+test('sf_scenario end explains a blocked save on a FAIL from the org rules, and a negative scenario\'s expected block not at all', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-explain-blocked', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'stub' });
+  // A block before any scenario is the tester's to read, not a scenario's red.
+  await call('sf_create_record', { objectApiName: 'Blocked__c' });
+  assert.equal((await call('sf_save', {})).body.outcome, 'blocked');
+  await call('sf_scenario', { plan: [{ title: 'P', kind: 'positive' }, { title: 'N', kind: 'negative' }, { title: 'U', kind: 'positive' }] });
+  const blocked = async (title, objectApiName, result) => {
+    await call('sf_scenario', { start: title });
+    await call('sf_create_record', { objectApiName });
+    assert.equal((await call('sf_save', {})).body.outcome, 'blocked');
+    return (await call('sf_scenario', { end: title, result, ...(result === 'FAIL' && { reason: 'the save was blocked' }) })).body;
+  };
+  const p = await blocked('P', 'Blocked__c', 'FAIL');
+  assert.deepEqual([p.verdict, p.explain], ['FAIL', ['[predicted] validation rule Blocked__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive"']], JSON.stringify(p));
+  const n = await blocked('N', 'Blocked__c', 'PASS');
+  assert.deepEqual([n.verdict, 'explain' in n], ['PASS', false], JSON.stringify(n));
+  const u = await blocked('U', 'Unread__c', 'FAIL');
+  assert.deepEqual(u.explain, ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Unread__c validation rules not read: API_ERROR: stub: tooling refused'], JSON.stringify(u));
+});
