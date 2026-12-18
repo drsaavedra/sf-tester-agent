@@ -48,7 +48,8 @@ async function requiredChecks(s, blocked, { org, verify }) {
   const { profile, permissionSets } = await validity.personaOf(s, true);
   const checks = asked.map((f, i) => ({ id: `explain${i}`, kind: 'pageRequired', persona: { profile, permissionSets }, object: f.object, field: f.field, expect: { required: true }, covers: [`fields/${f.object}.${f.field}`] }));
   const out = await access.run({ org, checks, project });
-  return [...fields.filter((f) => f.unread), ...asked.map((f, i) => ({ ...f, profile, line: out.lines.find((l) => l.split(' ')[1] === `explain${i}`) ?? `not run: ${out.problems?.join('; ') || out.verdict}` }))];
+  // A check with no line did not run, so it was not searched.
+  return [...fields.filter((f) => f.unread), ...asked.map((f, i) => { const line = out.lines.find((l) => l.split(' ')[1] === `explain${i}`); return line ? { ...f, profile, line } : { ...f, unread: `not run: ${out.problems?.join('; ') || out.verdict}` }; })];
 }
 
 // Each failed sf_assert_field whose record held the expected value while the page showed another, read again as

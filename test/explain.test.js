@@ -234,6 +234,16 @@ test('an api/ui split is STALE or NOT STALE after a reload, and neither is a cau
   assert.deepEqual(explain({ splits: [{ object: 'O', field: 'F', ui: 'a', api: 'b', after: 'b' }] }, [require('../src/explain/split').apiUiSplit, found]), ['STALE: O.F showed "a" until a reload, then "b" as the record holds [verified]', 'CAUSE rule R [predicted]'], 'a CAUSE line drops NO CAUSE');
 });
 
+test('gather marks a required-field check that did not run as not searched', async (t) => {
+  const { gather } = require('../src/explain/gather');
+  t.mock.method(require('../src/discover'), 'objectContext', async () => ({ onSave: { validationRules: [] } }));
+  t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'P', permissionSets: [] }));
+  t.mock.method(require('../src/access'), 'run', async () => ({ lines: [], verdict: 'ERROR', problems: ['NOT_ADMIN_ALIAS'] }));
+  const blocked = [{ object: 'Req__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }] }];
+  const { required } = await gather({}, blocked, { org: 'o', verify: { project: '/p' } });
+  assert.deepEqual(required, [{ object: 'Req__c', field: 'Amount__c', message: 'Complete this field.', unread: 'not run: NOT_ADMIN_ALIAS' }]);
+});
+
 test('gather reloads a split only on its record page with no form or dialog, and only when the record holds the expected value', async (t) => {
   const { splitsOf } = require('../src/explain/gather');
   const modal = require('../src/modal');
