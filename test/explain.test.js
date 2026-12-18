@@ -239,7 +239,8 @@ test('gather reloads a split only on its record page with no form or dialog, and
   const modal = require('../src/modal');
   const asserts = require('../src/assert');
   let dialog = null;
-  t.mock.method(modal, 'open', async () => dialog);
+  let slow = 0;
+  t.mock.method(modal, 'open', async () => { if (slow) await new Promise((r) => { setTimeout(r, slow); }); return dialog; });
   let page = { ui: 'Won', api: 'Won' };
   const reads = t.mock.method(asserts, 'fieldValue', async (s, id, field, expected) => {
     if (page.ui !== expected || page.api !== expected) throw new SfUiError('FIELD_VALUE_MISMATCH', 'x', { expected, api: page.api, apiDisplay: page.api, ui: page.ui });
@@ -260,6 +261,11 @@ test('gather reloads a split only on its record page with no form or dialog, and
   assert.equal(reads.mock.callCount(), n, 'no reload past a guard');
   // Not a split: the record does not hold the expected value, the page showed nothing, or the field was read by ui alone.
   assert.deepEqual(await splitsOf(s, [{ ...splitRed('Open'), actual: { api: 'Lost', ui: 'Open' } }, splitRed(null), { ...splitRed('Open'), actual: { ui: 'Open' } }]), []);
+  // A dialog look that outlasts the time left still gives the reload a timeout above 0, which Playwright reads as none.
+  dialog = null;
+  slow = 30;
+  await splitsOf(s, [splitRed('Open')], { until: Date.now() + 10, ms: 10 });
+  assert.ok(reads.mock.calls.at(-1).arguments[4].timeout > 0, String(reads.mock.calls.at(-1).arguments[4].timeout));
 });
 
 test('sf_scenario end reads a FAIL\'s api/ui split again after a reload, and says what it saw', { timeout: 30_000 }, async (t) => {

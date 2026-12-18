@@ -9,6 +9,7 @@ const validity = require('../validity');
 const assert = require('../assert');
 const modal = require('../modal');
 const nav = require('../nav');
+const { floored } = require('../wait');
 const { rootOf, held } = require('./field');
 
 const REQ_FIELD = /^Complete this field\.?$/;
@@ -63,7 +64,7 @@ async function splitsOf(s, failed = [], { form, until = Infinity, ms } = {}) {
       const why = !s ? 'no session' : form ? 'a form is open' : !nav.showsRecord(s.page.url(), c.target.recordId) ? `the page no longer shows ${c.target.recordId}`
         : (await modal.open(s, { timeout: 0 })) ? 'a dialog is open' : null;
       if (why) { out.push({ ...x, unread: why }); continue; }
-      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected, { timeout: Number.isFinite(until) ? until - Date.now() : undefined }).then((r) => ({ ...r, apiOk: true })).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
+      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected, { timeout: Number.isFinite(until) ? floored(until) : undefined }).then((r) => ({ ...r, apiOk: true })).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
       out.push(!held(c, now) ? { ...x, unread: `the record now holds ${JSON.stringify(now.api)}` } : { ...x, after: now.ui, ...(now.still && { still: true }) });
     } catch (e) { out.push({ ...x, unread: e.message }); }
   }
