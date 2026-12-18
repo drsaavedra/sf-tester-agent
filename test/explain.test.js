@@ -461,3 +461,25 @@ test('the server refuses an explain read deadline of 0 ms or less', () => {
     assert.match(r.stderr, /SF_TESTER_EXPLAIN_READ_MS must be above 0/, r.stderr);
   }
 });
+
+test('a field red reads the project again when a flow is swapped for one with an older time, and a file gone mid-read is skipped', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-explain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.cpSync(ONE, dir, { recursive: true });
+  const flows = path.join(dir, 'force-app/main/default/flows');
+  const flow = path.join(flows, 'ScanCase01_After_Flow.flow-meta.xml');
+  const newest = new Date(Date.now() + 60_000);
+  fs.utimesSync(path.join(dir, 'force-app/main/default/triggers/ScanCase01Trigger.trigger'), newest, newest); // the newest file is not the flow
+  const red = { failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { project: dir } };
+  assert.deepEqual(explain(red), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
+  // The same count and the same newest time: a copy with its time kept (cp -p) replaces the flow, as a draft.
+  const old = fs.statSync(flow).mtime;
+  fs.writeFileSync(path.join(flows, 'Other.flow-meta.xml'), fs.readFileSync(flow, 'utf8').replace('<status>Active</status>', '<status>Draft</status>'));
+  fs.utimesSync(path.join(flows, 'Other.flow-meta.xml'), old, old);
+  fs.rmSync(flow);
+  assert.ok(!explain(red).some((l) => l.includes('Flow:ScanCase01_After_Flow')), 'the removed flow is no writer');
+  // A file removed between the walk and its stat is skipped, not a failed explain.
+  const real = fs.statSync;
+  t.mock.method(fs, 'statSync', (f, ...a) => { if (String(f).endsWith('.trigger-meta.xml')) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return real(f, ...a); });
+  assert.ok(!explain(red).some((l) => l.startsWith('NOT SEARCHED')), explain(red).join('\n'));
+});

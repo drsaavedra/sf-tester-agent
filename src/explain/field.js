@@ -35,11 +35,14 @@ function rootOf(verify) {
 }
 
 // One graph per project root, read again when a file is added, removed or edited (a long session sees the developer edit).
-// ponytail: still walks and stats the tree per red; a rename that keeps count and times is missed.
+// ponytail: still walks and stats the tree per red; an edit that keeps a file's path and time is missed.
 const graphs = new Map();
+// A file gone between the walk and its stat is left out, as the walk would have.
+const mtimeOf = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 function graphOf(root) {
-  const files = walk(root);
-  const stamp = `${files.length}:${files.reduce((m, f) => Math.max(m, fs.statSync(f).mtimeMs), 0)}`;
+  const stamped = walk(root).map((f) => [f, mtimeOf(f)]).filter(([, m]) => m != null);
+  const files = stamped.map(([f]) => f);
+  const stamp = stamped.map(([f, m]) => `${f}:${m}`).sort().join('\n');
   const hit = graphs.get(root);
   if (hit?.stamp === stamp) return hit.graph;
   const graph = read(root, files);
