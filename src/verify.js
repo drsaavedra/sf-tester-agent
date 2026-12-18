@@ -786,7 +786,12 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...await personaSets(run, proj, { since, items }, queryOf(s, api)), ...classes]);
+    const sets = await personaSets(run, proj, { since, items }, queryOf(s, api, signal));
+    for (const c of checks) {
+      const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
+      for (const n of lost) notes.set(c.id, `${notes.get(c.id)}; ${n}'s group members could not be read (${sets.missed.get(n)}), so runAs used the org's copy of them`);
+    }
+    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...sets.files, ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -2190,15 +2195,21 @@ function accessChecks(c, proj, all = []) {
 
 // The branch set files the selected grants object or field checks' personas name; under since, changed ones only.
 // No other set goes in: one could reference a tab, app or object the payload lacks and fail the whole validate.
-// A group the persona names gives its member sets, from the branch group file else the org's components.
+// A group the persona names gives its member sets, from the branch group file else the org's components; a failed
+// lookup carries none of them and lands in missed (name: error), never failing the run.
 async function personaSets(checks, proj, { since, items }, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
-  const sets = (await Promise.all([...names].map(async (full) => (ownPath(proj, setFile, full) ? [full] : (await groupOf(full, proj, rest))?.members.map((m) => m.name) ?? [])))).flat();
-  return [...new Set(sets)].flatMap((full) => {
+  const missed = new Map();
+  const sets = (await Promise.all([...names].map(async (full) => {
+    if (ownPath(proj, setFile, full)) return [full];
+    try { return (await groupOf(full, proj, rest))?.members.map((m) => m.name) ?? []; } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return []; }
+  }))).flat();
+  const files = [...new Set(sets)].flatMap((full) => {
     const f = ownPath(proj, setFile, full);
     const rel = f && `permissionsets/${path.basename(f)}`;
     return f && (!since || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
   });
+  return { files, missed };
 }
 
 // One runner per kind: apex rides in the record kind's validate, one class, one deploy. grants is the permission read: runnerFor routes.

@@ -616,6 +616,16 @@ test('the payload carries a permission set only when a selected grants object or
   assert.deepEqual(sets(e.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
 });
 
+test('a failed group lookup for a persona set carries none of its members, says so, and the run still validates', { timeout: 30_000 }, async (t) => {
+  const { file } = project(t, [grants('g1', { read: true })]);
+  const o = org();
+  const call = o.api.call;
+  o.api.call = async (x, p, ...more) => { if (/FROM PermissionSetGroupComponent/.test(decodeURIComponent(p))) throw new SfUiError('API_ERROR', 'down'); return call(x, p, ...more); };
+  const sf = async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], {}));
+  const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: o.api }).catch((e) => ({ out: [`rejected: ${e.message}`] }));
+  assert.ok(r.out.some((l) => l.startsWith('PASS g1 read SfUiProbe__c') && l.includes("SfUi_Probe's group members could not be read (API_ERROR: down), so runAs used the org's copy")), r.out.join('\n'));
+});
+
 test('with no ref, --items marks each mapped item no check covers UNCOVERED, and every check still runs', { timeout: 30_000 }, async (t) => {
   const { dir, file, seen, sf } = selecting(t);
   const items = path.join(dir, 'map.json');
