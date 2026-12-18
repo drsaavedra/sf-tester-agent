@@ -500,7 +500,7 @@ test('a permission set name is a set first, else a group, else a named failure; 
 });
 
 function selecting(t, extra = {}) {
-  const { dir, file } = project(t, [THREE]);
+  const { dir, file } = project(t, extra.checks || [THREE]);
   const seen = [];
   const sf = async (args, { cwd }) => {
     seen.push({ args, cwd, files: fs.existsSync(cwd) ? fs.readdirSync(path.join(cwd, 'force-app/main/default'), { recursive: true }).sort() : [] });
@@ -581,18 +581,19 @@ test('with --since the payload carries every changed rule and field, covered or 
   assert.deepEqual(seen[0].files.filter((f) => /\.xml$|\.cls$/.test(f)), ['classes/SfTesterVerifyTest.cls', 'classes/SfTesterVerifyTest.cls-meta.xml', 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative.validationRule-meta.xml']);
 });
 
-test('with --since the payload carries every changed permission set, the persona\'s and a new one, and no deleted one', { timeout: 30_000 }, async (t) => {
+test('the payload carries a permission set only when a selected grants object or field check\'s persona names it, with or without --since', { timeout: 30_000 }, async (t) => {
   const sets = (s) => s.files.filter((f) => f.startsWith('permissionsets/') && f.endsWith('.xml'));
-  const { dir, file, seen, sf } = selecting(t);
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/SfUi_Probe.permissionset-meta.xml`, `${D}permissionsets/SfUiBenchNew.permissionset-meta.xml`, `${D}permissionsets/Gone.permissionset-meta.xml`];
-  touch(dir, files.slice(0, 3));
-  await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf(files), sf });
-  assert.deepEqual(sets(seen[0]), ['permissionsets/SfUiBenchNew.permissionset-meta.xml', 'permissionsets/SfUi_Probe.permissionset-meta.xml']);
-  // Control: the same branch with no set files changed sends none, so the persona saves with the org's grants.
-  const c = selecting(t);
-  touch(c.dir, files.slice(0, 1));
-  await run(['verify', '--org', 'o', '--checks', c.file, '--since', 'main'], { git: gitOf(files.slice(0, 1)), sf: c.sf });
-  assert.deepEqual([c.seen[0].args.slice(0, 3), sets(c.seen[0])], [['project', 'deploy', 'validate'], []]);
+  // A record check alone: no changed set goes in, since a set's other references could fail the whole validate.
+  const a = selecting(t);
+  touch(a.dir, files.slice(0, 3));
+  await run(['verify', '--org', 'o', '--checks', a.file, '--since', 'main'], { git: gitOf(files), sf: a.sf });
+  assert.deepEqual([a.seen[0].args.slice(0, 3), sets(a.seen[0])], [['project', 'deploy', 'validate'], []]);
+  // Control: a grants check whose persona names SfUi_Probe carries that set, and still not the set no persona names.
+  const b = selecting(t, { checks: [THREE, grants('g1', { read: true })] });
+  touch(b.dir, files.slice(0, 3));
+  await run(['verify', '--org', 'o', '--checks', b.file, '--since', 'main'], { git: gitOf(files), sf: b.sf });
+  assert.deepEqual(sets(b.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
 });
 
 test('with no ref, --items marks each mapped item no check covers UNCOVERED, and every check still runs', { timeout: 30_000 }, async (t) => {
