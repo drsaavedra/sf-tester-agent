@@ -52,11 +52,11 @@ What sf-tester adds is a developer's order, and what stays after the run.
 
 ```mermaid
 flowchart LR
-  A["Access, no browser<br/>runAs in a check-only validate,<br/>and reads of the org"] -- green --> P["The page, in the browser,<br/>as each user"]
+  A["Access, no browser<br/>runAs in a check-only validate,<br/>and reads of the org"] -- PASS --> P["The page, in the browser,<br/>as each user"]
   A -- FAIL --> F["The failed layer, named"]
   P -- PASS --> R["A saved route,<br/>replayed in CI with no model"]
   P -- FAIL --> X["Explain: the likely cause,<br/>from metadata"]
-  R -- red --> X
+  R -- FAIL --> X
 ```
 
 1. **Preflight.** With no browser, `sf_preflight` reads each named user's Login As, app, named objects and records, and a changed component's placement. A gap ends the run with one `SETUP NEEDED:` list.
