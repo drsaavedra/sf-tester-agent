@@ -11,6 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
+- [Explain a red](#explain-a-red): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
@@ -193,6 +194,95 @@ the first text of each new record with the brief's prefix (`SMOKE TEST` by defau
 and the ones the brief names, and saves no route unless the brief asks. It leaves what it made in the org unless the
 brief says to delete it. Its tools still write through the UI, so saves fire real flows, triggers and emails. Use test
 accounts that can edit only test records.
+
+## Explain a red
+
+A FAIL tells you that a requirement is not met. Explain tells you the likely cause. It runs after the verdict, and it
+never changes the verdict. It runs at two points:
+
+- `sf_scenario` `end` with the result FAIL. The lines are in the `explain` field of the result.
+- A red route in `replay`. The lines are on the route's CLI line (`(explain: ...)`) and in the JUnit `<system-out>`.
+
+Explain does not run on a PASS or on another result. A cause family that stops with an error gives a `NOT SEARCHED`
+line, and the red stays as it is.
+
+### The project
+
+The field writer and the failed Apex call families read the Salesforce project. Explain uses the project of the
+session's own `sf_verify_checks` call: its `project`, or the folder of its `checksFile`. In `replay`, it uses the
+route's own `sf_verify_checks` step. When no such call ran, these families print `NOT SEARCHED: ... no project`.
+
+### The five families
+
+| Family | When it runs | What it names | Source |
+|---|---|---|---|
+| Field writer | A field did not hold its value: a failed `sf_assert_field` whose record has a different value, or a save that did not hold (`SAVE_UNCONFIRMED`, `CREATE_UNCONFIRMED`) | The automation that writes the field last on that save, from the static automation scan of the project | branch file |
+| Validation rule | A save was blocked, and the form showed a message | The active org validation rule whose message is the same as the shown message | org |
+| Required field | A save was blocked for a required field (`Complete this field.` on a field, or `These required fields must be completed: ...` on the page) | Where the form of the persona makes the field required, or that the form does not show the field | a `pageRequired` check as the persona |
+| api/ui split | A failed `sf_assert_field` whose record has the expected value, but the page showed another | What the page shows after a reload: `STALE` or `NOT STALE` | the page |
+| Failed Apex call | An Apex action on the page came back in an `ERROR` state during the scenario | `Class.method`, the first line of its error, its class file, and the LWC bundles that import the class | branch file |
+
+Some rules for each family:
+
+- **Field writer.** The save is an insert after `sf_create_record`, and an update after `sf_edit_record` or
+  `sf_edit_inline`. When the steps have no create or edit, the family prints `NOT SEARCHED`. Only a sure last
+  writer is a cause. A tie, a hidden writer or no writer gives no cause. When the record has the expected value,
+  this family does not run, because a writer did not cause the difference.
+- **Validation rule.** Explain reads the active rules of the object as `sf_object_context` reads them. The match is
+  exact, with spaces removed at the two ends. When no rule matches, or two rules match, there is no cause. Thus a
+  rule in the repo that has a different message from the org rule does not match. The org rule decides.
+- **Required field.** A page message gives field labels. Explain finds each field from its label in
+  `/ui-api/object-info/<object>`. Two fields with the same label give no field. Then explain runs a `pageRequired`
+  check of the field, with the profile and sets of the session's user, through the same runner as
+  `sf_verify_checks`.
+- **api/ui split.** Explain loads the record page again and reads the field as `sf_assert_field` reads it. It does
+  this only when the page still shows that record, and no form or dialog is open. Else it prints `NOT SEARCHED` with
+  the reason. `STALE` and `NOT STALE` lines are observations, not causes, so they are `[verified]`.
+- **Failed Apex call.** `sf_start` records each Apex action that comes back in an `ERROR` state. `sf_scenario`
+  `start` clears the list, and each scenario keeps its newest 20. A namespaced class is not matched to the LWC
+  bundles that import it.
+
+The validation rule, required field, api/ui split and failed Apex call families need the live session. Thus in
+`replay`, explain has only the step that failed, and only the field writer family can give a cause. On a route it
+reads a save that did not hold, not a failed `sf_assert_field`.
+
+### The lines
+
+Each line starts with a status word, as a `verify` line does:
+
+| Line | Meaning |
+|---|---|
+| `CAUSE <cause> (<source>); observed: <what the run saw> [predicted]` | A likely cause. Explain reads metadata, so each cause is `[predicted]` |
+| `NO CAUSE: searched N` | No family found a cause. `N` is the number of candidates that the families read. It comes first, before any other line |
+| `NOT SEARCHED: <family>: <why>` | A family could not read its source |
+| `STALE: <Obj>.<Field> showed "<ui>" until a reload, then "<api>" as the record holds [verified]` | The page was out of date. A reload corrected it |
+| `NOT STALE: <Obj>.<Field> still shows "<shown>" after a reload while the record holds "<api>" [verified]` | The page and the record still do not agree after a reload |
+
+The same line from two checks prints one time.
+
+### Turn it off
+
+`sf_start` `explain: false` turns explain off for the session. Each FAIL of `sf_scenario` `end` then has no `explain`
+field. Explain is on by default. A restart of the session on the same org that does not give `explain` keeps the last
+value. Use the switch to compare the same reds with explain and without it. `replay` has no switch.
+
+### What it does not do
+
+- It does not change a verdict, and it does not make a FAIL into a PASS.
+- It does not fix the org or the code, and it does not deploy.
+- It does not prove a cause. A `CAUSE` line is a prediction from metadata.
+- It gives no validation rule cause for a message that no active rule holds word for word, for example a message from
+  a trigger `addError` or a message that Apex computes at run time.
+
+### Measured
+
+12 seeded cases on a new scratch org, keyed before any run. 6 cases have a direct cause: 3 field writers (two
+flows and a trigger), 1 validation rule and 2 required fields. 3 cases have a validation rule that is harder to match,
+for example a repo copy of the rule with a message that is different from the org. 3 cases have no correct cause: two
+rules with one message, a trigger `addError` beside a decoy rule, and a message that Apex computes. Explain was right
+on 12 of 12, with 0 wrong causes and 0 misses. Each case ran one time with explain and one time without it, and the
+12 verdicts were the same. Limits: one run for each case with explain and one without, one scenario in each run, and
+cases written for the test, not taken from real orgs.
 
 ## Verify a metadata change with no browser
 
@@ -1045,6 +1135,7 @@ check refuses) has no `timings`.
 - `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first
 - `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another
 - `catalogue` (string, optional): absolute path of your own route catalogue (`.json`; the file is made at the first save), such as `<ticket task folder>/assets/routes.json`. `sf_combinations`, `sf_scenario` end, `sf_save_route` and `sf_promote_route` given this session use it instead of `SF_TESTER_COMBINATIONS`. A relative path, a path that does not end in `.json`, a folder that does not exist, a path that is not a file, an existing file that is not a route catalogue (a JSON object with only the keys `about`, `placeholders`, `combinations`, `candidates` and `replaced`, its lists lists; one that cannot be read is refused too) or the bundled `src/combinations.json` is refused with `BAD_ARGS` before the browser opens. It is kept for the session, so parallel testers on different tickets each use their own: a restart on the same org that leaves it out keeps the session's, and a new session, another org or a start after `sf_end` has none until it names one, never another session's. Called with no `catalogue`, `sf_combinations`, `sf_save_route` and `sf_promote_route` refuse with `BAD_ARGS` when no session is given while an open named session keeps one (the error names the open sessions; `"default"` names the default session), and with `NO_SESSION` for a session they cannot find. All three also take `catalogue` themselves, checked the same way and used before the session's, so a ticket's candidate can be promoted after `sf_end`. A route whose validity holds a persona needs no logged-in session, so `sf_save_route` saves it then too, given the `catalogue`. Any other route takes its persona from the session that logged in, so `sf_save_route` refuses it with `BAD_ARGS` for no session while a named session is open, and with `NO_SESSION` for a session it names that has no open browser, whatever `catalogue` says. The tester agent passes a brief's `Catalogue: <path>` line here.
+- `explain` (boolean, optional): whether sf_scenario end explains a FAIL (on by default); false turns it off for this session, as a comparison without explain needs; a restart on the same org that leaves it out keeps the last one given
 
 ## Error codes
 
