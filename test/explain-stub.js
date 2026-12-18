@@ -4,7 +4,16 @@
 const lib = require('..');
 const { SfUiError } = lib;
 
-lib.form.createRecord = async (s, objectApiName) => ({ missing: [], model: { objectApiName, fields: [] } });
+// Apex__c: opening its form makes an Apex call that comes back in an ERROR state, as the page's network would show it.
+const apexCall = (page) => page.emit('requestfinished', {
+  url: () => 'https://x/aura?r=1&aura.ApexAction.execute=1', timing: () => ({ responseEnd: 5 }),
+  postData: () => new URLSearchParams({ message: JSON.stringify({ actions: [{ id: '1', params: { classname: 'OrderCtl', method: 'save' } }] }) }).toString(),
+  response: async () => ({ text: async () => `while(1);\n${JSON.stringify({ actions: [{ id: '1', state: 'ERROR', error: [{ exceptionType: 'System.DmlException', message: 'Insert failed: REQUIRED_FIELD_MISSING\nline two' }] }] })}` }),
+});
+lib.form.createRecord = async (s, objectApiName) => {
+  if (objectApiName === 'Apex__c') { apexCall(s.page); await new Promise((r) => { setTimeout(r, 20); }); }
+  return { missing: [], model: { objectApiName, fields: [] } };
+};
 // Blocked__c's save shows its rule's message on a field and the page; Unread__c's rules cannot be read.
 lib.form.save = async (f) => {
   // Req__c: Amount__c is on the form and empty; Hidden Field is required and only the page names it.

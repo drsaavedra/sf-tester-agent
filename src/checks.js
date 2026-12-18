@@ -22,6 +22,9 @@ const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null,
 // The tool errors a run met, newest 20 and a count of older ones, so sf_end can ask for each one to be accounted for.
 const ERRORS_KEPT = 20;
 const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one
+const APEX_KEPT = 20;
+// A failed Apex call during the open scenario, for explain; the oldest goes past APEX_KEPT.
+const noteApex = (led, call) => { if ((led.apexFailed ??= []).push(call) > APEX_KEPT) led.apexFailed.shift(); };
 const noteError = (led, entry) => {
   if (record(led.errors, entry).length <= ERRORS_KEPT) return;
   led.errors.shift();
@@ -45,6 +48,7 @@ function begin(led, title) {
   led.checks = [];
   led.missed = []; // saves that did not hold, and saves blocked, for explain
   led.blocked = [];
+  led.apexFailed = []; // Apex actions in an ERROR state, newest APEX_KEPT
   led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }
@@ -163,4 +167,4 @@ function map(tool, args, out, err) {
   return make('rendered', args.marker, pass, pick(args, ['recordId', 'lwcApiName']));
 }
 
-module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, free, sweep, begin, finish, drain, recorded, map, FAIL };
+module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, drain, recorded, map, FAIL };

@@ -2,7 +2,7 @@
 
 // The likely cause of a red, read only after the verdict and never changing it. evidence.failed is the failed checks of
 // a scenario, or the failed step of a route. Each family returns { causes: [line], searched: n } or nothing.
-const FAMILIES = [require('./field').fieldWriter, require('./blocked').saveBlocked, require('./required').requiredField, require('./split').apiUiSplit];
+const FAMILIES = [require('./field').fieldWriter, require('./blocked').saveBlocked, require('./required').requiredField, require('./split').apiUiSplit, require('./apex').apexFailed];
 // Lines a family gives as they are: a source it could not read, and what a reload observed. Only a CAUSE is a cause.
 const AS_IS = /^(NOT SEARCHED|NOT STALE|STALE)\b/;
 

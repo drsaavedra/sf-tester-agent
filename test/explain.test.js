@@ -272,3 +272,83 @@ test('sf_scenario end reads a FAIL\'s api/ui split again after a reload, and say
   assert.deepEqual((await red('S', 'a0STALE00000001')).explain, ['NO CAUSE: searched 1', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)', 'STALE: Split__c.Stage__c showed "Open" until a reload, then "Won" as the record holds [verified]']);
   assert.deepEqual((await red('W', 'a0WRONG00000001')).explain, ['NO CAUSE: searched 1', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)', 'NOT STALE: Split__c.Stage__c still shows "Open" after a reload while the record holds "Won" [verified]']);
 });
+
+// 3: a failed Apex call the page made during the scenario, named by its class file and the bundles that import it.
+const EventEmitter = require('node:events');
+const apexProject = (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'explain-apex-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = path.join(dir, 'force-app', 'main', 'default');
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }] }));
+  fs.mkdirSync(path.join(base, 'classes'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'classes', 'OrderCtl.cls'), 'public with sharing class OrderCtl { @AuraEnabled public static void save() {} }');
+  for (const [b, js] of [['orderForm', "import save from '@salesforce/apex/OrderCtl.save';"], ['other', "import x from '@salesforce/apex/OtherCtl.x';"]]) {
+    fs.mkdirSync(path.join(base, 'lwc', b), { recursive: true });
+    fs.writeFileSync(path.join(base, 'lwc', b, `${b}.js`), js);
+  }
+  return dir;
+};
+const apexError = [{ exceptionType: 'System.DmlException', message: 'Insert failed: REQUIRED_FIELD_MISSING\nline two', stackTrace: 'Class.OrderCtl.save: line 3, column 1' }];
+const APEX = 'CAUSE OrderCtl.save failed: Insert failed: REQUIRED_FIELD_MISSING (branch file force-app/main/default/classes/OrderCtl.cls; called from lwc orderForm); observed: ' + JSON.stringify(apexError) + ' [predicted]';
+
+test('apex.failures passes on each Apex action in an ERROR state, and nothing else', async () => {
+  const { failures } = require('../src/apex');
+  const page = new EventEmitter();
+  page.off = page.removeListener;
+  const got = [];
+  const stop = failures({ page }, (c) => got.push(c));
+  const request = (url, actions, out) => ({
+    url: () => url, timing: () => ({ responseEnd: 5 }),
+    postData: () => new URLSearchParams({ message: JSON.stringify({ actions }) }).toString(),
+    response: async () => ({ text: async () => `while(1);\n${JSON.stringify({ actions: out })}` }),
+  });
+  const two = [{ id: '1', params: { classname: 'OrderCtl', method: 'save' } }, { id: '2', params: { classname: 'OrderCtl', method: 'load' } }];
+  page.emit('requestfinished', request('https://x/aura?r=1&aura.ApexAction.execute=2', two, [{ id: '1', state: 'ERROR', error: apexError }, { id: '2', state: 'SUCCESS', returnValue: 1 }]));
+  page.emit('requestfinished', request('https://x/aura?r=2&other.Action=1', two, [{ id: '1', state: 'ERROR', error: apexError }]));
+  await new Promise((r) => { setTimeout(r, 20); });
+  assert.deepEqual(got.map((c) => [c.classname, c.method, c.state]), [['OrderCtl', 'save', 'ERROR']]);
+  stop();
+  assert.equal(page.listenerCount('requestfinished'), 0, 'stop removes the listener');
+});
+
+test('a scenario keeps the newest Apex failures only, and a start clears them', () => {
+  const checks = require('../src/checks');
+  const led = checks.ledger(new Map(), 'x');
+  checks.begin(led, 'A');
+  for (let i = 0; i < 25; i++) checks.noteApex(led, { method: `m${i}` });
+  assert.deepEqual([led.apexFailed.length, led.apexFailed[0].method, led.apexFailed.at(-1).method], [20, 'm5', 'm24']);
+  checks.finish(led, 'A', 'FAIL');
+  checks.begin(led, 'B');
+  assert.deepEqual(led.apexFailed, []);
+});
+
+test('a failed Apex call names its class file and the bundles that import it, once per call and message', (t) => {
+  const { apexFailed } = require('../src/explain/apex');
+  const project = apexProject(t);
+  const call = { classname: 'OrderCtl', method: 'save', state: 'ERROR', error: apexError };
+  assert.deepEqual(explain({ apex: [call, call], verify: { project } }), [APEX]);
+  const lost = { classname: 'Gone', method: 'run', state: 'ERROR', error: [{ message: 'boom' }] };
+  assert.deepEqual(apexFailed({ apex: [lost], verify: { project } }).causes, ['Gone.run failed: boom (branch file not in the project); observed: [{"message":"boom"}]']);
+  assert.deepEqual(explain({ apex: [call] }), ['NO CAUSE: searched 0', 'NOT SEARCHED: failed apex: no project (no sf_verify_checks ran with one)']);
+  assert.equal(apexFailed({ apex: [] }), undefined, 'no failed call: the family stays out');
+});
+
+test('sf_scenario end names a failed Apex call made during that scenario only', { timeout: 30_000 }, async (t) => {
+  const project = apexProject(t);
+  const client = new Client({ name: 'sf-ui-explain-apex', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'stub' });
+  await call('sf_verify_checks', { org: 'stub', checks: [{}], project });
+  await call('sf_create_record', { objectApiName: 'Apex__c' }); // before any scenario: not one's red
+  await call('sf_scenario', { plan: [{ title: 'X', kind: 'positive' }, { title: 'Y', kind: 'positive' }], start: 'X' });
+  await call('sf_create_record', { objectApiName: 'Apex__c' });
+  const x = (await call('sf_scenario', { end: 'X', result: 'FAIL', reason: 'the save errored' })).body;
+  const cause = APEX.replace(JSON.stringify(apexError), JSON.stringify([{ exceptionType: 'System.DmlException', message: 'Insert failed: REQUIRED_FIELD_MISSING\nline two' }]));
+  assert.deepEqual(x.explain, [cause], JSON.stringify(x));
+  await call('sf_scenario', { start: 'Y' });
+  assert.deepEqual((await call('sf_scenario', { end: 'Y', result: 'FAIL', reason: 'red' })).body.explain, ['NO CAUSE: searched 0'], 'the last scenario\'s call is not this one\'s');
+});
