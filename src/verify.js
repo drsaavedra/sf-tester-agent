@@ -980,17 +980,12 @@ const queryOf = (s, api, signal) => require('./validity').queryPaged(s, undefine
 const toolingOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/tooling/query', signal, api);
 
 // c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
-// A name with a branch set file is a set. Names only: a group file's from the file, the org's in one component query.
+// A name with a branch set file is a set; a group's members are groupOf's, the org's in one component query first.
 async function groupMembers(checks, proj, rest) {
   const want = checks.filter((c) => c.covers.some((k) => keyType(k) === 'permissionsets' && !c.persona.permissionSets.some((n) => sameName(proj.namespace, k.split('/')[1], n))));
   const names = (c) => c.persona.permissionSets.filter((n) => !ownFile(proj, setFile, n));
-  const rows = await componentRows([...new Set(want.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
-  for (const c of want) {
-    c.members = names(c).flatMap((n) => {
-      const xml = ownFile(proj, groupFile, n);
-      return xml != null ? block(xml, 'permissionSets').map((x) => unxml(x.trim())) : rows.get(n.toLowerCase()).filter((r) => !r.PermissionSetId.startsWith('0QM')).map((r) => memberName(r.PermissionSet));
-    });
-  }
+  await componentRows([...new Set(want.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
+  for (const c of want) c.members = (await Promise.all(names(c).map(async (n) => ((await groupNames(n, proj, rest))?.members ?? []).map((m) => m.name)))).flat();
 }
 
 // Each group name's PermissionSetGroupComponent rows, under nsRule's name rule with the unprefixed group first: one query for
@@ -1023,25 +1018,35 @@ function perRun(cache, proj, key, make) {
 // One read per group and run, shared by coverage and personaGrants, under nsRule's name rule with the unprefixed group first.
 const groupsSeen = new WeakMap();
 const groupOf = (full, proj, rest) => perRun(groupsSeen, proj, full.toLowerCase(), () => readGroup(full, proj, rest));
-async function readGroup(full, proj, rest) {
+// A group's member names (with the org's id) and its muting names or ids, from the branch group file else the org's
+// components, else null: the one reading of a group's members, which coverage takes alone, with no id lookup.
+async function groupNames(full, proj, rest) {
   const xml = ownFile(proj, groupFile, full);
   if (xml != null) {
-    // A name the group file lists is read from its branch file, else found in the org by name; one in neither has no id.
-    const one = async (n, file, soql) => {
-      const f = ownFile(proj, file, n);
-      return f != null ? { name: n, id: null, xml: f } : { name: n, id: (await rest(soql(n)))[0]?.Id ?? null, xml: null };
-    };
-    const names = (tag) => block(xml, tag).map((n) => unxml(n.trim()));
-    return { file: true,
-      members: await Promise.all(names('permissionSets').map((n) => one(n, setFile, (m) => setQuery(m, proj)))),
-      mutes: await Promise.all(names('mutingPermissionSets').map((n) => one(n, muteFile, (m) => `SELECT Id FROM MutingPermissionSet WHERE DeveloperName = '${sq(m)}' LIMIT 1`))) };
+    const names = (tag) => block(xml, tag).map((n) => ({ name: unxml(n.trim()), id: null }));
+    return { file: true, members: names('permissionSets'), mutes: names('mutingPermissionSets') };
   }
   const rows = (await componentRows([full], proj, rest)).get(full.toLowerCase());
   if (!rows.length) return null;
   // A muting component's id is its MutingPermissionSet's (0QM) and its PermissionSet is null, measured 2026-11-12.
   const muteIds = rows.map((r) => r.PermissionSetId).filter((x) => x.startsWith('0QM'));
-  const mutes = muteIds.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(muteIds)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id, xml: ownFile(proj, muteFile, m.DeveloperName) })) : [];
-  return { file: false, mutes, members: rows.filter((r) => !muteIds.includes(r.PermissionSetId)).map((r) => ({ name: memberName(r.PermissionSet), id: r.PermissionSetId, xml: ownFile(proj, setFile, memberName(r.PermissionSet)) })) };
+  return { file: false, muteIds, members: rows.filter((r) => !muteIds.includes(r.PermissionSetId)).map((r) => ({ name: memberName(r.PermissionSet), id: r.PermissionSetId })) };
+}
+async function readGroup(full, proj, rest) {
+  const g = await groupNames(full, proj, rest);
+  if (!g) return null;
+  if (g.file) {
+    // A name the group file lists is read from its branch file, else found in the org by name; one in neither has no id.
+    const one = async ({ name: n }, file, soql) => {
+      const f = ownFile(proj, file, n);
+      return f != null ? { name: n, id: null, xml: f } : { name: n, id: (await rest(soql(n)))[0]?.Id ?? null, xml: null };
+    };
+    return { file: true,
+      members: await Promise.all(g.members.map((m) => one(m, setFile, (x) => setQuery(x, proj)))),
+      mutes: await Promise.all(g.mutes.map((m) => one(m, muteFile, (x) => `SELECT Id FROM MutingPermissionSet WHERE DeveloperName = '${sq(x)}' LIMIT 1`))) };
+  }
+  const mutes = g.muteIds.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(g.muteIds)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id, xml: ownFile(proj, muteFile, m.DeveloperName) })) : [];
+  return { file: false, mutes, members: g.members.map((m) => ({ ...m, xml: ownFile(proj, setFile, m.name) })) };
 }
 
 // What a grants hook gave as a list of reasons: false, true, a reason text, or a list of them.
@@ -2223,7 +2228,7 @@ async function personaSets(checks, proj, { since, items }, rest) {
   const parts = (await Promise.all([...names].map(async (full) => {
     if (ownPath(proj, setFile, full)) return [[setFile, full, full]];
     const own = ownPath(proj, groupFile, full) ? [[groupFile, full, full]] : [];
-    try { return [...own, ...((await groupOf(full, proj, rest))?.members ?? []).map((m) => [setFile, m.name, full])]; } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return own; }
+    try { return [...own, ...((await groupNames(full, proj, rest))?.members ?? []).map((m) => [setFile, m.name, full])]; } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return own; }
   }))).flat();
   const seen = new Map();
   for (const [kind, n, by] of parts) {
