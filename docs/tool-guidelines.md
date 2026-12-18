@@ -49,6 +49,9 @@ Each tool has one class in `src/tool-limits.js`. `test/tool-limits.test.js` fail
 | `runsTools` | It runs other tools. |
 | `localFile` | It writes a local file, not the org. |
 
+`sf_scenario` has the class `localFile`. After a FAIL verdict, its end reads the org and can open the record page again,
+to explain the failure. These reads do not write, and they use the session user.
+
 There is no class for a write through the API, and no class for a metadata write. If a test needs one of these, stop
 and ask the repo owner. Do not add a class.
 
