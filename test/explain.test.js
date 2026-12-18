@@ -145,3 +145,49 @@ test('sf_scenario end explains a blocked save on a FAIL from the org rules, and 
   const u = await blocked('U', 'Unread__c', 'FAIL');
   assert.deepEqual(u.explain, ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Unread__c validation rules not read: API_ERROR: stub: tooling refused'], JSON.stringify(u));
 });
+
+// 1b: a save blocked for a required field, traced by a pageRequired check of that field as the persona.
+const { requiredField } = require('../src/explain/required');
+const req = (line, extra) => ({ object: 'Req__c', field: 'Amount__c', message: 'Complete this field.', profile: 'Standard User', line, ...extra });
+
+test('a required-field block names where the persona\'s form requires it, or that the form does not show it', () => {
+  const pass = 'PASS explain0 Amount__c (layout L from org: required; readable from granted by: S (org)) [predicted]';
+  assert.deepEqual(requiredField({ required: [req(pass)] }).causes, ['[predicted] Req__c.Amount__c is required for profile Standard User (layout L from org: required; readable from granted by: S (org)); observed: "Complete this field."']);
+  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c not on layout L (layout L from branch file) [predicted]')] }).causes, ['[predicted] Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from branch file); observed: "Complete this field."']);
+  // verify says the form does not require it: that contradicts the block, so no cause.
+  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]')] }), { causes: [], searched: 1 });
+  assert.deepEqual(explain({ required: [req('ERROR explain0 Amount__c name a recordType: Req__c has record types')] }), ['NO CAUSE: searched 1', 'NOT SEARCHED: required field: Req__c.Amount__c: ERROR explain0 Amount__c name a recordType: Req__c has record types']);
+  assert.deepEqual(explain({ required: [{ object: 'Req__c', unread: 'no project (no sf_verify_checks ran with one)' }] }), ['NO CAUSE: searched 0', 'NOT SEARCHED: required field: Req__c: no project (no sf_verify_checks ran with one)']);
+});
+
+test('a page\'s required message names a field by its label, and a label two fields share names none', async (t) => {
+  const { requiredOf } = require('../src/explain/gather');
+  t.mock.method(require('../src/api'), 'call', async () => ({ fields: { A__c: { apiName: 'A__c', label: 'Amount' }, B__c: { apiName: 'B__c', label: 'Twin' }, C__c: { apiName: 'C__c', label: 'Twin' } } }));
+  const got = await requiredOf({}, { object: 'X__c', fieldErrors: [{ apiName: 'A__c', message: 'Complete this field.' }, { apiName: 'D__c', message: 'Too big' }], pageErrors: ['These required fields must be completed: Amount, Twin'] });
+  assert.deepEqual(got, [{ object: 'X__c', field: 'A__c', message: 'Complete this field.' }], 'Amount once, by its apiName; Twin names two fields; Too big is no required message');
+});
+
+test('sf_scenario end traces a required-field block with a pageRequired check as the session\'s persona and project', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-explain-required', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'stub' });
+  await call('sf_scenario', { plan: [{ title: 'R', kind: 'positive' }, { title: 'V', kind: 'positive' }] });
+  const red = async (title) => {
+    await call('sf_scenario', { start: title });
+    await call('sf_create_record', { objectApiName: 'Req__c' });
+    assert.equal((await call('sf_save', {})).body.outcome, 'blocked');
+    return (await call('sf_scenario', { end: title, result: 'FAIL', reason: 'blocked' })).body;
+  };
+  const before = await red('R');
+  assert.deepEqual(before.explain, ['NO CAUSE: searched 2', 'NOT SEARCHED: required field: Req__c.Amount__c: no project (no sf_verify_checks ran with one)', 'NOT SEARCHED: required field: Req__c.Hidden__c: no project (no sf_verify_checks ran with one)'], JSON.stringify(before));
+  await call('sf_verify_checks', { org: 'stub', checks: [{}], project: ONE });
+  const after = await red('V');
+  assert.deepEqual(after.explain, [
+    '[predicted] Req__c.Amount__c is required for profile Standard User (layout Req Layout from org: required; as Standard User [Sales] in 01-flow-overwrites-trigger (org)); observed: "Complete this field."',
+    '[predicted] Req__c.Hidden__c is required but not on layout Req Layout, the form profile Standard User gets (layout Req Layout from org; as Standard User [Sales] in 01-flow-overwrites-trigger); observed: "These required fields must be completed: Hidden Field"',
+  ], JSON.stringify(after));
+});

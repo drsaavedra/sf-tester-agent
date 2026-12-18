@@ -7,6 +7,8 @@ const { SfUiError } = lib;
 lib.form.createRecord = async (s, objectApiName) => ({ missing: [], model: { objectApiName, fields: [] } });
 // Blocked__c's save shows its rule's message on a field and the page; Unread__c's rules cannot be read.
 lib.form.save = async (f) => {
+  // Req__c: Amount__c is on the form and empty; Hidden Field is required and only the page names it.
+  if (f.model.objectApiName === 'Req__c') return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Complete this field.' }], pageErrors: ['These required fields must be completed: Hidden Field'] };
   if (['Blocked__c', 'Unread__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
   throw new SfUiError('CREATE_UNCONFIRMED', 'stub: it does not hold Status__c', { recordId: 'a01x', object: 'ScanCase01__c', values: { checked: [], mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }], notChecked: [] } });
 };
@@ -16,4 +18,18 @@ lib.assert.fieldValue = async (s, recordId, apiName, expected) => {
 lib.discover.objectContext = async (s, objectApiName) => {
   if (objectApiName === 'Unread__c') throw new SfUiError('API_ERROR', 'stub: tooling refused');
   return { objectApiName, onSave: { validationRules: [{ name: 'Amount_Positive', field: 'Amount__c', message: 'Amount must be positive' }, { name: 'Close_Date', field: null, message: 'Close date is past' }] } };
+};
+const call = lib.api.call;
+lib.api.call = async (s, p, o) => (p === '/ui-api/object-info/Req__c'
+  ? { fields: { Amount__c: { apiName: 'Amount__c', label: 'Amount' }, Hidden__c: { apiName: 'Hidden__c', label: 'Hidden Field' } } } : call(s, p, o));
+lib.validity.personaOf = async () => ({ profile: 'Standard User', permissionSets: ['Sales'] });
+// A pageRequired check as verify prints it: Amount__c required on the layout, Hidden__c not on it.
+const access = require('../src/access');
+const run = access.run;
+access.run = async (args, o) => {
+  if (!args.checks?.[0]?.kind) return run(args, o);
+  const as = (c) => `as ${c.persona.profile} [${c.persona.permissionSets}] in ${require('node:path').basename(args.project)}`;
+  return { verdict: 'red', exit: 1, lines: args.checks.map((c) => (c.field === 'Amount__c'
+    ? `PASS ${c.id} ${c.field} (layout Req Layout from org: required; ${as(c)} (org)) [predicted]`
+    : `FAIL ${c.id} ${c.field} not on layout Req Layout (layout Req Layout from org; ${as(c)}) [predicted]`)) };
 };

@@ -51,4 +51,4 @@ function fieldWriter({ failed = [], steps, verify }) {
   return { causes, searched };
 }
 
-module.exports = { fieldWriter, misses, eventOf, UNHELD };
+module.exports = { fieldWriter, misses, eventOf, rootOf, UNHELD };
