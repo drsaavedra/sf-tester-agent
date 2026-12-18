@@ -136,8 +136,8 @@ function map(tool, args, out, err) {
     // A field the page does not show fails as ui null, with hidden saying whether a copy is in the page (2026-11-11).
     const actual = code === 'FIELD_NOT_SHOWN' ? { ui: null, notShown: true, hidden: !!got.hidden }
       : Object.fromEntries(['api', 'apiDisplay', 'ui'].filter((k) => k in got).map((k) => [k, got[k]]));
-    // The object rides outside the key, for explain: a pass has none to give.
-    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), got.object && { object: got.object });
+    // The object and assert's api verdict ride outside the key, for explain: a pass has none to give.
+    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), got.object && { object: got.object, ...('apiOk' in got && { apiOk: got.apiOk }) });
   }
   if (tool === 'sf_api') {
     // Nothing at the path is actual null with missing true, a flag no value the API returns can imitate.

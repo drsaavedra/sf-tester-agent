@@ -370,3 +370,20 @@ test('a replay red on a field check names the field writer, as a scenario red do
   const red = JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 3, tool: 'sf_assert_field', code: 'FIELD_VALUE_MISMATCH', error: 'Status__c expected "New"', evidence: { expected: 'New', api: 'Done', apiDisplay: 'Done', ui: 'Done', object: 'ScanCase01__c' } } });
   assert.deepEqual(failure(red, steps).explain, [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
 });
+
+test('a field red reads assert\'s own api verdict: a checkbox "True" or a decimal "1000.50" the record holds names no writer', async (t) => {
+  const checks = require('../src/checks');
+  const red = (expected, api, apiOk) => checks.map('sf_assert_field', { recordId: REC, field: 'Status__c', expected }, undefined,
+    { code: 'FIELD_VALUE_MISMATCH', evidence: { expected, api, apiDisplay: String(api), ui: 'Old', object: 'ScanCase01__c', apiOk } });
+  const run = { steps: ['sf_create_record'], verify: { project: ONE } };
+  assert.equal(red('True', true, true).apiOk, true, 'the record keeps assert\'s verdict');
+  assert.deepEqual(explain({ failed: [red('True', true, true)], ...run }), ['NO CAUSE: searched 0']);
+  assert.deepEqual(explain({ failed: [red('1000.50', 1000.5, true)], ...run }), ['NO CAUSE: searched 0']);
+  assert.deepEqual(explain({ failed: [red('True', false, false)], ...run }), [`${FLOW}; observed: Status__c held false, expected "True" [predicted]`], 'control: a record that missed');
+  // The split reload reads the same verdict, on the first red and on the reload.
+  const { splitsOf } = require('../src/explain/gather');
+  t.mock.method(require('../src/modal'), 'open', async () => null);
+  t.mock.method(require('../src/assert'), 'fieldValue', async (s, id, field, expected) => { throw new SfUiError('FIELD_VALUE_MISMATCH', 'x', { expected, api: true, apiDisplay: 'true', ui: 'Old', apiOk: true }); });
+  const s = { page: { url: () => `https://x/lightning/r/ScanCase01__c/${REC}/view` } };
+  assert.deepEqual(await splitsOf(s, [red('True', true, true)]), [{ object: 'ScanCase01__c', field: 'Status__c', ui: 'Old', api: true, after: 'Old', still: true }]);
+});

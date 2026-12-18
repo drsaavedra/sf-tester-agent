@@ -8,7 +8,8 @@ const { chain } = require('../../automation-scan/chain');
 const UNHELD = ['SAVE_UNCONFIRMED', 'CREATE_UNCONFIRMED'];
 
 // The record held the expected value, so only the page differed (an api/ui split): no writer is the cause.
-const held = (c) => require('../assert').sameValue(c.expected === null ? '' : String(c.expected).replace(/\r\n/g, '\n'), c.actual.api, c.actual.apiDisplay);
+// assert's own api verdict decides; a record without one (older evidence) falls back to a plain comparison.
+const held = (c, got = { ...c.actual, apiOk: c.apiOk }) => got.apiOk ?? require('../assert').sameValue(c.expected === null ? '' : String(c.expected).replace(/\r\n/g, '\n'), got.api, got.apiDisplay);
 
 // Each field that missed: an sf_assert_field api value, or a save whose record does not hold what the form held.
 function misses(failed) {

@@ -53,8 +53,6 @@ async function requiredChecks(s, blocked, { org, verify }) {
 // Each failed sf_assert_field whose record held the expected value while the page showed another, read again as
 // sf_assert_field reads it (a fresh page load), only from that record's page with no form or dialog open.
 async function splitsOf(s, failed = [], { form } = {}) {
-  const typed = (v) => (v === null ? '' : String(v).replace(/\r\n/g, '\n'));
-  const holds = (c, got) => assert.sameValue(typed(c.expected), got.api, got.apiDisplay);
   const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && held(c));
   const out = [];
   for (const c of splits) { // one page, so one read at a time
@@ -63,8 +61,8 @@ async function splitsOf(s, failed = [], { form } = {}) {
       const why = !s ? 'no session' : form ? 'a form is open' : !nav.showsRecord(s.page.url(), c.target.recordId) ? `the page no longer shows ${c.target.recordId}`
         : (await modal.open(s, { timeout: 0 })) ? 'a dialog is open' : null;
       if (why) { out.push({ ...x, unread: why }); continue; }
-      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
-      out.push(!holds(c, now) ? { ...x, unread: `the record now holds ${JSON.stringify(now.api)}` } : { ...x, after: now.ui, ...(now.still && { still: true }) });
+      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected).then((r) => ({ ...r, apiOk: true })).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
+      out.push(!held(c, now) ? { ...x, unread: `the record now holds ${JSON.stringify(now.api)}` } : { ...x, after: now.ui, ...(now.still && { still: true }) });
     } catch (e) { out.push({ ...x, unread: e.message }); }
   }
   return out;
