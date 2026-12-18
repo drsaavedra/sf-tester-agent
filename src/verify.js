@@ -1102,11 +1102,11 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   if (granted) return { ...granted, branch };
   // first: only the first reason is read here, so a hook may skip asking for the others.
   const g = why(await orgGrants(ids, false, true))[0];
-  const no = { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g, ids };
+  const no = { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
   // A yes only a session-based source gives holds only in a session that activates it: session names every such source.
   if (g || sessionGranted) return g ? no : { ...sessionGranted, branch, session };
   const sg = sessionIds.length ? why(await orgGrants(sessionIds, false, true))[0] : null;
-  return sg ? { ok: true, from: sg !== true ? `org, ${sg}` : 'org', allData, branch: false, ids: sessionIds, session } : no;
+  return sg ? { ok: true, from: sg !== true ? `org, ${sg}` : 'org', allData, branch: false, session } : no;
 }
 
 // A set file's fieldPermissions rows for the check's field; with none, its compound's rows (BillingAddress for BillingCity).
