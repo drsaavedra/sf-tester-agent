@@ -680,6 +680,21 @@ test('a save that stays on the record names an unmatched sf_fill label, no org',
   assert.deepEqual([r.outcome, r.values.checked, r.values.notChecked], ['saved', ['WhoId'], unmatched]);
 });
 
+// No org: a save that stays whose record does not hold the value names its object, so explain can scan the field's writers.
+test('a save that stays on the record and does not hold the value names its object, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const [id, ANN] = ['00T000000000001AAA', '003C100000XZ8PWIA1'];
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<div role="dialog"><ul role="list" aria-label="Name - Current Selection: Ann Lee (Contact)"><li><div>Ann Lee</div></li></ul><button onclick="this.parentNode.remove()">Save</button></div>' }));
+  const rec = (who) => ({ fields: { SystemModstamp: { value: 'x' }, LastModifiedById: { value: '005' }, WhoId: { value: who }, Who: { displayValue: null } } });
+  const rows = [rec(null), rec(null)]; // a before-save automation put the value back
+  t.mock.method(api, 'call', async (s, path) => (path.includes('object-info') ? { fields: { WhoId: { relationshipName: 'Who' } } } : rows.shift()));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  await assert.rejects(form.save({ scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'WhoId', label: 'Name', dataType: 'Reference', editable: true }], objectApiName: 'Task' }, recordId: id,
+    set: { WhoId: { value: ANN, kind: 'Reference', confirm: true, shown: 'Ann Lee' } } }),
+  (e) => e.code === 'SAVE_UNCONFIRMED' && e.evidence.values.mismatched[0]?.apiName === 'WhoId' && e.evidence.object === 'Task');
+});
+
 // No org: a Save or Cancel that stays disabled past the 5 s click cap ends coded, not as a raw TimeoutError.
 test('a footer button that stays disabled ends TIMEOUT naming it, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');

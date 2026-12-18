@@ -814,7 +814,7 @@ async function save(f, { timeout = 30_000 } = {}) {
       const after = before && (await read((signal) => valuesAfter(f, signal)));
       const values = after ? valueCheck(held, before, after, f.unmatched) : null;
       const why = !values ? 'its values could not be read back' : failing(values);
-      if (why) throw new SfUiError('SAVE_UNCONFIRMED', `record ${f.recordId} saved, but ${why}`, { recordId: f.recordId, values, unread, toasts: raised(page) });
+      if (why) throw new SfUiError('SAVE_UNCONFIRMED', `record ${f.recordId} saved, but ${why}`, { recordId: f.recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
       return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     if (!f.recordId) return createdAs(opened);
