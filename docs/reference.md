@@ -324,7 +324,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   recalculates the group (`Test.calculatePermissionSetGroup`). Other changed sets stay out, because a set can refer to
   a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
   runs the validate one more time without the carried files. The other checks keep the second result, and each
-  `grants` row of that persona is an ERROR that names the set and the deploy error. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
+  `grants` row of that persona is an ERROR that names the set and the deploy error. A persona whose own sets did not
+  fail keeps its result, from the org's copy of its sets, and the row says so. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
   for a set that a `grants` check also names. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
   their sharing, and the role and groups of a real user. An `apex` PASS adds that `runAs` ignores class access, so
   pair it with a `classAccess` check. A `flow` PASS adds flow access.
