@@ -804,14 +804,24 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     time.generate = Math.round(t1 - t0); // the run's times, which its last-but-one line prints
     try { rep = await report(); } catch (e) { err = e.message; }
     // A carried set that fails the deploy (it names a field, tab or class the org lacks): once more without the sets,
-    // so the other checks keep a verdict. rep and err are the second run's; only the sets' personas lose theirs.
+    // so the other checks keep a verdict. rep and err are the second run's; only the failed sets' personas lose theirs.
     const carried = new Map(sets.files.map((f) => [f.name.toLowerCase(), f]));
+    const nameOf = (b) => String(b.fullName ?? path.basename(String(b.fileName ?? '')).replace(/\..*$/, '')).toLowerCase();
     // A set's or group's failure only: a flow or class can share a set's name.
-    const setFails = list(rep?.details?.componentFailures).filter((b) => (!b.componentType || /^PermissionSet(Group)?$/.test(b.componentType)) && carried.has(String(b.fullName ?? path.basename(String(b.fileName ?? '')).replace(/\..*$/, '')).toLowerCase()));
+    const setFails = list(rep?.details?.componentFailures).filter((b) => (!b.componentType || /^PermissionSet(Group)?$/.test(b.componentType)) && carried.has(nameOf(b)));
     const lostSets = new Map();
     if (setFails.length) {
-      const why = setFails.map((b) => `${b.fullName ?? b.fileName}: ${b.problem ?? ''}`).join('; ');
-      for (const f of sets.files) { fs.rmSync(path.join(dir, 'force-app', 'main', 'default', f.rel), { force: true }); for (const by of f.from) lostSets.set(by, why); }
+      const whyOf = new Map(setFails.map((b) => [nameOf(b), `${b.fullName ?? b.fileName}: ${b.problem ?? ''}`]));
+      const dropped = new Set();
+      for (const f of sets.files) {
+        fs.rmSync(path.join(dir, 'force-app', 'main', 'default', f.rel), { force: true });
+        for (const by of f.from) if (whyOf.has(f.name.toLowerCase())) lostSets.set(by, whyOf.get(f.name.toLowerCase())); else dropped.add(by);
+      }
+      // A valid set dropped with them: its persona keeps a verdict, on the org's copy, and says so.
+      const failedNames = setFails.map((b) => b.fullName ?? b.fileName).join(', ');
+      for (const c of checks.filter((x) => x.kind === 'grants')) {
+        for (const n of c.persona.permissionSets.filter((x) => dropped.has(x) && !lostSets.has(x))) notes.set(c.id, `${notes.get(c.id)}; ${n} was not carried (${failedNames} failed the validate), so runAs used the org's copy of it`);
+      }
       fs.rmSync(path.join(dir, 'mdapi'), { recursive: true, force: true });
       rep = undefined;
       err = undefined;

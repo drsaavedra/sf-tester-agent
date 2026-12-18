@@ -655,6 +655,15 @@ test('a carried set that fails the validate runs it again without the sets: only
   const other = await go({ componentType: 'CustomField', fullName: 'SfUiProbe__c.Count__c', problem: 'bad' });
   assert.equal(other.seen.length, 2, 'one validate');
   assert.ok(other.r.out.some((l) => l.startsWith('ERROR r rejects')), other.r.out.join('\n'));
+  // A second persona whose set was valid keeps its verdict, on the org's copy, and is not blamed.
+  const p = project(t, [grants('g1', { read: true }), grants('g2', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Other_PS'] } })]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_XML(true));
+  put(p, 'permissionsets/Other_PS.permissionset-meta.xml', SET_XML(true));
+  const two = [OK_ENVELOPE, JSON.stringify({ status: 0, result: { status: 'Failed', details: { componentFailures: [{ componentType: 'PermissionSet', fullName: 'SfUi_Probe', problem: 'bad' }] } } }), OK_ENVELOPE, REPORT_OF(['c0_0', 'c1_0'], {})];
+  let n = 0;
+  const both = await run(['verify', '--org', 'o', '--checks', p.file], { sf: async () => two[n++], api: org().api });
+  assert.ok(both.out.some((l) => l.startsWith('ERROR g1 read') && l.includes('SfUi_Probe: bad')), both.out.join('\n'));
+  assert.ok(both.out.some((l) => l.startsWith('PASS g2 read') && l.includes('Other_PS was not carried (SfUi_Probe failed the validate)')), both.out.join('\n'));
   // A flow that shares the set's name is not the set: no retry.
   const flow = await go({ componentType: 'Flow', fullName: 'SfUi_Probe', problem: 'bad' });
   assert.equal(flow.seen.length, 2, 'one validate');
