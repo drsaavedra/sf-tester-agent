@@ -13,6 +13,7 @@ const api = require('./api');
 const validity = require('./validity');
 const { VALIDATE } = require('./cascade-log');
 const { explain } = require('./explain');
+const checks = require('./checks');
 
 const REF = /\{\{(\w+)\}\}/g;
 const BUILTIN = ['stamp', 'routeIndex'];
@@ -199,7 +200,9 @@ function failure(text, steps = []) {
   // explain reads the steps up to the red and the project of the route's own verify step.
   const ran = ev.failedAt != null ? steps.slice(0, ev.failedAt + 1) : steps;
   const verify = steps.find((x) => x.tool === 'sf_verify_checks')?.args;
-  const why = { explain: explain({ failed: [ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message }], steps: ran.map((x) => x.tool), verify }) };
+  // A failed check step reads as the check record a scenario keeps, so explain sees a route red as a scenario red.
+  const asCheck = ev.failedAt != null && steps[ev.failedAt] && checks.map(ev.tool, steps[ev.failedAt].args, undefined, { code: ev.code, evidence: ev.evidence });
+  const why = { explain: explain({ failed: [asCheck || (ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message })], steps: ran.map((x) => x.tool), verify }) };
   return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes, ...why } : { status: 'fail', step: ev.step, error: body.message, ...notes, ...why };
 }
 

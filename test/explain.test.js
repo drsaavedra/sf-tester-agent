@@ -363,3 +363,10 @@ test('a field checked twice that missed both times gives its cause once', () => 
   const twice = [assertRed('ScanCase01__c', 'New', 'Done'), assertRed('ScanCase01__c', 'New', 'Done')];
   assert.deepEqual(explain({ failed: twice, steps: ['sf_create_record'], verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
 });
+
+test('a replay red on a field check names the field writer, as a scenario red does', () => {
+  const { failure } = require('../src/replay');
+  const steps = [{ tool: 'sf_verify_checks', args: { checks: [{}], project: ONE } }, { tool: 'sf_create_record', args: { objectApiName: 'ScanCase01__c' } }, { tool: 'sf_save', args: {} }, { tool: 'sf_assert_field', args: { recordId: 'a01x', field: 'Status__c', expected: 'New' } }];
+  const red = JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 3, tool: 'sf_assert_field', code: 'FIELD_VALUE_MISMATCH', error: 'Status__c expected "New"', evidence: { expected: 'New', api: 'Done', apiDisplay: 'Done', ui: 'Done', object: 'ScanCase01__c' } } });
+  assert.deepEqual(failure(red, steps).explain, [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
+});
