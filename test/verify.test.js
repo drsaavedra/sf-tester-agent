@@ -655,6 +655,9 @@ test('a carried set that fails the validate runs it again without the sets: only
   const other = await go({ componentType: 'CustomField', fullName: 'SfUiProbe__c.Count__c', problem: 'bad' });
   assert.equal(other.seen.length, 2, 'one validate');
   assert.ok(other.r.out.some((l) => l.startsWith('ERROR r rejects')), other.r.out.join('\n'));
+  // A flow that shares the set's name is not the set: no retry.
+  const flow = await go({ componentType: 'Flow', fullName: 'SfUi_Probe', problem: 'bad' });
+  assert.equal(flow.seen.length, 2, 'one validate');
 });
 
 test('a failed group lookup for a persona set carries none of its members, says so, and the run still validates', { timeout: 30_000 }, async (t) => {

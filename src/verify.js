@@ -806,7 +806,8 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     // A carried set that fails the deploy (it names a field, tab or class the org lacks): once more without the sets,
     // so the other checks keep a verdict. rep and err are the second run's; only the sets' personas lose theirs.
     const carried = new Map(sets.files.map((f) => [f.name.toLowerCase(), f]));
-    const setFails = list(rep?.details?.componentFailures).filter((b) => carried.has(String(b.fullName ?? path.basename(String(b.fileName ?? '')).replace(/\..*$/, '')).toLowerCase()));
+    // A set's or group's failure only: a flow or class can share a set's name.
+    const setFails = list(rep?.details?.componentFailures).filter((b) => (!b.componentType || /^PermissionSet(Group)?$/.test(b.componentType)) && carried.has(String(b.fullName ?? path.basename(String(b.fileName ?? '')).replace(/\..*$/, '')).toLowerCase()));
     const lostSets = new Map();
     if (setFails.length) {
       const why = setFails.map((b) => `${b.fullName ?? b.fileName}: ${b.problem ?? ''}`).join('; ');
