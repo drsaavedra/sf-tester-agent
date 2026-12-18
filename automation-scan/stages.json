@@ -1,0 +1,324 @@
+{
+  "note": "Salesforce save order of execution, steps 1 to 20, each quoted from the source page. Read 2026-12-13.",
+  "sources": {
+    "1": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-triggers-order-of-execution.html",
+    "2": "https://help.salesforce.com/s/articleView?id=platform.flow_task_trigger_run_order.htm&type=5",
+    "3": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-static.html"
+  },
+  "stages": [
+    {
+      "step": 1,
+      "id": "load-original",
+      "label": "Load the original record",
+      "quote": "1. Loads the original record from the database or initializes the record for an `upsert` statement.",
+      "source": "[1:18]"
+    },
+    {
+      "step": 2,
+      "id": "load-new-values",
+      "label": "Load new field values, system validation",
+      "quote": "2. Loads the new record field values from the request and overwrites the old values.",
+      "source": "[1:20]"
+    },
+    {
+      "step": 3,
+      "id": "before-save-flows",
+      "label": "Before-save record-triggered flows",
+      "quote": "3. Executes record-triggered flows that are configured to run before the record is saved.",
+      "source": "[1:37]"
+    },
+    {
+      "step": 4,
+      "id": "before-triggers",
+      "label": "Before Apex triggers",
+      "quote": "4. Executes all `before` triggers.",
+      "source": "[1:39]"
+    },
+    {
+      "step": 5,
+      "id": "validation-rules",
+      "label": "System validation again and custom validation rules",
+      "quote": "5. Runs most system validation steps again, such as verifying that all required fields have a non-`null` value, and runs any custom validation rules. The only system validation that Salesforce doesn't run a second time (when the request comes from a standard UI edit page) is the enforcement of layout-specific rules.",
+      "source": "[1:41]"
+    },
+    {
+      "step": 6,
+      "id": "duplicate-rules",
+      "label": "Duplicate rules",
+      "quote": "6. Executes duplicate rules. If the duplicate rule identifies the record as a duplicate and uses the block action, the record isn't saved and no further steps, such as `after` triggers and workflow rules, are taken.",
+      "source": "[1:43]"
+    },
+    {
+      "step": 7,
+      "id": "save",
+      "label": "Save, no commit",
+      "quote": "7. Saves the record to the database, but doesn't commit yet.",
+      "source": "[1:45]"
+    },
+    {
+      "step": 8,
+      "id": "after-triggers",
+      "label": "After Apex triggers",
+      "quote": "8. Executes all `after` triggers.",
+      "source": "[1:47]"
+    },
+    {
+      "step": 9,
+      "id": "assignment-rules",
+      "label": "Assignment rules",
+      "quote": "9. Executes assignment rules.",
+      "source": "[1:49]"
+    },
+    {
+      "step": 10,
+      "id": "auto-response-rules",
+      "label": "Auto-response rules",
+      "quote": "10. Executes auto-response rules.",
+      "source": "[1:51]"
+    },
+    {
+      "step": 11,
+      "id": "workflow-rules",
+      "label": "Workflow rules",
+      "quote": "11. Executes workflow rules. If there are workflow field updates:",
+      "source": "[1:53]"
+    },
+    {
+      "step": 12,
+      "id": "escalation-rules",
+      "label": "Escalation rules",
+      "quote": "12. Executes escalation rules.",
+      "source": "[1:63]"
+    },
+    {
+      "step": 13,
+      "id": "process-builder",
+      "label": "Process Builder and workflow-launched flows",
+      "quote": "13. Executes these Salesforce Flow automations, but not in a guaranteed order.",
+      "source": "[1:65]"
+    },
+    {
+      "step": 14,
+      "id": "after-save-flows",
+      "label": "After-save record-triggered flows",
+      "quote": "14. Executes record-triggered flows that are configured to run after the record is saved",
+      "source": "[1:76]"
+    },
+    {
+      "step": 15,
+      "id": "entitlement-rules",
+      "label": "Entitlement rules",
+      "quote": "15. Executes entitlement rules.",
+      "source": "[1:78]"
+    },
+    {
+      "step": 16,
+      "id": "parent-rollup",
+      "label": "Parent roll-up summary",
+      "quote": "16. If the record contains a roll-up summary field or is part of a cross-object workflow, performs calculations and updates the roll-up summary field in the parent record. Parent record goes through save procedure.",
+      "source": "[1:80]"
+    },
+    {
+      "step": 17,
+      "id": "grandparent-rollup",
+      "label": "Grandparent roll-up summary",
+      "quote": "17. If the parent record is updated, and a grandparent record contains a roll-up summary field or is part of a cross-object workflow, performs calculations and updates the roll-up summary field in the grandparent record. Grandparent record goes through save procedure.",
+      "source": "[1:82]"
+    },
+    {
+      "step": 18,
+      "id": "sharing-evaluation",
+      "label": "Criteria Based Sharing evaluation",
+      "quote": "18. Executes Criteria Based Sharing evaluation.",
+      "source": "[1:84]"
+    },
+    {
+      "step": 19,
+      "id": "commit",
+      "label": "Commit",
+      "quote": "19. Commits all DML operations to the database.",
+      "source": "[1:86]"
+    },
+    {
+      "step": 20,
+      "id": "post-commit",
+      "label": "Post-commit logic",
+      "quote": "20. After the changes are committed to the database, executes post-commit logic. Examples of post-commit logic (in no particular order) include:",
+      "source": "[1:88]"
+    }
+  ],
+  "rules": [
+    {
+      "id": "multiple-apex-triggers",
+      "effect": "ambiguous",
+      "stages": [
+        "before-triggers",
+        "after-triggers"
+      ],
+      "description": "Several Apex triggers on one object and event: their order among themselves is not guaranteed.",
+      "quotes": [
+        {
+          "quote": "- If more than one trigger is defined on an object for the same event, the order of trigger execution isn't guaranteed. For example, if you have two `before insert` triggers for Case and a new Case record is inserted. The firing order of these two triggers isn't guaranteed.",
+          "source": "[1:100]"
+        }
+      ]
+    },
+    {
+      "id": "flows-without-trigger-order",
+      "effect": "ambiguous",
+      "basis": "inference",
+      "stages": [
+        "before-save-flows",
+        "after-save-flows"
+      ],
+      "description": "Flows of one trigger type on one object with no trigger order value run by activation date, which is not in metadata: ambiguous among themselves only.",
+      "quotes": [
+        {
+          "quote": "Flows without trigger order values run next and in the order of their activation dates. Flows created in Winter '22 and earlier run in this order, unless you define a trigger order value for them.",
+          "source": "[2:29]"
+        }
+      ]
+    },
+    {
+      "id": "flow-trigger-order-bands",
+      "effect": "ordered",
+      "stages": [
+        "before-save-flows",
+        "after-save-flows"
+      ],
+      "description": "Flows of one trigger type on one object run 1 to 1000 ascending, then those with no value, then 1001 to 2000 ascending; a flow in one band is ordered against a flow in another.",
+      "quotes": [
+        {
+          "quote": "Flows with the same trigger (before- or after-save) on the same object with trigger order values from 1 to 1,000 run in ascending order (1, 2, 3, and so on). Multiple flows with the same trigger order value run in alphabetical order based on the flows' API names.",
+          "source": "[2:28]"
+        },
+        {
+          "quote": "Flows without trigger order values run next and in the order of their activation dates. Flows created in Winter '22 and earlier run in this order, unless you define a trigger order value for them.",
+          "source": "[2:29]"
+        },
+        {
+          "quote": "Flows with trigger order values from 1,001 to 2,000 run next and in ascending order. Multiple flows with the same trigger order value run in alphabetical order based on the flows' API names.",
+          "source": "[2:30]"
+        }
+      ]
+    },
+    {
+      "id": "flows-equal-trigger-order",
+      "effect": "ordered",
+      "stages": [
+        "before-save-flows",
+        "after-save-flows"
+      ],
+      "description": "Flows with equal trigger order values run in alphabetical order of API name.",
+      "ambiguousWhen": "API-name order changes with case or collation: the docs say only \"alphabetical\", so the scan reports that group ambiguous.",
+      "quotes": [
+        {
+          "quote": "Flows with the same trigger (before- or after-save) on the same object with trigger order values from 1 to 1,000 run in ascending order (1, 2, 3, and so on). Multiple flows with the same trigger order value run in alphabetical order based on the flows' API names.",
+          "source": "[2:28]"
+        },
+        {
+          "quote": "Flows with trigger order values from 1,001 to 2,000 run next and in ascending order. Multiple flows with the same trigger order value run in alphabetical order based on the flows' API names.",
+          "source": "[2:30]"
+        }
+      ]
+    },
+    {
+      "id": "trigger-order-within-stage",
+      "effect": "ordered",
+      "stages": [
+        "before-save-flows",
+        "after-save-flows"
+      ],
+      "description": "Trigger order never moves a flow out of its order-of-execution stage.",
+      "quotes": [
+        {
+          "quote": "Trigger order values always respect order of execution rules. For example, you can make an after-save flow run before other after-save flows, but you can't make an after-save flow run before a before-save flow or an Apex trigger, even if the trigger order value is lower.",
+          "source": "[2:27]"
+        }
+      ]
+    },
+    {
+      "id": "process-builder-unordered",
+      "effect": "ambiguous",
+      "stages": [
+        "process-builder"
+      ],
+      "description": "Processes and workflow-launched flows in step 13 run in no guaranteed order.",
+      "quotes": [
+        {
+          "quote": "13. Executes these Salesforce Flow automations, but not in a guaranteed order.",
+          "source": "[1:65]"
+        }
+      ]
+    },
+    {
+      "id": "workflow-field-update-rerun",
+      "effect": "rerun",
+      "stages": [
+        "before-triggers",
+        "after-triggers"
+      ],
+      "description": "A workflow field update runs before update and after update triggers once more, for insert and update; validation rules, flows, duplicate rules, processes and escalation rules do not run again.",
+      "quotes": [
+        {
+          "quote": "11. Executes workflow rules. If there are workflow field updates:",
+          "source": "[1:53]"
+        },
+        {
+          "quote": "2. Runs system validations again. Custom validation rules, flows, duplicate rules, processes built with Process Builder, and escalation rules aren't run again.",
+          "source": "[1:60]"
+        },
+        {
+          "quote": "3. Executes `before update` triggers and `after update` triggers, regardless of the record operation (insert or update), one more time (and only one more time)",
+          "source": "[1:61]"
+        }
+      ]
+    },
+    {
+      "id": "recursive-save-skip",
+      "effect": "skip",
+      "stages": [
+        "assignment-rules",
+        "auto-response-rules",
+        "workflow-rules",
+        "escalation-rules",
+        "process-builder",
+        "after-save-flows",
+        "entitlement-rules",
+        "parent-rollup",
+        "grandparent-rollup"
+      ],
+      "description": "A recursive save skips steps 9 to 17.",
+      "quotes": [
+        {
+          "quote": "During a recursive save, Salesforce skips steps 9 (assignment rules) through 17 (roll-up summary field in the grandparent record).",
+          "source": "[1:15]"
+        }
+      ]
+    },
+    {
+      "id": "static-once-per-transaction",
+      "effect": "once",
+      "stages": [
+        "before-triggers",
+        "after-triggers",
+        "workflow-rules"
+      ],
+      "description": "A block guarded by a static Boolean flag in a class, which the block sets, runs once per transaction: a later trigger run in the same transaction, a nested save included, skips its writes and DML. Counters are not modelled.",
+      "quotes": [
+        {
+          "quote": "A static variable is static only within the scope of the Apex transaction. It's not static across the server or the entire organization. The value of a static variable persists within the context of a single transaction and is reset across transaction boundaries. For example, if an Apex DML request causes a trigger to fire multiple times, the static variables persist across these trigger invocations.",
+          "source": "[3:44]"
+        },
+        {
+          "quote": "- If a DML call is made with partial success allowed, triggers are fired during the first attempt and are fired again during subsequent attempts. Because these trigger invocations are part of the same transaction, static class variables that are accessed by the trigger aren't reset. See [Bulk DML Exception Handling](/docs/platform/apex-dev/references/apex-dev/apex-dml-bulk-exceptions.md).",
+          "source": "[1:99]"
+        },
+        {
+          "quote": "A static variable defined in a trigger doesn't retain its value between different trigger contexts within the same transaction, such as between before insert and after insert invocations. Instead, define the static variables in a class so that the trigger can access these class member variables and check their static values.",
+          "source": "[3:72]"
+        }
+      ]
+    }
+  ]
+}

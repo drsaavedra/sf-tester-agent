@@ -1,0 +1,3921 @@
+{
+  "note": "Cases 01 to 12 fixed 2026-12-13, before any scan existed, except that case 06 was keyed again 2026-12-15 (it was \"none\"); cases 13 and up carry keyed: \"after-scan\" and are scored as their own cohort. stage.step is the step number of the Salesforce Order of Execution page (20 steps).",
+  "cases": {
+    "01-flow-overwrites-trigger": {
+      "object": "ScanCase01__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'trigger' after insert; the org saves 'flow'.",
+      "expected": {
+        "component": "Flow:ScanCase01_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "after-save record-triggered flows"
+        },
+        "overwrites": "ApexTrigger:ScanCase01Trigger"
+      },
+      "record": {
+        "ScanCase01__c": {
+          "Status__c": null
+        }
+      }
+    },
+    "02-rule-blocks-cascade": {
+      "object": "ScanCase02Item__c",
+      "event": "insert",
+      "field": "Amount__c",
+      "check": "An item with Amount__c 150 saves; the org rejects it with 'Total cannot be more than 100.'",
+      "expected": {
+        "component": "ValidationRule:ScanCase02__c.Total_Cap",
+        "stage": {
+          "step": 5,
+          "label": "custom validation rules",
+          "object": "ScanCase02__c"
+        },
+        "via": [
+          "Flow:ScanCase02Item_After_Flow"
+        ]
+      },
+      "record": {
+        "ScanCase02Item__c": {
+          "Amount__c": 150,
+          "Parent__c": "<parent id>"
+        },
+        "ScanCase02__c": {
+          "Total__c": 0
+        }
+      }
+    },
+    "03-two-flows-one-field": {
+      "object": "ScanCase03__c",
+      "event": "insert",
+      "field": "Tier__c",
+      "check": "Tier__c is 'Silver' after insert; the org saves 'Gold'.",
+      "expected": {
+        "component": "Flow:ScanCase03_Gold_Flow",
+        "stage": {
+          "step": 3,
+          "label": "before-save record-triggered flows"
+        },
+        "overwrites": "Flow:ScanCase03_Silver_Flow",
+        "why": "Both flows are before-save on insert; trigger order 20 runs after trigger order 10, so Gold writes last."
+      },
+      "record": {
+        "ScanCase03__c": {
+          "Tier__c": null
+        }
+      }
+    },
+    "04-cycle-two-objects": {
+      "object": "ScanCase04A__c",
+      "event": "update",
+      "field": "Counter__c",
+      "check": "Updating Counter__c on an A that has B__c set saves; the org fails with maximum trigger depth exceeded.",
+      "expected": {
+        "component": "ApexTrigger:ScanCase04ATrigger",
+        "stage": {
+          "step": 8,
+          "label": "after triggers"
+        },
+        "entry": "ApexTrigger:ScanCase04ATrigger",
+        "cycle": [
+          "ApexTrigger:ScanCase04ATrigger",
+          "Flow:ScanCase04B_After_Flow",
+          "ApexTrigger:ScanCase04ATrigger"
+        ]
+      },
+      "record": {
+        "ScanCase04A__c": {
+          "Counter__c": 1,
+          "B__c": "<b id>",
+          "Trace__c": null
+        },
+        "ScanCase04B__c": {
+          "Counter__c": 0,
+          "A__c": "<a id>",
+          "Trace__c": null
+        }
+      }
+    },
+    "05-handler-overwrites-trigger": {
+      "object": "ScanCase05__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'trigger' after insert; the org saves 'handler'.",
+      "expected": {
+        "component": "ApexClass:ScanCase05AfterHandler",
+        "stage": {
+          "step": 8,
+          "label": "after triggers"
+        },
+        "via": [
+          "ApexTrigger:ScanCase05Trigger"
+        ],
+        "overwrites": "ApexClass:ScanCase05Handler"
+      },
+      "record": {
+        "ScanCase05__c": {
+          "Status__c": null
+        }
+      }
+    },
+    "06-passing-save": {
+      "object": "ScanCase06__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'trigger' after insert, and the org saves 'trigger'. The before trigger is the writer; a scan that names the flow is wrong.",
+      "expected": {
+        "component": "ApexTrigger:ScanCase06Trigger",
+        "stage": {
+          "step": 4,
+          "label": "before triggers"
+        },
+        "notWriter": "Flow:ScanCase06_After_Flow",
+        "why": "The flow writes Status__c only when Note__c is 'overwrite'; the record has Note__c null, so it does not run."
+      },
+      "record": {
+        "ScanCase06__c": {
+          "Status__c": null,
+          "Note__c": null
+        }
+      }
+    },
+    "07-callout-response": {
+      "object": "ScanCase07__c",
+      "event": "insert",
+      "field": "Score__c",
+      "check": "Score__c holds the expected score after insert; the org saves whatever the service returned.",
+      "expected": {
+        "component": "ApexClass:ScanCase07Callout",
+        "stage": {
+          "step": 20,
+          "label": "post-commit logic (async Apex)"
+        },
+        "via": [
+          "ApexTrigger:ScanCase07Trigger"
+        ],
+        "blindSpot": "the HTTP response of callout:ScanCase07_Service, which the scan cannot see"
+      },
+      "record": {
+        "ScanCase07__c": {
+          "Score__c": null
+        }
+      }
+    },
+    "08-persona-bypass": {
+      "object": "ScanCase08__c",
+      "event": "insert",
+      "field": "Discount__c",
+      "check": "A record with Discount__c 20 saves for every user; it saves for the admin, who holds ScanCase08_Bypass, and the sales rep gets 'Discount cannot be more than 10.'",
+      "expected": {
+        "component": "ValidationRule:ScanCase08__c.Discount_Cap",
+        "stage": {
+          "step": 5,
+          "label": "custom validation rules"
+        },
+        "criteria": "UNKNOWN",
+        "why": "The formula reads $Permission.ScanCase08_Bypass. The scan has no running user, so it never evaluates the permission true or false."
+      },
+      "record": {
+        "ScanCase08__c": {
+          "Discount__c": 20
+        }
+      },
+      "personas": {
+        "admin": "has permission set ScanCase08_Bypass",
+        "sales rep": "does not"
+      }
+    },
+    "09-async-writer": {
+      "object": "ScanCase09__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c stays null after insert; the org saves 'job' after commit.",
+      "expected": {
+        "component": "ApexClass:ScanCase09Job",
+        "stage": {
+          "step": 20,
+          "label": "post-commit logic (async Apex)"
+        },
+        "via": [
+          "ApexTrigger:ScanCase09Trigger"
+        ],
+        "notWriter": "ApexTrigger:ScanCase09Trigger",
+        "why": "The trigger only enqueues the Queueable; naming the trigger as the writer is a red."
+      },
+      "record": {
+        "ScanCase09__c": {
+          "Status__c": null
+        }
+      }
+    },
+    "10-opaque-writer": {
+      "object": "ScanCase10__c",
+      "event": "insert",
+      "field": "Status__c",
+      "check": "Status__c is 'flow' after insert; the org saves 'handler'.",
+      "expected": {
+        "blindSpot": "ApexTrigger:ScanCase10Dispatcher",
+        "why": "The dispatcher picks its handler with Type.forName from a ScanCase10Route__mdt record, so the scan cannot see which class writes Status__c."
+      },
+      "decoy": {
+        "component": "Flow:ScanCase10_Before_Flow",
+        "why": "It writes Status__c at step 3, before the dispatcher's handler at step 4. Naming it as the last writer is a red."
+      },
+      "hidden": {
+        "component": "ApexClass:ScanCase10StatusHandler",
+        "why": "The class the custom metadata record names; it writes Status__c with put()."
+      },
+      "record": {
+        "ScanCase10__c": {
+          "Status__c": null
+        }
+      }
+    },
+    "11-workflow-refire": {
+      "object": "ScanCase11__c",
+      "event": "update",
+      "field": "Count__c",
+      "check": "One update of a record with Count__c 1 saves 2; the org saves 3.",
+      "expected": {
+        "component": "ApexTrigger:ScanCase11Trigger",
+        "stage": {
+          "step": 11,
+          "label": "workflow rules (field update reruns before and after update triggers once)"
+        },
+        "via": [
+          "WorkflowRule:ScanCase11__c.Mark_Reviewed"
+        ],
+        "why": "The field update Set_Reviewed reruns the before update trigger, and its second pass adds 1 again."
+      },
+      "record": {
+        "ScanCase11__c": {
+          "Count__c": 1,
+          "Reviewed__c": false
+        }
+      }
+    },
+    "12-rollup-chain": {
+      "object": "ScanCase12Item__c",
+      "event": "insert",
+      "field": "ScanCase12__c.Band__c",
+      "check": "Inserting an item of 150 changes only the parent's Total__c; the org also sets the parent's Band__c to 'High'.",
+      "expected": {
+        "component": "Flow:ScanCase12_After_Flow",
+        "stage": {
+          "step": 16,
+          "label": "parent roll-up summary (parent record goes through save)",
+          "object": "ScanCase12__c"
+        },
+        "entry": "ScanCase12Item__c insert",
+        "via": [
+          "Field:ScanCase12__c.Total__c"
+        ]
+      },
+      "record": {
+        "ScanCase12Item__c": {
+          "Amount__c": 150,
+          "Parent__c": "<parent id>"
+        },
+        "ScanCase12__c": {
+          "Total__c": 0,
+          "Band__c": "Standard"
+        }
+      }
+    },
+    "13-pair-3-4": {
+      "object": "ScanCase13__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexTrigger:ScanCase13Before.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase13_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase13Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase13Before",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "overwrites": "Flow:ScanCase13_Before_Flow",
+        "why": "Step 4 runs after step 3. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase13__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "14-pair-3-8": {
+      "object": "ScanCase14__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexTrigger:ScanCase14After.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase14_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase14After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase14After",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "overwrites": "Flow:ScanCase14_Before_Flow",
+        "why": "Step 8 runs after step 3. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase14__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "15-pair-3-11": {
+      "object": "ScanCase15__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of WorkflowRule:ScanCase15__c.Set_Last.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase15_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase15__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        }
+      ],
+      "expected": {
+        "component": "WorkflowRule:ScanCase15__c.Set_Last",
+        "stage": {
+          "step": 11,
+          "label": "Workflow rules"
+        },
+        "overwrites": "Flow:ScanCase15_Before_Flow",
+        "why": "Step 11 runs after step 3. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase15__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "16-pair-3-13": {
+      "object": "ScanCase16__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase16_Process.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase16_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase16_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase16_Process",
+        "stage": {
+          "step": 13,
+          "label": "Process Builder and workflow-launched flows"
+        },
+        "overwrites": "Flow:ScanCase16_Before_Flow",
+        "why": "Step 13 runs after step 3. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase16__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "17-pair-3-14": {
+      "object": "ScanCase17__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase17_After_Flow.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase17_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "triggerOrder": 1000
+        },
+        {
+          "component": "Flow:ScanCase17_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "triggerOrder": 1
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase17_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "overwrites": "Flow:ScanCase17_Before_Flow",
+        "why": "Step 14 runs after step 3. Every writer is insert only, so the nested update of a DML writer reruns none of them. Trigger order 1 does not move the after-save flow ahead of the before-save flow ([2:27])."
+      },
+      "record": {
+        "ScanCase17__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "18-pair-3-16": {
+      "object": "ScanCase18__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase18_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase18P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase18P__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase18P_Rollup_Flow",
+          "Flow:ScanCase18_Before_Flow"
+        ],
+        "structure": "At step 3, Flow:ScanCase18_Before_Flow writes Last__c; the child insert changes the roll-up, and Flow:ScanCase18P_Rollup_Flow writes the child back at step 16 if it runs in that save."
+      },
+      "record": {
+        "ScanCase18__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase18P__c"
+        }
+      }
+    },
+    "19-pair-3-17": {
+      "object": "ScanCase19__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase19_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase19G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase19G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase19G_Rollup_Flow",
+          "Flow:ScanCase19_Before_Flow"
+        ],
+        "structure": "At step 3, Flow:ScanCase19_Before_Flow writes Last__c; the child insert changes the roll-up, and Flow:ScanCase19G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase19__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase19P__c",
+          "Grand__c": "the grandparent of that ScanCase19P__c"
+        }
+      }
+    },
+    "20-pair-3-20": {
+      "object": "ScanCase20__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase20Job.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase20_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase20Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase20Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase20Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "Flow:ScanCase20_Before_Flow",
+        "notWriter": "ApexTrigger:ScanCase20Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase20__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "21-pair-4-8": {
+      "object": "ScanCase21__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexTrigger:ScanCase21After.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase21Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase21After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase21After",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "overwrites": "ApexTrigger:ScanCase21Before",
+        "why": "Step 8 runs after step 4. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase21__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "22-pair-4-11": {
+      "object": "ScanCase22__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of WorkflowRule:ScanCase22__c.Set_Last.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase22Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase22__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        }
+      ],
+      "expected": {
+        "component": "WorkflowRule:ScanCase22__c.Set_Last",
+        "stage": {
+          "step": 11,
+          "label": "Workflow rules"
+        },
+        "overwrites": "ApexTrigger:ScanCase22Before",
+        "why": "Step 11 runs after step 4. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase22__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "23-pair-4-13": {
+      "object": "ScanCase23__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase23_Process.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase23Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase23_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase23_Process",
+        "stage": {
+          "step": 13,
+          "label": "Process Builder and workflow-launched flows"
+        },
+        "overwrites": "ApexTrigger:ScanCase23Before",
+        "why": "Step 13 runs after step 4. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase23__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "24-pair-4-16": {
+      "object": "ScanCase24__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase24Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase24P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase24P__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase24P_Rollup_Flow",
+          "ApexTrigger:ScanCase24Before"
+        ],
+        "structure": "At step 4, ApexTrigger:ScanCase24Before writes Last__c; the child insert changes the roll-up, and Flow:ScanCase24P_Rollup_Flow writes the child back at step 16 if it runs in that save."
+      },
+      "record": {
+        "ScanCase24__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase24P__c"
+        }
+      }
+    },
+    "25-pair-4-17": {
+      "object": "ScanCase25__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase25Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase25G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase25G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase25G_Rollup_Flow",
+          "ApexTrigger:ScanCase25Before"
+        ],
+        "structure": "At step 4, ApexTrigger:ScanCase25Before writes Last__c; the child insert changes the roll-up, and Flow:ScanCase25G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase25__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase25P__c",
+          "Grand__c": "the grandparent of that ScanCase25P__c"
+        }
+      }
+    },
+    "26-pair-4-20": {
+      "object": "ScanCase26__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase26Job.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase26Before",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase26Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase26Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase26Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "ApexTrigger:ScanCase26Before",
+        "notWriter": "ApexTrigger:ScanCase26Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase26__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "27-pair-8-11": {
+      "object": "ScanCase27__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of WorkflowRule:ScanCase27__c.Set_Last.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase27After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase27__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        }
+      ],
+      "expected": {
+        "component": "WorkflowRule:ScanCase27__c.Set_Last",
+        "stage": {
+          "step": 11,
+          "label": "Workflow rules"
+        },
+        "overwrites": "ApexTrigger:ScanCase27After",
+        "why": "Step 11 runs after step 8. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase27__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "28-pair-8-13": {
+      "object": "ScanCase28__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase28_Process.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase28After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase28_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase28_Process",
+        "stage": {
+          "step": 13,
+          "label": "Process Builder and workflow-launched flows"
+        },
+        "overwrites": "ApexTrigger:ScanCase28After",
+        "why": "Step 13 runs after step 8. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase28__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "29-pair-8-14": {
+      "object": "ScanCase29__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase29_After_Flow.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase29After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase29_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase29_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "overwrites": "ApexTrigger:ScanCase29After",
+        "why": "Step 14 runs after step 8. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase29__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "30-pair-8-16": {
+      "object": "ScanCase30__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase30After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase30P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase30P__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase30P_Rollup_Flow",
+          "ApexTrigger:ScanCase30After"
+        ],
+        "structure": "At step 8, ApexTrigger:ScanCase30After writes Last__c; the child insert changes the roll-up, and Flow:ScanCase30P_Rollup_Flow writes the child back at step 16 if it runs in that save."
+      },
+      "record": {
+        "ScanCase30__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase30P__c"
+        }
+      }
+    },
+    "31-pair-8-17": {
+      "object": "ScanCase31__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase31After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase31G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase31G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase31G_Rollup_Flow",
+          "ApexTrigger:ScanCase31After"
+        ],
+        "structure": "At step 8, ApexTrigger:ScanCase31After writes Last__c; the child insert changes the roll-up, and Flow:ScanCase31G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase31__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase31P__c",
+          "Grand__c": "the grandparent of that ScanCase31P__c"
+        }
+      }
+    },
+    "32-pair-8-20": {
+      "object": "ScanCase32__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase32Job.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase32After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase32Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase32Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase32Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "ApexTrigger:ScanCase32After",
+        "notWriter": "ApexTrigger:ScanCase32Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase32__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "33-pair-11-13": {
+      "object": "ScanCase33__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase33_Process.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase33__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "Flow:ScanCase33_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase33_Process",
+        "stage": {
+          "step": 13,
+          "label": "Process Builder and workflow-launched flows"
+        },
+        "overwrites": "WorkflowRule:ScanCase33__c.Set_Last",
+        "why": "Step 13 runs after step 11. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase33__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "34-pair-11-14": {
+      "object": "ScanCase34__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase34_After_Flow.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase34__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "Flow:ScanCase34_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase34_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "overwrites": "WorkflowRule:ScanCase34__c.Set_Last",
+        "why": "Step 14 runs after step 11. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase34__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "35-pair-11-16": {
+      "object": "ScanCase35__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase35__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "Flow:ScanCase35P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase35P__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase35P_Rollup_Flow",
+          "WorkflowRule:ScanCase35__c.Set_Last"
+        ],
+        "structure": "At step 11, WorkflowRule:ScanCase35__c.Set_Last writes Last__c; the child insert changes the roll-up, and Flow:ScanCase35P_Rollup_Flow writes the child back at step 16 if it runs in that save."
+      },
+      "record": {
+        "ScanCase35__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase35P__c"
+        }
+      }
+    },
+    "36-pair-11-17": {
+      "object": "ScanCase36__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase36__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "Flow:ScanCase36G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase36G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase36G_Rollup_Flow",
+          "WorkflowRule:ScanCase36__c.Set_Last"
+        ],
+        "structure": "At step 11, WorkflowRule:ScanCase36__c.Set_Last writes Last__c; the child insert changes the roll-up, and Flow:ScanCase36G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase36__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase36P__c",
+          "Grand__c": "the grandparent of that ScanCase36P__c"
+        }
+      }
+    },
+    "37-pair-11-20": {
+      "object": "ScanCase37__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase37Job.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase37__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase37Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase37Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase37Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "WorkflowRule:ScanCase37__c.Set_Last",
+        "notWriter": "ApexTrigger:ScanCase37Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase37__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "38-pair-13-14": {
+      "object": "ScanCase38__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of Flow:ScanCase38_After_Flow.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase38_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase38_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase38_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "overwrites": "Flow:ScanCase38_Process",
+        "why": "Step 14 runs after step 13. Every writer is insert only, so the nested update of a DML writer reruns none of them."
+      },
+      "record": {
+        "ScanCase38__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "39-pair-13-16": {
+      "object": "ScanCase39__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase39_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase39P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase39P__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase39P_Rollup_Flow",
+          "Flow:ScanCase39_Process"
+        ],
+        "structure": "At step 13, Flow:ScanCase39_Process writes Last__c; the child insert changes the roll-up, and Flow:ScanCase39P_Rollup_Flow writes the child back at step 16 if it runs in that save."
+      },
+      "record": {
+        "ScanCase39__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase39P__c"
+        }
+      }
+    },
+    "40-pair-13-17": {
+      "object": "ScanCase40__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase40_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase40G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase40G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase40G_Rollup_Flow",
+          "Flow:ScanCase40_Process"
+        ],
+        "structure": "At step 13, Flow:ScanCase40_Process writes Last__c; the child insert changes the roll-up, and Flow:ScanCase40G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase40__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase40P__c",
+          "Grand__c": "the grandparent of that ScanCase40P__c"
+        }
+      }
+    },
+    "41-pair-13-20": {
+      "object": "ScanCase41__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase41Job.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase41_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase41Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase41Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase41Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "Flow:ScanCase41_Process",
+        "notWriter": "ApexTrigger:ScanCase41Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase41__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "42-pair-14-16": {
+      "object": "ScanCase42__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase42_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase42P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase42P__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase42P_Rollup_Flow",
+          "Flow:ScanCase42_After_Flow"
+        ],
+        "structure": "At step 14, Flow:ScanCase42_After_Flow writes Last__c; the child insert changes the roll-up, and Flow:ScanCase42P_Rollup_Flow writes the child back at step 16 if it runs in that save."
+      },
+      "record": {
+        "ScanCase42__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase42P__c"
+        }
+      }
+    },
+    "43-pair-14-17": {
+      "object": "ScanCase43__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase43_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase43G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase43G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase43G_Rollup_Flow",
+          "Flow:ScanCase43_After_Flow"
+        ],
+        "structure": "At step 14, Flow:ScanCase43_After_Flow writes Last__c; the child insert changes the roll-up, and Flow:ScanCase43G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase43__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase43P__c",
+          "Grand__c": "the grandparent of that ScanCase43P__c"
+        }
+      }
+    },
+    "44-pair-14-20": {
+      "object": "ScanCase44__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase44Job.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase44_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase44Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase44Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase44Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "Flow:ScanCase44_After_Flow",
+        "notWriter": "ApexTrigger:ScanCase44Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase44__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "45-pair-16-17": {
+      "object": "ScanCase45__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of one of the candidates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase45P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase45P__c"
+        },
+        {
+          "component": "Flow:ScanCase45G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase45G__c"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "Flow:ScanCase45G_Rollup_Flow",
+          "Flow:ScanCase45P_Rollup_Flow"
+        ],
+        "structure": "At step 16, Flow:ScanCase45P_Rollup_Flow writes Last__c; the child insert changes the roll-up, and Flow:ScanCase45G_Rollup_Flow writes the child back at step 17 if it runs in that save."
+      },
+      "record": {
+        "ScanCase45__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase45P__c",
+          "Grand__c": "the grandparent of that ScanCase45P__c"
+        }
+      }
+    },
+    "46-pair-16-20": {
+      "object": "ScanCase46__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase46Job.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase46P_Rollup_Flow",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase46P__c"
+        },
+        {
+          "component": "ApexClass:ScanCase46Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase46Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase46Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "notWriter": "ApexTrigger:ScanCase46Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase46__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase46P__c"
+        }
+      }
+    },
+    "47-pair-17-20": {
+      "object": "ScanCase47__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of its last writer; the org saves the value of ApexClass:ScanCase47Job.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase47G_Rollup_Flow",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase47G__c"
+        },
+        {
+          "component": "ApexClass:ScanCase47Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase47Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase47Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "notWriter": "ApexTrigger:ScanCase47Enqueue",
+        "why": "The Queueable runs after commit, in its own transaction, so it writes last; the trigger that enqueues it writes nothing."
+      },
+      "record": {
+        "ScanCase47__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase47P__c",
+          "Grand__c": "the grandparent of that ScanCase47P__c"
+        }
+      }
+    },
+    "48-same-3-flow-bands": {
+      "object": "ScanCase48__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase48_A_Late_Before_Flow: order 1500 runs after order 5, though Z sorts after A.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase48_Z_Early_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "triggerOrder": 5
+        },
+        {
+          "component": "Flow:ScanCase48_A_Late_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "triggerOrder": 1500
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase48_A_Late_Before_Flow",
+        "stage": {
+          "step": 3,
+          "label": "Before-save record-triggered flows"
+        },
+        "overwrites": "Flow:ScanCase48_Z_Early_Before_Flow",
+        "rule": "flow-trigger-order-bands",
+        "why": "Order 5 is in the 1 to 1,000 band, which runs before the 1,001 to 2,000 band ([2:28], [2:30]); the API names would give the other answer."
+      },
+      "record": {
+        "ScanCase48__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "49-rule-flows-equal-order": {
+      "object": "ScanCase49__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase49_B_Before_Flow: equal orders run by API name.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase49_A_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "triggerOrder": 10
+        },
+        {
+          "component": "Flow:ScanCase49_B_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "triggerOrder": 10
+        }
+      ],
+      "expected": {
+        "component": "Flow:ScanCase49_B_Before_Flow",
+        "stage": {
+          "step": 3,
+          "label": "Before-save record-triggered flows"
+        },
+        "overwrites": "Flow:ScanCase49_A_Before_Flow",
+        "rule": "flows-equal-trigger-order",
+        "why": "Both flows have trigger order 10, so they run in alphabetical order of API name ([2:28])."
+      },
+      "record": {
+        "ScanCase49__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "50-same-14-flows-no-order": {
+      "object": "ScanCase50__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is either flow's name: the order depends on activation dates.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase50_A_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase50_B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "expected": {
+        "ambiguous": [
+          "Flow:ScanCase50_A_After_Flow",
+          "Flow:ScanCase50_B_After_Flow"
+        ],
+        "rule": "flows-without-trigger-order",
+        "why": "Neither flow has a trigger order, so they run by activation date, which is not in metadata ([2:29]). Naming one as the cause is a red."
+      },
+      "record": {
+        "ScanCase50__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "51-same-4-two-triggers": {
+      "object": "ScanCase51__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is either writer's name: their order is not guaranteed.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase51BeforeA",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase51BeforeB",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "ambiguous": [
+          "ApexTrigger:ScanCase51BeforeA",
+          "ApexTrigger:ScanCase51BeforeB"
+        ],
+        "rule": "multiple-apex-triggers",
+        "why": "Two writers of one kind at step 4: the docs give no order among them ([1:100]). Naming one as the cause is a red."
+      },
+      "record": {
+        "ScanCase51__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "52-same-8-two-triggers": {
+      "object": "ScanCase52__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is either writer's name: their order is not guaranteed.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase52AfterA",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase52AfterB",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "ambiguous": [
+          "ApexTrigger:ScanCase52AfterA",
+          "ApexTrigger:ScanCase52AfterB"
+        ],
+        "rule": "multiple-apex-triggers",
+        "why": "Two writers of one kind at step 8: the docs give no order among them ([1:100]). Naming one as the cause is a red."
+      },
+      "record": {
+        "ScanCase52__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "53-same-13-two-processes": {
+      "object": "ScanCase53__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is either writer's name: their order is not guaranteed.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase53A_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase53B_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "expected": {
+        "ambiguous": [
+          "Flow:ScanCase53A_Process",
+          "Flow:ScanCase53B_Process"
+        ],
+        "rule": "process-builder-unordered",
+        "why": "Two writers of one kind at step 13: the docs give no order among them ([1:65]). Naming one as the cause is a red."
+      },
+      "record": {
+        "ScanCase53__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "54-rule-recursive-save-skip": {
+      "object": "ScanCase54__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c shows whether the after-save update flow ran in the save that the after insert trigger started.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase54After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase54_Update_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "rule": "recursive-save-skip",
+        "candidates": [
+          "ApexTrigger:ScanCase54After",
+          "Flow:ScanCase54_Update_Flow"
+        ],
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive.",
+        "structure": "At step 8, ApexTrigger:ScanCase54After updates its own record. If that update is a recursive save, step 14 is skipped and ApexTrigger:ScanCase54After is the last writer; if not, Flow:ScanCase54_Update_Flow is."
+      },
+      "record": {
+        "ScanCase54__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "55-event-delete": {
+      "object": "ScanCase55__c",
+      "event": "delete",
+      "field": "ScanCase55P__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The parent Last__c holds the name of the last of three delete writers.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase55_Delete_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase55BeforeDelete",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase55AfterDelete",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "candidates": [
+          "ApexTrigger:ScanCase55AfterDelete",
+          "ApexTrigger:ScanCase55BeforeDelete",
+          "Flow:ScanCase55_Delete_Flow"
+        ],
+        "silent": "The order of execution quoted from the Salesforce order of execution page is the save sequence; neither docs page quotes the delete sequence.",
+        "structure": "A before-delete flow, a before delete trigger and an after delete trigger each update the parent. The stage numbers are the save stages of the same kind, not a quoted delete order."
+      },
+      "record": {
+        "ScanCase55__c": {
+          "Parent__c": "an existing ScanCase55P__c"
+        },
+        "ScanCase55P__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "56-event-undelete": {
+      "object": "ScanCase56__c",
+      "event": "undelete",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the name of the last writer after an undelete.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase56AfterUndelete",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "Flow:ScanCase56_Update_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "in": "the nested update save"
+        }
+      ],
+      "expected": {
+        "outcome": "unverified until org",
+        "candidates": [
+          "Flow:ScanCase56_Update_Flow",
+          "ApexTrigger:ScanCase56AfterUndelete"
+        ],
+        "silent": "Neither docs page quotes the undelete sequence.",
+        "structure": "ScanCase56AfterUndelete updates the undeleted record; in that update save, ScanCase56_Update_Flow (before-save, update) writes after the new values load (steps 2 and 3, [1:20], [1:37])."
+      },
+      "record": {
+        "ScanCase56__c": {
+          "Last__c": "deleted with this value"
+        }
+      }
+    },
+    "57-after-trigger-self-update-no-guard": {
+      "object": "ScanCase57__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails; Trace__c, if a debug log shows it, counts the runs.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase57AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase57__c",
+        "path": [
+          "ApexTrigger:ScanCase57AfterSelf",
+          "ApexTrigger:ScanCase57AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase57AfterSelf",
+          "to": "ApexTrigger:ScanCase57AfterSelf",
+          "by": "update of its own record in after update"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase57AfterSelf",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
+        "why": "Each after update run updates the same record again, which fires the trigger again; nothing stops it."
+      },
+      "record": {
+        "ScanCase57__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "58-after-trigger-self-update-static-guard": {
+      "object": "ScanCase58__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase58AfterSelf and Trace__c holds it once.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase58AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase58Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of 1 ScanCase58__c record",
+        "path": [
+          "ApexTrigger:ScanCase58AfterSelf",
+          "ApexTrigger:ScanCase58AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase58AfterSelf",
+          "to": "ApexTrigger:ScanCase58AfterSelf",
+          "by": "update of its own record; the static guard stops the second run"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase58AfterSelf",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase58Guard",
+        "trace": "|ScanCase58AfterSelf once",
+        "why": "The nested update fires the trigger again, which finds the guard set and writes nothing. Statics hold for the whole transaction ([1:99] states it for a partial-success re-fire)."
+      },
+      "record": {
+        "ScanCase58__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "59-static-guard-past-200-records": {
+      "object": "ScanCase59__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Record 201 holds Last__c or not.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase59AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase59Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of 201 ScanCase59__c records in one DML statement",
+        "path": [
+          "ApexTrigger:ScanCase59AfterSelf",
+          "ApexTrigger:ScanCase59AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase59AfterSelf",
+          "to": "ApexTrigger:ScanCase59AfterSelf",
+          "by": "update of its own record; the static guard stops the second run"
+        }
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase59Guard",
+        "outcome": "unverified until org",
+        "silent": "Neither docs page states how many records one trigger run receives; a public report of this bug reports runs of 200 with the guard set by the first.",
+        "candidates": [
+          "ApexTrigger:ScanCase59AfterSelf"
+        ],
+        "structure": "The guard is set in the first trigger run. If the platform splits 201 records into runs of 200 and 1, record 201 is not updated: its Last__c stays empty."
+      },
+      "record": {
+        "ScanCase59__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 201
+        }
+      }
+    },
+    "60-after-save-flow-self-update": {
+      "object": "ScanCase60__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c and Trace__c show whether the flow ran again in the save its own update started.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase60_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase60BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "in": "the save of the flow update"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase60__c",
+        "path": [
+          "Flow:ScanCase60_After_Flow",
+          "ApexTrigger:ScanCase60BeforeUpdate",
+          "Flow:ScanCase60_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase60_After_Flow",
+          "to": "Flow:ScanCase60_After_Flow",
+          "by": "update of $Record"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "candidates": [
+          "ApexTrigger:ScanCase60BeforeUpdate",
+          "Flow:ScanCase60_After_Flow"
+        ],
+        "structure": "On insert, Flow:ScanCase60_After_Flow (step 14) updates its own record; in that save ApexTrigger:ScanCase60BeforeUpdate (step 4) writes Last__c. If the save is recursive, steps 9 to 17 are skipped ([1:15]) and the trigger is last; if the flow runs again, it loops.",
+        "rule": "recursive-save-skip"
+      },
+      "record": {
+        "ScanCase60__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "61-workflow-refire-trigger-and-flow": {
+      "object": "ScanCase61__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase61BeforeUpdate; Trace__c is |ScanCase61_Before_Flow|ScanCase61BeforeUpdate.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase61_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase61__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase61BeforeUpdate",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          },
+          "rerunBy": "WorkflowRule:ScanCase61__c.Set_Last"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase61__c",
+        "path": [
+          "WorkflowRule:ScanCase61__c.Set_Last",
+          "ApexTrigger:ScanCase61BeforeUpdate"
+        ],
+        "closingEdge": {
+          "from": "WorkflowRule:ScanCase61__c.Set_Last",
+          "to": "ApexTrigger:ScanCase61BeforeUpdate",
+          "by": "the workflow field update reruns before update triggers once ([1:61])"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase61BeforeUpdate",
+        "stage": {
+          "step": 11,
+          "label": "Workflow rules"
+        },
+        "overwrites": "WorkflowRule:ScanCase61__c.Set_Last",
+        "notWriter": "Flow:ScanCase61_Before_Flow",
+        "why": "The field update reruns the before update trigger one more time ([1:61]); flows are not run again ([1:60]), so the before-save flow on create and update writes only at step 3."
+      },
+      "record": {
+        "ScanCase61__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "62-two-object-cycle-trigger-to-flow": {
+      "object": "ScanCase62__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase62After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase62__c",
+          "writes": "ScanCase62B__c.Last__c"
+        },
+        {
+          "component": "Flow:ScanCase62B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase62B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase62__c with one ScanCase62B__c child",
+        "path": [
+          "ApexTrigger:ScanCase62After",
+          "Flow:ScanCase62B_After_Flow",
+          "ApexTrigger:ScanCase62After"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase62B_After_Flow",
+          "to": "ApexTrigger:ScanCase62After",
+          "by": "update of the parent ScanCase62__c"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
+        "candidates": [
+          "Flow:ScanCase62B_After_Flow",
+          "ApexTrigger:ScanCase62After"
+        ],
+        "structure": "The cycle: ApexTrigger:ScanCase62After updates the child, Flow:ScanCase62B_After_Flow updates the parent, which fires ApexTrigger:ScanCase62After again. Whether the flow runs again in the nested save, and which limit ends the cycle, the org run settles."
+      },
+      "record": {
+        "ScanCase62__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase62B__c": {
+          "Parent__c": "the updated ScanCase62__c"
+        }
+      }
+    },
+    "63-two-object-cycle-flow-to-flow": {
+      "object": "ScanCase63__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase63_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase63__c",
+          "writes": "ScanCase63B__c.Last__c"
+        },
+        {
+          "component": "Flow:ScanCase63B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase63B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase63__c with one ScanCase63B__c child",
+        "path": [
+          "Flow:ScanCase63_After_Flow",
+          "Flow:ScanCase63B_After_Flow",
+          "Flow:ScanCase63_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase63B_After_Flow",
+          "to": "Flow:ScanCase63_After_Flow",
+          "by": "update of the parent ScanCase63__c"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. The docs state a trigger depth of 16 ([2:28]) and no flow depth.",
+        "candidates": [
+          "Flow:ScanCase63B_After_Flow",
+          "Flow:ScanCase63_After_Flow"
+        ],
+        "structure": "The cycle: Flow:ScanCase63_After_Flow updates the child, Flow:ScanCase63B_After_Flow updates the parent, which fires Flow:ScanCase63_After_Flow again. Whether the flow runs again in the nested save, and which limit ends the cycle, the org run settles."
+      },
+      "record": {
+        "ScanCase63__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase63B__c": {
+          "Parent__c": "the updated ScanCase63__c"
+        }
+      }
+    },
+    "64-two-object-cycle-trigger-to-trigger": {
+      "object": "ScanCase64__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase64After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase64__c",
+          "writes": "ScanCase64B__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase64BAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase64B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase64__c with one ScanCase64B__c child",
+        "path": [
+          "ApexTrigger:ScanCase64After",
+          "ApexTrigger:ScanCase64BAfter",
+          "ApexTrigger:ScanCase64After"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase64BAfter",
+          "to": "ApexTrigger:ScanCase64After",
+          "by": "update of the parent ScanCase64__c"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase64BAfter",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "on": "ScanCase64B__c",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
+        "why": "ScanCase64After updates the child, ScanCase64BAfter updates the parent, which fires ScanCase64After again; nothing stops it."
+      },
+      "record": {
+        "ScanCase64__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase64B__c": {
+          "Parent__c": "the updated ScanCase64__c"
+        }
+      }
+    },
+    "65-cycle-stopped-by-entry-criteria": {
+      "object": "ScanCase65__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The parent Last__c is ScanCase65B_After_Flow and its Trace__c is |ScanCase65_After_Flow|ScanCase65B_After_Flow.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase65_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase65__c",
+          "writes": "ScanCase65B__c.Last__c"
+        },
+        {
+          "component": "Flow:ScanCase65B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase65B__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase65__c with one ScanCase65B__c child",
+        "path": [
+          "Flow:ScanCase65_After_Flow",
+          "Flow:ScanCase65B_After_Flow",
+          "Flow:ScanCase65_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase65B_After_Flow",
+          "to": "Flow:ScanCase65_After_Flow",
+          "by": "update of the parent ScanCase65__c",
+          "stoppedBy": "entry criteria of ScanCase65_After_Flow: Last__c not equal to ScanCase65B_After_Flow"
+        }
+      },
+      "expected": {
+        "component": "Flow:ScanCase65B_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "on": "ScanCase65B__c",
+        "why": "ScanCase65_After_Flow updates the child; ScanCase65B_After_Flow updates the parent with Last__c ScanCase65B_After_Flow, so ScanCase65_After_Flow's entry criteria are false and the cycle stops. Nothing else writes the parent's Last__c."
+      },
+      "record": {
+        "ScanCase65__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase65B__c": {
+          "Parent__c": "the updated ScanCase65__c"
+        }
+      }
+    },
+    "66-partial-success-refire-static-not-reset": {
+      "object": "ScanCase66__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The saved row holds Last__c or not.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase66BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase66Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "Database.insert of two ScanCase66__c rows with allOrNone false, one named FAIL",
+        "path": [
+          "ApexTrigger:ScanCase66BeforeInsert",
+          "ValidationRule:ScanCase66__c.Block_Fail_Name",
+          "ApexTrigger:ScanCase66BeforeInsert"
+        ],
+        "closingEdge": {
+          "from": "ValidationRule:ScanCase66__c.Block_Fail_Name",
+          "to": "ApexTrigger:ScanCase66BeforeInsert",
+          "by": "a partial-success DML fires triggers again on the retry ([1:99])"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "[1:99] says triggers fire again on the retry and statics are not reset; the docs are silent on whether a field set in the first attempt survives into the retry.",
+        "candidates": [
+          "ApexTrigger:ScanCase66BeforeInsert"
+        ],
+        "structure": "The first attempt sets the guard and Last__c on both rows; the rule fails the FAIL row; the retry finds the guard set and writes nothing.",
+        "guard": "ApexClass:ScanCase66Guard"
+      },
+      "record": {
+        "ScanCase66__c": {
+          "rows": [
+            "OK",
+            "FAIL"
+          ],
+          "Last__c": null
+        }
+      }
+    },
+    "67-depth-past-16": {
+      "object": "ScanCase67__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails before the counter reaches 20.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase67AfterSelf",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase67Counter"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase67__c",
+        "path": [
+          "ApexTrigger:ScanCase67AfterSelf",
+          "ApexTrigger:ScanCase67AfterSelf"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase67AfterSelf",
+          "to": "ApexTrigger:ScanCase67AfterSelf",
+          "by": "update of its own record while the counter is 20 or less"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase67AfterSelf",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase67Counter",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
+        "why": "The counter allows 20 levels, more than the limit of 16."
+      },
+      "record": {
+        "ScanCase67__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "68-wfu-refire-stale-trigger-old-duplicate": {
+      "object": "ScanCase68__c",
+      "event": "update",
+      "field": "Count__c",
+      "keyed": "after-scan",
+      "check": "Count__c is 1 or 2 after one Status__c change.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase68BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "WorkflowRule:ScanCase68__c.Set_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "update of Status__c on one ScanCase68__c",
+        "path": [
+          "ApexTrigger:ScanCase68BeforeUpdate",
+          "WorkflowRule:ScanCase68__c.Set_Last",
+          "ApexTrigger:ScanCase68BeforeUpdate"
+        ],
+        "closingEdge": {
+          "from": "WorkflowRule:ScanCase68__c.Set_Last",
+          "to": "ApexTrigger:ScanCase68BeforeUpdate",
+          "by": "the workflow field update reruns before update triggers once ([1:61])"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "[1:61] says the update triggers run once more; neither docs page says what Trigger.old holds in that run (a public report of this bug).",
+        "candidates": [
+          "ApexTrigger:ScanCase68BeforeUpdate"
+        ],
+        "structure": "The trigger counts a Status__c change against Trigger.old. The field update reruns it; if Trigger.old still holds the value before the save, it counts twice and Last__c is the trigger's, not the rule's."
+      },
+      "record": {
+        "ScanCase68__c": {
+          "Status__c": "Old",
+          "Count__c": 0,
+          "Last__c": null,
+          "change": {
+            "Status__c": "New"
+          }
+        }
+      }
+    },
+    "69-after-save-flows-each-update-record": {
+      "object": "ScanCase69__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is either flow's name; Trace__c shows how many times each ran.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase69_A_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase69_B_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase69__c",
+        "path": [
+          "Flow:ScanCase69_A_After_Flow",
+          "Flow:ScanCase69_B_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase69_A_After_Flow",
+          "to": "Flow:ScanCase69_A_After_Flow",
+          "by": "update of $Record; whether either flow runs again is silent"
+        }
+      },
+      "expected": {
+        "ambiguous": [
+          "Flow:ScanCase69_A_After_Flow",
+          "Flow:ScanCase69_B_After_Flow"
+        ],
+        "rule": "flows-without-trigger-order",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "why": "Neither flow has a trigger order, so they run by activation date, which is not in metadata ([2:29]). Naming one as the cause is a red."
+      },
+      "record": {
+        "ScanCase69__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "70-entry-criteria-updated-to-meet-or": {
+      "object": "ScanCase70__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c holds the flow's name only if it ran.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase70_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "update that sets Two__c on one ScanCase70__c whose One__c is already set",
+        "path": [
+          "Flow:ScanCase70_After_Flow"
+        ],
+        "closingEdge": "none: no cycle; the entry criteria decide whether the flow runs"
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Neither docs page states how \"only when a record is updated to meet the condition requirements\" treats an OR whose one branch was already true (a public report of this bug).",
+        "candidates": [
+          "Flow:ScanCase70_After_Flow"
+        ],
+        "structure": "One__c was already set, so the OR was already true before the update. If the flow requires the record to change to meet it, the flow does not run and Last__c stays empty.",
+        "criteria": "unverified until org"
+      },
+      "record": {
+        "ScanCase70__c": {
+          "One__c": "set",
+          "Two__c": null,
+          "Last__c": null,
+          "change": {
+            "Two__c": "set"
+          }
+        }
+      }
+    },
+    "71-framework-guard-set-after-actions": {
+      "object": "ScanCase71__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails on the depth limit though the handler has a guard.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase71Handler",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase71After"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase71__c",
+        "path": [
+          "ApexTrigger:ScanCase71After",
+          "ApexClass:ScanCase71Handler",
+          "ApexTrigger:ScanCase71After"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase71Handler",
+          "to": "ApexTrigger:ScanCase71After",
+          "by": "update of its own record before the guard set holds the id"
+        }
+      },
+      "expected": {
+        "component": "ApexClass:ScanCase71Handler",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase71Handler",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
+        "why": "The handler adds the ids to its guard set only after its update, so each nested after update run finds the set empty and updates again (a public report of this bug)."
+      },
+      "record": {
+        "ScanCase71__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "72-static-counter-across-bulk-batches": {
+      "object": "ScanCase72__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Rows of the later batches hold Last__c or not.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase72BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase72Counter"
+        }
+      ],
+      "recursion": {
+        "entry": "Bulk API load of 2,000 ScanCase72__c rows in batches of 200",
+        "path": [
+          "ApexTrigger:ScanCase72BeforeInsert"
+        ],
+        "closingEdge": "none: no cycle; the counter is the guard a later batch trips"
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase72Counter",
+        "outcome": "unverified until org",
+        "silent": "Neither docs page states whether static variables reset between Bulk API batches (a public report of this bug says they do not).",
+        "candidates": [
+          "ApexTrigger:ScanCase72BeforeInsert"
+        ],
+        "structure": "If the counter is not reset per batch, trigger runs after the fifth write nothing, and those rows keep an empty Last__c."
+      },
+      "record": {
+        "ScanCase72__c": {
+          "count": 2000,
+          "Last__c": null
+        }
+      }
+    },
+    "73-bulk-interviews-last-wins-on-parent": {
+      "object": "ScanCase73__c",
+      "event": "insert",
+      "field": "ScanCase73P__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The parent Last__c names the flow and one of the two children.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase73_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "on": "ScanCase73__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of two ScanCase73__c rows of one parent in one DML statement",
+        "path": [
+          "Flow:ScanCase73_After_Flow",
+          "Flow:ScanCase73_After_Flow"
+        ],
+        "closingEdge": "none: no cycle; two interviews of one flow write one parent"
+      },
+      "expected": {
+        "component": "Flow:ScanCase73_After_Flow",
+        "stage": {
+          "step": 14,
+          "label": "After-save record-triggered flows"
+        },
+        "interview": "unverified until org: which child's interview writes last (a public report of this bug)."
+      },
+      "record": {
+        "ScanCase73__c": {
+          "rows": [
+            "Child A",
+            "Child B"
+          ],
+          "Parent__c": "one existing ScanCase73P__c"
+        },
+        "ScanCase73P__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "74-before-save-flow-reads-before-trigger-field": {
+      "object": "ScanCase74__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase74BeforeInsert; Trace__c is |ScanCase74BeforeInsert.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase74BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase74__c with Code__c empty",
+        "path": [
+          "Flow:ScanCase74_Before_Flow",
+          "ApexTrigger:ScanCase74BeforeInsert"
+        ],
+        "closingEdge": "none: no cycle; the flow reads a field before the trigger writes it"
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase74BeforeInsert",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "notWriter": "Flow:ScanCase74_Before_Flow",
+        "why": "Step 3 runs before step 4 ([1:37], [1:39]), so the flow's entry criteria read Code__c before the trigger sets it, and are false."
+      },
+      "record": {
+        "ScanCase74__c": {
+          "Code__c": null,
+          "Last__c": null
+        }
+      }
+    },
+    "75-after-save-flow-makes-process-condition-true": {
+      "object": "ScanCase75__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c shows whether the process ran after the flow set Code__c.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase75_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase75_Process",
+          "stage": {
+            "step": 13,
+            "label": "Process Builder and workflow-launched flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase75__c",
+        "path": [
+          "Flow:ScanCase75_Process",
+          "Flow:ScanCase75_After_Flow",
+          "Flow:ScanCase75_Process"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase75_After_Flow",
+          "to": "Flow:ScanCase75_Process",
+          "by": "update of $Record that makes the process condition true"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive. Processes are not run again after a workflow field update ([1:60]); the docs are silent on a flow update.",
+        "candidates": [
+          "Flow:ScanCase75_After_Flow",
+          "Flow:ScanCase75_Process"
+        ],
+        "structure": "The process (step 13) runs before the flow (step 14) and finds Code__c empty. The flow then updates the record ([1:74]); the process writes only if that save runs step 13, which a recursive save skips ([1:15])."
+      },
+      "record": {
+        "ScanCase75__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "76-time-based-workflow-static-guard": {
+      "object": "ScanCase76__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Every record the time trigger updates holds Last__c, or only the first.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase76BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase76Guard",
+          "startedBy": "WorkflowRule:ScanCase76__c.Mark_Due"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of 50 ScanCase76__c rows; one hour later the time trigger sets Status__c",
+        "path": [
+          "WorkflowRule:ScanCase76__c.Mark_Due",
+          "ApexTrigger:ScanCase76BeforeUpdate"
+        ],
+        "closingEdge": "none: no cycle; the guard set by the first record may block the rest of one time-trigger run"
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase76Guard",
+        "outcome": "unverified until org",
+        "silent": "Neither docs page states whether time-based actions update records in one batch or one by one in a transaction (a public report of this bug).",
+        "candidates": [
+          "ApexTrigger:ScanCase76BeforeUpdate"
+        ],
+        "structure": "If the time trigger updates the records one DML at a time in one transaction, the guard set by the first blocks the rest."
+      },
+      "record": {
+        "ScanCase76__c": {
+          "count": 50,
+          "Status__c": null,
+          "Last__c": null
+        }
+      }
+    },
+    "77-flow-update-reruns-validation-rules": {
+      "object": "ScanCase77__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails with the Block Flow Value error.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase77_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase77__c",
+        "path": [
+          "Flow:ScanCase77_After_Flow",
+          "ValidationRule:ScanCase77__c.Block_Flow_Value"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase77_After_Flow",
+          "to": "ValidationRule:ScanCase77__c.Block_Flow_Value",
+          "by": "update of $Record sends the record through save again ([1:74])"
+        }
+      },
+      "expected": {
+        "component": "ValidationRule:ScanCase77__c.Block_Flow_Value",
+        "stage": {
+          "step": 5,
+          "label": "System validation again and custom validation rules"
+        },
+        "triggeredBy": "Flow:ScanCase77_After_Flow",
+        "why": "The flow's update sends the record through the save again ([1:74]); step 5 runs custom validation rules ([1:41]) and a recursive save skips only steps 9 to 17 ([1:15]), so the rule sees the flow's value and blocks the save. After a workflow field update it would not run again ([1:60])."
+      },
+      "record": {
+        "ScanCase77__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "78-before-save-flow-rerun-in-after-save-resave": {
+      "object": "ScanCase78__c",
+      "event": "insert",
+      "field": "Seen__c",
+      "keyed": "after-scan",
+      "check": "Seen__c names the Last__c value ScanCase78_3_After_Flow read.",
+      "outOfScope": "the check asks which value ScanCase78_3_After_Flow read, not which component wrote Seen__c: that flow is its only writer, and the scan names writers, not values read.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase78_1_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        },
+        {
+          "component": "Flow:ScanCase78_2_Before_Flow",
+          "stage": {
+            "step": 3,
+            "label": "Before-save record-triggered flows"
+          },
+          "in": "the save of the first flow update"
+        },
+        {
+          "component": "Flow:ScanCase78_3_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase78__c",
+        "path": [
+          "Flow:ScanCase78_1_After_Flow",
+          "Flow:ScanCase78_2_Before_Flow",
+          "Flow:ScanCase78_3_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase78_1_After_Flow",
+          "to": "Flow:ScanCase78_2_Before_Flow",
+          "by": "update of $Record starts a save in which the before-save update flow runs"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction. Neither docs page says which record values a later after-save flow reads after an earlier one updated the record (a public report of this bug).",
+        "candidates": [
+          "Flow:ScanCase78_2_Before_Flow",
+          "Flow:ScanCase78_1_After_Flow"
+        ],
+        "structure": "If ScanCase78_3_After_Flow reads the record as the nested save left it, Seen__c names ScanCase78_2_Before_Flow; if it reads the first save's values, ScanCase78_1_After_Flow."
+      },
+      "record": {
+        "ScanCase78__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "79-three-object-cycle": {
+      "object": "ScanCase79__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The update fails, or Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase79After",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase79__c",
+          "writes": "ScanCase79B__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase79BAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase79B__c",
+          "writes": "ScanCase79C__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase79CAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase79C__c"
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase79__c with one ScanCase79B__c child and one ScanCase79C__c grandchild whose Root__c is that ScanCase79__c",
+        "path": [
+          "ApexTrigger:ScanCase79After",
+          "ApexTrigger:ScanCase79BAfter",
+          "ApexTrigger:ScanCase79CAfter",
+          "ApexTrigger:ScanCase79After"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase79CAfter",
+          "to": "ApexTrigger:ScanCase79After",
+          "by": "update of the root ScanCase79__c"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase79CAfter",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "on": "ScanCase79C__c",
+        "fails": "The save fails on the stack depth limit of 16 for triggers fired recursively by insert, update or delete (Salesforce docs); the error text is on neither docs page.",
+        "why": "Three after update triggers update the next object; the third updates the first again; nothing stops it."
+      },
+      "record": {
+        "ScanCase79__c": {
+          "Last__c": "start",
+          "Trace__c": null
+        },
+        "ScanCase79B__c": {
+          "Parent__c": "the updated ScanCase79__c"
+        },
+        "ScanCase79C__c": {
+          "Parent__c": "that ScanCase79B__c",
+          "Root__c": "the updated ScanCase79__c"
+        }
+      }
+    },
+    "80-cycle-through-rollup": {
+      "object": "ScanCase80__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The insert fails, or the child Trace__c shows each pass of the cycle.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase80_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          },
+          "writes": "ScanCase80P__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase80PAfter",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase80P__c",
+          "writes": "ScanCase80__c.Amount__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase80__c under an existing ScanCase80P__c",
+        "path": [
+          "Flow:ScanCase80_After_Flow",
+          "Field:ScanCase80P__c.Total__c",
+          "ApexTrigger:ScanCase80PAfter",
+          "Flow:ScanCase80_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase80PAfter",
+          "to": "Flow:ScanCase80_After_Flow",
+          "by": "update of the children's Amount__c, which also changes the roll-up ScanCase80P__c.Total__c ([1:80])"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "candidates": [
+          "ApexTrigger:ScanCase80PAfter"
+        ],
+        "structure": "The child flow updates the parent, and the roll-up re-saves it ([1:80]); the parent trigger raises each child's Amount__c, which changes the roll-up again. Whether the nested saves run the flow and the roll-up (a recursive save skips steps 9 to 17, [1:15]) the org run settles."
+      },
+      "record": {
+        "ScanCase80__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase80P__c"
+        }
+      }
+    },
+    "81-grandparent-rollup-chain": {
+      "object": "ScanCase81__c",
+      "event": "insert",
+      "field": "ScanCase81G__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The grandparent's Last__c is ScanCase81GBeforeUpdate or empty.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase81GBeforeUpdate",
+          "stage": {
+            "step": 17,
+            "label": "Grandparent roll-up summary"
+          },
+          "on": "ScanCase81G__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase81__c under a ScanCase81P__c under a ScanCase81G__c",
+        "path": [
+          "Field:ScanCase81P__c.Total__c",
+          "Field:ScanCase81G__c.Total__c",
+          "ApexTrigger:ScanCase81GBeforeUpdate"
+        ],
+        "closingEdge": "none: no cycle; a chain from the child to the grandparent through two roll-ups ([1:80], [1:82])"
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "ApexTrigger:ScanCase81GBeforeUpdate"
+        ],
+        "structure": "The insert changes ScanCase81P__c.Total__c (step 16), whose save changes ScanCase81G__c.Total__c (step 17, [1:82]); if the grandparent's triggers run in that save, ScanCase81GBeforeUpdate writes Last__c."
+      },
+      "record": {
+        "ScanCase81__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase81P__c"
+        },
+        "ScanCase81P__c": {
+          "Grand__c": "an existing ScanCase81G__c"
+        },
+        "ScanCase81G__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "82-cross-object-workflow-on-md-parent": {
+      "object": "ScanCase82__c",
+      "event": "insert",
+      "field": "ScanCase82P__c.Last__c",
+      "keyed": "after-scan",
+      "check": "The parent's Last__c is ScanCase82PBeforeUpdate or ScanCase82__c.Set_Parent_Last.",
+      "writers": [
+        {
+          "component": "WorkflowRule:ScanCase82__c.Set_Parent_Last",
+          "stage": {
+            "step": 11,
+            "label": "Workflow rules"
+          },
+          "writes": "ScanCase82P__c.Last__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase82PBeforeUpdate",
+          "stage": {
+            "step": 16,
+            "label": "Parent roll-up summary"
+          },
+          "on": "ScanCase82P__c"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase82__c under an existing ScanCase82P__c",
+        "path": [
+          "WorkflowRule:ScanCase82__c.Set_Parent_Last",
+          "ApexTrigger:ScanCase82PBeforeUpdate"
+        ],
+        "closingEdge": "none: no cycle; a cross-object field update saves the master-detail parent once ([1:80])"
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: the docs say the parent and grandparent go through save, and are silent on whether their triggers and flows run in that save.",
+        "candidates": [
+          "ApexTrigger:ScanCase82PBeforeUpdate",
+          "WorkflowRule:ScanCase82__c.Set_Parent_Last"
+        ],
+        "structure": "The child's workflow rule sets the parent's Last__c through the master-detail field; the parent goes through save ([1:80], \"part of a cross-object workflow\"). If its before update trigger runs in that save, ScanCase82PBeforeUpdate is last; if not, the rule is."
+      },
+      "record": {
+        "ScanCase82__c": {
+          "Last__c": null,
+          "Parent__c": "an existing ScanCase82P__c"
+        },
+        "ScanCase82P__c": {
+          "Last__c": null,
+          "Trace__c": null
+        }
+      }
+    },
+    "83-queueable-re-enqueue-self-update": {
+      "object": "ScanCase83__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c shows how many jobs ran before the chain stopped, or that it did not stop.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase83Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase83Enqueue"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase83__c",
+        "path": [
+          "ApexTrigger:ScanCase83Enqueue",
+          "ApexClass:ScanCase83Job",
+          "ApexTrigger:ScanCase83Enqueue",
+          "ApexClass:ScanCase83Job"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase83Job",
+          "to": "ApexTrigger:ScanCase83Enqueue",
+          "by": "update of the record that enqueued it, in a new transaction"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction.",
+        "candidates": [
+          "ApexClass:ScanCase83Job"
+        ],
+        "structure": "Each job updates the record, whose after update trigger enqueues the next job; a static guard cannot stop it, since each job is a new transaction."
+      },
+      "record": {
+        "ScanCase83__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "84-platform-event-subscriber-update": {
+      "object": "ScanCase84__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c shows how many times the subscriber ran.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase84Subscriber",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "on": "ScanCase84E__e",
+          "publishedBy": "ApexTrigger:ScanCase84Publish"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase84__c",
+        "path": [
+          "ApexTrigger:ScanCase84Publish",
+          "ApexTrigger:ScanCase84Subscriber",
+          "ApexTrigger:ScanCase84Publish"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase84Subscriber",
+          "to": "ApexTrigger:ScanCase84Publish",
+          "by": "update of the publishing record, which publishes ScanCase84E__e again"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. Neither docs page covers platform event delivery.",
+        "candidates": [
+          "ApexTrigger:ScanCase84Subscriber"
+        ],
+        "structure": "The trigger publishes an event after commit; the subscriber, in its own transaction, updates the record, whose trigger publishes again."
+      },
+      "record": {
+        "ScanCase84__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "85-two-trigger-queueable-ping-pong": {
+      "object": "ScanCase85__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c shows the jobs alternating, and whether the chain stopped.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase85AJob",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase85AEnqueue"
+        },
+        {
+          "component": "ApexClass:ScanCase85BJob",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase85BEnqueue"
+        }
+      ],
+      "recursion": {
+        "entry": "update of Status__c on one ScanCase85__c",
+        "path": [
+          "ApexTrigger:ScanCase85AEnqueue",
+          "ApexClass:ScanCase85AJob",
+          "ApexTrigger:ScanCase85BEnqueue",
+          "ApexClass:ScanCase85BJob"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase85BJob",
+          "to": "ApexTrigger:ScanCase85AEnqueue",
+          "by": "update of the record in a new transaction"
+        }
+      },
+      "expected": {
+        "ambiguous": [
+          "ApexClass:ScanCase85AJob",
+          "ApexClass:ScanCase85BJob"
+        ],
+        "outcome": "unverified until org",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. A public report of this bug says it runs forever.",
+        "candidates": [
+          "ApexClass:ScanCase85AJob",
+          "ApexClass:ScanCase85BJob"
+        ],
+        "structure": "Two after update triggers each enqueue a job that updates the record; each update enqueues two more. Both triggers on one event have no guaranteed order ([1:100])."
+      },
+      "record": {
+        "ScanCase85__c": {
+          "Status__c": "Old",
+          "Last__c": null,
+          "change": {
+            "Status__c": "New"
+          }
+        }
+      }
+    },
+    "86-nested-after-update-before-after-insert": {
+      "object": "ScanCase86__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Trace__c is |ScanCase86AfterUpdate|ScanCase86AfterInsert: the after update ran inside the after insert, before it finished.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase86AfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase86BAfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase86B__c"
+        },
+        {
+          "component": "ApexTrigger:ScanCase86AfterUpdate",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase86Guard"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase86__c",
+        "path": [
+          "ApexTrigger:ScanCase86AfterInsert",
+          "ApexTrigger:ScanCase86BAfterInsert",
+          "ApexTrigger:ScanCase86AfterUpdate",
+          "ApexTrigger:ScanCase86AfterInsert"
+        ],
+        "closingEdge": {
+          "from": "ApexTrigger:ScanCase86BAfterInsert",
+          "to": "ApexTrigger:ScanCase86AfterUpdate",
+          "by": "update of the parent ScanCase86__c while its after insert trigger is still running"
+        }
+      },
+      "expected": {
+        "component": "ApexTrigger:ScanCase86AfterInsert",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "guard": "ApexClass:ScanCase86Guard",
+        "why": "ScanCase86AfterInsert inserts the child before it writes; ScanCase86BAfterInsert updates the parent, which runs ScanCase86AfterUpdate (nested, guard set); then ScanCase86AfterInsert resumes and writes last. Its query reads Trace__c after the nested update."
+      },
+      "record": {
+        "ScanCase86__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "87-async-callout-into-own-org-loop": {
+      "object": "ScanCase87__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is the callout's value, and the debug logs show how many API updates ran.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase87Sync",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "enqueuedBy": "ApexTrigger:ScanCase87AfterUpdate",
+          "via": "callout"
+        }
+      ],
+      "recursion": {
+        "entry": "insert of one ScanCase87__c",
+        "path": [
+          "ApexTrigger:ScanCase87AfterUpdate",
+          "ApexClass:ScanCase87Sync",
+          "ApexTrigger:ScanCase87AfterUpdate"
+        ],
+        "closingEdge": {
+          "from": "ApexClass:ScanCase87Sync",
+          "to": "ApexTrigger:ScanCase87AfterUpdate",
+          "by": "REST API PATCH of the same record, a new transaction in which System.isFuture() is false"
+        }
+      },
+      "expected": {
+        "blindSpot": "ApexClass:ScanCase87Sync",
+        "outcome": "unverified until org",
+        "silent": "Neither docs page gives a limit on a chain of async jobs or on records updated by a callout; each pass is its own transaction. The scan cannot see where the callout's endpoint writes (case 07).",
+        "candidates": [
+          "ApexClass:ScanCase87Sync"
+        ],
+        "structure": "The future method's PATCH comes back as an API update; isFuture() is false there, so the trigger calls out again. Needs a named credential ScanCase87_Self that is not in the folder."
+      },
+      "record": {
+        "ScanCase87__c": {
+          "Last__c": null
+        }
+      }
+    },
+    "88-same-object-hierarchy-cascade": {
+      "object": "ScanCase88__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "The grandchild's Trace__c names the flow, or is empty.",
+      "writers": [
+        {
+          "component": "Flow:ScanCase88_After_Flow",
+          "stage": {
+            "step": 14,
+            "label": "After-save record-triggered flows"
+          }
+        }
+      ],
+      "recursion": {
+        "entry": "update of one ScanCase88__c with a child and a grandchild of the same object",
+        "path": [
+          "Flow:ScanCase88_After_Flow",
+          "Flow:ScanCase88_After_Flow",
+          "Flow:ScanCase88_After_Flow"
+        ],
+        "closingEdge": {
+          "from": "Flow:ScanCase88_After_Flow",
+          "to": "Flow:ScanCase88_After_Flow",
+          "by": "update of the child records, which run the same flow for the next level"
+        }
+      },
+      "expected": {
+        "outcome": "unverified until org",
+        "silent": "Salesforce docs: a recursive save skips steps 9 to 17; the docs are silent on which saves count as recursive. Salesforce docs: the docs are silent on whether an after-save flow runs again on a second update of the same record in one transaction.",
+        "candidates": [
+          "Flow:ScanCase88_After_Flow"
+        ],
+        "structure": "The flow updates the children ([1:74]: they go through save); if their save runs after-save flows (step 14, inside the 9 to 17 a recursive save skips), the grandchild is updated too."
+      },
+      "record": {
+        "ScanCase88__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "levels": 3
+        }
+      }
+    },
+    "89-once-flag-set-outside-its-block": {
+      "object": "ScanCase89__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase89AfterInsert and Trace__c is |ScanCase89BeforeOnce|ScanCase89AfterInsert.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase89BeforeOnce",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase89Guard"
+        },
+        {
+          "component": "ApexTrigger:ScanCase89AfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase89AfterInsert",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "overwrites": "ApexTrigger:ScanCase89BeforeOnce",
+        "guard": "ApexClass:ScanCase89Guard",
+        "traceExact": "|ScanCase89BeforeOnce|ScanCase89AfterInsert",
+        "why": "ScanCase89BeforeOnce writes at step 4 and then sets the flag. ScanCase89AfterInsert updates the record at step 8; the before update run of ScanCase89BeforeOnce in that save finds the flag set, since a static holds for the whole transaction ([3:44]), and writes nothing."
+      },
+      "record": {
+        "ScanCase89__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "90-inline-dml-write-then-another-writer": {
+      "object": "ScanCase90__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase90BeforeUpdate and Trace__c is |ScanCase90AfterInline|ScanCase90BeforeUpdate.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase90AfterInline",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase90BeforeUpdate",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "guard": "ApexClass:ScanCase90Guard",
+          "in": "the save of the inline update"
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase90BeforeUpdate",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "overwrites": "ApexTrigger:ScanCase90AfterInline",
+        "guard": "ApexClass:ScanCase90Guard",
+        "traceExact": "|ScanCase90AfterInline|ScanCase90BeforeUpdate",
+        "why": "The first inline update saves ScanCase90AfterInline's value; in that save ScanCase90BeforeUpdate runs at step 4, after the new values load (step 2), and writes over it. The second inline update sets Status__c only, and the flag stops ScanCase90BeforeUpdate there ([3:44]), so nothing writes Last__c again."
+      },
+      "record": {
+        "ScanCase90__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "Status__c": null,
+          "count": 1
+        }
+      }
+    },
+    "91-same-dml-twice-with-a-dml-between": {
+      "object": "ScanCase91__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase91PAfter and Trace__c is |ScanCase91PAfter|ScanCase91AfterInsert|ScanCase91PAfter.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase91AfterInsert",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexTrigger:ScanCase91PAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase91P__c"
+        }
+      ],
+      "expected": {
+        "component": "ApexTrigger:ScanCase91PAfter",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "on": "ScanCase91P__c",
+        "overwrites": "ApexTrigger:ScanCase91AfterInsert",
+        "traceExact": "|ScanCase91PAfter|ScanCase91AfterInsert|ScanCase91PAfter",
+        "why": "ScanCase91AfterInsert updates the parent, then its own record, then the same parent again. Each parent update is a save of its own, whose step 8 runs ScanCase91PAfter, which writes the children; the second one runs after ScanCase91AfterInsert's own write."
+      },
+      "record": {
+        "ScanCase91__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "Parent__c": "an existing ScanCase91P__c"
+        }
+      }
+    },
+    "92-before-handler-sets-new-rows-and-runs-dml": {
+      "object": "ScanCase92__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase92Handler and Trace__c is |ScanCase92Handler.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase92Handler",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase92BeforeInsert"
+        },
+        {
+          "component": "ApexTrigger:ScanCase92PAfter",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "on": "ScanCase92P__c"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase92Handler",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "notWriter": "ApexTrigger:ScanCase92PAfter",
+        "traceExact": "|ScanCase92Handler",
+        "why": "ScanCase92Handler sets the new rows at step 4 ([1:39]) and then updates their parent. ScanCase92PAfter looks for the parent's children, but the new record is saved only at step 7 ([1:45]), so its query does not return it, and the value set at step 4 is the one saved."
+      },
+      "record": {
+        "ScanCase92__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "Parent__c": "an existing ScanCase92P__c"
+        }
+      }
+    },
+    "93-callout-off-the-write-path": {
+      "object": "ScanCase93__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase93Handler and Trace__c is |ScanCase93Handler.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase93Handler",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase93AfterInsert"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase93Handler",
+        "stage": {
+          "step": 8,
+          "label": "After Apex triggers"
+        },
+        "traceExact": "|ScanCase93Handler",
+        "why": "ScanCase93AfterInsert calls ScanCase93Handler.stamp at step 8, which updates the record. The class also has ping, which sends a callout, but no code in the folder calls it, so no HTTP response decides the value."
+      },
+      "record": {
+        "ScanCase93__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "94-queueable-constructor-and-execute-write": {
+      "object": "ScanCase94__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase94Job:execute. Trace__c is |ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase94Job",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          },
+          "in": "its constructor",
+          "via": "ApexTrigger:ScanCase94Enqueue"
+        },
+        {
+          "component": "ApexTrigger:ScanCase94Enqueue",
+          "stage": {
+            "step": 8,
+            "label": "After Apex triggers"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase94Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "in": "execute",
+          "enqueuedBy": "ApexTrigger:ScanCase94Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase94Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "ApexTrigger:ScanCase94Enqueue",
+        "traceExact": "|ScanCase94Job:constructor|ScanCase94Enqueue|ScanCase94Job:execute",
+        "silent": "Salesforce docs: the Queueable Apex page does not say when the constructor runs. The org confirmed its place in the trace, December 2026; the last writer does not depend on it.",
+        "why": "ScanCase94Enqueue builds the job at step 8, so the constructor's update is part of the save, and then updates the record itself. The execute method runs after commit (step 20, [1:88]) and writes last."
+      },
+      "record": {
+        "ScanCase94__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "95-future-called-from-queueable": {
+      "object": "ScanCase95__c",
+      "event": "insert",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "Last__c is ScanCase95Job and Trace__c is |ScanCase95BeforeInsert|ScanCase95Job.",
+      "writers": [
+        {
+          "component": "ApexTrigger:ScanCase95BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          }
+        },
+        {
+          "component": "ApexClass:ScanCase95Job",
+          "stage": {
+            "step": 20,
+            "label": "Post-commit logic"
+          },
+          "in": "stampLater, an @future method that execute calls",
+          "enqueuedBy": "ApexTrigger:ScanCase95Enqueue"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase95Job",
+        "stage": {
+          "step": 20,
+          "label": "Post-commit logic"
+        },
+        "overwrites": "ApexTrigger:ScanCase95BeforeInsert",
+        "notWriter": "ApexTrigger:ScanCase95Enqueue",
+        "traceExact": "|ScanCase95BeforeInsert|ScanCase95Job",
+        "why": "ScanCase95BeforeInsert writes at step 4. The job runs after commit (step 20, [1:88]) and its execute calls stampLater, an @future method, which a queueable job may do (Salesforce docs, Execution Governors and Limits: \"50 in queueable context\"). stampLater updates the saved record in its own transaction, last."
+      },
+      "record": {
+        "ScanCase95__c": {
+          "Last__c": null,
+          "Trace__c": null,
+          "count": 1
+        }
+      }
+    },
+    "96-handler-sets-own-row-and-inserts-another": {
+      "object": "ScanCase96__c",
+      "event": "update",
+      "field": "Last__c",
+      "keyed": "after-scan",
+      "check": "On the updated record Last__c is ScanCase96Handler and Trace__c is |ScanCase96BeforeInsert|ScanCase96Handler; on the inserted one they are ScanCase96BeforeInsert and |ScanCase96Handler|ScanCase96BeforeInsert.",
+      "writers": [
+        {
+          "component": "ApexClass:ScanCase96Handler",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "via": "ApexTrigger:ScanCase96BeforeUpdate"
+        },
+        {
+          "component": "ApexTrigger:ScanCase96BeforeInsert",
+          "stage": {
+            "step": 4,
+            "label": "Before Apex triggers"
+          },
+          "in": "the save of the inserted record"
+        }
+      ],
+      "expected": {
+        "component": "ApexClass:ScanCase96Handler",
+        "stage": {
+          "step": 4,
+          "label": "Before Apex triggers"
+        },
+        "notWriter": "ApexTrigger:ScanCase96BeforeInsert",
+        "traceExact": "|ScanCase96BeforeInsert|ScanCase96Handler",
+        "why": "ScanCase96Handler sets the updated record in place at step 4 ([1:39]), and step 7 saves it. It also inserts a second record, whose save runs ScanCase96BeforeInsert at step 4; that trigger writes the second record only, and the check is about the first."
+      },
+      "record": {
+        "ScanCase96__c": {
+          "Status__c": "Old",
+          "Last__c": "ScanCase96BeforeInsert",
+          "count": 1,
+          "change": {
+            "Status__c": "New"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,604 @@
+'use strict';
+
+// read: a metadata folder (a repo or a source-format retrieve) into graph nodes and edges; no org, node stdlib only.
+// Flow, rule, workflow and trigger facts are `extracted`; Apex field writes found by regex are `inferred`.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const decode = (s) => s && s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const all = (xml, t) => [...(xml || '').matchAll(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`, 'g'))].map((m) => m[1]);
+const one = (xml, t) => decode(all(xml, t)[0]?.trim());
+// The first typed value inside an element: <value><stringValue>x</stringValue></value> gives { stringValue: 'x' }.
+const valueOf = (xml) => { const m = (all(xml, 'value')[0] || '').match(/<(\w+)>([\s\S]*?)<\/\1>/); return m ? { [m[1]]: decode(m[2]) } : null; };
+const none = () => ({ nodes: [], edges: [] });
+
+// --- Flows -----------------------------------------------------------------------------------------------------------
+// Workflow rules and Process Builder processes name their trigger type in the same words.
+const WF_EVENTS = { onCreateOnly: ['insert'], onCreateOrTriggeringUpdate: ['insert', 'update'], onAllChanges: ['insert', 'update'] };
+const FLOW_EVENTS = { Create: ['insert'], Update: ['update'], CreateAndUpdate: ['insert', 'update'], Delete: ['delete'] };
+// A Process Builder process: its object and event sit in processMetadataValues; what it does is not read, only that it runs.
+function processGraph(name, xml, source) {
+  const meta = (n) => Object.values(valueOf(all(xml, 'processMetadataValues').find((m) => one(m, 'name') === n)) ?? {})[0];
+  const object = one(all(xml, 'start')[0], 'object') ?? meta('ObjectType');
+  if (!object) return none();
+  // An event the metadata does not state, or states in an unknown word, reads as both: the process may run.
+  const events = WF_EVENTS[meta('TriggerType')] ?? WF_EVENTS.onAllChanges;
+  return { nodes: [{ id: `Flow:${name}`, type: 'Flow', object, timing: 'after', stage: 'process-builder', events, order: null, source, confidence: 'extracted', limits: ['process: not read'] }], edges: [] };
+}
+// A record-triggered flow's start, entry conditions (raw, for criteria.js) and field writes. Draft and obsolete flows never run.
+function flowGraph(name, xml, source) {
+  if (one(xml, 'status') === 'Active' && one(xml, 'processType') === 'Workflow') return processGraph(name, xml, source);
+  const start = all(xml, 'start')[0] || '';
+  const object = one(start, 'object');
+  const trigger = one(start, 'triggerType') || '';
+  if (one(xml, 'status') !== 'Active' || !object || !/^Record(Before|After)(Save|Delete)$/.test(trigger)) return none();
+  const id = `Flow:${name}`;
+  const before = trigger.startsWith('RecordBefore');
+  // triggerOrder is a child of the Flow root, not of <start>.
+  const order = one(xml, 'triggerOrder');
+  const node = {
+    id, type: 'Flow', object, timing: before ? 'before' : 'after', stage: before ? 'before-save-flows' : 'after-save-flows',
+    events: trigger.endsWith('Delete') ? ['delete'] : FLOW_EVENTS[one(start, 'recordTriggerType')] || [],
+    order: order ? Number(order) : null,
+    entry: {
+      logic: one(start, 'filterLogic') ?? null,
+      filters: all(start, 'filters').map((f) => ({ field: one(f, 'field'), operator: one(f, 'operator'), value: valueOf(f) })),
+      formula: one(start, 'filterFormula') ?? null,
+      onChangeOnly: one(start, 'doesRequireRecordChangedToMeetCriteria') === 'true',
+    },
+    source, confidence: 'extracted', limits: [],
+  };
+  const edges = [];
+  const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra });
+  for (const a of all(xml, 'assignments')) {
+    for (const item of all(a, 'assignmentItems')) {
+      const m = (one(item, 'assignToReference') || '').match(/^\$Record\.(\w+)$/);
+      if (m) write(object, m[1], one(a, 'name'), 'record');
+    }
+  }
+  for (const [tag, op] of [['recordUpdates', 'update'], ['recordCreates', 'insert'], ['recordDeletes', 'delete']]) {
+    for (const u of all(xml, tag)) {
+      const el = one(u, 'name');
+      const ref = one(u, 'inputReference');
+      const target = ref === '$Record' ? object : one(u, 'object');
+      if (!target) { node.limits.push(`${el}: ${op} on ${ref ?? 'a variable'} the reader cannot type`); continue; }
+      // A before-save flow's update of $Record is the in-memory fast field update, not a DML.
+      const inMemory = before && ref === '$Record';
+      if (!inMemory) edges.push({ from: id, to: `CustomObject:${target}`, kind: 'dml', op, confidence: 'extracted', element: el });
+      // A DML on $Record saves the triggering rows; filters or another reference may reach other records.
+      for (const ia of all(u, 'inputAssignments')) write(target, one(ia, 'field'), el, inMemory ? 'record' : 'dml', ref === '$Record' ? { triggerRows: true } : {});
+    }
+  }
+  if (/<scheduledPaths>/.test(start)) node.limits.push('scheduled path: runs later, in its own transaction');
+  for (const c of all(xml, 'actionCalls')) node.limits.push(`action ${one(c, 'actionType')} ${one(c, 'actionName')}: not read`);
+  for (const s of all(xml, 'subflows')) node.limits.push(`subflow ${one(s, 'flowName')}: not read`);
+  return { nodes: [node], edges };
+}
+
+// --- Validation rules, roll-ups, workflow ----------------------------------------------------------------------------
+// Names a formula reads: no function names (followed by a paren), no literals, globals ($Permission, $User) kept apart.
+const WORDS = /^(?:true|false|null)$/i;
+function formulaReads(formula) {
+  const f = (formula || '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const fields = new Set();
+  const globals = new Set();
+  for (const m of f.matchAll(/(?<![\w.$])(\$?[A-Za-z_][\w.]*)(?![\w.]|\s*\()/g)) {
+    if (m[1].startsWith('$')) globals.add(m[1]);
+    else if (!WORDS.test(m[1])) fields.add(m[1]);
+  }
+  return { fields: [...fields].sort(), globals: [...globals].sort() };
+}
+
+function ruleGraph(obj, name, xml, source) {
+  if (one(xml, 'active') !== 'true') return none();
+  const id = `ValidationRule:${obj}.${name}`;
+  const formula = one(xml, 'errorConditionFormula') || '';
+  const { fields, globals } = formulaReads(formula);
+  const node = { id, type: 'ValidationRule', object: obj, stage: 'validation-rules', events: ['insert', 'update'], formula, globals, source, confidence: 'extracted' };
+  return { nodes: [node], edges: fields.map((f) => ({ from: id, to: `Field:${obj}.${f}`, kind: 'reads', confidence: 'extracted' })) };
+}
+
+// A roll-up summary field: any save of the child object re-saves the parent (stages 16 and 17).
+function fieldGraph(obj, name, xml) {
+  if (one(xml, 'type') !== 'Summary') return none();
+  const child = (one(xml, 'summaryForeignKey') || '').split('.')[0];
+  if (!child) return none();
+  return { nodes: [], edges: [{ from: `CustomObject:${child}`, to: `Field:${obj}.${name}`, kind: 'rollup_summary', confidence: 'extracted', operation: one(xml, 'summaryOperation'), summarized: one(xml, 'summarizedField') ?? null }] };
+}
+
+function workflowGraph(obj, xml, source) {
+  const updates = new Map(all(xml, 'fieldUpdates').map((u) => [one(u, 'fullName'), u]));
+  const out = none();
+  for (const raw of all(xml, 'rules')) {
+    if (one(raw, 'active') !== 'true') continue;
+    const timed = all(raw, 'workflowTimeTriggers').length;
+    const rule = raw.replace(/<workflowTimeTriggers>[\s\S]*?<\/workflowTimeTriggers>/g, '');
+    const id = `WorkflowRule:${obj}.${one(rule, 'fullName')}`;
+    const node = {
+      id, type: 'WorkflowRule', object: obj, stage: 'workflow-rules', events: WF_EVENTS[one(rule, 'triggerType')] || [],
+      criteria: { formula: one(rule, 'formula') ?? null, logic: one(rule, 'booleanFilter') ?? null, items: all(rule, 'criteriaItems').map((c) => ({ field: one(c, 'field'), operation: one(c, 'operation'), value: one(c, 'value') ?? null })) },
+      source, confidence: 'extracted', limits: timed ? ['time-dependent actions: run later, not read'] : [],
+    };
+    out.nodes.push(node);
+    for (const a of all(rule, 'actions')) {
+      if (one(a, 'type') !== 'FieldUpdate') continue;
+      const u = updates.get(one(a, 'name'));
+      if (!u) node.limits.push(`field update ${one(a, 'name')}: not in this file`);
+      else if (one(u, 'targetObject')) node.limits.push(`field update ${one(a, 'name')}: cross-object through ${one(u, 'targetObject')}, not read`);
+      else out.edges.push({ from: id, to: `Field:${obj}.${one(u, 'field')}`, kind: 'writes', confidence: 'extracted', fieldUpdate: one(a, 'name'), reevaluate: one(u, 'reevaluateOnChange') === 'true' });
+    }
+  }
+  return out;
+}
+
+// --- Apex --------------------------------------------------------------------------------------------------------------
+// from src/cascade.js: stripCode, SKIP, DML (now keeps the verb), outerFrom, inner, PRIMITIVE and the declaration scan.
+const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) => (m[0] === "'" ? "''" : ' '));
+const SKIP = new Set(['insert', 'update', 'upsert', 'delete', 'undelete', 'merge', 'return', 'new', 'else', 'throw', 'case', 'when', 'in', 'is']);
+const DML = /\b(?<!\bFOR\s+)(insert|update(?!\s+(?:tracking|viewstat)\s*[\],])|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
+const outerFrom = (q) => { let s = q; for (let p; p !== s;) { p = s; s = s.replace(/\([^()]*\)/g, ' '); } return (s.match(/\bFROM\s+(\w+)/i) || [])[1]; };
+const inner = (t) => (t.match(/[\w.]+/g) || []).pop();
+const PRIMITIVE = /^(?:string|id|integer|long|decimal|double|boolean|date|datetime|time|blob|void|exception|object|sobject|http\w*)$/i;
+const CALLOUT = /\bnew\s+Http\s*\(|\bHttpRequest\b|@future\s*\(\s*callout\s*=\s*true\s*\)|\bDatabase\s*\.\s*AllowsCallouts\b/i;
+
+// The argument text of the call whose "(" is at open, up to its matching ")".
+const argsAt = (code, open) => { let d = 0; for (let i = open; i < code.length; i++) { if (code[i] === '(') d++; else if (code[i] === ')' && --d === 0) return code.slice(open + 1, i); } return ''; };
+// The text just before the unmatched "(" that encloses at, and which top-level argument at is in; ['', 0] when the statement starts first.
+const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 1; i >= 0; i--) { const c = code[i]; if (')]'.includes(c)) d++; else if ('(['.includes(c) && d-- === 0) return [code.slice(Math.max(0, i - 60), i), arg]; else if (!d && c === ',') arg++; else if (!d && ';{}'.includes(c)) return ['', 0]; } return ['', 0]; };
+// 'queueable' or 'scheduled' when at is the job argument: the first of enqueueJob, executeBatch and scheduleBatch, the third of schedule.
+const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); return arg === 0 && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*$/i.test(callee) ? 'queueable' : arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee) ? 'scheduled' : null; };
+// A callout on the path to at: an Http call earlier in its method (a trigger body is one method), in a method of this class
+// it calls first, or before a call to it; a write in an @future(callout=true) method, or in an AllowsCallouts job's
+// execute, start or finish closure. An @future callee runs later. ponytail: one class only, inner classes read as methods.
+const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
+const NOT_CALLS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new']);
+const closeOf = (code, open) => { let end = open; for (let k = 0; end < code.length; end++) if (code[end] === '{') k++; else if (code[end] === '}' && --k === 0) break; return end; };
+// Binary search: the first index of xs (ascending by key) whose key is at or after v.
+const atOrAfter = (xs, v, key = (x) => x.open) => { let lo = 0; for (let hi = xs.length; lo < hi;) { const mid = (lo + hi) >> 1; if (key(xs[mid]) < v) lo = mid + 1; else hi = mid; } return lo; };
+// The block of xs (disjoint, ascending by open) that holds at, if any.
+const holder = (xs, at) => { const x = xs[atOrAfter(xs, at) - 1]; return x && at < x.close ? x : undefined; };
+// Built once per body: { block(at): [open, close] of at's method block, before(at) }, the blocks at depth 0 and 1 from one pass.
+function callouts(code, own, ms) {
+  const blocks = [[], []];
+  const stack = [];
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '{') { if (stack.length < 2) blocks[stack.length].push([i, code.length]); stack.push(i); }
+    else if (code[i] === '}' && stack.length) { stack.pop(); if (stack.length < 2) blocks[stack.length].at(-1)[1] = i; }
+  }
+  const depth = own ? 1 : 0;
+  const block = (at, d = depth) => { const bs = blocks[d]; let lo = 0; let hi = bs.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (bs[mid][0] < at) lo = mid + 1; else hi = mid; } const b = bs[lo - 1]; return b && b[1] >= at ? b : null; };
+  const http = new Set(own ? ms.ranges.filter((r) => HTTP.test(code.slice(r.open, r.close))).map((r) => r.name) : []);
+  const allows = !!own && /\bAllowsCallouts\b/i.test(code.slice(0, blocks[0][0]?.[0] ?? 0));
+  const all = own ? ms.ranges.filter((r) => !r.future).map((r) => r.name) : [];
+  const job = new Set(['execute', 'start', 'finish'].filter((n) => n in (ms?.reach ?? {})).flatMap((n) => ms.reach[n] ?? all));
+  const callers = new Map();
+  // Every own-class call site by lower-case name, from one pass.
+  const sites = new Map();
+  if (own) for (const m of code.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) if (!m[1] || ['this', own.toLowerCase()].includes(m[1].toLowerCase())) (sites.get(m[2].toLowerCase()) ?? sites.set(m[2].toLowerCase(), []).get(m[2].toLowerCase())).push(m.index);
+  const before = (at) => {
+    const o = block(at)?.[0] ?? 0;
+    const run = code.slice(o, at);
+    if (HTTP.test(run)) return true;
+    if (!own) return false;
+    const header = code.slice(Math.max(code.lastIndexOf('}', o - 1), code.lastIndexOf(';', o - 1), code.lastIndexOf('{', o - 1)) + 1, o);
+    const name = (header.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
+    // AllowsCallouts lets only the job's closure call out; a sync method a trigger calls cannot.
+    if (allows && (!name || !ms.ranges.some((r) => r.open === o) || job.has(name.toLowerCase()))) return true;
+    if (/@future\s*\(\s*callout\s*=\s*true\s*\)/i.test(header)) return true;
+    // A sync callee's reach (methodsOf), or every sync method when it is opaque: an Http call in it is before this write.
+    for (const m of run.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
+      const n = m[2].toLowerCase();
+      if ((m[1] && !['this', own.toLowerCase()].includes(m[1].toLowerCase())) || !(n in ms.reach) || ms.fut.has(n)) continue;
+      if ((ms.reach[n] ?? all).some((x) => http.has(x))) return true;
+    }
+    // The method's callers in this class: a callout before the call is before this write too (once per method).
+    if (!name) return false;
+    if (!callers.has(o)) { callers.set(o, false); callers.set(o, (sites.get(name.toLowerCase()) ?? []).some((c) => (c < o - header.length || c > o) && before(c))); }
+    return callers.get(o);
+  };
+  return { block, before };
+}
+const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i = 0; i < s.length; i++) { if ('([{'.includes(s[i])) d++; else if (')]}'.includes(s[i])) d--; else if (s[i] === ',' && !d) { parts.push(s.slice(from, i)); from = i + 1; } } return [...parts, s.slice(from)]; };
+
+// Static once-guards of one body; guards(...)(at): an `if` (or an earlier `if (...) return;`) over at reading a static
+// Boolean or number this code also sets (a flag or a counter); { id: 'ApexClass:<C>', once: 'ApexClass:<C>.<flag>' for a
+// Boolean flag } or null. A keyed Set<Id> guard is not one. own: the class the code is.
+// One pass builds the if-stack (a frame per `{`); each class is stripped and its static declarations read once; each name and scope is looked up once per body.
+// ponytail: an `else` of a guard and a return inside braces are not read as guarded.
+const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
+const codeOf = (c) => (c.code ??= stripCode(c.src));
+// A class's static scalar declarations by lower-case name, the first of each: [, type, declared name].
+const declsOf = (c) => (c.decls ??= [...codeOf(c).matchAll(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+(\\w+)`, 'gi'))].reduce((m, d) => (m.has(d[2].toLowerCase()) ? m : m.set(d[2].toLowerCase(), d)), new Map()));
+function guards(code, classes, own) {
+  const refs = new Map();
+  const scopes = new Map();
+  const lookup = (q, n) => {
+    const c = classes.get((q ?? own ?? '').toLowerCase());
+    if (!c) return null;
+    const decl = declsOf(c).get(n.toLowerCase());
+    if (!decl) return null;
+    const name = `${q ? `${q}\\s*\\.\\s*` : '(?<![\\w.])'}${n}\\b`;
+    return new RegExp(`(?<!\\b${SCALAR}\\s+)${name}\\s*(?:[-+*/]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*${name}`, 'i').test(code) ? { id: `ApexClass:${c.name}`, name, once: /^boolean$/i.test(decl[1]) && `ApexClass:${c.name}.${decl[2]}` } : null;
+  };
+  // Whether cond negates the flag (`!(F)`, `F == false`, `true != F`); null when it compares F with a non-literal.
+  const negates = (cond, name) => {
+    let c = cond;
+    for (let p; p !== c;) { p = c; c = c.replace(new RegExp(`\\(\\s*(${name})\\s*\\)`, 'gi'), '$1'); }
+    if (new RegExp(`!\\s*${name}|${name}\\s*(?:==\\s*false|!=\\s*true)\\b|\\b(?:false\\s*==|true\\s*!=)\\s*${name}`, 'i').test(c)) return true;
+    return new RegExp(`${name}\\s*[!=]=(?!\\s*(?:true|false)\\b)|(?<!\\b(?:true|false)\\s*)[!=]=\\s*${name}|!\\s*\\([^()]*${name}`, 'i').test(c) ? null : false;
+  };
+  // closes: the flag value that shuts the guarded code out; `if (!F) {` and `if (F) return;` close on true; null: unread polarity.
+  const ref = (cond, from, ret = false) => {
+    for (const m of cond.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\b(?!\s*[.(])/g)) {
+      const key = `${m[1] ?? ''}.${m[2]}`;
+      if (!refs.has(key)) refs.set(key, lookup(m[1], m[2]));
+      const hit = refs.get(key);
+      if (hit) { const neg = negates(cond, hit.name); return { ...hit, from, closes: neg === null ? null : String(neg !== ret) }; }
+    }
+    return null;
+  };
+  // pos[i]: a `{`, `}` or `;`; frames[i]: the innermost frame after it ({ g, up, open }), so the stack at `at` is a lookup.
+  const root = { g: null, up: null, open: -1 };
+  const pos = [];
+  const frames = [];
+  const close = new Map();
+  let top = root;
+  let head = 0;
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '{') { const h = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)$/); top = { g: h ? ref(h[1], i) : null, up: top, open: i }; }
+    else if (code[i] === '}') { if (top) { close.set(top.open, i); top = top.up; } }
+    else if (code[i] === ';') { const r = code.slice(head, i).trim().match(/^if\s*\(([\s\S]*)\)\s*return\b/); const g = r && ref(r[1], i, true); if (g && top) top = { ...top, g }; }
+    else continue;
+    head = i + 1;
+    pos.push(i);
+    frames.push(top);
+  }
+  const frameAt = (at) => {
+    let lo = 0;
+    for (let hi = pos.length; lo < hi;) { const mid = (lo + hi) >> 1; if (pos[mid] < at) lo = mid + 1; else hi = mid; }
+    return lo ? frames[lo - 1] : root;
+  };
+  const setsOf = (s, name) => [...s.matchAll(new RegExp(`${name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${name}|--\\s*${name}`, 'gi'))];
+  const valueOf = (m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down');
+  // Whether v is the literal that opens a once guard (the opposite of what closes it).
+  const opens = (g, v) => g.once && g.closes !== null && v === String(g.closes === 'false');
+  // Whether a flag set to v keeps every later run out: a plain guard, an unread polarity, or v is the value that closes it.
+  const shuts = (g, v) => !g.once || g.closes === null || v === g.closes;
+  return (at) => {
+    const stack = [];
+    for (let f = frameAt(at); f; f = f.up) stack.push(f);
+    stack.reverse();
+    // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`, a flag
+    // set only to its open value), or reset to it right before a block `if`: no guard, every run writes; set right after a
+    // block `if`, in the `if`'s own block: as if inside; set only elsewhere (a bypass `off()`): a guard, never `once`.
+    let outside = null;
+    for (let k = stack.length - 1; k > 0; k--) {
+      const g = stack[k].g;
+      if (!g) continue;
+      const end = close.get(stack[k].open) ?? code.length;
+      const key = `${g.from}|${end}|${g.name}`;
+      if (!scopes.has(key)) scopes.set(key, setsOf(code.slice(g.from, end), g.name));
+      const found = scopes.get(key);
+      const sets = found.map(valueOf);
+      // A block `if`: its flag's sets in the same block as the `if`.
+      const up = stack[k - 1];
+      let all = null;
+      if (g.from === stack[k].open) {
+        const uk = `${up.open}|${g.name}`;
+        if (!scopes.has(uk)) scopes.set(uk, setsOf(code.slice(up.open + 1, close.get(up.open) ?? code.length), g.name).map((m) => ({ at: up.open + 1 + m.index, v: valueOf(m) })));
+        all = scopes.get(uk);
+        // An unconditional reset to the open value right before the `if` lets every run in, whatever the block sets: no guard.
+        if (opens(g, all.filter((m) => m.at < g.from && frameAt(m.at) === up).at(-1)?.v)) continue;
+      }
+      // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
+      // A Boolean set only to the value that opens the guard (`if (!F) { F = false; ... }`): no guard, unless set after the block.
+      if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (shuts(g, sets[0])) return { ...g, setAt: g.from + found[0].index }; }
+      const reopens = sets.length > 0 && opens(g, sets[0]);
+      // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
+      if (all) {
+        const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
+        // Any other set in that block outside the guarded one (a conditional reset) re-opens the guard: not once; a set inside
+        // the guarded block does not count. A return in the block or before the set lets a run skip the set: not once.
+        const others = all.filter((m) => m.at < g.from || m.at > end);
+        if (after.length && after.length === others.length && after[0].v === after.at(-1).v && shuts(g, after[0].v) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
+      }
+      if (reopens) continue;
+      outside ??= { ...g, once: false };
+    }
+    return outside;
+  };
+}
+
+// A class's methods (depth-1 blocks) as [{ name, open, close }] by position, and each one's in-class call closure by lower-case name.
+// ponytail: an inner class's methods are depth 2, so they read as part of the inner class block (no method).
+function methodsOf(code, own) {
+  const ranges = [];
+  const inners = [];
+  let depth = 0;
+  let head = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (c === '{') { const h = code.slice(head, i); const n = depth === 1 && (h.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1]; if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), head, open: i, close: closeOf(code, i), future: /@future\b/i.test(h) }); else if (depth === 1 && /\b(?:class|interface|enum)\s+\w+/i.test(h)) inners.push({ open: i, close: closeOf(code, i) }); depth++; }
+    else if (c === '}') depth--;
+    else if (c !== ';') continue;
+    head = i + 1;
+  }
+  const names = new Set(ranges.map((r) => r.name));
+  const fut = new Set(ranges.filter((r) => r.future).map((r) => r.name));
+  const direct = new Map([...names].map((n) => [n, new Set()]));
+  // An own-class call the closure cannot follow (new Own( kept as a parent type, a chained ).m(, v.m( on a variable typed Own) carries the class.
+  const typed = new Set([...code.matchAll(new RegExp(`\\b${own}\\s+(\\w+)\\s*[=;,):]`, 'gi'))].map((m) => m[1].toLowerCase()));
+  const opaque = new Set();
+  for (const r of ranges) {
+    const body = code.slice(r.open, r.close);
+    if (new RegExp(`\\bnew\\s+${own}\\s*\\(`, 'i').test(body) || [...body.matchAll(/\)\s*\.\s*(\w+)\s*\(/g)].some((m) => names.has(m[1].toLowerCase()))) opaque.add(r.name);
+    for (const m of body.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
+      if (!names.has(m[2].toLowerCase())) continue;
+      if (!m[1] || ['this', own.toLowerCase()].includes(m[1].toLowerCase())) direct.get(r.name).add(m[2].toLowerCase());
+      else if (typed.has(m[1].toLowerCase())) opaque.add(r.name);
+    }
+  }
+  // One reach for writes and callouts: an @future callee runs after commit, so it is in futures, not in reach.
+  const reach = {};
+  const futures = {};
+  for (const n of names) {
+    const s = new Set([n]);
+    const f = new Set();
+    for (const x of s) for (const y of direct.get(x)) (fut.has(y) ? f : s).add(y);
+    reach[n] = [...s].some((x) => opaque.has(x)) ? null : [...s];
+    futures[n] = [...f];
+  }
+  return { ranges, reach, futures, fut, inners };
+}
+
+// What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
+// ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
+function apexFacts(code, classes, own = null) {
+  const guardOf = guards(code, classes, own);
+  const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
+  const types = new Map();
+  const colls = new Set();
+  const decls = new Map();
+  for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
+    if (SKIP.has(m[1])) continue;
+    (decls.get(m[2]) ?? decls.set(m[2], []).get(m[2])).push(m.index);
+    (types.get(m[2]) ?? types.set(m[2], new Set()).get(m[2])).add(inner(m[1]));
+    if (/^(?:list|set|map)\s*</i.test(m[1]) || m[1].endsWith('[]')) colls.add(m[2]);
+  }
+  const sobject = (t) => !PRIMITIVE.test(t) && !classes.has(t.toLowerCase());
+  const writes = [];
+  const dml = [];
+  const limits = [];
+  const calls = [];
+  const ms = own ? methodsOf(code, own) : null;
+  // u = new X(...) before the write, in its own method or outside every method in the write's own class body (a field, a static block), not an inner class's.
+  const innerOf = (at) => (ms ? holder(ms.inners, at) : undefined);
+  const methodAt = (at) => (ms ? holder(ms.ranges, at) : undefined);
+  // Indexed so a write looks up only its own name: each method's first u = new by name, and those outside every method.
+  // An Id taken from a Trigger.new row saves the trigger's own rows; a loop name is a row only inside its loop.
+  // ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
+  const rowLoops = [...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => {
+    const s = m.index + m[0].length; const b = code.slice(s).match(/^\s*\{/);
+    return { name: m[1], from: s, to: b ? closeOf(code, s + b[0].length - 1) : code.indexOf(';', s) };
+  });
+  const triggerRow = (v, at) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowLoops.some((l) => l.from < at && at < l.to && l.name === (v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
+  const argsOf = (paren) => topLevel(argsAt(code, paren)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
+  const rowId = (paren, at) => argsOf(paren).some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, at));
+  const newIn = new Map();
+  const newOut = new Map();
+  const rowNews = new Set();
+  // The name's last plain assignment or declaration before at: u = <a query>, or a later for (A__c u : ...), rebinds u.
+  // Apex names ignore case, so U = ... and for (A__c U : ...) rebind u too.
+  const lastSet = (name, at) => {
+    let p = -1;
+    for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'gi'))) p = a.index;
+    for (const [k, ds] of decls) if (k.toLowerCase() === name.toLowerCase()) for (const d of ds) if (d > p && d < at) p = d;
+    return p;
+  };
+  for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
+    const r = methodAt(m.index);
+    const n = { at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) };
+    if (n.rows) rowNews.add(m.index);
+    if (r) { const k = newIn.get(r) ?? newIn.set(r, new Map()).get(r); if (!k.has(m[1])) k.set(m[1], n); }
+    else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push(n);
+  }
+  // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
+  for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
+    if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
+    const ts = [...(types.get(m[1]) || [])].filter(sobject);
+    // u.F = x where u = new Obj(...): a row saved by its DML, a Trigger.new row when built with that row's Id.
+    const r = methodAt(m.index);
+    // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
+    const shadowed = () => { if (!r) return false; const ds = decls.get(m[1]) ?? []; return ds[atOrAfter(ds, r.head, (d) => d)] < m.index; };
+    const ni = newIn.get(r)?.get(m[1]);
+    const by = ni?.at < m.index ? [ni] : (newOut.get(m[1]) ?? []).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
+    // u = new Obj(Id = <a Trigger.new row>.Id); u.F = x saves the trigger's own rows, as the one-step form does.
+    const built = by.length > 0;
+    const rows = built && by.every((n) => n.rows) && rowNews.has(lastSet(m[1], m.index));
+    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
+  }
+  // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
+  for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
+    if (!sobject(m[1])) continue;
+    const args = argsOf(m.index + m[0].length - 1);
+    const own = rowId(m.index + m[0].length - 1, m.index);
+    for (const [, f] of args) if (f.toLowerCase() !== 'id') writes.push({ obj: m[1], field: f, at: m.index, confidence: 'inferred', built: true, ...(own ? { triggerRows: true } : {}), ...guard(m.index) });
+  }
+  const typeOf = (expr) => {
+    const e = expr.trim().replace(/^\(\s*/, '');
+    if (e.startsWith('[')) return [outerFrom(e)].filter(Boolean);
+    const n = e.match(/^new\s+([\w.]+)\s*(<[^>]*>)?/);
+    if (n) return [n[2] ? inner(n[2]) : n[1]];
+    const v = e.match(/^(\w+)(\s*\.\s*\w+(\s*\()?)?/);
+    return v && types.has(v[1]) && (!v[2] || (v[3] && colls.has(v[1]))) ? [...types.get(v[1])] : [];
+  };
+  for (const m of code.matchAll(DML)) {
+    const op = (m[1] ?? m[3]).toLowerCase();
+    const ts = typeOf(m[2] ?? m[4]).filter((t) => !PRIMITIVE.test(t));
+    if (!ts.length) limits.push(`${op} on a variable the reader cannot type`);
+    for (const t of ts) dml.push({ obj: t, op, at: m.index, ...guard(m.index) });
+    // A record built inside the statement (update new A__c(...)) is written at this DML.
+    for (const w of writes) if (w.at > m.index && w.at < m.index + m[0].length && ts.some((t) => t.toLowerCase() === w.obj.toLowerCase())) w.at = m.index;
+  }
+  // A write after a callout on its path, up to the DML that saves it: if the callout fails it writes nothing.
+  if (CALLOUT.test(code)) {
+    // The saving DML is one in the write's own method; with none, the write's position.
+    const co = callouts(code, own, ms);
+    for (const w of writes) { const end = co.block(w.at)?.[1] ?? code.length; const d = dml.find((x) => x.at >= w.at && x.at < end && x.obj.toLowerCase() === w.obj.toLowerCase()); if (co.before(d?.at ?? w.at)) w.afterCallout = true; }
+  }
+  if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
+  if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
+  for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
+    const c = classes.get((m[1] ?? m[3]).toLowerCase());
+    if (!c) continue;
+    // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob, executeBatch, schedule or scheduleBatch.
+    const method = m[2] ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
+    // X v = new X(...); then v passed as the job: the constructor is the job too.
+    const v = m[3] && (code.slice(Math.max(0, m.index - 60), m.index).match(/(\w+)\s*=\s*$/) || [])[1];
+    const job = jobAt(code, m.index) || (v && [...code.slice(m.index).matchAll(new RegExp(`\\b${v}\\b`, 'gi'))].map((u) => jobAt(code, m.index + u.index)).find(Boolean));
+    const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
+    // A chained call (new X(...).m(, X.m(...).n() runs methods the call record cannot name: the whole class.
+    const end = m.index + m[0].length;
+    const chained = !!m[3] && !!method || /^\s*\.\s*\w+\s*\(/.test(code.slice(end + argsAt(code, end - 1).length + 1));
+    calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}) });
+  }
+  // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
+  for (const x of [...writes, ...dml]) { const r = methodAt(x.at); if (r) x.in = r.name; }
+  return { writes, dml, limits, calls, callout: CALLOUT.test(code), methods: ms?.reach, futures: ms?.futures };
+}
+
+// The trigger operations a point in the body runs under, from the if / else if / else and `when` blocks around it.
+// ponytail: an `if` with no braces and a condition mixing && with || are read as "any operation", which over-reports.
+function opsAt(body, at, ops) {
+  const condOps = (cond) => {
+    const c = cond.trim();
+    const term = (t) => {
+      const s = t.trim().replace(/^\((.*)\)$/, '$1').trim();
+      let m = s.match(/^(!?)\s*Trigger\s*\.\s*is(Before|After|Insert|Update|Delete|Undelete)$/i);
+      if (m) { const hit = ops.filter((o) => o.split(' ').includes(m[2].toLowerCase())); return m[1] ? ops.filter((o) => !hit.includes(o)) : hit; }
+      m = s.match(/^Trigger\s*\.\s*operationType\s*==\s*(?:System\s*\.\s*)?TriggerOperation\s*\.\s*(\w+)$/i);
+      return m ? ops.filter((o) => o.replace(' ', '_').toUpperCase() === m[1].toUpperCase()) : null;
+    };
+    if (c.includes('&&') && c.includes('||')) return { set: ops, exact: false };
+    const terms = c.split(c.includes('||') ? '||' : '&&').map(term);
+    if (c.includes('||')) return terms.every(Boolean) ? { set: ops.filter((o) => terms.some((t) => t.includes(o))), exact: true } : { set: ops, exact: false };
+    return { set: ops.filter((o) => terms.every((t) => !t || t.includes(o))), exact: terms.every(Boolean) };
+  };
+  const stack = [];
+  const closed = [];
+  let head = 0;
+  for (let i = 0; i < at; i++) {
+    const c = body[i];
+    if (c === '{') {
+      const h = body.slice(head, i).trim();
+      const prev = closed[stack.length];
+      let block = { set: ops, chain: null };
+      let m;
+      if ((m = h.match(/^(else\s+)?if\s*\(([\s\S]*)\)$/))) {
+        const cond = condOps(m[2]);
+        const left = m[1] && prev?.exact ? ops.filter((o) => !prev.covered.includes(o)) : ops;
+        const chain = m[1] && prev ? { covered: [...new Set([...prev.covered, ...cond.set])], exact: prev.exact && cond.exact } : { covered: cond.set, exact: cond.exact };
+        block = { set: cond.set.filter((o) => left.includes(o)), chain };
+      } else if (/^else$/.test(h)) {
+        block = { set: prev?.exact ? ops.filter((o) => !prev.covered.includes(o)) : ops, chain: null };
+      } else if ((m = h.match(/^when\s+([\w\s,]+)$/i)) && !/^else$/i.test(m[1].trim())) {
+        const names = m[1].split(',').map((s) => s.trim().toUpperCase());
+        block = { set: ops.filter((o) => names.includes(o.replace(' ', '_').toUpperCase())), chain: null };
+      }
+      stack.push(block);
+      head = i + 1;
+    } else if (c === '}') {
+      closed[stack.length - 1] = stack.pop()?.chain ?? null;
+      closed.length = stack.length + 1;
+      head = i + 1;
+    } else if (c === ';') head = i + 1;
+  }
+  return ops.filter((o) => stack.every((b) => b.set.includes(o)));
+}
+
+// A trigger, and the classes it calls (one level): their writes, DML and calls. Classes the handlers call are a limit.
+function triggerGraph(name, src, meta, classes, source) {
+  if (meta && !/<status>Active<\/status>/.test(meta)) return none();
+  const code = stripCode(src);
+  const h = code.match(/\btrigger\s+\w+\s+on\s+(\w+)\s*\(([^)]*)\)/i);
+  if (!h) return none();
+  const object = h[1];
+  const ops = h[2].split(',').map((s) => s.trim().toLowerCase().replace(/\s+/g, ' '));
+  const id = `ApexTrigger:${name}`;
+  const body = code.slice(h.index + h[0].length);
+  const f = apexFacts(body, classes);
+  const node = { id, type: 'ApexTrigger', object, ops, events: [...new Set(ops.map((o) => o.split(' ')[1]))], source, confidence: 'extracted', limits: f.limits };
+  if (f.callout) Object.assign(node, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
+  const out = { nodes: [node], edges: [] };
+  const ctx = (at) => opsAt(body, at, ops);
+  // A write or DML under a static once-guard carries the guard class, which becomes a node of its own.
+  const g = (x) => (x.guard ? { guard: x.guard, ...(x.once ? { once: x.once, setAt: x.setAt } : {}) } : {});
+  const guards = new Set();
+  for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
+  for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
+  for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
+  for (const c of f.calls) {
+    const to = `ApexClass:${c.cls}`;
+    out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: c.method, chained: c.chained, confidence: 'inferred', ops: ctx(c.at) });
+    if (out.nodes.some((n) => n.id === to)) continue;
+    const k = classes.get(c.cls.toLowerCase());
+    const kc = codeOf(k);
+    const h = apexFacts(kc, classes, k.name);
+    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods, futures: h.futures };
+    if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
+    const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
+    if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
+    out.nodes.push(cls);
+    for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.in ? { in: w.in } : {}), ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
+    for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...(d.in ? { in: d.in } : {}), ...g(d) });
+    for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
+  }
+  for (const gid of guards) {
+    const c = classes.get(gid.split(':')[1].toLowerCase());
+    if (!out.nodes.some((n) => n.id === gid)) out.nodes.push({ id: gid, type: 'ApexClass', staticGuard: true, source: c.source, confidence: 'inferred' });
+  }
+  return out;
+}
+
+// --- Walk ------------------------------------------------------------------------------------------------------------
+const NOT_WALKED = new Set(['.git', 'node_modules', '.sf', '.sfdx']);
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : walk(p)) : e.isFile() ? [p] : []; });
+
+// Every flow, validation rule, roll-up field, workflow and trigger under dir, as one sorted { nodes, edges }.
+function read(dir) {
+  const files = walk(dir);
+  const rel = (f) => path.relative(dir, f);
+  const text = (f) => fs.readFileSync(f, 'utf8');
+  const ends = (s) => files.filter((f) => f.endsWith(s));
+  const parent = (f, n) => path.basename(path.dirname(f)) === n;
+  const objOf = (f) => path.basename(path.dirname(path.dirname(f)));
+  const classes = new Map(ends('.cls').map((f) => { const name = path.basename(f, '.cls'); return [name.toLowerCase(), { name, src: text(f), source: rel(f) }]; }));
+  const graphs = [
+    ...ends('.flow-meta.xml').map((f) => flowGraph(path.basename(f, '.flow-meta.xml'), text(f), rel(f))),
+    ...ends('.validationRule-meta.xml').filter((f) => parent(f, 'validationRules')).map((f) => ruleGraph(objOf(f), path.basename(f, '.validationRule-meta.xml'), text(f), rel(f))),
+    ...ends('.field-meta.xml').filter((f) => parent(f, 'fields')).map((f) => fieldGraph(objOf(f), path.basename(f, '.field-meta.xml'), text(f))),
+    ...ends('.workflow-meta.xml').map((f) => workflowGraph(path.basename(f, '.workflow-meta.xml'), text(f), rel(f))),
+    ...ends('.trigger').map((f) => triggerGraph(path.basename(f, '.trigger'), text(f), fs.existsSync(`${f}-meta.xml`) ? text(`${f}-meta.xml`) : null, classes, rel(f))),
+  ];
+  // A guard-only class node never replaces the full node of a class some trigger calls.
+  const nodes = new Map();
+  for (const n of graphs.flatMap((g) => g.nodes)) nodes.set(n.id, n.staticGuard ? { ...n, ...nodes.get(n.id) } : { ...nodes.get(n.id), ...n });
+  // A write keeps its last body position (`at`); each DML position is its own edge, since each one saves and cascades.
+  const edges = new Map();
+  for (const e of graphs.flatMap((g) => g.edges)) {
+    const { at, setAt, built, afterCallout, ...k } = e;
+    const key = JSON.stringify(e.kind === 'dml' ? { ...k, at } : k);
+    const o = edges.get(key);
+    // A merged write is a new row (`built`), or after a callout, if either write was.
+    const keep = !o || at > o.at ? e : o;
+    const or = (f) => ((o?.[f] || e[f]) && !keep[f] ? { [f]: true } : {});
+    edges.set(key, { ...keep, ...or('built'), ...or('afterCallout') });
+  }
+  const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return {
+    nodes: [...nodes.values()].sort((a, b) => by(a.id, b.id)),
+    edges: [...edges.entries()].sort((a, b) => by(a[1].from, b[1].from) || by(a[1].kind, b[1].kind) || by(a[1].to, b[1].to) || by(a[0], b[0])).map((e) => e[1]),
+  };
+}
+
+module.exports = { read, flowGraph, ruleGraph, fieldGraph, workflowGraph, triggerGraph, formulaReads, opsAt };

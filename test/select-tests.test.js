@@ -82,14 +82,21 @@ test('the command prints one file a line, ALL, or nothing, from argv or stdin', 
   assert.equal(out([], 'test/select-tests.test.js\n').stdout, 'test/guard.test.js\ntest/select-tests.test.js\n');
 });
 
-// This repo: every test file reaches some src file, else it is listed here as self-contained, so a new test that
-// no src change would select is noticed. The one dynamic require loads the sf CLI's @salesforce/core, not repo code.
+// Every test file reaches src/, automation-scan/ or its cases in test/automation-scan/, or is listed as self-contained,
+// so an unselectable test is noticed.
+// The one dynamic require loads the sf CLI's @salesforce/core, not repo code.
 const SELF_CONTAINED = ['test/bench-ram.test.js'];
+const SOURCE = /^(src|automation-scan|test\/automation-scan)(\/|$)/;
 test('in this repo every test file is reached from src, and the dynamic requires are known', () => {
   const real = graph();
   assert.ok(real.tests.length > 50, `${real.tests.length} test files`);
-  const orphans = real.tests.filter((t) => ![...real.reach.get(t)].some((n) => n.startsWith('src/')) && !SELF_CONTAINED.includes(t));
+  const orphans = real.tests.filter((t) => ![...real.reach.get(t)].some((n) => SOURCE.test(n)) && !SELF_CONTAINED.includes(t));
   assert.deepEqual(orphans, []);
+  assert.ok(select(['automation-scan/scan.js'], real).includes('test/automation-scan-chain.test.js'), 'a scan change selects its tests');
+  for (const t of ['test/automation-scan-cases.test.js', 'test/automation-scan-run-org.test.js', 'test/automation-scan-score.test.js']) {
+    assert.ok(select(['test/automation-scan/cases/answer-key.json'], real).includes(t), `a case change selects ${t}`);
+  }
+  assert.ok(select(['test/automation-scan/score.js'], real).includes('test/automation-scan-score.test.js'), 'a score.js change selects its test');
   assert.deepEqual(real.opaque, [{ file: 'src/session.js', sites: 1 }]);
 });
 
