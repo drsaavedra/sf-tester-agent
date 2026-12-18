@@ -453,9 +453,16 @@ test('gather starts no split reload past its deadline, and names each org read t
   assert.equal(reads.mock.callCount(), 1, 'no page read after gather answered');
 });
 
-test('the server refuses an explain read deadline of 0 ms or less', () => {
+test('gather with no deadline waits for every org read', async (t) => {
+  const { gather } = require('../src/explain/gather');
+  t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => { await new Promise((r) => { setTimeout(r, 20); }); return { objectApiName: o, onSave: { validationRules: [] } }; });
+  const got = await gather({}, [{ object: 'Opp__c' }], {});
+  assert.deepEqual(got.rules, { Opp__c: [] }, 'Infinity is no deadline, never a 1 ms timer');
+});
+
+test('the server refuses an explain read deadline of 0 ms or less, not finite, or past a timer\'s 2147483647 ms', () => {
   const { spawnSync } = require('node:child_process');
-  for (const ms of ['0', '-1']) {
+  for (const ms of ['0', '-1', 'Infinity', '3e9']) {
     const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { PATH: process.env.PATH, SF_TESTER_EXPLAIN_READ_MS: ms }, input: '', timeout: 10_000, encoding: 'utf8' });
     assert.notEqual(r.status, 0, ms);
     assert.match(r.stderr, /SF_TESTER_EXPLAIN_READ_MS must be above 0/, r.stderr);

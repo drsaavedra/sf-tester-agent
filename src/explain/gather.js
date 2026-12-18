@@ -71,7 +71,9 @@ async function splitsOf(s, failed = [], { form, until = Infinity, ms } = {}) {
 }
 
 // A part past its deadline answers with what it missed; it may still finish later, but it reads the org, never the page.
+// No deadline is no timer: Node clamps a delay past 2147483647 ms (Infinity too) to 1 ms.
 const timed = (p, until, missed) => {
+  if (!Number.isFinite(until)) return p;
   let timer;
   const late = new Promise((r) => { timer = setTimeout(() => r(missed()), Math.max(0, until - Date.now())); });
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
