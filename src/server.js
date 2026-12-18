@@ -681,7 +681,8 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       // sf_start's explain: false leaves a run's reds unexplained, as a bench arm without explain needs.
       if (out.verdict === 'FAIL' && led.explain !== false) {
         const failed = [...checks.latest(out.checks).filter((c) => c.pass === false), ...(led.missed || [])];
-        out.explain = explain({ failed, steps: steps.map((x) => x.tool), verify: led.verifyAt, blocked: led.blocked, apex: led.apexFailed, ...(await gather(state.s, led.blocked, { org: led.org, verify: led.verifyAt, failed, form: !!state.form, ms: EXPLAIN_READ_MS })) });
+        // A copy: an Apex call failing during gather's reload came after the verdict.
+        out.explain = explain({ failed, steps: steps.map((x) => x.tool), verify: led.verifyAt, blocked: led.blocked, apex: [...(led.apexFailed ?? [])], ...(await gather(state.s, led.blocked, { org: led.org, verify: led.verifyAt, failed, form: !!state.form, ms: EXPLAIN_READ_MS })) });
       }
       led.steps = [];
       // The page this scenario started on, then the one it leaves.

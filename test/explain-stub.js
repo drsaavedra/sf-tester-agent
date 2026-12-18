@@ -27,6 +27,8 @@ lib.assert.fieldValue = async (s, recordId, apiName, expected) => {
   if (/^a0(STALE|WRONG)/.test(recordId)) {
     s.page.url = () => `https://x/lightning/r/Split__c/${recordId}/view`;
     const ui = recordId.startsWith('a0STALE') && shown.has(recordId) ? 'Won' : 'Open';
+    // explain's reload of a0STALE makes a failed Apex call after the verdict, which is no cause of it.
+    if (ui === 'Won') { apexCall(s.page); await new Promise((r) => { setTimeout(r, 20); }); }
     shown.set(recordId, true);
     if (ui === expected) return { api: 'Won', apiDisplay: 'Won', ui };
     throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, api: 'Won', apiDisplay: 'Won', ui, object: 'Split__c' });
