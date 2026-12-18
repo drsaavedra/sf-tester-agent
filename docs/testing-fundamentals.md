@@ -46,26 +46,26 @@ Use these terms in code comments, issues and pull requests. One term has one mea
 CTAL-TAE 6.1.1 gives three statuses for a test: passed, failed and TAS failure. A TAS failure is a failure where the
 defect is not in the SUT. The table gives the results of the tester agent and of `replay`.
 
-| Result | Given by | When | ISTQB status | Red |
+| Result | Given by | When | ISTQB status | Fails the run |
 |---|---|---|---|---|
 | `PASS` | Both | The requirement holds as the user. | Passed | No |
 | `FAIL` | Both | The requirement does not hold. A missing permission, field or component placement is a FAIL, because the repo must ship it. | Failed | Yes |
 | `BLOCKED` | Tester agent | The brief does not give an entry criterion, for example the app or the users. The tester asks a question and does not start. | Entry criteria not met (CTFL 5.1.3) | Not a run |
 | `SETUP NEEDED` | Tester agent | `sf_preflight` finds a user who is not ready, for example a missing permission. There is no question: the developer does the setup and runs the tester again. | Entry criteria not met (CTFL 5.1.3) | Not a run |
-| `STALE` | Both | A saved route is red on a page that changed since it was saved. | Failed | Yes |
+| `STALE` | Both | A saved route fails on a page that changed since it was saved. | Failed | Yes |
 | `ERROR` | `replay` | The test setup fails before the route starts, for example no user has the persona (`NO_PERSONA_USER`) or the check of sf-tester throws. | TAS failure | Yes |
 | `SKIP` | `replay` | The route is not for this org, for example a persona route on production. | Not run | No |
 | `SKIP` with `stale (...): remap it with the tester` | `replay` | The check before the run finds the page changed, so the route does not start. | Failed | Yes |
 
-A `STALE` red stays a failure, not a TAS failure. A changed page can also be a real defect, for example a field that a
+A `STALE` result stays a failure, not a TAS failure. A changed page can also be a real defect, for example a field that a
 change removed from a layout.
 
 A route is `ERROR` when no user has the persona, the user query fails, `sf_login_as` or a session restart fails, or
 the validity check throws. Two failures before a route starts stay `FAIL`, because the change under test can cause
 them: a placeholder record that the org refuses, and a restart or `sf_login_as` that cannot open the app of the route
-(`APP_UNAVAILABLE`). A red route whose rerun stops before the route keeps its first red. `replay` also prints `ERROR`
+(`APP_UNAVAILABLE`). A failed route whose rerun stops before the route keeps its first failure. `replay` also prints `ERROR`
 for a fault of the run, for example a server that does not stop. It prints `CLEANUP FAIL` for a record that cleanup
-cannot delete, and for a route whose cleanup steps fail after a red. JUnit writes an `ERROR` route, a fault of the run and a `CLEANUP FAIL` as `<error>`.
+cannot delete, and for a route whose cleanup steps fail after the route fails. JUnit writes an `ERROR` route, a fault of the run and a `CLEANUP FAIL` as `<error>`.
 
 A stale route that does not start has three counts by design. The console counts it as skipped and as stale to remap.
 JUnit counts it as a failure. The exit code is 1.
@@ -118,7 +118,7 @@ poll until it is true. `src/wait.js` uses readiness signals, not fixed sleeps.
 
 CTAL-TAE 1.1.1 says that test automation can only check results that an automated test oracle can verify. Thus a
 tool reads the result: the page, the UI API as the user, or a record. The tester agent can state an expected result
-from a rule of the org. If the result does not agree with that statement, the run is red.
+from a rule of the org. If the result does not agree with that statement, the run fails.
 
 ## Where ISTQB stops
 
