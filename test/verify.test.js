@@ -2421,14 +2421,10 @@ const computedOrg = (o, { uea = {}, entity = '01I0' } = {}) => {
 };
 const ALL = [1, 1, 1, 1];
 
-test('RUNNERS.grants routes each check as runnerFor does: an object or field check goes to the record validate, never the read', async (t) => {
-  const real = verify.RUNNERS.record;
-  const seen = [];
-  verify.RUNNERS.record = async (checks) => { seen.push(checks.map((c) => c.id)); return []; };
-  t.after(() => { verify.RUNNERS.record = real; });
-  assert.deepEqual(await verify.RUNNERS.grants([grants('g', { read: true }), grants('f', { read: true }, { field: 'Count__c' })], {}), []);
-  assert.deepEqual(seen, [['g', 'f']]);
-  assert.equal(verify.validates(grants('g', { read: true })), true);
+test('a grants object or field check that reaches the read runner is an ERROR naming the bug, never a read', async () => {
+  const [row] = await verify.RUNNERS.grants([grants('g', { read: true })], {});
+  assert.deepEqual([row?.status, row?.error], ['error', 'bug: grants check g has no permission, and object and field checks run under runAs, not here']);
+  assert.equal(verify.validates(grants('g', { read: true })), true, 'runnerFor sends it to the record validate');
 });
 
 test('grants controls BAD_CHECK: controls is no longer read, so a check that still sets it is refused', () => {
