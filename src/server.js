@@ -25,14 +25,21 @@ const sessions = new Map();
 const ledgers = new Map();
 // A session id is known while it has a browser or a ledger; default always is.
 const known = (id) => id === 'default' || sessions.has(id) || ledgers.has(id);
-const MAX_SESSIONS = Number(process.env.SF_TESTER_MAX_SESSIONS) || 4;
-const IDLE_MS = Number(process.env.SF_TESTER_IDLE_MS) || 30 * 60_000;
-const CAP_IDLE_MS = Number(process.env.SF_TESTER_CAP_IDLE_MS) || 2 * 60_000;
+// A positive env number up to a timer's 2147483647 ms (a bigger delay fires at 1 ms); a bad one keeps the default, or with
+// strict refuses the start.
+const envNumber = (name, fallback, strict = false) => {
+  const raw = process.env[name];
+  const n = raw ? Number(raw) : fallback;
+  if (n > 0 && n <= 2147483647) return n;
+  if (strict) throw new Error(`${name} must be above 0 and at most 2147483647, not ${raw}`);
+  return fallback;
+};
+const MAX_SESSIONS = envNumber('SF_TESTER_MAX_SESSIONS', 4);
+const IDLE_MS = envNumber('SF_TESTER_IDLE_MS', 30 * 60_000);
+const CAP_IDLE_MS = envNumber('SF_TESTER_CAP_IDLE_MS', 2 * 60_000);
 // sf_scenario end's explain budget: page reloads get half and the org reads race the rest. A reload past half adds at most
 // the field's own waits (14 s) and its API reads, so end answers within this or half of it plus that.
-const EXPLAIN_READ_MS = process.env.SF_TESTER_EXPLAIN_READ_MS ? Number(process.env.SF_TESTER_EXPLAIN_READ_MS) : 30_000;
-// A timer clamps a delay past 2147483647 ms to 1 ms, so a bigger value would miss every read at once.
-if (!(EXPLAIN_READ_MS > 0 && EXPLAIN_READ_MS <= 2147483647)) throw new Error(`SF_TESTER_EXPLAIN_READ_MS must be above 0 ms and at most 2147483647, not ${process.env.SF_TESTER_EXPLAIN_READ_MS}`);
+const EXPLAIN_READ_MS = envNumber('SF_TESTER_EXPLAIN_READ_MS', 30_000, true);
 let minted = 0;
 // `state` is the calling tool's session: the wrapper runs each call inside a frame of its own holding that session.
 // foundBy stays in the frame, so a cancelled call still running cannot write it into the next call's result.

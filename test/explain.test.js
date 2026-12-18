@@ -517,7 +517,7 @@ test('gather with no deadline waits for every org read', async (t) => {
 
 test('the server refuses an explain read deadline of 0 ms or less, not finite, or past a timer\'s 2147483647 ms', () => {
   const { spawnSync } = require('node:child_process');
-  for (const ms of ['0', '-1', 'Infinity', '3e9']) {
+  for (const ms of ['0', '-1', 'abc', 'Infinity', '3e9']) {
     const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { PATH: process.env.PATH, SF_TESTER_EXPLAIN_READ_MS: ms }, input: '', timeout: 10_000, encoding: 'utf8' });
     assert.notEqual(r.status, 0, ms);
     assert.match(r.stderr, /SF_TESTER_EXPLAIN_READ_MS must be above 0/, r.stderr);
