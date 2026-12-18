@@ -28,7 +28,8 @@ const known = (id) => id === 'default' || sessions.has(id) || ledgers.has(id);
 const MAX_SESSIONS = Number(process.env.SF_TESTER_MAX_SESSIONS) || 4;
 const IDLE_MS = Number(process.env.SF_TESTER_IDLE_MS) || 30 * 60_000;
 const CAP_IDLE_MS = Number(process.env.SF_TESTER_CAP_IDLE_MS) || 2 * 60_000;
-// How long sf_scenario end gives explain's reads before it answers without the ones that missed.
+// sf_scenario end's explain budget: page reloads get half and the org reads race the rest. A reload past half adds at most
+// the field's own waits (14 s) and its API reads, so end answers within this or half of it plus that.
 const EXPLAIN_READ_MS = process.env.SF_TESTER_EXPLAIN_READ_MS ? Number(process.env.SF_TESTER_EXPLAIN_READ_MS) : 30_000;
 // A timer clamps a delay past 2147483647 ms to 1 ms, so a bigger value would miss every read at once.
 if (!(EXPLAIN_READ_MS > 0 && EXPLAIN_READ_MS <= 2147483647)) throw new Error(`SF_TESTER_EXPLAIN_READ_MS must be above 0 ms and at most 2147483647, not ${process.env.SF_TESTER_EXPLAIN_READ_MS}`);

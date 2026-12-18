@@ -11,8 +11,8 @@ const { instantOf } = require('./iso');
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
 // The page can label an item otherwise than object-info does ("Created By" for "Created By ID"): both are looked for.
-async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = label, lookup = true) {
-  await nav.openRecord(s, recordId);
+async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = label, lookup = true, timeout = undefined) {
+  await nav.openRecord(s, recordId, { timeout });
   const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="sfdc:RecordField.${objectApiName}.${apiName}"]`);
   const item = any.locator('visible=true').first();
   // The panel can still be rendering after the highlights: a short wait, then Details only when the page has one.
@@ -67,7 +67,8 @@ const NUMERIC = ['Double', 'Int', 'Long', 'Percent'];
 const num = (type, v) => (NUMERIC.includes(type) && new RegExp(`^-?(\\d{1,3}(,\\d{3})+|\\d+)(\\.\\d+)?${type === 'Percent' ? '%?' : ''}$`).test(v)
   ? Number(v.replace(/[,%]/g, '')) : NaN);
 
-async function fieldValue(s, recordId, apiName, expected, { via = 'both' } = {}) {
+// timeout bounds the record page load (navigation and first draw); the field's own waits add up to 14 s.
+async function fieldValue(s, recordId, apiName, expected, { via = 'both', timeout } = {}) {
   const model = await discover.formModel(s, recordId, { mode: 'View' });
   const onLayout = model.fields.find((f) => f.apiName === apiName);
   // A field only a Dynamic Forms page places is not in the layout's View model: object-info gives its label and type.
@@ -100,7 +101,7 @@ async function fieldValue(s, recordId, apiName, expected, { via = 'both' } = {})
   if (via !== 'api') {
     if (!field) throw new SfUiError('FIELD_NOT_ON_FORM', `${apiName} is not a field of ${model.objectApiName} this user can see`, { apiName });
     result.ui = await uiValue(s, recordId, field.label, model.objectApiName, whole ? whole.apiName : apiName, field.itemLabel || (whole && whole.label),
-      !field.dataType || field.dataType === 'Reference');
+      !field.dataType || field.dataType === 'Reference', timeout);
   }
   const typed = expected === null ? '' : String(expected).replace(/\r\n/g, '\n');
   // A checkbox is true or false in the API and "True" or "False" on the page: either spelling names the value.

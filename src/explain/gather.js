@@ -52,7 +52,7 @@ async function requiredChecks(s, blocked, { org, verify }) {
 
 // Each failed sf_assert_field whose record held the expected value while the page showed another, read again as
 // sf_assert_field reads it (a fresh page load), only from that record's page with no form or dialog open.
-// until: no reload starts past it, so no read of this one acts on the page after sf_scenario end answers.
+// until: no reload starts past it, and each gets the time left as its page load's timeout.
 async function splitsOf(s, failed = [], { form, until = Infinity, ms } = {}) {
   const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && held(c));
   const out = [];
@@ -63,7 +63,7 @@ async function splitsOf(s, failed = [], { form, until = Infinity, ms } = {}) {
       const why = !s ? 'no session' : form ? 'a form is open' : !nav.showsRecord(s.page.url(), c.target.recordId) ? `the page no longer shows ${c.target.recordId}`
         : (await modal.open(s, { timeout: 0 })) ? 'a dialog is open' : null;
       if (why) { out.push({ ...x, unread: why }); continue; }
-      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected).then((r) => ({ ...r, apiOk: true })).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
+      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected, { timeout: Number.isFinite(until) ? until - Date.now() : undefined }).then((r) => ({ ...r, apiOk: true })).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
       out.push(!held(c, now) ? { ...x, unread: `the record now holds ${JSON.stringify(now.api)}` } : { ...x, after: now.ui, ...(now.still && { still: true }) });
     } catch (e) { out.push({ ...x, unread: e.message }); }
   }
@@ -79,10 +79,10 @@ const timed = (p, until, missed) => {
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 };
 
-// ms bounds the whole read: the page reloads first and in turn, then each org read part races the time left on its own.
+// ms bounds the read: the page reloads first and in turn within half of it, then each org read part races the time left.
 async function gather(s, blocked = [], { org, verify, failed, form, ms = Infinity } = {}) {
   const until = Date.now() + ms;
-  const splits = await splitsOf(s, failed, { form, until, ms });
+  const splits = await splitsOf(s, failed, { form, until: Date.now() + ms / 2, ms });
   if (!blocked.length) return { splits };
   const late = `no answer within ${ms} ms`;
   const objects = [...new Set(blocked.map((b) => b.object))];

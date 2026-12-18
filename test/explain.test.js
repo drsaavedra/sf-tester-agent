@@ -435,8 +435,9 @@ test('a field red reads the project again once a file in it changes, as a develo
 test('gather starts no split reload past its deadline, and names each org read that missed on its own', async (t) => {
   const { gather } = require('../src/explain/gather');
   t.mock.method(require('../src/modal'), 'open', async () => null);
-  const reads = t.mock.method(require('../src/assert'), 'fieldValue', async (s, id, field, expected) => {
-    await new Promise((r) => { setTimeout(r, 400); });
+  // A reload that keeps to the time it is given, as the page's own timeouts do.
+  const reads = t.mock.method(require('../src/assert'), 'fieldValue', async (s, id, field, expected, { timeout } = {}) => {
+    await new Promise((r) => { setTimeout(r, Math.min(400, timeout ?? 400)); });
     throw new SfUiError('FIELD_VALUE_MISMATCH', 'x', { expected, api: 'Won', apiDisplay: 'Won', ui: 'Open' });
   });
   t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => ({ objectApiName: o, onSave: { validationRules: [] } }));
@@ -451,6 +452,36 @@ test('gather starts no split reload past its deadline, and names each org read t
   assert.deepEqual(got.required, [{ object: 'Opp__c', unread: 'required fields not read: no answer within 300 ms' }]);
   await new Promise((r) => { setTimeout(r, 500); });
   assert.equal(reads.mock.callCount(), 1, 'no page read after gather answered');
+});
+
+test('gather gives a split reload at most half its deadline, so a reload that would hang ends in time', async (t) => {
+  const { gather } = require('../src/explain/gather');
+  t.mock.method(require('../src/modal'), 'open', async () => null);
+  const given = [];
+  t.mock.method(require('../src/assert'), 'fieldValue', (s, id, field, expected, { timeout } = {}) => new Promise((_, no) => {
+    given.push(timeout);
+    setTimeout(() => no(new SfUiError('NO_HIGHLIGHTS', `no page within ${timeout} ms`)), timeout ?? 2_000); // 2 s stands for a hang
+  }));
+  const s = { page: { url: () => `https://x/lightning/r/Opp__c/${REC}/view` } };
+  const t0 = Date.now();
+  const got = await gather(s, [], { failed: [splitRed('Open')], ms: 300 });
+  assert.ok(Date.now() - t0 < 300, `answered in ${Date.now() - t0} ms`);
+  assert.ok(given[0] > 0 && given[0] <= 150, `the reload's timeout ${given[0]}`);
+  assert.match(got.splits[0].unread, /^NO_HIGHLIGHTS: no page within/);
+});
+
+test('assert.fieldValue passes its timeout to the record page load', async (t) => {
+  const nav = require('../src/nav');
+  let opts;
+  t.mock.method(nav, 'openRecord', async (s, id, o) => { opts = o; throw new Error('stop'); });
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Opp__c', fields: [{ apiName: 'Stage__c', label: 'Stage', dataType: 'Picklist' }] }));
+  t.mock.method(require('../src/api'), 'call', async () => ({ fields: { Stage__c: { value: 'Won', displayValue: 'Won' } } }));
+  await assert.rejects(require('../src/assert').fieldValue({}, REC, 'Stage__c', 'Won', { timeout: 123 }), /stop/);
+  assert.equal(opts?.timeout, 123);
+  t.mock.restoreAll();
+  let gone;
+  await assert.rejects(nav.openRecord({ origin: 'https://x', page: { goto: async (u, o) => { gone = o; throw new Error('stop'); } } }, REC, { timeout: 45 }), /stop/);
+  assert.equal(gone?.timeout, 45, 'the navigation too');
 });
 
 test('gather with no deadline waits for every org read', async (t) => {

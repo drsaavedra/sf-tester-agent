@@ -19,7 +19,7 @@ const FOCUS_MS = 3_000;
 async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {}) {
   segment(recordId, objectApiName);
   const path = `/lightning/r/${objectApiName ? `${objectApiName}/` : ''}${recordId}/view`;
-  await s.page.goto(s.origin + path);
+  await s.page.goto(s.origin + path, { timeout });
   const loaded = s.page.locator(`${A.highlights}, ${A.pageError}`).first();
   const home = s.page.locator(`${A.recordHome} > *`).locator('visible=true').first();
   await loaded.or(home).first().waitFor({ state: 'visible', timeout }).catch((e) => {
