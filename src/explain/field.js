@@ -7,10 +7,13 @@ const { chain } = require('../../automation-scan/chain');
 
 const UNHELD = ['SAVE_UNCONFIRMED', 'CREATE_UNCONFIRMED'];
 
+// The record held the expected value, so only the page differed (an api/ui split): no writer is the cause.
+const held = (c) => require('../assert').sameValue(c.expected === null ? '' : String(c.expected).replace(/\r\n/g, '\n'), c.actual.api, c.actual.apiDisplay);
+
 // Each field that missed: an sf_assert_field api value, or a save whose record does not hold what the form held.
 function misses(failed) {
   return failed.flatMap((c) => {
-    if (c.tool === 'sf_assert_field' && c.object && c.actual && 'api' in c.actual) return [{ object: c.object, field: c.target.field, expected: c.expected, got: c.actual.api }];
+    if (c.tool === 'sf_assert_field' && c.object && c.actual && 'api' in c.actual && !held(c)) return [{ object: c.object, field: c.target.field, expected: c.expected, got: c.actual.api }];
     if (UNHELD.includes(c.code) && c.evidence?.object) return (c.evidence.values?.mismatched || []).map((m) => ({ object: c.evidence.object, field: m.apiName, expected: m.typed, got: m.stored }));
     return [];
   });
@@ -51,4 +54,4 @@ function fieldWriter({ failed = [], steps, verify }) {
   return { causes, searched };
 }
 
-module.exports = { fieldWriter, misses, eventOf, rootOf, UNHELD };
+module.exports = { fieldWriter, misses, eventOf, rootOf, held, UNHELD };

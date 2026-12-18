@@ -269,8 +269,8 @@ test('sf_scenario end reads a FAIL\'s api/ui split again after a reload, and say
     assert.equal((await call('sf_assert_field', { recordId, field: 'Stage__c', expected: 'Won' })).body.code, 'FIELD_VALUE_MISMATCH');
     return (await call('sf_scenario', { end: title, result: 'FAIL', reason: 'the page shows Open' })).body;
   };
-  assert.deepEqual((await red('S', 'a0STALE00000001')).explain, ['NO CAUSE: searched 1', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)', 'STALE: Split__c.Stage__c showed "Open" until a reload, then "Won" as the record holds [verified]']);
-  assert.deepEqual((await red('W', 'a0WRONG00000001')).explain, ['NO CAUSE: searched 1', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)', 'NOT STALE: Split__c.Stage__c still shows "Open" after a reload while the record holds "Won" [verified]']);
+  assert.deepEqual((await red('S', 'a0STALE00000001')).explain, ['NO CAUSE: searched 1', 'STALE: Split__c.Stage__c showed "Open" until a reload, then "Won" as the record holds [verified]']);
+  assert.deepEqual((await red('W', 'a0WRONG00000001')).explain, ['NO CAUSE: searched 1', 'NOT STALE: Split__c.Stage__c still shows "Open" after a reload while the record holds "Won" [verified]']);
 });
 
 // 3: a failed Apex call the page made during the scenario, named by its class file and the bundles that import it.
@@ -351,4 +351,10 @@ test('sf_scenario end names a failed Apex call made during that scenario only', 
   assert.deepEqual(x.explain, [cause], JSON.stringify(x));
   await call('sf_scenario', { start: 'Y' });
   assert.deepEqual((await call('sf_scenario', { end: 'Y', result: 'FAIL', reason: 'red' })).body.explain, ['NO CAUSE: searched 0'], 'the last scenario\'s call is not this one\'s');
+});
+
+test('a field red whose record held the expected value names no writer: only the page differed', () => {
+  const split = { ...assertRed('ScanCase01__c', 'New', 'New'), actual: { api: 'New', apiDisplay: 'New', ui: 'Old' } };
+  assert.deepEqual(explain({ failed: [split], steps: ['sf_create_record'], verify: { project: ONE } }), ['NO CAUSE: searched 0']);
+  assert.deepEqual(explain({ failed: [split, assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`], 'control: a record that missed still names its writer');
 });

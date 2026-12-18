@@ -9,7 +9,7 @@ const validity = require('../validity');
 const assert = require('../assert');
 const modal = require('../modal');
 const nav = require('../nav');
-const { rootOf } = require('./field');
+const { rootOf, held } = require('./field');
 
 const REQ_FIELD = /^Complete this field\.?$/;
 const REQ_PAGE = /^These required fields must be completed: (.+)$/;
@@ -55,7 +55,7 @@ async function requiredChecks(s, blocked, { org, verify }) {
 async function splitsOf(s, failed = [], { form } = {}) {
   const typed = (v) => (v === null ? '' : String(v).replace(/\r\n/g, '\n'));
   const holds = (c, got) => assert.sameValue(typed(c.expected), got.api, got.apiDisplay);
-  const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && holds(c, c.actual));
+  const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && held(c));
   const out = [];
   for (const c of splits) { // one page, so one read at a time
     const x = { object: c.object, field: c.target.field, ui: c.actual.ui, api: c.actual.api };
