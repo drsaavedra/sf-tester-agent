@@ -320,8 +320,11 @@ for example the load of the check file and the reads of a `pageRequired` check.
   branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
   name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
   red. A permission set file goes into the validate only when the persona of a selected `grants` object or field
-  check names that set. Other changed sets stay out, because a set can refer to a tab, an app or an object that the
-  validate does not carry. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
+  check names that set. A group that the persona names goes in with its own file and its member sets, and the test
+  recalculates the group (`Test.calculatePermissionSetGroup`). Other changed sets stay out, because a set can refer to
+  a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
+  runs the validate one more time without the carried files. The other checks keep the second result, and each
+  `grants` row of that persona is an ERROR that names the set and the deploy error. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
   for a set that a `grants` check also names. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
   their sharing, and the role and groups of a real user. An `apex` PASS adds that `runAs` ignores class access, so
   pair it with a `classAccess` check. A `flow` PASS adds flow access.
