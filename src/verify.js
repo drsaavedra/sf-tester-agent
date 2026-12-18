@@ -2230,9 +2230,8 @@ function accessChecks(c, proj, all = []) {
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
-// The branch set and group files the selected grants object or field checks' personas name; under since, changed ones
-// only. A group gives its own file and its member sets (branch file, else the org's components); a failed lookup carries
-// none and lands in missed (name: error). A file that names metadata the org lacks fails the validate, and runRecords retries without them.
+// The branch set and group files the grants object or field personas name (under since, changed ones only): a group, its file
+// and its members' (branch, else org components); a failed lookup carries none and lands in missed. runRecords retries a failed one.
 async function personaSets(checks, proj, { since, changed }, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   const missed = new Map();

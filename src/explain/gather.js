@@ -52,9 +52,8 @@ async function requiredChecks(s, blocked, { org, verify }) {
   return [...fields.filter((f) => f.unread), ...asked.map((f, i) => { const line = out.lines.find((l) => l.split(' ')[1] === `explain${i}`); return line ? { ...f, profile, line } : { ...f, unread: `not run: ${out.problems?.join('; ') || out.verdict}` }; })];
 }
 
-// Each failed sf_assert_field whose record held the expected value while the page showed another, read again as
-// sf_assert_field reads it (a fresh page load), only from that record's page with no form or dialog open.
-// until: no reload starts past it, and each gets the time left as its page load's timeout.
+// Each failed sf_assert_field whose record held the expected value but the page another, reloaded from that record's page
+// with no form or dialog open. No reload starts past until; each takes the time left as its timeout.
 async function splitsOf(s, failed = [], { form, until = Infinity, ms } = {}) {
   const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && held(c));
   const out = [];
