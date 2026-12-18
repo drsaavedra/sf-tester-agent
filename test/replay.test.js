@@ -969,14 +969,14 @@ test('a catalogue that is not JSON is bad usage, exit 2, naming the file', { tim
   }
 });
 
-test('replay refuses the verify options --matrix and --checks as it does --cascade', { timeout: 30_000 }, async (t) => {
+test('replay refuses the verify options --matrix, --checks and --items as it does --cascade', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const run = async (...more) => {
     const out = [];
     return [await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@', ...more], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools }), out[0]];
   };
   assert.equal((await run())[0], 0, 'control: the same run with neither is green');
-  for (const more of [['--matrix'], ['--checks', 'c.json'], ['--cascade']]) {
+  for (const more of [['--matrix'], ['--checks', 'c.json'], ['--cascade'], ['--items', 'map.json']]) {
     const [code, said] = await run(...more);
     assert.deepEqual([code, said.split('\n')[0]], [2, `${more[0]} is a verify option; replay does not take it`], more[0]);
   }

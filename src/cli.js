@@ -96,7 +96,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     plan = !!a.plan;
     if (positionals.join(' ') === 'verify') check = a;
     else {
-      for (const o of ['cascade', 'matrix', 'checks']) if (a[o] !== undefined) throw new Error(`--${o} is a verify option; replay does not take it`);
+      for (const o of ['cascade', 'matrix', 'checks', 'items']) if (a[o] !== undefined) throw new Error(`--${o} is a verify option; replay does not take it`);
       if (positionals.join(' ') !== 'replay' || !(a.org || plan)) throw new Error('replay needs --org, except with --plan');
       // Never the bundled fixture catalogue by default: its routes create fixture records in whatever org --org names.
       const file = a.catalogue || process.env.SF_TESTER_COMBINATIONS;
