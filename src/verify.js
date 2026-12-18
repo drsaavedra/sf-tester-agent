@@ -2176,8 +2176,16 @@ function accessChecks(c, proj, all = []) {
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
-// One runner per kind: apex rides in the record kind's validate, one class, one deploy.
-const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess, flowAccess: runFlowAccess };
+// One runner per kind: apex rides in the record kind's validate, one class, one deploy. grants splits through runnerFor.
+const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: (checks, ctx) => byRunner(checks, ctx), recordAccess: runRecordAccess, flowAccess: runFlowAccess };
+// The runners in run order, read at call time (a test may replace one), with grants's own runner for its split.
+const runOrder = () => [...new Set(Object.values(RUNNERS).map((r) => (r === RUNNERS.grants ? runGrants : r)))];
+// Checks of any kind, each run by the runner runnerFor names.
+async function byRunner(checks, ctx) {
+  const out = [];
+  for (const runner of runOrder()) { const group = checks.filter((c) => runnerFor(c) === runner); if (group.length) out.push(...await runner(group, ctx)); }
+  return out;
+}
 // --items: sf_map_feature's answer as saved, or its items alone (a tool caller passes the list); never beside --since.
 function itemsOf(given, since) {
   if (since) throw new Usage('--items and --since are two sources of items: give one');
@@ -2190,10 +2198,10 @@ function itemsOf(given, since) {
   if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string' || !k)) throw new Usage('--items needs a list of item keys, or sf_map_feature\'s answer with its items');
   return [...new Set(keys)];
 }
-// A grants object or field check runs in the record validate under runAs; a permission check reads.
-const runnerFor = (c) => (c.kind === 'grants' && c.permission == null ? runRecords : RUNNERS[c.kind]);
+// The only route from a check to its runner: a grants object or field check runs in the record validate under runAs; a permission check reads.
+const runnerFor = (c) => (c.kind !== 'grants' ? RUNNERS[c.kind] : c.permission == null ? RUNNERS.record : runGrants);
 // A kind that runs in the record kind's check-only validate (the replay's ceiling counts its time).
-const validates = (c) => runnerFor(c ?? {}) === runRecords;
+const validates = (c) => runnerFor(c ?? {}) === RUNNERS.record;
 
 async function defaultConnect(org, api, signal) {
   const session = require('./session');
@@ -2399,7 +2407,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   }
   for (const [k, why] of notRun) log(`NOT RUN ${k} (${why})`);
   const generated = runnable.flatMap((c) => accessChecks(c, proj, runnable));
-  for (const runner of new Set(Object.values(RUNNERS))) {
+  for (const runner of runOrder()) {
     // After Ctrl-C the next kind does not start.
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
