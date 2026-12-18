@@ -607,6 +607,8 @@ test('the payload carries a permission set only when a selected grants object or
   fs.writeFileSync(path.join(d.dir, gfiles[0]), '<PermissionSetGroup><permissionSets>Sales_PS</permissionSets></PermissionSetGroup>');
   await run(['verify', '--org', 'o', '--checks', d.file, '--since', 'main'], { git: gitOf(gfiles), sf: d.sf });
   assert.deepEqual(sets(d.seen[0]), ['permissionsets/Sales_PS.permissionset-meta.xml']);
+  // The changed group file goes in too, so runAs sees the branch's membership.
+  assert.ok(d.seen[0].files.includes('permissionsetgroups/Sales_Group.permissionsetgroup-meta.xml'), d.seen[0].files.join('\n'));
   // --items with no --since is a run without since: the persona's set goes in though the map does not name it.
   const e = selecting(t, { checks: [THREE, grants('g1', { read: true })] });
   touch(e.dir, files.slice(1, 2));

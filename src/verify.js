@@ -790,7 +790,8 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    const sets = await personaSets(run, proj, { since, items }, queryOf(s, api, signal));
+    // Under since, every changed file's key: a group file is not a SUPPORTED item, so items alone would drop it.
+    const sets = await personaSets(run, proj, { since, changed: new Set(files.map((x) => itemOf(x, proj)?.key)) }, queryOf(s, api, signal));
     for (const c of checks) {
       const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
       for (const n of lost) notes.set(c.id, `${notes.get(c.id)}; ${n}'s group members could not be read (${sets.missed.get(n)}), so runAs used the org's copy of them`);
@@ -2232,7 +2233,7 @@ function accessChecks(c, proj, all = []) {
 // The branch set and group files the selected grants object or field checks' personas name; under since, changed ones
 // only. A group gives its own file and its member sets (branch file, else the org's components); a failed lookup carries
 // none and lands in missed (name: error). A file that names metadata the org lacks fails the validate, and runRecords retries without them.
-async function personaSets(checks, proj, { since, items }, rest) {
+async function personaSets(checks, proj, { since, changed }, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   const missed = new Map();
   // [file kind, set or group name, the persona name that brings it in]
@@ -2247,7 +2248,7 @@ async function personaSets(checks, proj, { since, items }, rest) {
     if (!f) continue;
     const rel = `${kind('x').split('/')[0]}/${path.basename(f)}`;
     const key = rel.replace(/\.[a-z]+-meta\.xml$/, '');
-    if (since && !items.has(key)) continue;
+    if (since && !changed.has(key)) continue;
     if (!seen.has(rel)) seen.set(rel, { file: path.relative(proj.root, f), rel, name: path.basename(key), from: [] });
     seen.get(rel).from.push(by);
   }
