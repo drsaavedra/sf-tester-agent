@@ -2121,6 +2121,21 @@ test('a runAs no on Task, whose access no permission row decides, stays a FAIL f
   const r = await run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read Task' })) });
   assert.ok(r.out.some((l) => l.startsWith('FAIL t1 read Task Standard Platform User + SfUi_Probe cannot read Task')), r.out.join('\n'));
 });
+test('a runAs no stays an ERROR when the session-grant read fails for any reason but rows that cannot answer', { timeout: 30_000 }, async (t) => {
+  const { file } = project(t, [grants('s1', { read: true })]);
+  const go = (o) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c' })) });
+  const err = (r, why) => r.out.some((l) => l.startsWith('ERROR s1 read SfUiProbe__c') && l.includes(`whether a session-based set grants it could not be read: ${why}`));
+  // A session group not recalculated, and a profile the org lacks: no answer, never a verified FAIL.
+  const stale = await go(org({ sessionSets: ['SfUi_Probe'], groupSet: true, groupStatus: 'Outdated' }));
+  assert.ok(err(stale, 'group SfUi_Probe has Status Outdated'), stale.out.join('\n'));
+  const noProf = await go(org({ sessionSets: ['SfUi_Probe'], noProfile: true }));
+  assert.ok(err(noProf, 'no profile Standard Platform User in the org'), noProf.out.join('\n'));
+  // Control: a field only the branch holds has no rows to answer (NO_ROWS), so the FAIL stays.
+  const g = project(t, [grants('s2', { read: true }, { field: 'Gone__c' })]);
+  put(g, 'objects/SfUiProbe__c/fields/Gone__c.field-meta.xml', '<CustomField><fullName>Gone__c</fullName><type>Text</type></CustomField>');
+  const gone = await run(['verify', '--org', 'o', '--checks', g.file], { api: org({ sessionSets: ['SfUi_Probe'], readable: false }).api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c.Gone__c' })) });
+  assert.ok(gone.out.some((l) => l.startsWith('FAIL s2 read SfUiProbe__c.Gone__c')), gone.out.join('\n'));
+});
 test('a runAs no on a field grant is NEEDS BROWSER when its object verb or its field-level security rests on a session-based set', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('f1', { read: true }, { field: 'Size__c' })]);
   const go = (o) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c.Size__c: it cannot read SfUiProbe__c' })) });

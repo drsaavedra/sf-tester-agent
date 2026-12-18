@@ -1719,13 +1719,13 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
   const ok = got.ok || Boolean(all);
   // The flag of whichever answered: the rows, else Modify or View All Data. memo.rows holds the query, so verbs run together share it.
   if (!ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
-    throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
+    throw Object.assign(new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`), { code: 'NO_ROWS' });
   }
   return { ok, from: pick?.from ?? got.from, branch: pick ? pick.branch : got.branch, session: pick ? pick.session : got.session };
 }
 
 // The session-based sets a grants object or field check's verb rests on, from objectGrant or fieldLevel; none when another source grants it or nothing does.
-// Rows that cannot answer (Task, Event, a field only the branch holds) are no session grant, so the FAIL stays; a failed read throws.
+// Rows that cannot answer (NO_ROWS: Task, Event, a field only the branch holds) are no session grant, so the FAIL stays; any other error throws.
 async function sessionGrant(c, verb, ctx) {
   const d = await describeOf(ctx, c.object);
   const sobject = d?.name ?? c.object;
@@ -1736,7 +1736,7 @@ async function sessionGrant(c, verb, ctx) {
     const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
     return o.ok && g.fls ? [...new Set([...(o.session ?? []), ...(g.session ?? [])])] : undefined;
   } catch (e) {
-    if (e.code || e instanceof Usage || bug(e)) throw e;
+    if (e.code !== 'NO_ROWS') throw e;
     return undefined;
   }
 }
@@ -1781,7 +1781,7 @@ async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => 
   // The session-based sources the field side rests on: none when exempt or when View All Fields holds without one.
   const session = exempt || (all && !all.session) ? undefined : got.ok ? got.session : all?.session;
   // A field the org lacks has no org rows: only a branch set's row for it decides, as pageCheck says.
-  if (!fls && !f && !got.inFile) throw new Error(`${verb} access to ${c.object}.${c.field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
+  if (!fls && !f && !got.inFile) throw Object.assign(new Error(`${verb} access to ${c.object}.${c.field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`), { code: 'NO_ROWS' });
   return { exempt, fromFile, locked, got, all, fls, session };
 }
 
