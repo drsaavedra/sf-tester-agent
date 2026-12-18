@@ -191,3 +191,25 @@ test('sf_scenario end traces a required-field block with a pageRequired check as
     'CAUSE Req__c.Hidden__c is required but not on layout Req Layout, the form profile Standard User gets (layout Req Layout from org; as Standard User [Sales] in 01-flow-overwrites-trigger); observed: "These required fields must be completed: Hidden Field" [predicted]',
   ], JSON.stringify(after));
 });
+
+test('sf_start explain: false leaves a FAIL unexplained, a restart on the same org keeps it, and explain: true brings it back', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-explain-off', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  const fail = async (title) => {
+    await call('sf_scenario', { plan: [{ title, kind: 'positive' }], start: title });
+    return (await call('sf_scenario', { end: title, result: 'FAIL', reason: 'red' })).body;
+  };
+  const off = await call('sf_start', { org: 'stub', explain: false });
+  assert.equal(off.body.explain, false, JSON.stringify(off.body));
+  assert.deepEqual([(await fail('A')).verdict, 'explain' in (await fail('B'))], ['FAIL', false]);
+  const kept = await call('sf_start', { org: 'stub' });
+  assert.equal(kept.body.explain, false, 'a restart on the same org keeps it off');
+  assert.equal('explain' in (await fail('C')), false);
+  const on = await call('sf_start', { org: 'stub', explain: true });
+  assert.equal('explain' in on.body, false, 'on is the default, so the result does not say it');
+  assert.deepEqual((await fail('D')).explain, ['NO CAUSE: searched 0']);
+});
