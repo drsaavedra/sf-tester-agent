@@ -1731,8 +1731,10 @@ async function sessionGrant(c, verb, ctx) {
   const sobject = d?.name ?? c.object;
   try {
     if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
+    // A field verb also needs the object verb under runAs: either side resting on a session-based set can be why it said no.
+    const o = await objectGrant(c, ctx, sobject, verb, {});
     const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
-    return g.fls ? g.session : undefined;
+    return o.ok && g.fls ? [...new Set([...(o.session ?? []), ...(g.session ?? [])])] : undefined;
   } catch (e) {
     if (e.code || e instanceof Usage || bug(e)) throw e;
     return undefined;

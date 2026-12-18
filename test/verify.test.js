@@ -2121,6 +2121,20 @@ test('a runAs no on Task, whose access no permission row decides, stays a FAIL f
   const r = await run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read Task' })) });
   assert.ok(r.out.some((l) => l.startsWith('FAIL t1 read Task Standard Platform User + SfUi_Probe cannot read Task')), r.out.join('\n'));
 });
+test('a runAs no on a field grant is NEEDS BROWSER when its object verb or its field-level security rests on a session-based set', { timeout: 30_000 }, async (t) => {
+  const { file } = project(t, [grants('f1', { read: true }, { field: 'Size__c' })]);
+  const go = (o) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c.Size__c: it cannot read SfUiProbe__c' })) });
+  const handed = (r) => r.out.some((l) => l.startsWith('NEEDS BROWSER f1 read SfUiProbe__c.Size__c runAs cannot activate the session-based SfUi_Probe'));
+  // The profile gives the field-level security, and only the session-based set gives read on the object.
+  const obj = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'], fieldGrantIds: ['0PSprofile'] }));
+  assert.ok(handed(obj), obj.out.join('\n'));
+  // Only the session-based set gives the field-level security.
+  const fls = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSprofile'], fieldGrantIds: ['0PSnamed'] }));
+  assert.ok(handed(fls), fls.out.join('\n'));
+  // Control: the profile gives both, so no session-based set is why runAs said no: the FAIL stands.
+  const none = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSprofile'], fieldGrantIds: ['0PSprofile'] }));
+  assert.ok(none.out.some((l) => l.startsWith('FAIL f1 read SfUiProbe__c.Size__c')), none.out.join('\n'));
+});
 
 
 const gog = (p, o) => run(['verify', '--org', 'x', '--checks', p.file], { api: o.api, sf: async () => assert.fail('a grants check runs no sf') });
