@@ -21,7 +21,9 @@ function explain(evidence, families = FAMILIES) {
       lines.push(`NOT SEARCHED: ${family.name || 'a family'}: ${e.message}`);
     }
   }
-  return lines.some((l) => l.startsWith('CAUSE ')) ? lines : [`NO CAUSE: searched ${searched}`, ...lines];
+  // A field checked twice that missed twice is one cause, not two.
+  const once = [...new Set(lines)];
+  return once.some((l) => l.startsWith('CAUSE ')) ? once : [`NO CAUSE: searched ${searched}`, ...once];
 }
 
 module.exports = { explain, FAMILIES };

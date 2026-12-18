@@ -358,3 +358,8 @@ test('a field red whose record held the expected value names no writer: only the
   assert.deepEqual(explain({ failed: [split], steps: ['sf_create_record'], verify: { project: ONE } }), ['NO CAUSE: searched 0']);
   assert.deepEqual(explain({ failed: [split, assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`], 'control: a record that missed still names its writer');
 });
+
+test('a field checked twice that missed both times gives its cause once', () => {
+  const twice = [assertRed('ScanCase01__c', 'New', 'Done'), assertRed('ScanCase01__c', 'New', 'Done')];
+  assert.deepEqual(explain({ failed: twice, steps: ['sf_create_record'], verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
+});
