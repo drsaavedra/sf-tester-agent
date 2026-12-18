@@ -484,6 +484,20 @@ test('assert.fieldValue passes its timeout to the record page load', async (t) =
   assert.equal(gone?.timeout, 45, 'the navigation too');
 });
 
+test('gather past its deadline starts no org read and names each as missed', async (t) => {
+  const { gather } = require('../src/explain/gather');
+  t.mock.method(require('../src/modal'), 'open', async () => null);
+  t.mock.method(require('../src/assert'), 'fieldValue', async () => { await new Promise((r) => { setTimeout(r, 400); }); return { api: 'Won', apiDisplay: 'Won', ui: 'Won' }; });
+  const rules = t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => ({ objectApiName: o, onSave: { validationRules: [] } }));
+  const runs = t.mock.method(require('../src/access'), 'run', async () => ({ lines: [] }));
+  const s = { page: { url: () => `https://x/lightning/r/Opp__c/${REC}/view` } };
+  const blocked = [{ object: 'Opp__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }] }];
+  const got = await gather(s, blocked, { failed: [splitRed('Open')], verify: { project: ONE }, ms: 300 });
+  assert.deepEqual(got.rules, { Opp__c: 'not read: no answer within 300 ms' });
+  assert.deepEqual(got.required, [{ object: 'Opp__c', unread: 'required fields not read: no answer within 300 ms' }]);
+  assert.deepEqual([rules.mock.callCount(), runs.mock.callCount()], [0, 0], 'no org read started');
+});
+
 test('gather with no deadline waits for every org read', async (t) => {
   const { gather } = require('../src/explain/gather');
   t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => { await new Promise((r) => { setTimeout(r, 20); }); return { objectApiName: o, onSave: { validationRules: [] } }; });
