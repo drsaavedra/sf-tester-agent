@@ -58,6 +58,7 @@ function finish(led, title, result) {
   if (led.open !== title) {
     if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is open, not "${title}"`, { open: led.open, end: title });
     if (!led.checks.length) throw new SfUiError('BAD_ARGS', `no scenario named "${title}" is open on this session`, { end: title });
+    Object.assign(led, { missed: [], blocked: [], apexFailed: [] }); // stray records: the last scenario's evidence is not theirs
   }
   const checks = led.checks;
   // gen moves: a verify that ran across a scenario is not the run's access check (one still open is refused by open).

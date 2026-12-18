@@ -127,10 +127,15 @@ test('an end naming another title than the open one is BAD_ARGS naming the open 
 test('an end with nothing open returns stray records, else is BAD_ARGS', () => {
   const led = checks.ledger(new Map(), 'default');
   checks.begin(led, 'A');
+  led.blocked.push({ object: 'O' });
+  led.missed.push({ tool: 'sf_save' });
   checks.finish(led, 'A', 'FAIL');
   assert.throws(() => checks.finish(led, 'A', 'PASS'), (e) => e.code === 'BAD_ARGS' && e.message.includes('no scenario named "A"'));
   checks.record(led.checks, { tool: 'stray' });
+  checks.noteApex(led, { classname: 'C' });
   assert.deepEqual(checks.finish(led, 'Z', 'PASS').checks.map((c) => c.tool), ['stray']);
+  // Stray records are no scenario: A's blocks, saves and Apex calls are not theirs to explain.
+  assert.deepEqual([led.blocked, led.missed, led.apexFailed], [[], [], []]);
   assert.throws(() => checks.finish(led, 'Z', 'PASS'), { code: 'BAD_ARGS' });
 });
 
