@@ -416,7 +416,7 @@ test('sf_scenario end gives its verdict when an org read for explain never answe
   await call('sf_create_record', { objectApiName: 'Hang__c' });
   assert.equal((await call('sf_save', {})).outcome, 'blocked');
   const h = await call('sf_scenario', { end: 'H', result: 'FAIL', reason: 'the save was blocked' });
-  assert.deepEqual([h.verdict, h.explain], ['FAIL', ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Hang__c validation rules not read', 'NOT SEARCHED: org reads (validation rules, required fields, api/ui split reload): no answer within 300 ms']], JSON.stringify(h));
+  assert.deepEqual([h.verdict, h.explain], ['FAIL', ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Hang__c validation rules not read: no answer within 300 ms']], JSON.stringify(h));
 });
 
 test('a field red reads the project again once a file in it changes, as a developer edits a flow between two reds', (t) => {
@@ -430,4 +430,25 @@ test('a field red reads the project again once a file in it changes, as a develo
   const later = new Date(Date.now() + 60_000);
   fs.utimesSync(flow, later, later);
   assert.ok(!explain(red).some((l) => l.includes('Flow:ScanCase01_After_Flow')), 'a draft flow runs on no save');
+});
+
+test('gather starts no split reload past its deadline, and names each org read that missed on its own', async (t) => {
+  const { gather } = require('../src/explain/gather');
+  t.mock.method(require('../src/modal'), 'open', async () => null);
+  const reads = t.mock.method(require('../src/assert'), 'fieldValue', async (s, id, field, expected) => {
+    await new Promise((r) => { setTimeout(r, 400); });
+    throw new SfUiError('FIELD_VALUE_MISMATCH', 'x', { expected, api: 'Won', apiDisplay: 'Won', ui: 'Open' });
+  });
+  t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => ({ objectApiName: o, onSave: { validationRules: [] } }));
+  t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'Standard User', permissionSets: [] }));
+  t.mock.method(require('../src/access'), 'run', () => new Promise(() => {})); // the required-field check never answers
+  const s = { page: { url: () => `https://x/lightning/r/Opp__c/${REC}/view` } };
+  const two = [splitRed('Open'), { ...splitRed('Open'), target: { recordId: REC, field: 'Other__c' } }];
+  const blocked = [{ object: 'Opp__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }] }];
+  const got = await gather(s, blocked, { failed: two, verify: { project: ONE }, ms: 300 });
+  assert.deepEqual(got.splits.map((x) => x.unread ?? 'read'), ['read', 'no time left to reload it within 300 ms']);
+  assert.deepEqual(got.rules, { Opp__c: [] }, 'the rules answered in time, so they stand');
+  assert.deepEqual(got.required, [{ object: 'Opp__c', unread: 'required fields not read: no answer within 300 ms' }]);
+  await new Promise((r) => { setTimeout(r, 500); });
+  assert.equal(reads.mock.callCount(), 1, 'no page read after gather answered');
 });

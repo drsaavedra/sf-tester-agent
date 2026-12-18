@@ -52,11 +52,13 @@ async function requiredChecks(s, blocked, { org, verify }) {
 
 // Each failed sf_assert_field whose record held the expected value while the page showed another, read again as
 // sf_assert_field reads it (a fresh page load), only from that record's page with no form or dialog open.
-async function splitsOf(s, failed = [], { form } = {}) {
+// until: no reload starts past it, so no read of this one acts on the page after sf_scenario end answers.
+async function splitsOf(s, failed = [], { form, until = Infinity, ms } = {}) {
   const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && held(c));
   const out = [];
   for (const c of splits) { // one page, so one read at a time
     const x = { object: c.object, field: c.target.field, ui: c.actual.ui, api: c.actual.api };
+    if (Date.now() >= until) { out.push({ ...x, unread: `no time left to reload it within ${ms} ms` }); continue; }
     try {
       const why = !s ? 'no session' : form ? 'a form is open' : !nav.showsRecord(s.page.url(), c.target.recordId) ? `the page no longer shows ${c.target.recordId}`
         : (await modal.open(s, { timeout: 0 })) ? 'a dialog is open' : null;
@@ -68,10 +70,24 @@ async function splitsOf(s, failed = [], { form } = {}) {
   return out;
 }
 
-async function gather(s, blocked = [], { org, verify, failed, form } = {}) {
-  const splits = await splitsOf(s, failed, { form });
+// A part past its deadline answers with what it missed; it may still finish later, but it reads the org, never the page.
+const timed = (p, until, missed) => {
+  let timer;
+  const late = new Promise((r) => { timer = setTimeout(() => r(missed()), Math.max(0, until - Date.now())); });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+};
+
+// ms bounds the whole read: the page reloads first and in turn, then each org read part races the time left on its own.
+async function gather(s, blocked = [], { org, verify, failed, form, ms = Infinity } = {}) {
+  const until = Date.now() + ms;
+  const splits = await splitsOf(s, failed, { form, until, ms });
   if (!blocked.length) return { splits };
-  const [rules, required] = await Promise.all([rulesOf(s, blocked), requiredChecks(s, blocked, { org, verify }).catch((e) => [{ object: blocked[0].object, unread: e.message }])]);
+  const late = `no answer within ${ms} ms`;
+  const objects = [...new Set(blocked.map((b) => b.object))];
+  const [rules, required] = await Promise.all([
+    timed(rulesOf(s, blocked), until, () => Object.fromEntries(objects.map((o) => [o, `not read: ${late}`]))),
+    timed(requiredChecks(s, blocked, { org, verify }).catch((e) => [{ object: blocked[0].object, unread: e.message }]), until, () => objects.map((object) => ({ object, unread: `required fields not read: ${late}` }))),
+  ]);
   return { rules, required, splits };
 }
 
