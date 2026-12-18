@@ -452,3 +452,12 @@ test('gather starts no split reload past its deadline, and names each org read t
   await new Promise((r) => { setTimeout(r, 500); });
   assert.equal(reads.mock.callCount(), 1, 'no page read after gather answered');
 });
+
+test('the server refuses an explain read deadline of 0 ms or less', () => {
+  const { spawnSync } = require('node:child_process');
+  for (const ms of ['0', '-1']) {
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'src', 'server.js')], { env: { PATH: process.env.PATH, SF_TESTER_EXPLAIN_READ_MS: ms }, input: '', timeout: 10_000, encoding: 'utf8' });
+    assert.notEqual(r.status, 0, ms);
+    assert.match(r.stderr, /SF_TESTER_EXPLAIN_READ_MS must be above 0/, r.stderr);
+  }
+});

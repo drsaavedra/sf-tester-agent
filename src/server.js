@@ -29,7 +29,8 @@ const MAX_SESSIONS = Number(process.env.SF_TESTER_MAX_SESSIONS) || 4;
 const IDLE_MS = Number(process.env.SF_TESTER_IDLE_MS) || 30 * 60_000;
 const CAP_IDLE_MS = Number(process.env.SF_TESTER_CAP_IDLE_MS) || 2 * 60_000;
 // How long sf_scenario end gives explain's reads before it answers without the ones that missed.
-const EXPLAIN_READ_MS = Number(process.env.SF_TESTER_EXPLAIN_READ_MS) || 30_000;
+const EXPLAIN_READ_MS = process.env.SF_TESTER_EXPLAIN_READ_MS ? Number(process.env.SF_TESTER_EXPLAIN_READ_MS) : 30_000;
+if (!(EXPLAIN_READ_MS > 0)) throw new Error(`SF_TESTER_EXPLAIN_READ_MS must be above 0 ms, not ${process.env.SF_TESTER_EXPLAIN_READ_MS}`);
 let minted = 0;
 // `state` is the calling tool's session: the wrapper runs each call inside a frame of its own holding that session.
 // foundBy stays in the frame, so a cancelled call still running cannot write it into the next call's result.
