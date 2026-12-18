@@ -28,6 +28,8 @@ const known = (id) => id === 'default' || sessions.has(id) || ledgers.has(id);
 const MAX_SESSIONS = Number(process.env.SF_TESTER_MAX_SESSIONS) || 4;
 const IDLE_MS = Number(process.env.SF_TESTER_IDLE_MS) || 30 * 60_000;
 const CAP_IDLE_MS = Number(process.env.SF_TESTER_CAP_IDLE_MS) || 2 * 60_000;
+// How long sf_scenario end waits for explain's org reads before it answers without them.
+const EXPLAIN_READ_MS = Number(process.env.SF_TESTER_EXPLAIN_READ_MS) || 30_000;
 let minted = 0;
 // `state` is the calling tool's session: the wrapper runs each call inside a frame of its own holding that session.
 // foundBy stays in the frame, so a cancelled call still running cannot write it into the next call's result.
@@ -669,7 +671,12 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
       // sf_start's explain: false leaves a run's reds unexplained, as a bench arm without explain needs.
       if (out.verdict === 'FAIL' && led.explain !== false) {
         const failed = [...checks.latest(out.checks).filter((c) => c.pass === false), ...(led.missed || [])];
-        out.explain = explain({ failed, steps: steps.map((x) => x.tool), verify: led.verifyAt, blocked: led.blocked, apex: led.apexFailed, ...(await gather(state.s, led.blocked, { org: led.org, verify: led.verifyAt, failed, form: !!state.form })) });
+        let timer;
+        const late = new Promise((r) => { timer = setTimeout(r, EXPLAIN_READ_MS, null); });
+        // ponytail: a read past the deadline is not cancelled; it finishes in the background and is dropped.
+        const read = await Promise.race([gather(state.s, led.blocked, { org: led.org, verify: led.verifyAt, failed, form: !!state.form }), late]).finally(() => clearTimeout(timer));
+        out.explain = explain({ failed, steps: steps.map((x) => x.tool), verify: led.verifyAt, blocked: led.blocked, apex: led.apexFailed, ...read });
+        if (!read) out.explain.push(`NOT SEARCHED: org reads (validation rules, required fields, api/ui split reload): no answer within ${EXPLAIN_READ_MS} ms`);
       }
       led.steps = [];
       // The page this scenario started on, then the one it leaves.

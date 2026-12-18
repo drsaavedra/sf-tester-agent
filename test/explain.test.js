@@ -405,3 +405,16 @@ test('an Apex request whose response rejects (the browser closed) is caught in t
   await listener({ url: () => 'https://x/aura?r=1&aura.ApexAction.execute=1', postData: () => '', response: () => Promise.reject(new Error('Target page, context or browser has been closed')) });
   assert.deepEqual(got, [], 'no ERROR call to explain');
 });
+
+test('sf_scenario end gives its verdict when an org read for explain never answers, and names what it did not reach', { timeout: 30_000 }, async (t) => {
+  const { getDefaultEnvironment } = require('@modelcontextprotocol/sdk/client/stdio.js');
+  const client = new Client({ name: 'sf-ui-explain-hang', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')], env: { ...getDefaultEnvironment(), SF_TESTER_EXPLAIN_READ_MS: '300' } }));
+  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  await call('sf_start', { org: 'stub' });
+  await call('sf_scenario', { start: 'H' });
+  await call('sf_create_record', { objectApiName: 'Hang__c' });
+  assert.equal((await call('sf_save', {})).outcome, 'blocked');
+  const h = await call('sf_scenario', { end: 'H', result: 'FAIL', reason: 'the save was blocked' });
+  assert.deepEqual([h.verdict, h.explain], ['FAIL', ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Hang__c validation rules not read', 'NOT SEARCHED: org reads (validation rules, required fields, api/ui split reload): no answer within 300 ms']], JSON.stringify(h));
+});
