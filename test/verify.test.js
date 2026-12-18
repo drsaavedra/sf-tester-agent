@@ -2030,6 +2030,8 @@ test('a grants object or field check becomes one runAs method per verb, each fai
   assert.ok(apex.includes("String no = denied(u, 'SfUiProbe__c', null, 'delete');\n        if ((no == null) != false) System.assert(false, 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not');"));
   assert.ok(apex.includes("denied(u, 'SfUiProbe__c', 'Count__c', 'edit')"));
   assert.equal(apex.split('static String denied(').length, 2, 'one helper');
+  // The precedence: a field the persona cannot reach says nothing more; a field check on an object it cannot reach names the object.
+  assert.ok(apex.includes("        return !fl ? '' : !o && fld != null ? ': it cannot ' + verb + ' ' + obj : !o ? '' : null;\n    }\n"), 'the return expression as written');
   // The object and field must exist before runAs: else a typo would read as "cannot". The verbs are read as the persona.
   for (const part of ["'SETUP: object not found: ' + obj", "'SETUP: field not found: ' + obj + '.' + fld", 'System.runAs(u) {', 'd.isCreateable()', 'd.isDeletable()', 'd.isUpdateable()', 'd.isAccessible()', 'x.isUpdateable()', 'x.isAccessible()']) assert.ok(apex.includes(part), part);
   assert.ok(!verify.generate([rec('r0', ['k'])]).apex.includes('denied('), 'a record-only class has no helper');
