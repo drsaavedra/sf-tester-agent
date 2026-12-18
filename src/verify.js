@@ -752,7 +752,7 @@ const REAL = "real records and their sharing, a real user's role and groups";
 const NOT_CHECKED = { grants: "a save, Apex class access, the page layer, record sharing, a real user's role and groups", record: `Apex class access, the page layer, ${REAL}`,
   apex: `Apex class access (runAs ignores it: pair a classAccess check), the page layer, ${REAL}`, flow: `flow access, Apex class access, the page layer, ${REAL}` };
 // Every selected record and apex check's cases in one validate: one deploy, one report.
-async function runRecords(checks, { s, api, proj, sf, org, items, files = [], signal, cascade: cas, time = {} }) {
+async function runRecords(checks, { s, api, proj, sf, org, since, items, files = [], signal, cascade: cas, time = {} }) {
   // A flow check becomes an apex check, or a result of its own when verify cannot run that flow.
   const early = [];
   const notes = new Map();
@@ -786,7 +786,7 @@ async function runRecords(checks, { s, api, proj, sf, org, items, files = [], si
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...await personaSets(run, proj, items, queryOf(s, api)), ...classes]);
+    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...await personaSets(run, proj, { since, items }, queryOf(s, api)), ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -2180,16 +2180,16 @@ function accessChecks(c, proj, all = []) {
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
-// The branch set files the selected grants object or field checks' personas name; under since (items), changed ones only.
+// The branch set files the selected grants object or field checks' personas name; under since, changed ones only.
 // No other set goes in: one could reference a tab, app or object the payload lacks and fail the whole validate.
 // A group the persona names gives its member sets, from the branch group file else the org's components.
-async function personaSets(checks, proj, items, rest) {
+async function personaSets(checks, proj, { since, items }, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   const sets = (await Promise.all([...names].map(async (full) => (ownPath(proj, setFile, full) ? [full] : (await groupOf(full, proj, rest))?.members.map((m) => m.name) ?? [])))).flat();
   return [...new Set(sets)].flatMap((full) => {
     const f = ownPath(proj, setFile, full);
     const rel = f && `permissionsets/${path.basename(f)}`;
-    return f && (!items.size || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
+    return f && (!since || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
   });
 }
 
@@ -2429,7 +2429,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);

@@ -607,6 +607,13 @@ test('the payload carries a permission set only when a selected grants object or
   fs.writeFileSync(path.join(d.dir, gfiles[0]), '<PermissionSetGroup><permissionSets>Sales_PS</permissionSets></PermissionSetGroup>');
   await run(['verify', '--org', 'o', '--checks', d.file, '--since', 'main'], { git: gitOf(gfiles), sf: d.sf });
   assert.deepEqual(sets(d.seen[0]), ['permissionsets/Sales_PS.permissionset-meta.xml']);
+  // --items with no --since is a run without since: the persona's set goes in though the map does not name it.
+  const e = selecting(t, { checks: [THREE, grants('g1', { read: true })] });
+  touch(e.dir, files.slice(1, 2));
+  const map = path.join(e.dir, 'map.json');
+  fs.writeFileSync(map, JSON.stringify({ items: [RULE] }));
+  await run(['verify', '--org', 'o', '--checks', e.file, '--items', map], { sf: e.sf, api: org().api });
+  assert.deepEqual(sets(e.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
 });
 
 test('with no ref, --items marks each mapped item no check covers UNCOVERED, and every check still runs', { timeout: 30_000 }, async (t) => {
