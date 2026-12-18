@@ -2,32 +2,38 @@
 
 // Log every @AuraEnabled call the page makes, from the network layer, so it survives reloads and needs no
 // in-page patching. Aura reports Apex errors as HTTP 200, so read each action's state, never the status.
-function record(s) {
-  const calls = [];
+// Each Apex action a finished Aura request carried, with its outcome, handed to onCall; returns the stop.
+function listen(s, onCall) {
   const listener = async (request) => {
-    const response = await request.response();
     if (!/\/aura\?.*ApexAction\.execute/.test(request.url())) return;
     let actions = [];
     try {
+      // Inside the try: a browser closed after the request rejects here, and a listener has no caller to catch it.
+      const response = await request.response();
       const message = new URLSearchParams(request.postData() || '').get('message');
       actions = JSON.parse(message).actions;
       const body = JSON.parse((await response.text()).replace(/^while\(1\);\s*/, ''));
       for (const a of actions) {
         const out = (body.actions || []).find((x) => x.id === a.id) || {};
-        calls.push({
+        onCall({
           classname: a.params.classname, method: a.params.method, params: a.params.params,
           state: out.state, returnValue: out.returnValue, error: out.error, ms: Math.round(request.timing().responseEnd),
         });
       }
     } catch (e) {
-      calls.push({ classname: '?', method: '?', state: 'UNPARSED', error: String(e).slice(0, 200) });
+      onCall({ classname: '?', method: '?', state: 'UNPARSED', error: String(e).slice(0, 200) });
     }
   };
   s.page.on('requestfinished', listener);
-  return {
-    calls,
-    stop: () => s.page.off('requestfinished', listener),
-  };
+  return () => s.page.off('requestfinished', listener);
 }
 
-module.exports = { record };
+function record(s) {
+  const calls = [];
+  return { calls, stop: listen(s, (c) => calls.push(c)) };
+}
+
+// Each Apex action that comes back in an ERROR state, for explain: sf_start keeps it on for the whole session.
+const failures = (s, onError) => listen(s, (c) => { if (c.state === 'ERROR') onError(c); });
+
+module.exports = { record, failures };

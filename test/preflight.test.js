@@ -481,3 +481,20 @@ test('the tool given an alias whose user lacks View All Data fails NOT_ADMIN_ALI
   const out = await run(args);
   assert.match(out.setup.join('\n'), /standard__LightningSales/);
 });
+
+test('an object item reads the real user\'s UserEntityAccess row, not the persona\'s grants', { timeout: 30_000 }, async () => {
+  const asked = [];
+  const fake = { call: async (s, p) => {
+    const q = decodeURIComponent(p.split('q=')[1] || '');
+    asked.push(q || p);
+    if (p.startsWith('/sobjects/')) return { name: 'Typed__c', queryable: true };
+    if (/FROM EntityDefinition/.test(q)) return { records: [{ DurableId: '01I0' }] };
+    if (/FROM UserEntityAccess/.test(q)) return { records: [{ IsReadable: true }] };
+    return { records: [] };
+  } };
+  const check = require('../src/preflight').runnerOf({ orgNamespace: null }, undefined, fake);
+  const [r] = await check('grants', [{ id: 'o0', kind: 'grants', persona: { profile: 'P', permissionSets: [] }, object: 'Typed__c', expect: { read: true } }], '005U');
+  assert.equal(r.status, 'pass');
+  assert.ok(asked.some((q) => /FROM UserEntityAccess WHERE UserId = '005U'/.test(q)), asked.join('\n'));
+  assert.ok(!asked.some((q) => /FROM ObjectPermissions|FROM PermissionSet WHERE Profile/.test(q)), 'no merge of the persona\'s grants');
+});

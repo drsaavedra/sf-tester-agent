@@ -29,7 +29,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
   if (alias === 'toasts') {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };
     await lib.act.recordToasts(context);
-    return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
+    return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.

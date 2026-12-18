@@ -6,9 +6,9 @@ This page lists the cases in which a verdict of sf-tester can be wrong in this p
 
 In the break run of 2026-11-14, test agents used the tools on three test orgs and tried to get wrong answers. A second set of agents did each finding again, and all 93 findings occurred again.
 
-The 93 findings have these classes: 13 false green, 39 false red, 19 unclear error, 13 component with no tool, and 9 crash or hang.
+The 93 findings have these classes: 13 false pass, 39 false failure, 19 unclear error, 13 component with no tool, and 9 crash or hang.
 
-- 55 findings are in 42 fix-list entries. They are the false greens, the false reds and one crash or hang defect of `sf_list`.
+- 55 findings are in 42 fix-list entries. They are the false passes, the false failures and one crash or hang defect of `sf_list`.
 - 38 findings are in 29 limits.
 - 13 fix-list entries came after the break run: 4 from a time zone test, 1 about `sf_api` queries and 8 from the access checks.
 
@@ -16,21 +16,21 @@ The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 
 
 How to read the classes and the ids:
 
-- False green: the tool reports no failure, but the page or the org shows a different result. A PASS can be wrong.
-- False red: the tool reports a failure, but the page or the org is correct. A FAIL can be wrong.
+- False pass: the tool reports no failure, but the page or the org shows a different result. A PASS can be wrong.
+- False failure: the tool reports a failure, but the page or the org is correct. A FAIL can be wrong.
 - `F<n>` is the number of a fix-list entry. `L<n>` is the number of a limit.
 
 ## Open: a verdict can be wrong
 
 Each row is the open case of a fix-list entry that this preview corrects in part. The section "Fixed in this preview" gives the cases that are corrected.
 
-### False green (1 entry)
+### False pass (1 entry)
 
 | Id | Tool | Case | Effect |
 |---|---|---|---|
 | F37 | `sf_on_top`, `sf_launch_action` | A `LightningAlert` or a `LightningConfirm` covers the page. | `sf_on_top` answers `modalOpen: false`, thus a check that expects no dialog gives a PASS. `sf_launch_action` does not return a dialog of this type. Both effects come from the code: no test did them. |
 
-### False red (2 entries)
+### False failure (2 entries)
 
 | Id | Tool | Case | Effect |
 |---|---|---|---|
@@ -163,10 +163,10 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F47** `sf_api` encodes a SOQL or SOSL query, thus `%`, `+` and `&` in a literal work. A `+` in a query is now a literal plus: `SELECT+Id+FROM` gives `MALFORMED_QUERY`.
 - **F48** Before the page opens, `sf_scenario` end keeps two `sf_verify_checks` calls once when their arguments differ only in key order, at any level, or in the order of `only` or of a persona's `permissionSets`.
 - **F49** The tester now checks access for a persona that holds a permission set group: verify reads the group, its muting included.
-- **F50** A `grants` check of edit on a field that is not permissionable, for example `CreatedDate`, reads the describe. Edit is granted only when the field is `updateable` or `createable`. Before, edit was granted for each such field.
-- **F51** A `grants` check on an object that no permission set in the org holds rows for, for example Task or Event, gives an ERROR, not a verdict. An object that only the branch holds gives the same ERROR when no persona set on the branch holds a row for it.
-- **F52** A `grants` check on a field also reads the same verb on the object. Before, a persona with no read on the object passed a read of a field that is not permissionable, for example `Name`.
-- **F53** A `grants` check on a field that only the branch holds gives an ERROR when no persona set on the branch holds a row for it. Before, the check gave a verdict from the org, which has no row for the field.
-- **F54** `pageRequired`, `componentVisible` and `grants` checks read a field row of a branch muting set as a mute of Read only when the row mutes `readable` and `editable`. A row that mutes only `readable` takes nothing away in the org. Before, the checks said that the persona cannot read the field.
-- **F55** `pageRequired`, `componentVisible` and `grants` checks read a part of a compound field, for example `BillingCity`, through the row of its compound field. Before, the checks said that no persona can read the part, because the org holds no row for it.
-- **F56** Each route that `sf_scenario` end saves starts with the last green `sf_verify_checks` call of the session that has no `since`. Thus a replay checks the access of the persona first. Before, the tester did the access check before its plan, and no saved route held it. The kept call is a call on the org of the session (an alias and its username are the same org), made outside a scenario and with no `only`. `sf_login_as` keeps it, because each check runs as its own persona. `sf_end` removes it. `sf_start` removes it too, unless it restarts the live session on the same org. A route that already runs the same call does not get it two times. Each saved route runs the full check file again when it replays: when the file holds a `record`, `apex` or `flow` check, this is a check-only validate, and `sf_run_route` counts the step as one more call.
+- **F50** Retired by the `runAs` change. This entry was for the reads of permission rows that a `grants` check did before. A `grants` check on an object or a field now runs as Apex under `runAs`, and the describe of the persona gives the answer. The describe gives edit on a field that is not permissionable, for example `CreatedDate`, only when the persona can update it.
+- **F51** Retired by the `runAs` change. A `grants` check on an object or a field now runs as Apex under `runAs`, and the describe of the persona gives the answer. Thus a check on Task or Event gives a verdict. An object that the org does not have gives an ERROR (`SETUP: object not found`).
+- **F52** Retired by the `runAs` change. A `grants` check on an object or a field now runs as Apex under `runAs`, and the describe of the persona gives the answer. A field verb also needs the same verb on the object. When the object does not give it, the FAIL names the object verb that is missing.
+- **F53** Retired by the `runAs` change. A `grants` check on an object or a field now runs as Apex under `runAs`, and the describe of the persona gives the answer. A field that only the branch holds is in the validate when `--since` finds it changed. Else the check gives an ERROR (`SETUP: field not found`). Without `--since`, the validate carries the branch file of each set and group that a `grants` persona names, and the member sets of each group. If one of these files refers to a field, a tab, a class or an object that the org does not have, the validate fails. Then verify runs the validate one more time without these files. The `record`, `apex` and `flow` checks keep the results of the second validate. Each `grants` object or field row of that persona gives an ERROR that names the set and the deploy error. A persona whose own sets did not fail keeps its result, from the org's copy of its sets, and the row says so.
+- **F54** `pageRequired`, `componentVisible` and `flowAccess` checks read a field row of a branch muting set as a mute of Read only when the row mutes `readable` and `editable`. A row that mutes only `readable` takes nothing away in the org. Before, the checks said that the persona cannot read the field. A `grants` check on a field now runs under `runAs`, so the org applies the muting.
+- **F55** `pageRequired`, `componentVisible` and `flowAccess` checks read a part of a compound field, for example `BillingCity`, through the row of its compound field. Before, the checks said that no persona can read the part, because the org holds no row for it. A `grants` check on a part now runs under `runAs`, so the describe gives the answer.
+- **F56** Each route that `sf_scenario` end saves starts with the last passing `sf_verify_checks` call of the session that has no `since`. Thus a replay checks the access of the persona first. Before, the tester did the access check before its plan, and no saved route held it. The kept call is a call on the org of the session (an alias and its username are the same org), made outside a scenario and with no `only`. `sf_login_as` keeps it, because each check runs as its own persona. `sf_end` removes it. `sf_start` removes it too, unless it restarts the live session on the same org. A route that already runs the same call does not get it two times. Each saved route runs the full check file again when it replays: when the file holds a `record`, `apex` or `flow` check, this is a check-only validate, and `sf_run_route` counts the step as one more call.

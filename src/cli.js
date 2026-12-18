@@ -14,7 +14,7 @@ const { select, rootOf } = require('./select');
 const verify = require('./verify');
 
 const USAGE = 'usage: sf-tester replay --org <alias> [--app <app>] [--catalogue <file>] [--only <regex>] [--since <git-ref>] [--plan] [--values <file>] [--junit <out.xml>] [--side-effects] [--baseline]';
-const OPTIONS = { org: { type: 'string' }, app: { type: 'string' }, catalogue: { type: 'string' }, only: { type: 'string' }, since: { type: 'string' }, plan: { type: 'boolean' }, matrix: { type: 'boolean' }, values: { type: 'string' }, junit: { type: 'string' }, 'side-effects': { type: 'boolean' }, baseline: { type: 'boolean' }, checks: { type: 'string' }, cascade: { type: 'boolean' } };
+const OPTIONS = { org: { type: 'string' }, app: { type: 'string' }, catalogue: { type: 'string' }, only: { type: 'string' }, since: { type: 'string' }, plan: { type: 'boolean' }, matrix: { type: 'boolean' }, values: { type: 'string' }, junit: { type: 'string' }, 'side-effects': { type: 'boolean' }, baseline: { type: 'boolean' }, checks: { type: 'string' }, cascade: { type: 'boolean' }, items: { type: 'string' } };
 // Past the 1 MiB default: git show prints the whole base catalogue.
 const gitRun = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
@@ -83,7 +83,7 @@ const rerun = ({ status, step, error, retried: t }) => {
 // A red names the requirement its route proves, so the reader sees what broke, not only which step.
 // A red on a changed page is still a red: STALE leads the line so the reader looks at the page first.
 const word = (r) => (r.stale && r.status === 'fail' ? 'STALE' : r.status.toUpperCase());
-const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.ranAs && `(ran as ${r.ranAs})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), r.rerunRefused && `(rerun could not start: ${r.rerunRefused.split('\n')[0]})`, r.noRerun && `(no rerun: ${r.noRerun})`, isRed(r) && r.requirement && `(requirement: ${r.requirement})`].filter(Boolean).join(' ');
+const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.ranAs && `(ran as ${r.ranAs})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), r.rerunRefused && `(rerun could not start: ${r.rerunRefused.split('\n')[0]})`, r.noRerun && `(no rerun: ${r.noRerun})`, isRed(r) && r.requirement && `(requirement: ${r.requirement})`, r.explain && `(explain: ${r.explain.join('; ')})`].filter(Boolean).join(' ');
 
 async function main(argv, { log = console.log, warn = console.error, git = gitRun, ...inject } = {}) {
   let opts;
@@ -96,7 +96,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     plan = !!a.plan;
     if (positionals.join(' ') === 'verify') check = a;
     else {
-      for (const o of ['cascade', 'matrix', 'checks']) if (a[o] !== undefined) throw new Error(`--${o} is a verify option; replay does not take it`);
+      for (const o of ['cascade', 'matrix', 'checks', 'items']) if (a[o] !== undefined) throw new Error(`--${o} is a verify option; replay does not take it`);
       if (positionals.join(' ') !== 'replay' || !(a.org || plan)) throw new Error('replay needs --org, except with --plan');
       // Never the bundled fixture catalogue by default: its routes create fixture records in whatever org --org names.
       const file = a.catalogue || process.env.SF_TESTER_COMBINATIONS;

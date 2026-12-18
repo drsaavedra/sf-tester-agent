@@ -360,6 +360,11 @@ test('junit gives one testcase per route, the failing step and error as the fail
   assert.equal((xml.match(/<testcase /g) || []).length, 3);
 });
 
+test('junit puts a red\'s explain lines in its system-out', () => {
+  const xml = replay.junit([{ id: 'e@x', status: 'fail', ms: 0, step: 1, error: 'sf_save: blocked', explain: ['predicted: rule R', 'NOT SEARCHED: scan: no project'] }]);
+  assert.match(xml, /<system-out>explain: predicted: rule R; NOT SEARCHED: scan: no project<\/system-out>/);
+});
+
 test('junit writes a test setup error as an error, not a failure', () => {
   const xml = replay.junit([{ id: 'p@x', status: 'error', ms: 5, error: 'NO_PERSONA_USER: no active user' }], ['sf_end: gone']);
   assert.match(xml, /tests="2" failures="0" errors="2" skipped="0"/);
@@ -389,7 +394,7 @@ test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a
   assert.equal(red.code, 1);
   assert.equal(red.out[0], `catalogue ${file}`);
   assert.equal(red.out[1], 'total 3 (1 sideEffects skipped)', 'a replay prints the total --plan does');
-  assert.match(red.out[4], /^FAIL c@x \d+ms step 1 sf_wait: TIMEOUT: no "red" in 10000 ms \(unknown: no validity saved\) \(red on rerun too\) \(requirement: The child shows red\)$/);
+  assert.match(red.out[4], /^FAIL c@x \d+ms step 1 sf_wait: TIMEOUT: no "red" in 10000 ms \(unknown: no validity saved\) \(red on rerun too\) \(requirement: The child shows red\) \(explain: NO CAUSE: searched 0\)$/);
   assert.equal(red.out[5], 'SKIP d@x 0ms sideEffects: sends an email');
   assert.equal(red.out.at(-1), 'checked 4, passed 2, failed 1, skipped 1');
   assert.match(fs.readFileSync(junitFile, 'utf8'), /tests="4" failures="1" errors="0" skipped="1"/);
@@ -432,15 +437,16 @@ test('the CLI replay sends a verify step\'s relative path from the --catalogue f
 test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-ceiling-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, 'grants.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'pageRequired' }] }));
+  fs.writeFileSync(path.join(dir, 'grants.json'), JSON.stringify({ checks: [{ kind: 'grants', permission: 'P' }, { kind: 'pageRequired' }] }));
   fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ checks: [{ kind: 'grants' }, { kind: 'flow' }] }));
   fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json');
   fs.writeFileSync(path.join(dir, 'nochecks.json'), JSON.stringify({ checks: 'grants' }));
   const v = (args) => ({ tool: 'sf_verify_checks', args });
   const UI = 300_000;
   const VAL = 30 * 60_000;
-  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants' }] })]), UI, 'a grants-only step runs no validate');
-  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'grants.json') })]), UI, 'a grants-only check file runs no validate');
+  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants', permission: 'P' }] })]), UI, 'a grants permission step runs no validate');
+  assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'grants', object: 'O' }] })]), UI + VAL, 'a grants object step runs one under runAs');
+  assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'grants.json') })]), UI, 'a grants permission check file runs no validate');
   assert.equal(replay.routeCeiling([v({ checks: [{ kind: 'record' }] })]), UI + VAL, 'a record step adds its validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'record.json') })]), UI + VAL, 'a flow check in a file adds its validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'none.json') })]), UI + VAL, 'a missing file counts as a validate');
@@ -480,7 +486,7 @@ test('a red on a changed page prints STALE, names the change and stays a red', {
   const xml = path.join(path.dirname(m.file), 'stale.xml');
   assert.equal(await m.run('--junit', xml), 1);
   assert.deepEqual(m.sent, [{ page: { formHash: 'old' } }], 'the saved validity goes with the route');
-  assert.match(m.out[2], /^STALE a@x \d+ms step 1 sf_wait: no x \(changed since saved: form of Probe__c\)$/);
+  assert.match(m.out[2], /^STALE a@x \d+ms step 1 sf_wait: no x \(changed since saved: form of Probe__c\) \(explain: NO CAUSE: searched 0\)$/);
   assert.equal(m.out.at(-1), 'checked 1, passed 0, failed 1, skipped 0, 1 on a changed page');
   assert.match(fs.readFileSync(xml, 'utf8'), /failures="1".*\n.*<failure message="stale \(form of Probe__c\): step 1 sf_wait: no x"/);
 });
@@ -501,13 +507,13 @@ test('a route the pre-run check finds stale is skipped with its reason, and --ba
 
 test('a step value a changed page emptied is STALE too', () => {
   const body = { code: 'BAD_ARGS', message: 'BAD_ARGS: step 1 sf_click: step 0 returned no value', evidence: { step: 1, stale: ['form of X'] } };
-  assert.deepEqual(replay.failure(JSON.stringify(body)), { status: 'fail', step: 1, error: body.message, stale: ['form of X'] });
+  assert.deepEqual(replay.failure(JSON.stringify(body)), { status: 'fail', step: 1, error: body.message, stale: ['form of X'], explain: ['NO CAUSE: searched 0'] });
 });
 
 test('a red with no change, or no baseline, stays a plain FAIL', { timeout: 30_000 }, async (t) => {
   const same = moved(t, { red: true });
   assert.equal(await same.run(), 1);
-  assert.match(same.out[2], /^FAIL a@x \d+ms step 1 sf_wait: no x \(red on rerun too\)$/);
+  assert.match(same.out[2], /^FAIL a@x \d+ms step 1 sf_wait: no x \(red on rerun too\) \(explain: NO CAUSE: searched 0\)$/);
   const none = moved(t, { red: true, validity: null });
   assert.equal(await none.run(), 1);
   assert.deepEqual(none.sent, [undefined, undefined], 'a route with no baseline sends none, on the rerun too');
@@ -517,7 +523,7 @@ test('a red with no change, or no baseline, stays a plain FAIL', { timeout: 30_0
 test('a red or a green whose page read failed says so, and the red stays a FAIL', { timeout: 30_000 }, async (t) => {
   const red = moved(t, { red: true, unread: ['page: boom'] });
   assert.equal(await red.run(), 1);
-  assert.match(red.out[2], /^FAIL a@x \d+ms step 1 sf_wait: no x \(not read: page: boom\) \(red on rerun too\)$/);
+  assert.match(red.out[2], /^FAIL a@x \d+ms step 1 sf_wait: no x \(not read: page: boom\) \(red on rerun too\) \(explain: NO CAUSE: searched 0\)$/);
   const green = moved(t, { unread: ['page: boom'] });
   assert.equal(await green.run(), 0);
   assert.match(green.out[2], /^PASS a@x \d+ms \(not read: page: boom\)$/);
@@ -728,9 +734,9 @@ test('failure() reads the failed step and its error from the server\'s ROUTE_STE
   const srv = await replay.server();
   t.after(() => srv.close());
   const out = await srv.call('sf_run_route', { steps: [{ tool: 'sf_combinations', args: { container: 'sidebar' } }, { tool: 'sf_whoami' }] });
-  assert.deepEqual(replay.failure(out.text), { status: 'fail', step: 1, error: 'sf_whoami: NO_SESSION: call sf_start first' });
+  assert.deepEqual(replay.failure(out.text), { status: 'fail', step: 1, error: 'sf_whoami: NO_SESSION: call sf_start first', explain: ['NO CAUSE: searched 0'] });
   const refused = await srv.call('sf_run_route', { steps: [{ tool: 'sf_wait', args: { bogus: 1 } }] });
-  assert.deepEqual(Object.keys(replay.failure(refused.text)), ['status', 'step', 'error'], refused.text);
+  assert.deepEqual(Object.keys(replay.failure(refused.text)), ['status', 'step', 'error', 'explain'], refused.text);
   assert.match(replay.failure(refused.text).error, /^BAD_ARGS: step 0 sf_wait: /);
 });
 
@@ -963,14 +969,14 @@ test('a catalogue that is not JSON is bad usage, exit 2, naming the file', { tim
   }
 });
 
-test('replay refuses the verify options --matrix and --checks as it does --cascade', { timeout: 30_000 }, async (t) => {
+test('replay refuses the verify options --matrix, --checks and --items as it does --cascade', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const run = async (...more) => {
     const out = [];
     return [await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@', ...more], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools }), out[0]];
   };
   assert.equal((await run())[0], 0, 'control: the same run with neither is green');
-  for (const more of [['--matrix'], ['--checks', 'c.json'], ['--cascade']]) {
+  for (const more of [['--matrix'], ['--checks', 'c.json'], ['--cascade'], ['--items', 'map.json']]) {
     const [code, said] = await run(...more);
     assert.deepEqual([code, said.split('\n')[0]], [2, `${more[0]} is a verify option; replay does not take it`], more[0]);
   }

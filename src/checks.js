@@ -22,6 +22,9 @@ const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null,
 // The tool errors a run met, newest 20 and a count of older ones, so sf_end can ask for each one to be accounted for.
 const ERRORS_KEPT = 20;
 const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one
+const APEX_KEPT = 20;
+// A failed Apex call during the open scenario, for explain; the oldest goes past APEX_KEPT.
+const noteApex = (led, call) => { if ((led.apexFailed ??= []).push(call) > APEX_KEPT) led.apexFailed.shift(); };
 const noteError = (led, entry) => {
   if (record(led.errors, entry).length <= ERRORS_KEPT) return;
   led.errors.shift();
@@ -43,6 +46,9 @@ function begin(led, title) {
   if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is still open: end it before starting "${title}"`, { open: led.open, start: title });
   led.open = title;
   led.checks = [];
+  led.missed = []; // saves that did not hold, and saves blocked, for explain
+  led.blocked = [];
+  led.apexFailed = []; // Apex actions in an ERROR state, newest APEX_KEPT
   led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }
@@ -52,6 +58,7 @@ function finish(led, title, result) {
   if (led.open !== title) {
     if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is open, not "${title}"`, { open: led.open, end: title });
     if (!led.checks.length) throw new SfUiError('BAD_ARGS', `no scenario named "${title}" is open on this session`, { end: title });
+    Object.assign(led, { missed: [], blocked: [], apexFailed: [] }); // stray records: the last scenario's evidence is not theirs
   }
   const checks = led.checks;
   // gen moves: a verify that ran across a scenario is not the run's access check (one still open is refused by open).
@@ -64,9 +71,10 @@ function finish(led, title, result) {
 // stands; a negative keeps the tester's result, since an expected failure is its pass.
 function decide(checks, kind, result) {
   if (kind === 'negative') return result;
-  const last = new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c]));
-  return [...last.values()].some((c) => c.pass === false) ? 'FAIL' : result;
+  return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
+// The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
+const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c])).values()];
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
 // the run's improvements. Nothing at all when none of those has anything.
 function drain(led) {
@@ -130,7 +138,8 @@ function map(tool, args, out, err) {
     // A field the page does not show fails as ui null, with hidden saying whether a copy is in the page (2026-11-11).
     const actual = code === 'FIELD_NOT_SHOWN' ? { ui: null, notShown: true, hidden: !!got.hidden }
       : Object.fromEntries(['api', 'apiDisplay', 'ui'].filter((k) => k in got).map((k) => [k, got[k]]));
-    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']));
+    // The object and assert's api verdict ride outside the key, for explain: a pass has none to give.
+    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), got.object && { object: got.object, ...('apiOk' in got && { apiOk: got.apiOk }) });
   }
   if (tool === 'sf_api') {
     // Nothing at the path is actual null with missing true, a flag no value the API returns can imitate.
@@ -160,4 +169,4 @@ function map(tool, args, out, err) {
   return make('rendered', args.marker, pass, pick(args, ['recordId', 'lwcApiName']));
 }
 
-module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, free, sweep, begin, finish, drain, recorded, map, FAIL };
+module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };

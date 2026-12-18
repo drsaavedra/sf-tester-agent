@@ -11,6 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
+- [Explain a FAIL](#explain-a-fail): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
@@ -51,7 +52,7 @@ second record of the same object gets `2` (`squawk2Id`), an Id whose object cann
 that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
 `needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
 replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
-`--values`, or change its entry to one that makes a record. The route starts with the last green `sf_verify_checks` call of the session that has no
+`--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call.
 
@@ -67,7 +68,7 @@ or `{{stepN.<path>}}` to use. A literal that `end` cannot swap, a Name held only
 the route: `end` saves it as a candidate that lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
 or URL-encoded in a step's arguments. A name field that is a picklist, such as a Task's Subject, names nothing, so a
 free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
-whose Id no step held is not caught by its Name. Cutting dead ends and one green replay with no model are not built
+whose Id no step held is not caught by its Name. Cutting dead ends and one passing replay with no model are not built
 yet.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
@@ -79,7 +80,7 @@ scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildc
 reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS` before any step runs, naming its step,
 its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
-message names the first step that differs. A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the
+message names the first step that differs. A replay that passes, fails or ends `STALE_ROUTE` lifts the refusal, and so does the
 end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
 of that requirement gets no `routeFirst` until `sf_end` or a start on another org. A negative scenario never gets one. A
 retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
@@ -105,7 +106,7 @@ The form is not in the check before the run: its fields come from the UI API as 
 persona's page. It is still compared where the route ends. `replay --baseline` runs a stale route anyway, to read a
 new baseline once a person accepts the change.
 
-A route that goes red is the result you want: the step that broke is the first place to look in the build. Gaps the
+A route that fails is the result you want: the step that broke is the first place to look in the build. Gaps the
 agent hits in its own tools go to an improvements log, so the next run reuses the workaround.
 
 The diagrams are Excalidraw files: open one in Excalidraw to edit it.
@@ -194,11 +195,100 @@ and the ones the brief names, and saves no route unless the brief asks. It leave
 brief says to delete it. Its tools still write through the UI, so saves fire real flows, triggers and emails. Use test
 accounts that can edit only test records.
 
+## Explain a FAIL
+
+A FAIL tells you that a requirement is not met. Explain tells you the likely cause. It runs after the verdict, and it
+never changes the verdict. It runs at two points:
+
+- `sf_scenario` `end` with the result FAIL. The lines are in the `explain` field of the result.
+- A failed route in `replay`. The lines are on the route's CLI line (`(explain: ...)`) and in the JUnit `<system-out>`.
+
+Explain does not run on a PASS or on another result. A cause family that stops with an error gives a `NOT SEARCHED`
+line, and the FAIL stays as it is.
+
+### The project
+
+The field writer and the failed Apex call families read the Salesforce project. Explain uses the project of the
+session's own `sf_verify_checks` call: its `project`, or the folder of its `checksFile`. In `replay`, it uses the
+route's own `sf_verify_checks` step. When no such call ran, these families print `NOT SEARCHED: ... no project`.
+
+### The five families
+
+| Family | When it runs | What it names | Source |
+|---|---|---|---|
+| Field writer | A field did not hold its value: a failed `sf_assert_field` whose record has a different value, or a save that did not hold (`SAVE_UNCONFIRMED`, `CREATE_UNCONFIRMED`) | The automation that writes the field last on that save, from the static automation scan of the project | branch file |
+| Validation rule | A save was blocked, and the form showed a message | The active org validation rule whose message is the same as the shown message | org |
+| Required field | A save was blocked for a required field (`Complete this field.` on a field, or `These required fields must be completed: ...` on the page) | Where the form of the persona makes the field required, or that the form does not show the field | a `pageRequired` check as the persona |
+| api/ui split | A failed `sf_assert_field` whose record has the expected value, but the page showed another | What the page shows after a reload: `STALE` or `NOT STALE` | the page |
+| Failed Apex call | An Apex action on the page came back in an `ERROR` state during the scenario | `Class.method`, the first line of its error, its class file, and the LWC bundles that import the class | branch file |
+
+Some rules for each family:
+
+- **Field writer.** The save is an insert after `sf_create_record`, and an update after `sf_edit_record` or
+  `sf_edit_inline`. When the steps have no create or edit, the family prints `NOT SEARCHED`. Only a sure last
+  writer is a cause. A tie, a hidden writer or no writer gives no cause. When the record has the expected value,
+  this family does not run, because a writer did not cause the difference.
+- **Validation rule.** Explain reads the active rules of the object as `sf_object_context` reads them. The match is
+  exact, with spaces removed at the two ends. When no rule matches, or two rules match, there is no cause. Thus a
+  rule in the repo that has a different message from the org rule does not match. The org rule decides.
+- **Required field.** A page message gives field labels. Explain finds each field from its label in
+  `/ui-api/object-info/<object>`. Two fields with the same label give no field. Then explain runs a `pageRequired`
+  check of the field, with the profile and sets of the session's user, through the same runner as
+  `sf_verify_checks`.
+- **api/ui split.** Explain loads the record page again and reads the field as `sf_assert_field` reads it. It does
+  this only when the page still shows that record, and no form or dialog is open. Else it prints `NOT SEARCHED` with
+  the reason. `STALE` and `NOT STALE` lines are observations, not causes, so they are `[verified]`.
+- **Failed Apex call.** `sf_start` records each Apex action that comes back in an `ERROR` state. `sf_scenario`
+  `start` clears the list, and each scenario keeps its newest 20. A namespaced class is not matched to the LWC
+  bundles that import it.
+
+The validation rule, required field, api/ui split and failed Apex call families need the live session. Thus in
+`replay`, explain has only the step that failed, and only the field writer family can give a cause. On a route it
+reads a save that did not hold and a failed `sf_assert_field` step.
+
+### The lines
+
+Each line starts with a status word, as a `verify` line does:
+
+| Line | Meaning |
+|---|---|
+| `CAUSE <cause> (<source>); observed: <what the run saw> [predicted]` | A likely cause. Explain reads metadata, so each cause is `[predicted]` |
+| `NO CAUSE: searched N` | No family found a cause. `N` is the number of candidates that the families read. It comes first, before any other line |
+| `NOT SEARCHED: <family>: <why>` | A family could not read its source |
+| `STALE: <Obj>.<Field> showed "<ui>" until a reload, then "<api>" as the record holds [verified]` | The page was out of date. A reload corrected it |
+| `NOT STALE: <Obj>.<Field> still shows "<shown>" after a reload while the record holds "<api>" [verified]` | The page and the record still do not agree after a reload |
+
+The same line from two checks prints one time.
+
+### Turn it off
+
+`sf_start` `explain: false` turns explain off for the session. Each FAIL of `sf_scenario` `end` then has no `explain`
+field. Explain is on by default. A restart of the session on the same org that does not give `explain` keeps the last
+value. Use the switch to compare the same failures with explain and without it. `replay` has no switch.
+
+### What it does not do
+
+- It does not change a verdict, and it does not make a FAIL into a PASS.
+- It does not fix the org or the code, and it does not deploy.
+- It does not prove a cause. A `CAUSE` line is a prediction from metadata.
+- It gives no validation rule cause for a message that no active rule holds word for word, for example a message from
+  a trigger `addError` or a message that Apex computes at run time.
+
+### Measured
+
+12 seeded cases on a new scratch org, keyed before any run. 6 cases have a direct cause: 3 field writers (two
+flows and a trigger), 1 validation rule and 2 required fields. 3 cases have a validation rule that is harder to match,
+for example a repo copy of the rule with a message that is different from the org. 3 cases have no correct cause: two
+rules with one message, a trigger `addError` beside a decoy rule, and a message that Apex computes. Explain was right
+on 12 of 12, with 0 wrong causes and 0 misses. Each case ran one time with explain and one time without it, and the
+12 verdicts were the same. Limits: one run for each case with explain and one without, one scenario in each run, and
+cases written for the test, not taken from real orgs.
+
 ## Verify a metadata change with no browser
 
 `verify` checks a validation rule, a field required on a form, or an Apex call, as a persona, with no browser and no model. A
 check file kept in your project says what each requirement expects. `verify` reads the diff, runs the checks that
-cover what changed, and exits 0 green, 1 red, 2 bad usage or an org it could not read.
+cover what changed, and exits 0 on a pass, 1 on a failure, 2 on bad usage or an org it could not read.
 Give `--org` an admin's alias: `verify` and `sf_preflight` read the org as an admin, because the user's own access
 hides objects and apps. When the alias's user does not have View All Data, `verify` exits 2 with `NOT_ADMIN_ALIAS`
 and `sf_preflight` stops with the same code.
@@ -228,8 +318,17 @@ for example the load of the check file and the reads of a `pageRequired` check.
   tests the branch before anything deploys; without it, the checks test the org as it is. Each check needs a case that saves and a case that does not, with its error text.
   Three limits. The test only inserts, so a rule whose formula reads `ISNEW`, `ISCHANGED` or `PRIORVALUE` is tried on one
   branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
-  name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
-  red. No permission set from the branch goes into the validate, so the persona saves with the grants of the org.
+  name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which fails the verify
+  run. A permission set file goes into the validate only when the persona of a selected `grants` object or field
+  check names that set. A group that the persona names goes in with its own file and its member sets, and the test
+  recalculates the group (`Test.calculatePermissionSetGroup`). Other changed sets stay out, because a set can refer to
+  a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
+  runs the validate one more time without the carried files. The other checks keep the second result, and each
+  `grants` row of that persona is an ERROR that names the set and the deploy error. A persona whose own sets did not
+  fail keeps its result, from the org's copy of its sets, and the row says so. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
+  for a set that a `grants` check also names. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
+  their sharing, and the role and groups of a real user. An `apex` PASS adds that `runAs` ignores class access, so
+  pair it with a `classAccess` check. A `flow` PASS adds flow access.
   A save error in a FAIL line starts with its status code and ends with its fields, when it has fields, for example
   `INSUFFICIENT_ACCESS_OR_READONLY: <message> [Field__c]`. An expected error still matches on the message only.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
@@ -251,53 +350,34 @@ for example the load of the check file and the reads of a `pageRequired` check.
   class. The result names the class's API version, as from 67.0 Apex runs in user mode by default. Author Apex on the
   profile or a set reaches every class, as Salesforce Help says; Modify All Data and View All Data are not modelled, as
   no page checked says what they do to class access.
-- **`grants` checks** say whether the persona holds a grant, with no deploy, so the `time:` line shows no `validate`.
-  Give an `object` and `expect` with one or more of `read`, `create`, `edit` and `delete`; or an `object`, a `field` and
-  `expect` with `read`, `edit` or both; or a `permission` (a custom permission or a user permission, with no object)
-  and `expect.held`. Each verb gives one result. A permission set file on the branch decides for itself, else the org's
-  `ObjectPermissions`, `FieldPermissions` or `SetupEntityAccess` for the profile, the named sets and the groups decide,
-  as for `classAccess`. View All and Modify All on the object grant the verbs they include. Modify All Data grants
-  each object verb, and View All Data grants read of each object. Neither grants a field: Salesforce Help says that
-  they "don't override field-level security". View All Fields on the object grants read of its fields. A field verb
-  also needs the same verb on the object: read needs object read, and edit needs object edit. When the object does
-  not grant it, the FAIL names the object verb that is missing.
-  When the persona does not hold the grant, the FAIL also names the sets that give it. First it names the permission
-  sets on the branch that give it (`granted by: SfUi_Probe (branch)`). If none does, one org query names a maximum of
-  five org permission sets that give it, custom sets first, with no profile and no group (`granted by: ... (org)`).
-  If no set gives it, the FAIL says `no set in the branch or the org grants it`.
-  When the persona holds an object verb that the requirement says it must not have, and the org's rows give it, the
-  FAIL names a maximum of five of the persona's own profile and org sets that hold it, the profile first
-  (`granted by: profile Standard Platform User (org)`). A branch set or Modify All Data is already in the detail.
-  A field that is not permissionable (`OwnerId`, for example) has no field-level security, so it counts as granted for
-  read. For edit, the describe must also say that the field is `updateable` or `createable`. `CreatedDate` and an
-  auto-number field are neither, so edit is not granted. A master-detail field that the record cannot move to a new
-  parent is `createable` only, and edit is granted. A required custom field, which its file on the branch makes not
-  permissionable, counts as granted for read and edit. A part of a compound field (`BillingCity`) has no
-  `FieldPermissions` row of its own, so the check reads the row of its compound field (`BillingAddress`). A branch set
-  row for the part decides first. `pageRequired` and `componentVisible` checks read a part in the same way.
-  Some cases give an ERROR and no answer. An object that no permission set in the org holds rows for (Task, Event) is
-  not decided by permission rows, and a field on that object gives the same ERROR. An object or a field that only the
-  branch holds is an ERROR when no persona set on the branch holds a row for it, because the org has no row to read.
-  A permission name that is neither a custom permission nor a user permission is an ERROR. The ERROR line of a field
-  check names `object.field`. Each result says that it proves the grant,
-  not that a save succeeds: a save that a validation rule, a trigger or a flow stops still has the grant. To check
-  what a save does, write a `record`, `apex` or `flow` check.
-  An expected yes that only a session-based set or group gives is NEEDS BROWSER: it holds only in a session that
-  activates it. `sf_login_as` runs no login flow, so its session can be without the set: a "no" there is not a FAIL.
-  An unexpected yes from such a source stays a FAIL.
-  The check also reads the computed access of the persona's real user (`UserEntityAccess` for an object,
-  `UserFieldAccess` for a field), the same user that `recordAccess` reads. When the computed answer agrees, the
-  detail says `computed agrees`. When it does not agree and the declared answer is a PASS, the line is NEEDS BROWSER
-  (`declared yes, computed no`): read `/ui-api/object-info/<object>` with `sf_api` `as=user`, and open the page only
-  when that read cannot answer. A declared FAIL stays FAIL, and its detail names the difference.
-  Before it trusts a computed read, the check reads the admin's own row and compares it with the admin's describe.
-  When they do not agree, the computed reads of that table and object are void for the run, and the detail says why.
-  A declared PASS on a read that a failed control voids is NEEDS BROWSER. A declared FAIL stays FAIL.
-  On a field check, give `controls: { deny, allow }`: a field of the same object that the persona's user cannot read,
-  and a field that it can read. One active profile or set must give or not give each, and each must be
-  permissionable and not compound. Without them, the detail says `no persona control`. When the computed read of a
-  control is wrong, that read is void: `not determinable at the tiers this user has`, and a declared PASS is NEEDS
-  BROWSER.
+- **`grants` checks** say whether the persona holds a grant. Give an `object` and `expect` with one or more of `read`,
+  `create`, `edit` and `delete`; or an `object`, a `field` and `expect` with `read`, `edit` or both; or a `permission`
+  (a custom permission or a user permission, with no object) and `expect.held`. Each verb gives one result.
+  An object or field check runs in the check-only validate of the `record` checks, so the `time:` line shows a
+  `validate`. Each verb is one generated test method. The method makes the persona user, as a `record` check does,
+  and reads the object describe and the field describe as that user under `runAs`. Thus the platform gives the
+  answer for muting, View All Fields, Modify All Data and View All Data. The branch file of each permission set
+  that the persona names is in the same validate, so the answer is for the grants of the branch. With `--since`, only a
+  changed set file goes in. A field verb also needs the same verb on
+  the object. When the object does not give it, the FAIL names the object verb that is missing.
+  A permission check does not deploy. A permission set file on the branch decides for itself, else the org's
+  `SetupEntityAccess` or user permission columns for the profile, the named sets and the groups decide, as for
+  `classAccess`. When the persona does not hold the permission, the FAIL names the sets that give it: first the sets
+  on the branch (`granted by: SfUi_Probe (branch)`), else a maximum of five org sets, custom sets first, with no profile
+  and no group (`granted by: ... (org)`). If no set gives it, the FAIL says `no set in the branch or the org grants it`.
+  A permission name that is neither a custom permission nor a user permission is an ERROR.
+  An object or a field that the org and the validate do not have is an ERROR (`SETUP: object not found`, `SETUP:
+  field not found`). A profile or a set that the test cannot find is an ERROR too.
+  Each PASS says that it proves the grant, not that a save succeeds: a save that a validation rule, a trigger or a
+  flow stops still has the grant. An object or field PASS ends with `not checked:` and the items that `runAs` cannot
+  see: a save, Apex class access, the page layer, record sharing, and the role and groups of a real user. To check what
+  a save does, write a `record`, `apex` or `flow` check. A FAIL has no such list.
+  A test has no session, so `runAs` cannot activate a session-based set. When the persona names a session-based set
+  and `runAs` says "no" to an expected yes, the line is NEEDS BROWSER and names the set. An expected no stays as it is.
+  A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
+  cases, the grant holds only in a session that activates the set. `sf_login_as` runs no login flow, so its session
+  can be without the set: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  The `controls` key is a `BAD_CHECK` (`controls is no longer read: runAs answers field access`).
   A `grants` check covers `permissionsets`, `fields` and
   `customPermissions` keys. A `permissionsets` key must be one of the persona's own sets, a `fields` key must name the
   check's object and field, and a `customPermissions` key must name the check's `permission`. A `fields` key thus
@@ -423,8 +503,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   - **The screens line** (`<flow> screens`) is NEEDS BROWSER: a browser test must check what the screens show and
     save. The check gives it only when the persona can run the flow and `expect.run` is true.
 
-  The field reads are those of a `grants` check: a field that is not permissionable is granted, and View All Fields
-  gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
+  The field reads use the permission rows of the persona's profile, sets and groups: a field that is not
+  permissionable is granted, and View All Fields gives read. A `flowAccess` check covers `flows`, `permissionsets` and `fields` keys. A `flows` key must name its
   own flow, and a `permissionsets` key must be one of the persona's sets. A `fields` key counts only when a data
   element on that object in a user-context flow names the field, and the flow file has the `Active` status. On a
   check with `expect.run` false, it never counts.
@@ -550,12 +630,12 @@ for example the load of the check file and the reads of a `pageRequired` check.
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
   and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
-  the app, is an ERROR line and the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
+  the app, is an ERROR line, and the matrix goes on but fails. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or
   getter that reads the import, or an import no plain directive reads, is `NOT_STATIC` and is left to Jest or a browser; a
   component named by identifier prints that the scan was skipped. `--junit` writes a case per cell (UNKNOWN skipped), a stop signal ends it
-  red, `--plan` with `--matrix` is exit 2, and `apex` checks in the file are left out with a note when the org is below API 67.0. Use it to pick which cases are worth a browser.
+  as a failure, `--plan` with `--matrix` is exit 2, and `apex` checks in the file are left out with a note when the org is below API 67.0. Use it to pick which cases are worth a browser.
 - **Which record page a persona gets** (`src/page.js`): `resolvePage` reads `profileActionOverrides` and `actionOverrides` of the app and
   the object's, and picks, most specific first: the app's row for the profile and the record's record type (a row with no
   record type matches only a record with none), the app default, the object default. Measured on a scratch org at API 66.0, View, large
@@ -624,7 +704,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   package directory is not an item, and that line does not list it. A package directory of `.` (or `./`) holds every
   file of the project, so that line also lists a changed file that is not metadata (`README.md`, `package.json`); where
   a file is under more than one package directory, the longest one names its item.
-- A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
+- A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
   (`classes/services/Foo`). A flow or a trigger in a subfolder of `flows/` or `triggers/` is keyed by its name only (`flows/Foo`, `triggers/Foo`), because its API name is unique. A trigger's source and its meta file are one item. The cascade map also finds triggers and record-triggered flows in subfolders. It reads a link to a file, and it does not follow a link to a folder. The class and flow lookups of `verify` do the same, and they skip a dead link. `--plan` lists each changed item with the checks that cover it and runs nothing.
@@ -654,9 +734,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   run prints no "has no" line for a link. A failed read is one note. The cross-check never changes the map or the exit code.
 - The last line counts: `changed N, covered M, uncovered K, ran A, passed B, failed C`.
 - Each PASS or FAIL line ends with an evidence tag. `[verified]` shows that the org answered the question: a `record`,
-  `apex` or `flow` check under `runAs`, a `grants` or `classAccess` answer read from the org, and each `recordAccess`
-  line. `[predicted]` shows that a file or metadata gave the answer, and the org did not answer yet: a `grants` or
-  `classAccess` answer that a branch file gave, each `pageRequired` and `componentVisible` line, and an item that the
+  `apex` or `flow` check under `runAs`, a `grants` object or field check under `runAs`, a `grants` permission or
+  `classAccess` answer read from the org, and each `recordAccess` line. `[predicted]` shows that a file or metadata
+  gave the answer, and the org did not answer yet: a `grants` permission or `classAccess` answer that a branch file gave, each `pageRequired` and `componentVisible` line, and an item that the
   branch deletes. A `componentVisible` line also says that its evaluator matched the rendered page at the tested
   release (checked 270, matched 270). Report a `[predicted]` PASS as predicted, not as verified. ERROR, UNCOVERED and
   NEEDS BROWSER lines have no tag. A `grants` line that is `[verified]` proves the grant, not what the persona can do.
@@ -689,7 +769,7 @@ Measured 2026-11-09. A Salesforce release can change what a check proves, so rec
 | Node | 24.21.0 locally, 24.x in CI | |
 | Claude Code CLI | 2.1.319 | Tool search, see Setup |
 
-On a new release, read these pages before you trust a green:
+On a new release, read these pages before you trust a pass:
 
 1. Apex Developer Guide, "Enforce Object and Field Permissions", section "Versioned Behavior Changes": did the user
    context default move?
@@ -697,11 +777,9 @@ On a new release, read these pages before you trust a green:
    `classAccess` reads `SetupEntityAccess`.
 3. `AccessLevel.withPermissionSetId`: a developer preview in scratch orgs with `ApexUserModeWithPermset`. If it is
    generally available, a check could test a permission set without making a user.
-4. Tooling `UserEntityAccess` and `UserFieldAccess`: at 68.0 `UserEntityAccess` returned `IsCreatable`, `IsDeletable`
-   and `IsUpdatable` false for a System Administrator on Account. Thus a `grants` check reads the admin's own row
-   first, and a row that does not agree with the admin's describe makes the computed reads of that object void.
-   `UserFieldAccess` matched `FieldPermissions` for three users, filtered by a `DurableId` of
-   `<object id>.<field id>.<user id>`. Does the admin row still disagree?
+4. Tooling `UserEntityAccess`: at 68.0 it returned `IsCreatable`, `IsDeletable` and `IsUpdatable` false for a System
+   Administrator on Account. Thus `sf_preflight` reads `UserEntityAccess` through the data API, not Tooling, and asks
+   only `IsReadable`. Does the Tooling row still disagree?
 5. `UserRecordAccess`: does it still ignore restriction rules?
 
 Then run `npm test` with `SF_TESTER_ORG` and `SF_TESTER_USER` (see "Tests") on a scratch org of the new release and
@@ -736,20 +814,20 @@ checked 2, passed 1, failed 1, skipped 0
 A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
 the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a
 validity check that threw. `--junit` writes it as an `<error>`, not a `<failure>`, because the defect is not in the
-product. It is still red. These stay `FAIL`, because the change under test can cause them: a placeholder record the
-org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A red route whose
-rerun stops before the route keeps its first red, and its line says `rerun could not start`.
+product. It still fails the run. These stay `FAIL`, because the change under test can cause them: a placeholder record the
+org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A failed route whose
+rerun stops before the route keeps its first failure, and its line says `rerun could not start`.
 
 It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
 record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
-reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
-records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a red twice stays red. A
+reason other than a stale route (an `--only` that matches nothing). A failed route runs once more, on fresh per-route
+records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
-route whose validity check threw, a `STALE` red on a changed page and a run that was stopped get no rerun.
+route whose validity check threw, a `STALE` failure on a changed page and a run that was stopped get no rerun.
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
-removes at its end, for example a list view filter. After each red try that reached the route, `replay` runs the
-cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a red rerun.
+removes at its end, for example a list view filter. After each failed try that reached the route, `replay` runs the
+cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a failed rerun.
 A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. The same result on an earlier
 step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
 step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
@@ -757,10 +835,10 @@ route gets no rerun, and its line says `no rerun: its cleanup failed`. If the `s
 answer, the route can still run, so `replay` does not run the cleanup. It prints `CLEANUP FAIL` for that try.
 `replay --since` selects a route by its cleanup steps as well as by its route steps.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
-last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route goes red in its steps, the
+last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route fails in its steps, the
 next route restarts the browser session in its app or the run's, so a route that failed between two app switches, or
 as another user, does not leave the next one there. With no app given, the restart opens the user's last-used app,
-which a red App Launcher switch may have changed: pass `--app` to rule that out. A route marked `sideEffects` is skipped unless you pass
+which a failed App Launcher switch may have changed: pass `--app` to rule that out. A route marked `sideEffects` is skipped unless you pass
 `--side-effects` or set `SF_TESTER_REPLAY_SIDE_EFFECTS=1`. `--values <file>` takes a JSON object of fixed values, for
 records you already have; a placeholder given there is not created. Give a record and its name together. A cancelled
 job (SIGTERM) finishes the route in hand, deletes what the run made, and exits 143. It creates and deletes records as the
@@ -823,7 +901,7 @@ everything selected has `sideEffects`, it says there is no route to run and exit
 A saved route also keeps `validity`: content hashes of the app that the session opened, and of the FlexiPage and the
 form that the route ended on. A session with no app given (`--app`, or the entry's `app`) keeps no app hash.
 `sf_run_route` returns this value and `sf_save_route` keeps it. A replay compares it with the page that the route
-ends on, so a red tells you when the page changed:
+ends on, so a failure tells you when the page changed:
 
 ```
 STALE checkbox-number@edit-dialog 5646ms step 1 sf_set_fields: FIELD_NOT_ON_FORM: Count__c is not on this user's form (changed since saved: form of SfUiProbe__c)
@@ -840,13 +918,13 @@ checked 2, passed 1, failed 0, skipped 1, 1 stale to remap
 ```
 
 `--junit` writes that route as a `<failure>` whose message is its stale reason, and counts it in `failures=`, not
-`skipped=`, so a page change cannot merge green. The console and the report differ on purpose. A rerun does not help,
+`skipped=`, so a page change cannot merge as a pass. The console and the report differ on purpose. A rerun does not help,
 because the route stays stale until you remap it with the tester (the `stale` row in "First run, then every push").
 
 So a `STALE` line comes from what only the end of the route can read, the form, or a page other than the saved one.
 `STALE` is a failure. The exit code and the `--junit` failure count stay the same, because the page change can be the
-defect. It tells you to look at the page first. A green route on a changed page stays a pass and shows the note. A
-route with no `validity` gives a plain `FAIL`. So does a red on another page, unless the app changed. The form hash is
+defect. It tells you to look at the page first. A passing route on a changed page stays a pass and shows the note. A
+route with no `validity` gives a plain `FAIL`. So does a failure on another page, unless the app changed. The form hash is
 the view of the session's user, and a route compares only the page that it ended on.
 
 A route saved after `sf_login_as` also keeps its persona: the profile and the permission sets of that user, with a hash of
@@ -868,10 +946,10 @@ between a scratch org and a Developer Edition org, so take the baseline on the o
 routes keep only the pages that the fixture deploys, because they replay on both.
 
 When you accept a page change, replay with `--baseline`. This runs a route that the check finds stale, and writes the new
-`validity` of each green route to the catalogue. To accept one route, add `--only '^<id>$'`: `--only` is a regular expression, so an id with no anchors also
+`validity` of each passing route to the catalogue. To accept one route, add `--only '^<id>$'`: `--only` is a regular expression, so an id with no anchors also
 matches a longer id. Give the same `--app` as your normal replay. A part that the replay read replaces the saved part.
 A part that it did not read keeps the saved value. A persona's set hashes merge per set: a set the read could not hash keeps its saved hash, and the `--baseline` log line counts those routes and names the first five. A
-red route keeps its old value, and `--since` does not select a route for a new `validity`.
+failed route keeps its old value, and `--since` does not select a route for a new `validity`.
 
 Each placeholder in the catalogue says how to make its value:
 
@@ -1063,6 +1141,7 @@ check refuses) has no `timings`.
 - `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first
 - `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another
 - `catalogue` (string, optional): absolute path of your own route catalogue (`.json`; the file is made at the first save), such as `<ticket task folder>/assets/routes.json`. `sf_combinations`, `sf_scenario` end, `sf_save_route` and `sf_promote_route` given this session use it instead of `SF_TESTER_COMBINATIONS`. A relative path, a path that does not end in `.json`, a folder that does not exist, a path that is not a file, an existing file that is not a route catalogue (a JSON object with only the keys `about`, `placeholders`, `combinations`, `candidates` and `replaced`, its lists lists; one that cannot be read is refused too) or the bundled `src/combinations.json` is refused with `BAD_ARGS` before the browser opens. It is kept for the session, so parallel testers on different tickets each use their own: a restart on the same org that leaves it out keeps the session's, and a new session, another org or a start after `sf_end` has none until it names one, never another session's. Called with no `catalogue`, `sf_combinations`, `sf_save_route` and `sf_promote_route` refuse with `BAD_ARGS` when no session is given while an open named session keeps one (the error names the open sessions; `"default"` names the default session), and with `NO_SESSION` for a session they cannot find. All three also take `catalogue` themselves, checked the same way and used before the session's, so a ticket's candidate can be promoted after `sf_end`. A route whose validity holds a persona needs no logged-in session, so `sf_save_route` saves it then too, given the `catalogue`. Any other route takes its persona from the session that logged in, so `sf_save_route` refuses it with `BAD_ARGS` for no session while a named session is open, and with `NO_SESSION` for a session it names that has no open browser, whatever `catalogue` says. The tester agent passes a brief's `Catalogue: <path>` line here.
+- `explain` (boolean, optional): whether sf_scenario end explains a FAIL (on by default); false turns it off for this session, as a comparison without explain needs; a restart on the same org that leaves it out keeps the last one given
 
 ## Error codes
 

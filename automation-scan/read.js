@@ -565,8 +565,7 @@ const NOT_WALKED = new Set(['.git', 'node_modules', '.sf', '.sfdx']);
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : walk(p)) : e.isFile() ? [p] : []; });
 
 // Every flow, validation rule, roll-up field, workflow and trigger under dir, as one sorted { nodes, edges }.
-function read(dir) {
-  const files = walk(dir);
+function read(dir, files = walk(dir)) {
   const rel = (f) => path.relative(dir, f);
   const text = (f) => fs.readFileSync(f, 'utf8');
   const ends = (s) => files.filter((f) => f.endsWith(s));
@@ -601,4 +600,4 @@ function read(dir) {
   };
 }
 
-module.exports = { read, flowGraph, ruleGraph, fieldGraph, workflowGraph, triggerGraph, formulaReads, opsAt };
+module.exports = { read, walk, flowGraph, ruleGraph, fieldGraph, workflowGraph, triggerGraph, formulaReads, opsAt };

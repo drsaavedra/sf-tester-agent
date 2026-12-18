@@ -12,6 +12,8 @@ const combinations = require('./combinations');
 const api = require('./api');
 const validity = require('./validity');
 const { VALIDATE } = require('./cascade-log');
+const { explain } = require('./explain');
+const checks = require('./checks');
 
 const REF = /\{\{(\w+)\}\}/g;
 const BUILTIN = ['stamp', 'routeIndex'];
@@ -164,7 +166,7 @@ const verifyStepBudgetMs = (s) => {
   if (!checks) try { checks = JSON.parse(fs.readFileSync(s.args.checksFile, 'utf8')).checks; } catch { checks = null; }
   if (!Array.isArray(checks)) return VALIDATE.minutes * 60_000;
   const waits = checks.filter((c) => c?.kind === 'recordAccess' && Number.isFinite(c.timeoutMs)).reduce((n, c) => n + c.timeoutMs + POLL_READ_MS, 0);
-  return (checks.some((c) => validates(c?.kind)) ? VALIDATE.minutes * 60_000 : 0) + waits;
+  return (checks.some((c) => validates(c)) ? VALIDATE.minutes * 60_000 : 0) + waits;
 };
 const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + verifyStepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
@@ -190,12 +192,18 @@ async function server(env = process.env) {
 
 // A red route's step and error: a failed step from ROUTE_STEP_FAILED's evidence, else from its message: a route refused
 // before any step ran, or a BAD_ARGS for a step value, which can come after steps ran and so can carry stale.
-function failure(text) {
+function failure(text, steps = []) {
   let body;
   try { body = JSON.parse(text); } catch { return { status: 'fail', error: text }; }
   const ev = body.evidence || {};
   const notes = { ...(ev.stale && { stale: ev.stale }), ...(ev.unread && { unread: ev.unread }) };
-  return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes } : { status: 'fail', step: ev.step, error: body.message, ...notes };
+  // explain reads the steps up to the red and the project of the route's own verify step.
+  const ran = ev.failedAt != null ? steps.slice(0, ev.failedAt + 1) : steps;
+  const verify = steps.find((x) => x.tool === 'sf_verify_checks')?.args;
+  // A failed check step reads as the check record a scenario keeps, so explain sees a route red as a scenario red.
+  const asCheck = ev.failedAt != null && steps[ev.failedAt] && checks.map(ev.tool, steps[ev.failedAt].args, undefined, { code: ev.code, evidence: ev.evidence });
+  const why = { explain: explain({ failed: [asCheck || (ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message })], steps: ran.map((x) => x.tool), verify }) };
+  return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes, ...why } : { status: 'fail', step: ev.step, error: body.message, ...notes, ...why };
 }
 
 // A tool error text's code: the server's JSON body's, else the text before its first colon.
@@ -363,7 +371,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const steps = combinations.fill(p.entry.route, v, placeholders);
           const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps))
             .catch((e) => { unanswered = String(e.message || e); throw e; });
-          got = out.isError ? failure(out.text) : passed(out.text);
+          got = out.isError ? failure(out.text, steps) : passed(out.text);
         } catch (e) {
           // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record or an
           // APP_UNAVAILABLE stays FAIL.
@@ -441,7 +449,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];

@@ -188,7 +188,7 @@ test('a create checks the new record against the fields the form set, no org', {
     && /created, but the record id given for WhoId was not compared$/.test(e.message)); // worded as an edit's (the delta's row 9)
   assert.equal((await save('', ANN)).outcome, 'saved', 'control: a field not to confirm, not compared, is in notChecked only');
   rec = row(OTHER);
-  await assert.rejects(save(pill, ANN), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.recordId === NEW && e.evidence.values.mismatched[0].stored === OTHER);
+  await assert.rejects(save(pill, ANN), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.recordId === NEW && e.evidence.values.mismatched[0].stored === OTHER && e.evidence.object === 'Task');
   rec = row(ANN);
   await assert.rejects(save('<input role="combobox" aria-label="Name">', ''), (e) => e.code === 'CREATE_UNCONFIRMED' && e.evidence.values.mismatched[0].apiName === 'WhoId');
   const r = await save(pill, ANN);

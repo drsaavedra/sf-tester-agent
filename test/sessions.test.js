@@ -1036,3 +1036,9 @@ test('a toast raised before a page open does not match a wait after it', { timeo
   await call('sf_assert_field', { recordId: '001x', field: 'Name', expected: 'x' }, 10_000);
   assert.equal((await wait()).body.code, 'TIMEOUT', 'opening the record cleared it');
 });
+
+test('a session setting that is not a positive number keeps its default', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, { SF_TESTER_IDLE_MS: 'abc', SF_TESTER_CAP_IDLE_MS: '-5', SF_TESTER_MAX_SESSIONS: 'x' });
+  const r = await call('sf_whoami', { session: 'nope' });
+  assert.match(r.body.message, /closed after 30 min idle \(2 min at the session cap\)/, JSON.stringify(r.body));
+});

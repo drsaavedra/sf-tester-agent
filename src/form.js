@@ -735,7 +735,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     // With no field held there is nothing to read, but an sf_fill label that matched no field is still named.
     const values = after || (after === undefined && f.unmatched && f.unmatched.length) ? valueCheck(held, { fields: {} }, after || { fields: {} }, f.unmatched) : undefined;
     const why = after === null ? 'its values could not be read back' : values && failing(values);
-    if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, values, unread, toasts: raised(page) });
+    if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
     return { outcome: 'saved', recordId, ...extra, toasts: raised(page), fieldErrors: [], pageErrors: [], ...(values && { values }) };
   };
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
@@ -804,9 +804,9 @@ async function save(f, { timeout = 30_000 } = {}) {
         throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId}; the record holds the values the form set, but ${after.by} wrote it last, so this save cannot be told from theirs`, { recordId: f.recordId, url: page.url(), modstamp, by: after.by, values, toasts: raised(page) });
       }
       if (!moved || !byUs) throw new SfUiError('SAVE_UNCONFIRMED', `the edit form closed but the page left record ${f.recordId}, and ${why}`, { recordId: f.recordId, url: page.url(), modstamp, toasts: raised(page) });
-      if (values.mismatched.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and it does not hold the value the form held for ${values.mismatched.map((m) => m.apiName).join(', ')}`, { recordId: f.recordId, url: page.url(), modstamp, values, toasts: raised(page) });
+      if (values.mismatched.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and it does not hold the value the form held for ${values.mismatched.map((m) => m.apiName).join(', ')}`, { recordId: f.recordId, object: f.model.objectApiName, url: page.url(), modstamp, values, toasts: raised(page) });
       const unproved = unprovedOf(values);
-      if (unproved.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and ${unproved.map(what).join(', ')} was not compared`, { recordId: f.recordId, url: page.url(), modstamp, values, toasts: raised(page) });
+      if (unproved.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and ${unproved.map(what).join(', ')} was not compared`, { recordId: f.recordId, object: f.model.objectApiName, url: page.url(), modstamp, values, toasts: raised(page) });
       return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     // A save that stays reads the record back for a confirm field; the call's other fields are compared as a left save's are.
@@ -814,7 +814,7 @@ async function save(f, { timeout = 30_000 } = {}) {
       const after = before && (await read((signal) => valuesAfter(f, signal)));
       const values = after ? valueCheck(held, before, after, f.unmatched) : null;
       const why = !values ? 'its values could not be read back' : failing(values);
-      if (why) throw new SfUiError('SAVE_UNCONFIRMED', `record ${f.recordId} saved, but ${why}`, { recordId: f.recordId, values, unread, toasts: raised(page) });
+      if (why) throw new SfUiError('SAVE_UNCONFIRMED', `record ${f.recordId} saved, but ${why}`, { recordId: f.recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
       return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     if (!f.recordId) return createdAs(opened);

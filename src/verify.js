@@ -18,7 +18,7 @@ const { esc } = require('./xml');
 const { under, within } = require('./select');
 
 const SUITE = 'sf-tester verify';
-const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
+const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref> | --items <file>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
 const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects']);
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
@@ -257,9 +257,8 @@ function badChecks(file, proj = null) {
     }
     if (c.kind === 'grants') {
       const e = c.expect;
-      // Persona controls test the persona's field read (choice 7), and their names reach SOQL: a field check only, plain API names.
-      if (c.controls != null && (c.field == null || typeof c.controls !== 'object' || Array.isArray(c.controls) || !Object.keys(c.controls).length
-        || Object.entries(c.controls).some(([k, v]) => !['deny', 'allow'].includes(k) || typeof v !== 'string' || !FIELD.test(v)))) return fail('controls is { deny?, allow? } on a field check, each a field of the object the persona cannot (deny) or can (allow) read, as a plain API name');
+      // A key the author set is never ignored: field access is now the runAs Apex's answer.
+      if (c.controls != null) return fail('controls is no longer read: runAs answers field access');
       // A custom or user permission name reaches a file path and SOQL; it asks held only, and an object beside it would be ignored.
       if (c.permission != null) {
         if (typeof c.permission !== 'string' || !FIELD.test(c.permission)) return fail('permission must be a plain API name');
@@ -493,9 +492,21 @@ function generate(checks, namespace = null) {
   const methods = new Map();
   const body = [];
   const spans = [];
-  checks.forEach((c, i) => c.cases.forEach((k, j) => {
+  // A grants check's cases are its verbs.
+  const casesOf = (c) => (c.kind === 'grants' ? Object.entries(c.expect).map(([verb, want]) => ({ name: `${verb} ${c.field ? `${c.object}.${c.field}` : c.object}`, verb, want })) : c.cases);
+  checks.forEach((c, i) => casesOf(c).forEach((k, j) => {
     const m = `c${i}_${j}`;
     methods.set(m, { check: c.id, name: k.name });
+    if (c.kind === 'grants') {
+      const what = `${k.verb} ${c.field ? `${c.object}.${c.field}` : c.object}`;
+      const fail = k.want ? `${whoOf(c)} cannot ${what}` : `${whoOf(c)} can ${what}, the requirement says not`;
+      body.push(`    @IsTest static void ${m}() {
+        User u = persona(${aq(c.persona.profile)}, new List<String>{${c.persona.permissionSets.map(aq).join(', ')}});
+        String no = denied(u, ${aq(c.object)}, ${c.field ? aq(c.field) : 'null'}, ${aq(k.verb)});
+        if ((no == null) != ${k.want}) System.assert(false, ${aq(fail)}${k.want ? ' + no' : ''});
+    }`);
+      return;
+    }
     if (c.kind === 'apex') {
       // The act is code, inserted as written; the asserts are the generator's, from expect.
       if (j === 0) {
@@ -572,6 +583,25 @@ ${want}
         return a.equals(b);
     }
 ` : '';
+  // Existence is read outside runAs (the field map lists a field whatever its FLS, measured); the verbs as the persona,
+  // whose describe may lack an object it cannot see. Null when granted, else what follows the FAIL's verb.
+  const denied = checks.some((c) => c.kind === 'grants') ? `    static String denied(User u, String obj, String fld, String verb) {
+        System.assertNotEquals(null, Schema.getGlobalDescribe().get(obj), 'SETUP: object not found: ' + obj);
+        System.assert(fld == null || Schema.getGlobalDescribe().get(obj).getDescribe().fields.getMap().containsKey(fld), 'SETUP: field not found: ' + obj + '.' + fld);
+        Boolean o = false;
+        Boolean fl = true;
+        System.runAs(u) {
+            Schema.SObjectType t = Schema.getGlobalDescribe().get(obj);
+            if (t != null) {
+                Schema.DescribeSObjectResult d = t.getDescribe();
+                o = verb == 'create' ? d.isCreateable() : verb == 'delete' ? d.isDeletable() : verb == 'edit' ? d.isUpdateable() : d.isAccessible();
+                Schema.SObjectField f = fld == null ? null : d.fields.getMap().get(fld);
+                if (fld != null) { Schema.DescribeFieldResult x = f?.getDescribe(); fl = x != null && (verb == 'edit' ? x.isUpdateable() : x.isAccessible()); }
+            }
+        }
+        return !fl ? '' : !o && fld != null ? ': it cannot ' + verb + ' ' + obj : !o ? '' : null;
+    }
+` : '';
   const head = `@IsTest
 private class SfTesterVerifyTest {
     static User persona(String profileName, List<String> names) {
@@ -585,6 +615,7 @@ private class SfTesterVerifyTest {
         System.runAs(new User(Id = UserInfo.getUserId())) {
             try { insert as system usr; } catch (DmlException e) { System.assert(false, 'SETUP: ' + e.getMessage()); }
             List<PermissionSetAssignment> a = new List<PermissionSetAssignment>();
+            List<String> psgs = new List<String>();
             for (String full : names) {
                 String ns = null;
                 String nm = full;
@@ -605,12 +636,15 @@ private class SfTesterVerifyTest {
                 }
                 System.assert(!groups.isEmpty(), 'SETUP: permission set or group not found: ' + full);
                 a.add(new PermissionSetAssignment(AssigneeId = usr.Id, PermissionSetGroupId = groups[0].Id));
+                psgs.add(groups[0].Id);
             }
+            // A group's aggregate is recalculated here, so it holds the members the payload carries.
+            if (!psgs.isEmpty()) Test.calculatePermissionSetGroup(psgs);
             try { insert as system a; } catch (DmlException e) { System.assert(false, 'SETUP: ' + e.getMessage()); }
         }
         return usr;
     }
-${same}`;
+${same}${denied}`;
   const apex = `${head}${body.join('\n')}\n}\n`;
   // Each act's line range in the class, so a compile error maps back to its check.
   const base = head.split('\n').length - 1;
@@ -717,8 +751,12 @@ function deployTimes(rep) {
 const timeLine = (t, total) => `time: ${[...['connect', 'diff', 'generate', 'validate', 'report'].filter((k) => t[k] != null)
   .map((k) => `${k} ${t[k]} ms${k === 'validate' && t.queue != null ? ` (queue ${t.queue} ms, deploy ${t.deploy} ms, tests ${t.tests} ms)` : ''}`), `total ${total} ms`].join(', ')}`;
 
+// What a runAs PASS of each kind does not show: a test user of the profile and named sets, in a test that sees no org data.
+const REAL = "real records and their sharing, a real user's role and groups";
+const NOT_CHECKED = { grants: "a save, Apex class access, the page layer, record sharing, a real user's role and groups", record: `Apex class access, the page layer, ${REAL}`,
+  apex: `Apex class access (runAs ignores it: pair a classAccess check), the page layer, ${REAL}`, flow: `flow access, Apex class access, the page layer, ${REAL}` };
 // Every selected record and apex check's cases in one validate: one deploy, one report.
-async function runRecords(checks, { s, proj, sf, org, items, files = [], signal, cascade: cas, time = {} }) {
+async function runRecords(checks, { s, api, proj, sf, org, since, items, files = [], signal, cascade: cas, time = {} }) {
   // A flow check becomes an apex check, or a result of its own when verify cannot run that flow.
   const early = [];
   const notes = new Map();
@@ -726,6 +764,7 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     // A record check only inserts, so a rule whose formula reads ISNEW, ISCHANGED or PRIORVALUE is tried on one branch only: an update would try the other.
     const upd = c.kind === 'record' && c.covers.filter((k) => keyType(k) === 'validationRules').map((k) => /\b(ISNEW|ISCHANGED|PRIORVALUE)\s*\(/i.exec(block(branchFile(proj, `${k}.validationRule-meta.xml`) ?? '', 'errorConditionFormula').join('\n'))?.[1]).find(Boolean);
     if (upd) notes.set(c.id, `insert only: the rule reads ${upd.toUpperCase()}, which an update would exercise and this check does not`);
+    if (c.kind === 'grants') notes.set(c.id, "the persona's describe under runAs");
     if (c.kind !== 'flow') return [c];
     const p = flowCheck(c, proj, items);
     if (!p.apex) { early.push({ check: c.id, name: c.flow, status: p.status, error: p.error }); return []; }
@@ -733,18 +772,31 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     return [p.apex];
   });
   if (!run.length) return early;
+  // A note on a PASS or FAIL, and on a PASS what its kind did not check (the check's own kind: a flow runs as apex).
+  const kindOf = new Map(checks.map((c) => [c.id, c.kind]));
+  const detailOf = (check, status) => {
+    const d = [['pass', 'fail'].includes(status) && notes.get(check), status === 'pass' && `not checked: ${NOT_CHECKED[kindOf.get(check)]}`].filter(Boolean).join('; ');
+    return d ? { detail: d } : {};
+  };
   const t0 = performance.now();
   const { apex, methods, acts } = generate(run, proj.namespace);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-verify-'));
   try {
-    // Every changed rule and field goes in, covered or not, and so does a flow verify can run or one that fires on create; layouts, pages and other flows could fail the validate.
+    // Every changed rule and field goes in, covered or not, and the sets grants personas name, so runAs answers with the
+    // branch's grants; so does a flow verify can run or one that fires on create. Layouts, pages and other flows could fail it.
     // The org's latest API version: from 67.0 Apex runs in user context, so runAs enforces the persona's CRUD and FLS.
     const apiVersion = s.orgApiVersion;
     // Every changed class goes in with the branch's tests that name one, so the repo's own tests supply the coverage.
     const carry = carriedClasses(proj, files);
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...classes]);
+    // Under since, every changed file's key: a group file is not a SUPPORTED item, so items alone would drop it.
+    const sets = await personaSets(run, proj, { since, changed: new Set(files.map((x) => itemOf(x, proj)?.key)) }, queryOf(s, api, signal));
+    for (const c of checks) {
+      const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
+      for (const n of lost) notes.set(c.id, `${notes.get(c.id)}; ${n}'s group members could not be read (${sets.missed.get(n)}), so runAs used the org's copy of them`);
+    }
+    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...sets.files, ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -752,6 +804,30 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     const t1 = performance.now();
     time.generate = Math.round(t1 - t0); // the run's times, which its last-but-one line prints
     try { rep = await report(); } catch (e) { err = e.message; }
+    // A carried set that fails the deploy (it names a field, tab or class the org lacks): once more without the sets,
+    // so the other checks keep a verdict. rep and err are the second run's; only the failed sets' personas lose theirs.
+    const carried = new Map(sets.files.map((f) => [f.name.toLowerCase(), f]));
+    const nameOf = (b) => String(b.fullName ?? path.basename(String(b.fileName ?? '')).replace(/\..*$/, '')).toLowerCase();
+    // A set's or group's failure only: a flow or class can share a set's name.
+    const setFails = list(rep?.details?.componentFailures).filter((b) => (!b.componentType || /^PermissionSet(Group)?$/.test(b.componentType)) && carried.has(nameOf(b)));
+    const lostSets = new Map();
+    if (setFails.length) {
+      const whyOf = new Map(setFails.map((b) => [nameOf(b), `${b.fullName ?? b.fileName}: ${b.problem ?? ''}`]));
+      const dropped = new Set();
+      for (const f of sets.files) {
+        fs.rmSync(path.join(dir, 'force-app', 'main', 'default', f.rel), { force: true });
+        for (const by of f.from) if (whyOf.has(f.name.toLowerCase())) lostSets.set(by, whyOf.get(f.name.toLowerCase())); else dropped.add(by);
+      }
+      // A valid set dropped with them: its persona keeps a verdict, on the org's copy, and says so.
+      const failedNames = setFails.map((b) => b.fullName ?? b.fileName).join(', ');
+      for (const c of checks.filter((x) => x.kind === 'grants')) {
+        for (const n of c.persona.permissionSets.filter((x) => dropped.has(x) && !lostSets.has(x))) notes.set(c.id, `${notes.get(c.id)}; ${n} was not carried (${failedNames} failed the validate), so runAs used the org's copy of it`);
+      }
+      fs.rmSync(path.join(dir, 'mdapi'), { recursive: true, force: true });
+      rep = undefined;
+      err = undefined;
+      try { rep = await report(); } catch (e) { err = e.message; }
+    }
     time.validate = Math.round(performance.now() - t1);
     Object.assign(time, deployTimes(rep));
     const got = validate(methods, { rep, err, acts });
@@ -764,13 +840,48 @@ async function runRecords(checks, { s, proj, sf, org, items, files = [], signal,
     const noLog = cas && !logged && ranTests;
     const rows = [...methods].map(([m, { check, name }]) => {
       const t = seen?.tests[`SfTesterVerifyTest.${m}`];
-      return tagged({ check, name, ...got.get(m), ...(notes.has(check) && ['pass', 'fail'].includes(got.get(m).status) && { detail: notes.get(check) }), ...(t ? { t, cascade: ranlog.line(t) } : logged ? { logCut: seen.truncated, cascade: `NO LOG for this method${seen.truncated ? `: the log was cut before it${carry.tests.length ? ` (the carried tests ${carry.tests.join(', ')} share its 1 MiB)` : ''}` : ''}` } : {}) }, 'verified');
+      return tagged({ check, name, ...got.get(m), ...detailOf(check, got.get(m).status), ...(t ? { t, cascade: ranlog.line(t) } : logged ? { logCut: seen.truncated, cascade: `NO LOG for this method${seen.truncated ? `: the log was cut before it${carry.tests.length ? ` (the carried tests ${carry.tests.join(', ')} share its 1 MiB)` : ''}` : ''}` } : {}) }, 'verified');
     });
     // aside: a row of the cascade itself, not a case of any check.
     if (noLog) rows.push({ check: 'cascade', name: 'run', status: 'error', error: 'the validate ran the tests and returned no debug log of them', aside: true });
     for (const x of got.extra ?? []) rows.push({ check: 'carried', ...x, status: 'error', aside: true });
-    return [...early, ...rows];
+    const lostOf = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c.persona.permissionSets.filter((n) => lostSets.has(n))]));
+    const kept = rows.map((r) => (!lostOf.get(r.check)?.length ? r : { check: r.check, name: r.name, status: 'error',
+      error: `the branch's sets of ${lostOf.get(r.check).join(', ')} failed the validate, so runAs ran without them and gives no answer: ${lostSets.get(lostOf.get(r.check)[0])}` }));
+    return [...early, ...await sessionHandoffs(kept, checks, { s, api, proj })];
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// A test has no session, so runAs cannot activate a session-based set (measured): a no on an expected grants yes, for a
+// persona naming one, goes to the page, where a session that activates it may grant it. An expected no stays as it is.
+async function sessionHandoffs(rows, checks, { s, api, proj }) {
+  const ctx = { s, api, proj };
+  const byId = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c]));
+  const memo = new Map();
+  const sessionOf = (c) => {
+    const k = c.persona.permissionSets.join('|');
+    if (!memo.has(k)) {
+      memo.set(k, (async () => {
+        const out = [];
+        for (const full of c.persona.permissionSets) {
+          const xml = ownFile(proj, setFile, full) ?? ownFile(proj, groupFile, full);
+          if (xml != null ? sessionFile(xml) : (await queryOf(s, api)(setQuery(full, proj)))[0]?.HasActivationRequired === true) out.push(full);
+        }
+        return out;
+      })());
+    }
+    return memo.get(k);
+  };
+  return Promise.all(rows.map(async (r) => {
+    const c = byId.get(r.check);
+    if (!c || r.status !== 'fail' || c.expect[r.name.split(' ')[0]] !== true) return r;
+    let sets;
+    try { sets = await sessionOf(c); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a set is session-based could not be read: ${e.message}` }; }
+    if (!sets.length) return r;
+    // Only a session-based set that grants this verb can be why runAs said no; one that grants something else leaves the FAIL.
+    try { sets = await sessionGrant(c, r.name.split(' ')[0], ctx); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a session-based set grants it could not be read: ${e.message}` }; }
+    return sets?.length ? { check: r.check, name: r.name, status: 'handoff', error: `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}` } : r;
+  }));
 }
 
 // Fields and how each is held, from the XML a branch holds. Small regexes over the blocks, no XML dependency.
@@ -837,10 +948,14 @@ const nsAnd = (col, ns) => (ns ? ` AND ${col} = '${sq(ns)}'` : '');
 // No prefix in the name means no prefix, or the project's own when it has one: an unrelated managed pkg__Foo never answers for Foo.
 const nsRule = (col, ns, proj) => (ns ? nsAnd(col, ns) : proj.namespace ? ` AND (${col} = null OR ${col} = '${sq(proj.namespace)}')` : ` AND ${col} = null`);
 // A branch file by its full name, else, in the project's own namespace, by the name without its ns__ prefix; rel builds the path from a name.
-const ownFile = (proj, rel, full, opt) => {
+// The branch path for a name, else for its unprefixed own name in the project's namespace; ownFile reads it.
+const ownPath = (proj, rel, full, opt) => {
   const own = ownName(proj.namespace, full, opt);
-  return branchFile(proj, rel(full)) ?? (own !== full ? branchFile(proj, rel(own)) : null);
+  return resolveCI(proj, rel(full)) ?? (own !== full ? resolveCI(proj, rel(own)) : null);
 };
+const ownFile = (proj, rel, full, opt) => { const f = ownPath(proj, rel, full, opt); return f ? readIn(f, 'utf8') : null; };
+// The PermissionSetAssignment rows of a user's active session-based sets, as a WHERE clause.
+const assignedSession = (user) => `AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`;
 // The check's FlexiPage: the branch file (its own prefix dropped), else the org's Metadata by DeveloperName and prefix.
 async function flexiPageOf(c, proj, q) {
   const xml = ownFile(proj, (n) => `flexipages/${n}.flexipage-meta.xml`, c.flexiPage);
@@ -877,17 +992,12 @@ const queryOf = (s, api, signal) => require('./validity').queryPaged(s, undefine
 const toolingOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/tooling/query', signal, api);
 
 // c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
-// A name with a branch set file is a set. Names only: a group file's from the file, the org's in one component query.
+// A name with a branch set file is a set; a group's members are groupOf's, the org's in one component query first.
 async function groupMembers(checks, proj, rest) {
   const want = checks.filter((c) => c.covers.some((k) => keyType(k) === 'permissionsets' && !c.persona.permissionSets.some((n) => sameName(proj.namespace, k.split('/')[1], n))));
   const names = (c) => c.persona.permissionSets.filter((n) => !ownFile(proj, setFile, n));
-  const rows = await componentRows([...new Set(want.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
-  for (const c of want) {
-    c.members = names(c).flatMap((n) => {
-      const xml = ownFile(proj, groupFile, n);
-      return xml != null ? block(xml, 'permissionSets').map((x) => unxml(x.trim())) : rows.get(n.toLowerCase()).filter((r) => !r.PermissionSetId.startsWith('0QM')).map((r) => memberName(r.PermissionSet));
-    });
-  }
+  await componentRows([...new Set(want.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
+  for (const c of want) c.members = (await Promise.all(names(c).map(async (n) => ((await groupNames(n, proj, rest))?.members ?? []).map((m) => m.name)))).flat();
 }
 
 // Each group name's PermissionSetGroupComponent rows, under nsRule's name rule with the unprefixed group first: one query for
@@ -920,25 +1030,35 @@ function perRun(cache, proj, key, make) {
 // One read per group and run, shared by coverage and personaGrants, under nsRule's name rule with the unprefixed group first.
 const groupsSeen = new WeakMap();
 const groupOf = (full, proj, rest) => perRun(groupsSeen, proj, full.toLowerCase(), () => readGroup(full, proj, rest));
-async function readGroup(full, proj, rest) {
+// A group's member names (with the org's id) and its muting names or ids, from the branch group file else the org's
+// components, else null: the one reading of a group's members, which coverage takes alone, with no id lookup.
+async function groupNames(full, proj, rest) {
   const xml = ownFile(proj, groupFile, full);
   if (xml != null) {
-    // A name the group file lists is read from its branch file, else found in the org by name; one in neither has no id.
-    const one = async (n, file, soql) => {
-      const f = ownFile(proj, file, n);
-      return f != null ? { name: n, id: null, xml: f } : { name: n, id: (await rest(soql(n)))[0]?.Id ?? null, xml: null };
-    };
-    const names = (tag) => block(xml, tag).map((n) => unxml(n.trim()));
-    return { file: true,
-      members: await Promise.all(names('permissionSets').map((n) => one(n, setFile, (m) => setQuery(m, proj)))),
-      mutes: await Promise.all(names('mutingPermissionSets').map((n) => one(n, muteFile, (m) => `SELECT Id FROM MutingPermissionSet WHERE DeveloperName = '${sq(m)}' LIMIT 1`))) };
+    const names = (tag) => block(xml, tag).map((n) => ({ name: unxml(n.trim()), id: null }));
+    return { file: true, members: names('permissionSets'), mutes: names('mutingPermissionSets') };
   }
   const rows = (await componentRows([full], proj, rest)).get(full.toLowerCase());
   if (!rows.length) return null;
   // A muting component's id is its MutingPermissionSet's (0QM) and its PermissionSet is null, measured 2026-11-12.
   const muteIds = rows.map((r) => r.PermissionSetId).filter((x) => x.startsWith('0QM'));
-  const mutes = muteIds.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(muteIds)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id, xml: ownFile(proj, muteFile, m.DeveloperName) })) : [];
-  return { file: false, mutes, members: rows.filter((r) => !muteIds.includes(r.PermissionSetId)).map((r) => ({ name: memberName(r.PermissionSet), id: r.PermissionSetId, xml: ownFile(proj, setFile, memberName(r.PermissionSet)) })) };
+  return { file: false, muteIds, members: rows.filter((r) => !muteIds.includes(r.PermissionSetId)).map((r) => ({ name: memberName(r.PermissionSet), id: r.PermissionSetId })) };
+}
+async function readGroup(full, proj, rest) {
+  const g = await groupNames(full, proj, rest);
+  if (!g) return null;
+  if (g.file) {
+    // A name the group file lists is read from its branch file, else found in the org by name; one in neither has no id.
+    const one = async ({ name: n }, file, soql) => {
+      const f = ownFile(proj, file, n);
+      return f != null ? { name: n, id: null, xml: f } : { name: n, id: (await rest(soql(n)))[0]?.Id ?? null, xml: null };
+    };
+    return { file: true,
+      members: await Promise.all(g.members.map((m) => one(m, setFile, (x) => setQuery(x, proj)))),
+      mutes: await Promise.all(g.mutes.map((m) => one(m, muteFile, (x) => `SELECT Id FROM MutingPermissionSet WHERE DeveloperName = '${sq(x)}' LIMIT 1`))) };
+  }
+  const mutes = g.muteIds.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(g.muteIds)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id, xml: ownFile(proj, muteFile, m.DeveloperName) })) : [];
+  return { file: false, mutes, members: g.members.map((m) => ({ ...m, xml: ownFile(proj, setFile, m.name) })) };
 }
 
 // What a grants hook gave as a list of reasons: false, true, a reason text, or a list of them.
@@ -1028,11 +1148,11 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   if (granted) return { ...granted, branch };
   // first: only the first reason is read here, so a hook may skip asking for the others.
   const g = why(await orgGrants(ids, false, true))[0];
-  const no = { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g, ids };
+  const no = { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
   // A yes only a session-based source gives holds only in a session that activates it: session names every such source.
   if (g || sessionGranted) return g ? no : { ...sessionGranted, branch, session };
   const sg = sessionIds.length ? why(await orgGrants(sessionIds, false, true))[0] : null;
-  return sg ? { ok: true, from: sg !== true ? `org, ${sg}` : 'org', allData, branch: false, ids: sessionIds, session } : no;
+  return sg ? { ok: true, from: sg !== true ? `org, ${sg}` : 'org', allData, branch: false, session } : no;
 }
 
 // A set file's fieldPermissions rows for the check's field; with none, its compound's rows (BillingAddress for BillingCity).
@@ -1100,15 +1220,11 @@ const fieldFromFile = (c, f, fieldXml) => fieldXml && (c.field.toLowerCase().end
 // A custom field's file says first, since it may change required; a standard field's file never carries required, so the describe says.
 const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? REQUIRED_FILE.test(fieldXml) : f.permissionable === false);
 // A grants result: pass when the grant is as the requirement says, else a fail that says what the persona can or cannot do.
-// by: grantedBy's text for a missing grant, heldBy's for an unexpected one; branch: a branch file took part in the answer.
-const grantResult = (c, name, { from, branch, session, computed }, ok, want, [can, cannot], by, proves = 'a save') => {
-  const note = computed?.note ?? (ok !== want && computed?.split);
-  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds${note ? `; ${note}` : ''}`, evidence: sourced(branch) };
+// by: grantedBy's text for a missing grant; branch: a branch file took part in the answer.
+const grantResult = (c, name, { from, branch, session }, ok, want, [can, cannot], by, proves = 'a save') => {
+  const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
   // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
   if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; ${noFlow(session)}` };
-  // A split or a failed control under a declared PASS goes to the page (PROPOSAL 113, ruling 8); a declared FAIL is final (ruling 1).
-  const unsure = computed?.split ?? computed?.failed;
-  if (unsure && ok === want) return { ...base, status: 'handoff', error: `${unsure}: ${asUser(`/ui-api/object-info/${c.object}`)}` };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The cheaper read before the page (spec choice 15): sf_api as=user on a UI API path, in a Login As session.
@@ -1129,13 +1245,6 @@ async function grantedBy(ctx, granted, from, p = '', none) {
   // A set the branch holds decides for itself, and its file does not grant: the org's copy is not named.
   const org = rows.map((r) => memberName(p ? r.Parent : r)).filter((n) => ownFile(proj, setFile, n) == null);
   return org.length ? `granted by: ${org.join(', ')} (org)` : 'no set in the branch or the org grants it';
-}
-// The persona's own profile and org sets (ids) that hold a grant the requirement says it should not: `from` as grantedBy's.
-async function heldBy(ctx, from, ids) {
-  let rows;
-  try { rows = await queryOf(ctx.s, ctx.api)(`SELECT Parent.Name, Parent.NamespacePrefix, Parent.IsOwnedByProfile, Parent.Profile.Name FROM ${from} AND ParentId IN (${inList(ids)}) ORDER BY Parent.IsOwnedByProfile DESC, Parent.Name LIMIT 5`); } catch (e) { notUsage(e); return `granted by: the org lookup failed: ${e.message}`; }
-  const names = rows.map((r) => (r.Parent.IsOwnedByProfile ? `profile ${r.Parent.Profile?.Name}` : memberName(r.Parent)));
-  return names.length ? `granted by: ${names.join(', ')} (org)` : null;
 }
 
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
@@ -1626,30 +1735,10 @@ async function classCheck(c, name, ctx) {
 
 // A grants verb: its ObjectPermissions column and the branch file tags that grant it; View or Modify All on the object implies the lesser.
 const VERBS = { read: ['Read', 'allowRead|viewAllRecords|modifyAllRecords'], create: ['Create', 'allowCreate'], edit: ['Edit', 'allowEdit|modifyAllRecords'], delete: ['Delete', 'allowDelete|modifyAllRecords'] };
-// Whether the persona holds each object permission the check asks, from the branch set file else the org; no deploy, so no save is tried.
+// A grants permission check. Object and field checks run as runAs Apex (runnerFor), so one here is a bug, never a read.
 async function grantsCheck(c, ctx) {
-  const { s, api, proj } = ctx;
-  const rest = queryOf(s, api);
-  if (c.permission) return [await permissionGrant(c, ctx, rest)];
-  // In a namespaced org the describe holds the prefixed name the ObjectPermissions query needs; a 404 is an object only the branch may hold.
-  const d = await describeOf(ctx, c.object);
-  if (!d && !branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object} in the org or on the branch`);
-  const sobject = d?.name ?? c.object;
-  if (c.field) return fieldGrants(c, ctx, d, sobject);
-  const memo = {};
-  // The verbs run together, their results in expect's order; a failed verb throws the first in that order.
-  const settled = await Promise.allSettled(Object.entries(c.expect).map(async ([verb, want]) => {
-    const got = await objectGrant(c, ctx, sobject, verb, memo);
-    // A missing grant names the sets that would grant; an unexpected one the org answered names the persona's own holder.
-    const by = want && !got.ok ? await objectBy(c, ctx, sobject, verb) : !want && got.ids ? await heldBy(ctx, objectFrom(sobject, verb), got.ids) : null;
-    // An object the org lacks: whatever grants it there is the branch's answer.
-    const branch = got.branch || !d;
-    const computed = await computedOf(c, ctx, { kind: 'object', sobject, d, verb }, got.ok, branch, got.session);
-    return grantResult(c, `${verb} ${c.object}`, { ...got, branch, computed }, got.ok, want, [`can ${verb} ${c.object}`, `cannot ${verb} ${c.object}`], by);
-  }));
-  const failed = settled.find((x) => x.status === 'rejected');
-  if (failed) throw failed.reason;
-  return settled.map((x) => x.value);
+  if (!c.permission) throw new Error(`bug: grants check ${c.id} has no permission, and object and field checks run under runAs, not here`);
+  return [await permissionGrant(c, ctx, queryOf(ctx.s, ctx.api))];
 }
 
 // One verb on one object: the persona's branch set row decides it, else the org's rows, then Modify or View All Data.
@@ -1663,7 +1752,7 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
     rest, proj,
     // A muting set mutes only the permission it names, and its row decides nothing.
     fileGrants: (xml, muting) => { const m = objectRows(xml, c, proj); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
-    // heldBy asks the same WHERE for the holder, so both build it with objectFrom.
+    // userObjectRead's grantedBy asks the same WHERE for a fail, so both build it with objectFrom.
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   // A session-based yes still asks the All Data flags, which may give it outside the session; pick: the flag that decides.
@@ -1672,16 +1761,30 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
   const ok = got.ok || Boolean(all);
   // The flag of whichever answered: the rows, else Modify or View All Data. memo.rows holds the query, so verbs run together share it.
   if (!ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
-    throw new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`);
+    throw Object.assign(new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`), { code: 'NO_ROWS' });
   }
-  // ids: the persona's org profile and sets, kept only when the org's rows granted, for heldBy.
-  return { ok, from: pick?.from ?? got.from, branch: pick ? pick.branch : got.branch, ids: got.ok && got.ids, session: pick ? pick.session : got.session };
+  return { ok, from: pick?.from ?? got.from, branch: pick ? pick.branch : got.branch, session: pick ? pick.session : got.session };
+}
+
+// The session-based sets a grants object or field check's verb rests on, from objectGrant or fieldLevel; none when another source grants it or nothing does.
+// Rows that cannot answer (NO_ROWS: Task, Event, a field only the branch holds) are no session grant, so the FAIL stays; any other error throws.
+async function sessionGrant(c, verb, ctx) {
+  const d = await describeOf(ctx, c.object);
+  const sobject = d?.name ?? c.object;
+  try {
+    if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
+    // A field verb also needs the object verb under runAs: either side resting on a session-based set can be why it said no.
+    const o = await objectGrant(c, ctx, sobject, verb, {});
+    const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
+    return o.ok && g.fls ? [...new Set([...(o.session ?? []), ...(g.session ?? [])])] : undefined;
+  } catch (e) {
+    if (e.code !== 'NO_ROWS') throw e;
+    return undefined;
+  }
 }
 
 // The sets that grant one verb on the object, for a fail.
 const objectFrom = (sobject, verb) => `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`;
-const objectBy = (c, ctx, sobject, verb) => grantedBy(ctx, (xml) => objectRows(xml, c, ctx.proj).some((b) => new RegExp(`<(${VERBS[verb][1]})>true<`).test(b)),
-  objectFrom(sobject, verb), 'Parent.');
 
 // Modify All Data grants every object verb and View All Data read, with no rows (the org's are 000 Ids), so they are read
 // as user permissions, sets, groups and muting counted. Returns their source and whether a branch file decided, or null.
@@ -1720,145 +1823,8 @@ async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => 
   // The session-based sources the field side rests on: none when exempt or when View All Fields holds without one.
   const session = exempt || (all && !all.session) ? undefined : got.ok ? got.session : all?.session;
   // A field the org lacks has no org rows: only a branch set's row for it decides, as pageCheck says.
-  if (!fls && !f && !got.inFile) throw new Error(`${verb} access to ${c.object}.${c.field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`);
+  if (!fls && !f && !got.inFile) throw Object.assign(new Error(`${verb} access to ${c.object}.${c.field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`), { code: 'NO_ROWS' });
   return { exempt, fromFile, locked, got, all, fls, session };
-}
-
-// Read and edit of a field: FieldPermissions, found as pageCheck finds it; a not-permissionable field is granted, the persona still resolved.
-// Either verb also needs that verb on the object: read needs object read, edit object edit.
-async function fieldGrants(c, ctx, d, sobject) {
-  const f = describeField(d, c.field);
-  const fieldXml = branchField(ctx.proj, c.object, c.field);
-  if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object} in the org or on the branch`);
-  const name = `${c.object}.${c.field}`;
-  const out = [];
-  const memo = {};
-  for (const [verb, wanted] of Object.entries(c.expect)) {
-    const { exempt, fromFile, locked, got, all, fls, session: fieldSession } = await fieldLevel(c, ctx, f, fieldXml, sobject, verb);
-    // A field verb needs the same verb on its object, asked only when the field grants: no is no whatever the object says.
-    const obj = fls ? await objectGrant(c, ctx, sobject, verb, memo) : null;
-    const ok = fls && obj.ok;
-    // Who grants: the object's sets when the object is what is missing, else the field's; a locked field nobody can grant.
-    const field = f?.compoundFieldName ?? f?.name ?? c.field;
-    const by = !wanted || ok || locked ? null : obj ? await objectBy(c, ctx, sobject, verb)
-      : await grantedBy(ctx, (xml) => fieldGranted(xml, c, ctx.proj, f?.compoundFieldName, verb), `FieldPermissions WHERE SobjectType = '${sq(sobject)}' AND Field = '${sq(`${sobject}.${field}`)}' AND Permissions${verb === 'edit' ? 'Edit' : 'Read'} = true`, 'Parent.');
-    const why = obj && !obj.ok ? `${obj.from}, no ${verb} on ${c.object}` : locked ? 'not permissionable, and the describe says the field is neither updateable nor createable' : exempt ? 'not permissionable, no field-level security applies' : all?.from ?? got.from;
-    // Predicted when the field side came from the branch (its exempting file or a set file) or the object side did.
-    const branch = (locked ? false : exempt ? fromFile : (all ?? got).branch) || Boolean(obj?.branch);
-    // The session-based sources the yes rests on, field side and object side.
-    const session = ok ? [...new Set([...(fieldSession ?? []), ...(obj.session ?? [])])] : null;
-    // Rows a computed read cannot speak for (spec field matrix "row can exist"; a compound measured wrong in group A).
-    const skip = exempt ? 'not permissionable, no field-level security to compare' : f?.compoundFieldName ? `${f.name} is part of ${f.compoundFieldName}, which has no FieldDefinition row`
-      : ['address', 'location'].includes(f?.type) ? `${f.name} is a compound field, whose computed row disagreed with describe (measured)` : null;
-    const computed = await computedOf(c, ctx, { kind: 'field', sobject, d, f, verb, skip }, ok, branch, session);
-    out.push(grantResult(c, `${verb} ${name}`, { from: why, branch, session, computed }, ok, wanted,[`can ${verb} ${name}`, `cannot ${verb} ${name}${obj && !obj.ok ? `: it cannot ${verb} ${c.object}` : ''}`], by));
-  }
-  return out;
-}
-
-// ---- Tier 1a: the persona's real user's computed access beside the declared grant (choices 5, 6; PROPOSAL 113) ----
-// UserEntityAccess and UserFieldAccess columns per verb, data API only: Tooling gave three object columns wrong.
-const COMPUTED = { object: { read: 'IsReadable', create: 'IsCreatable', edit: 'IsEditable', delete: 'IsDeletable' }, field: { read: 'IsAccessible', edit: 'IsUpdatable' } };
-const tier1aSeen = new WeakMap();
-class Voided extends Error {}
-// control: a failed admin or persona control voided it, so a declared PASS goes to the page (ruling 8).
-const voided = (why, control = false) => Object.assign(new Voided(why), { control });
-// A stop, or an error no read coded (a bug), is no void: the check ends STOPPED or ERROR.
-const voidable = (e, ctx) => { if (ctx.signal?.aborted || !(e instanceof SfUiError || e instanceof Voided)) throw e; };
-// The declared answer beside the computed one: a detail note, or a split for the page. A branch answer reads nothing.
-async function computedOf(c, ctx, cell, ok, branch, session) {
-  if (branch) return { note: "the org's computed access is about the org before the deploy" };
-  if (ok && session?.length) return null;
-  try {
-    const got = await computedRead(c, ctx, cell);
-    // A field read no persona control vouched for is flagged (choice 7); object checks take no controls (badChecks).
-    const flag = got.controlled || cell.kind !== 'field' ? '' : '; no persona control';
-    return got.value === ok ? { note: `computed agrees${flag && ' (no persona control)'}` } : { split: `declared ${ok ? 'yes' : 'no'}, computed ${got.value ? 'yes' : 'no'} (${got.why}${flag})` };
-  } catch (e) {
-    notUsage(e);
-    voidable(e, ctx);
-    return { note: `computed void: ${e.message}`, ...(e.control && { failed: e.message }) };
-  }
-}
-// One cell's computed answer, after the admin control: the admin's own row must equal the admin's own describe (choice 6).
-// A failed control voids every later cell of that table and object (ruling 8, per read); cells already reported keep theirs.
-async function computedRead(c, ctx, { kind, sobject, d, f, verb, skip }) {
-  if (skip) throw voided(skip);
-  const table = kind === 'field' ? 'UserFieldAccess' : 'UserEntityAccess';
-  const voids = (ctx.tier1aVoid ??= {});
-  if (voids[`${table} ${sobject}`]) throw voided(voids[`${table} ${sobject}`], true);
-  const rest = queryOf(ctx.s, ctx.api, ctx.signal);
-  const once = (key, make) => perRun(tier1aSeen, ctx, key, make);
-  // The connecting admin: sf_start's token user, else the alias's username.
-  const admin = await once('admin', async () => {
-    if (ctx.s.tokenUserId) return ctx.s.tokenUserId;
-    const [me] = ctx.s.username ? await rest(`SELECT Id FROM User WHERE Username = '${sq(ctx.s.username)}'`) : [];
-    if (!me) throw voided('the connecting user is not known, so the admin control cannot run');
-    return me.Id;
-  });
-  // The persona's real user as recordAccess resolves it; none, or another than the one named, voids the cell.
-  const user = await once(`user ${JSON.stringify(c.persona)}`, async () => {
-    const validity = require('./validity');
-    const id = await validity.userFor(rest, c.persona, ctx.self, (a, b) => sameName(ctx.proj.namespace, a, b));
-    if (ctx.self && id !== ctx.self) throw voided(`the named user ${ctx.self} is not among the users read for this persona`);
-    const [u] = await rest(`SELECT Username FROM User WHERE Id = '${sq(id)}'`);
-    return { id, name: u?.Username ?? id };
-  });
-  const [entity] = await once(`entity ${sobject}`, () => rest(`SELECT DurableId FROM EntityDefinition WHERE QualifiedApiName = '${sq(sobject)}'`));
-  if (!entity?.DurableId) throw voided(`no EntityDefinition row for ${sobject}`);
-  const fieldName = f?.name ?? c.field;
-  const what = kind === 'field' ? `${sobject}.${fieldName}` : sobject;
-  const id = kind === 'field' ? await once(`field ${what}`, () => fieldDurableId(ctx, rest, sobject, entity.DurableId, fieldName)) : null;
-  const q = (u) => (kind === 'field' ? `SELECT IsAccessible, IsCreatable, IsUpdatable FROM UserFieldAccess WHERE DurableId = '${sq(`${id}.${u}`)}'`
-    : `SELECT IsReadable, IsCreatable, IsEditable, IsDeletable FROM UserEntityAccess WHERE UserId = '${sq(u)}' AND EntityDefinitionId = '${sq(entity.DurableId)}'`);
-  const [mine, own] = await Promise.all([user.id, admin].map((u) => once(`${table} ${what} ${u}`, async () => (await rest(q(u)))[0] ?? null)));
-  // A false row comes back for no access (group B), so no row is no answer.
-  if (!own || !mine) throw voided(`${table} has no row for ${own ? user.name : 'the admin'} on ${what}`);
-  const expect = kind === 'field' ? { IsAccessible: Boolean(f), IsCreatable: Boolean(f?.createable), IsUpdatable: Boolean(f?.updateable) }
-    : { IsReadable: d.queryable, IsCreatable: d.createable, IsEditable: d.updateable, IsDeletable: d.deletable };
-  const off = Object.keys(expect).filter((k) => Boolean(own[k]) !== Boolean(expect[k]));
-  if (off.length) {
-    voids[`${table} ${sobject}`] = `failed control: the admin's ${table} row for ${what} differs from the admin's describe on ${off.join(', ')}`;
-    throw voided(voids[`${table} ${sobject}`], true);
-  }
-  const col = COMPUTED[kind][verb];
-  // The check's persona controls test this user's field read; one that fails voids the field cells it vouches for (choices 7, 8).
-  const controlled = Boolean(c.controls);
-  if (controlled) {
-    for (const [role, name] of Object.entries(c.controls)) {
-      const failed = await once(`control ${user.id} ${sobject}.${name} ${role}`, () => personaControl(ctx, rest, { sobject, d, entity: entity.DurableId, user, role, name }));
-      if (failed) throw voided(`not determinable at the tiers this user has: failed persona control: ${failed}`, true);
-    }
-  }
-  return { value: Boolean(mine[col]), why: `${table} ${col} for ${user.name}`, controlled };
-}
-// One persona control: the user's UserFieldAccess IsAccessible on a named field must be false (deny) or true (allow).
-// Returns the cause it failed, or null. A field that cannot be a control (spec v5 rule 7's shape) fails it too.
-async function personaControl(ctx, rest, { sobject, d, entity, user, role, name }) {
-  const f = describeField(d, name);
-  const what = `${sobject}.${name}`;
-  if (!f) return `${role} control ${what} is not a field the admin's describe holds`;
-  if (f.permissionable === false || f.compoundFieldName || ['address', 'location'].includes(f.type)) return `${role} control ${what} is not permissionable or is compound`;
-  try {
-    const id = await fieldDurableId(ctx, rest, sobject, entity, f.name);
-    const [row] = await rest(`SELECT IsAccessible FROM UserFieldAccess WHERE DurableId = '${sq(`${id}.${user.id}`)}'`);
-    if (!row) return `UserFieldAccess has no row for ${user.name} on ${role} control ${what}`;
-    return Boolean(row.IsAccessible) === (role === 'allow') ? null : `${user.name} ${row.IsAccessible ? 'can' : 'cannot'} read ${role} control ${what}`;
-  } catch (e) {
-    notUsage(e);
-    voidable(e, ctx);
-    return `${role} control ${what} not read: ${e.message}`;
-  }
-}
-// FieldDefinition's DurableId; a custom field the admin cannot read has none, so it is built from Tooling CustomField's 15-char id.
-async function fieldDurableId(ctx, rest, sobject, entity, name) {
-  const [fd] = await rest(`SELECT DurableId FROM FieldDefinition WHERE EntityDefinition.QualifiedApiName = '${sq(sobject)}' AND QualifiedApiName = '${sq(name)}'`);
-  if (fd?.DurableId) return fd.DurableId;
-  if (!/__c$/i.test(name)) throw voided(`not determinable at Tier 1a: the admin cannot read the standard field ${name}`);
-  const [ns, bare] = splitNs(name.replace(/__c$/i, ''));
-  const [cf] = await toolingOf(ctx.s, ctx.api, ctx.signal)(`SELECT Id FROM CustomField WHERE TableEnumOrId = '${sq(entity)}' AND DeveloperName = '${sq(bare)}'${nsRule('NamespacePrefix', ns, ctx.proj)}`);
-  if (!cf) throw voided(`no CustomField row for ${sobject}.${name}`);
-  return `${entity}.${cf.Id.slice(0, 15)}`;
 }
 
 // Whether the persona holds a custom permission (a branch file or an org row by that name) or else a user permission.
@@ -1889,6 +1855,31 @@ async function runGrants(checks, ctx) {
     try { out.push(...await grantsCheck(c, ctx)); } catch (e) { if (ctx.signal?.aborted) break; notUsage(e); out.push({ check: c.id, name: c.permission ?? (c.field ? `${c.object}.${c.field}` : c.object), status: 'error', error: e.message }); }
   }
   return out;
+}
+
+// sf_preflight's object read for its real user (ctx.self): the platform's UserEntityAccess row, through the data API
+// (Tooling gave three columns wrong). A false row is no access; no row is no answer, so an ERROR, never a FAIL.
+async function userObjectRead(checks, ctx) {
+  const rest = queryOf(ctx.s, ctx.api);
+  return Promise.all(checks.map(async (c) => {
+    const row = { check: c.id, name: c.object };
+    try {
+      const d = await describeOf(ctx, c.object);
+      if (!d) return { ...row, status: 'error', error: `no object ${c.object} in the org` };
+      const [entity] = await rest(`SELECT DurableId FROM EntityDefinition WHERE QualifiedApiName = '${sq(d.name)}'`);
+      const [uea] = entity?.DurableId ? await rest(`SELECT IsReadable FROM UserEntityAccess WHERE UserId = '${sq(ctx.self)}' AND EntityDefinitionId = '${sq(entity.DurableId)}'`) : [];
+      if (!uea) return { ...row, status: 'error', error: `UserEntityAccess has no row for ${ctx.self} on ${c.object}, so it gives no answer` };
+      if (uea.IsReadable) return { ...row, status: 'pass', evidence: 'verified', detail: "the user's UserEntityAccess row" };
+      // The row leaves out a session-based set until a session activates it: one assigned that grants read makes a false row no answer.
+      const sess = (await rest(`SELECT Parent.Name, Parent.NamespacePrefix FROM ${objectFrom(d.name, 'read')} AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE ${assignedSession(ctx.self)})`)).map((r) => memberName(r.Parent));
+      if (sess.length) return { ...row, status: 'handoff', error: `UserEntityAccess says ${ctx.self} cannot read ${c.object}, but it holds the session-based ${sess.join(', ')}, which grants read only in a session that activates it; ${noFlow(sess)}` };
+      return { ...row, status: 'fail', evidence: 'verified', error: `${whoOf(c)} cannot read ${c.object}; ${await grantedBy(ctx, () => false, objectFrom(d.name, 'read'), 'Parent.')}` };
+    } catch (e) {
+      if (ctx.signal?.aborted) throw e;
+      notUsage(e);
+      return { ...row, status: 'error', error: e.message };
+    }
+  }));
 }
 
 // flowAccess: the run line's context sentence by runInMode (absent is DefaultMode); only the two user modes get data lines.
@@ -1968,7 +1959,7 @@ async function flowAccessCheck(c, ctx) {
   return out;
 }
 
-// One field verb for a flow element, read as fieldGrants reads it; need is the describe flag a Create or Update needs to set it.
+// One field verb for a flow element, read through fieldLevel; need is the describe flag a Create or Update needs to set it.
 async function flowField(c, ctx, o, field, verb, need) {
   // On an object only the branch holds, a standard field (Id, Name, OwnerId) has no field-level security to read;
   // whether it can be set is a describe flag the org cannot give, so edit is not read. unread: the hand-off's reason.
@@ -2153,7 +2144,7 @@ async function recordAccessCheck(c, ctx) {
   // URA ignored a session set not activated (n = 1, 11f); one activated in a session is not measured, so an expected yes
   // for a user holding any session-based source is the page's (choice 2, interim). An unexpected yes stays a FAIL.
   const wanted = yes.filter((v) => c.expect[v] === true);
-  const sess = wanted.length ? (await rest(`SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`)).map((r) => memberName(r.PermissionSet)) : [];
+  const sess = wanted.length ? (await rest(`SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE ${assignedSession(user)}`)).map((r) => memberName(r.PermissionSet)) : [];
   const hand = [...new Set([...open.verbs, ...(sess.length ? wanted : [])])];
   const detail = `read from UserRecordAccess for ${name}; ${open.note}${sess.length ? `; session-based ${sess.join(', ')}` : ''}`;
   const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
@@ -2239,10 +2230,48 @@ function accessChecks(c, proj, all = []) {
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
-// One runner per kind: apex rides in the record kind's validate, one class, one deploy.
+// The branch set and group files the grants object or field personas name (under since, changed ones only): a group, its file
+// and its members' (branch, else org components); a failed lookup carries none and lands in missed. runRecords retries a failed one.
+async function personaSets(checks, proj, { since, changed }, rest) {
+  const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
+  const missed = new Map();
+  // [file kind, set or group name, the persona name that brings it in]
+  const parts = (await Promise.all([...names].map(async (full) => {
+    if (ownPath(proj, setFile, full)) return [[setFile, full, full]];
+    const own = ownPath(proj, groupFile, full) ? [[groupFile, full, full]] : [];
+    try { return [...own, ...((await groupNames(full, proj, rest))?.members ?? []).map((m) => [setFile, m.name, full])]; } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return own; }
+  }))).flat();
+  const seen = new Map();
+  for (const [kind, n, by] of parts) {
+    const f = ownPath(proj, kind, n);
+    if (!f) continue;
+    const rel = `${kind('x').split('/')[0]}/${path.basename(f)}`;
+    const key = rel.replace(/\.[a-z]+-meta\.xml$/, '');
+    if (since && !changed.has(key)) continue;
+    if (!seen.has(rel)) seen.set(rel, { file: path.relative(proj.root, f), rel, name: path.basename(key), from: [] });
+    seen.get(rel).from.push(by);
+  }
+  return { files: [...seen.values()], missed };
+}
+
+// One runner per kind: apex rides in the record kind's validate, one class, one deploy. grants is the permission read: runnerFor routes.
 const RUNNERS = { record: runRecords, apex: runRecords, flow: runRecords, pageRequired: runPages, classAccess: runClasses, componentVisible: runVisible, grants: runGrants, recordAccess: runRecordAccess, flowAccess: runFlowAccess };
+// --items: sf_map_feature's answer as saved, or its items alone (a tool caller passes the list); never beside --since.
+function itemsOf(given, since) {
+  if (since) throw new Usage('--items and --since are two sources of items: give one');
+  let got = given;
+  if (typeof given === 'string') {
+    // readIn: a file that resolves into the bench key is refused, as every other read of verify's.
+    try { got = JSON.parse(readIn(given, 'utf8')); } catch (e) { throw e instanceof Usage ? e : new Usage(`--items ${given} is not a readable JSON file: ${e.message}`); }
+  }
+  const keys = Array.isArray(got) ? got : got?.items;
+  if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string' || !k)) throw new Usage('--items needs a list of item keys, or sf_map_feature\'s answer with its items');
+  return [...new Set(keys)];
+}
+// The only route from a check to its runner: a grants object or field check runs in the record validate under runAs; a permission check reads.
+const runnerFor = (c) => (c.kind !== 'grants' ? RUNNERS[c.kind] : c.permission == null ? RUNNERS.record : RUNNERS.grants);
 // A kind that runs in the record kind's check-only validate (the replay's ceiling counts its time).
-const validates = (kind) => RUNNERS[kind] === runRecords;
+const validates = (c) => runnerFor(c ?? {}) === RUNNERS.record;
 
 async function defaultConnect(org, api, signal) {
   const session = require('./session');
@@ -2280,6 +2309,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   let proj;
   let file;
   let only;
+  let mappedKeys = null;
   try {
     const checks = a.checks || process.env.SF_TESTER_CHECKS;
     if (!checks) throw new Usage('name the check file with --checks or SF_TESTER_CHECKS');
@@ -2300,6 +2330,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     try { only = a.only && new RegExp(a.only); } catch { throw new Usage(`--only ${a.only} is not a regular expression`); }
     // A pattern that names no check in the file is a typo; one that names checks no change reaches is a NOT RUN.
     if (only && !file.checks.some((c) => only.test(c.id))) throw new Usage(`--only ${a.only} matches no check`);
+    if (a.items != null) mappedKeys = itemsOf(a.items, a.since);
   } catch (e) {
     if (!(e instanceof Usage)) throw e;
     warn(`${e.message}\n${USAGE}`);
@@ -2390,6 +2421,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     }
     time.diff = Math.round(performance.now() - tDiff);
   }
+  // A page map's items, with no ref: the checks all run, and what none covers is UNCOVERED, as a diff's would be.
+  if (mappedKeys) items = new Map(mappedKeys.map((k) => [k, []]));
   const uncovered = [...items.keys()].filter((k) => !covering(k).length);
   const wanted = (c) => (!a.since || [...items.keys()].some((k) => c.keys.includes(k) || c.selects.includes(k))) && (!only || only.test(c.id));
   const selected = file.checks.filter(wanted);
@@ -2406,7 +2439,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     const ran = [...selected.map((c) => c.id), ...runnable.flatMap((c) => accessChecks(c, proj, runnable)).map((g) => `${g.id} ${g.class}`)];
     log(`would run: ${ran.join(', ') || 'nothing'}`);
     // The run carries classes only in the record validate, and not a class the branch deletes.
-    if (runnable.some((c) => validates(c.kind))) {
+    if (runnable.some((c) => validates(c))) {
       const carry = carriedClasses(proj, files);
       if (carry.live.length) log(`would carry: ${[...carry.live, ...carry.tests].join(', ')}`);
     }
@@ -2447,9 +2480,9 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   for (const runner of new Set(Object.values(RUNNERS))) {
     // After Ctrl-C the next kind does not start.
     if (signal?.aborted) break;
-    const group = [...runnable, ...generated].filter((c) => RUNNERS[c.kind] === runner);
+    const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);
@@ -2489,11 +2522,11 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     time.report = Math.round(performance.now() - tReport);
     log(timeLine(time, Math.round(performance.now() - began)));
     counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass') });
-    log(`changed ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
+    log(`${mappedKeys ? 'mapped' : 'changed'} ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
   }
   // Nothing ran is never green, unless --only or a deletion left a covered item with nothing to run, which was printed.
   if (!results.length && !uncovered.length && !notRun.size) { warn('no check ran: check --checks, --since and --only'); return 2; }
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, USAGE };
+module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };

@@ -118,4 +118,7 @@ function route(map, { to, recordId = '{{recordId}}' }) {
   return { steps, via, needs: recordId === '{{recordId}}' ? ['recordId'] : [] };
 }
 
-module.exports = { read, build, route };
+// The map as verify item keys: each page, and each component whose source it read (a standard one has none to cover).
+const items = (map) => [...Object.keys(map.pages).map((p) => `flexipages/${p}`), ...Object.keys(map.components).map((n) => `lwc/${n}`)];
+
+module.exports = { read, build, route, items };
