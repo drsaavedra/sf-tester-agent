@@ -17,7 +17,8 @@ function requiredField({ required = [] }) {
     const seen = `observed: "${r.message}"`;
     if (status === 'PASS') causes.push(`${r.object}.${r.field} is required for profile ${r.profile} (${detail}); ${seen}`);
     else if (status === 'FAIL' && error.startsWith('not on ')) causes.push(`${r.object}.${r.field} is required but ${error}, the form profile ${r.profile} gets (${detail}); ${seen}`);
-    else if (status !== 'FAIL') causes.push(`NOT SEARCHED: required field: ${r.object}.${r.field}: ${r.line}`);
+    // Any other FAIL (cannot read, not required) is not a cause: explain never names access as one, so it says what verify said.
+    else causes.push(`NOT SEARCHED: required field: ${r.object}.${r.field}: ${r.line}`);
   }
   return { causes, searched };
 }

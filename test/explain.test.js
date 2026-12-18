@@ -160,8 +160,9 @@ test('a required-field block names where the persona\'s form requires it, or tha
   const pass = 'PASS explain0 Amount__c (layout L from org: required; readable from granted by: S (org)) [predicted]';
   assert.deepEqual(requiredField({ required: [req(pass)] }).causes, ['Req__c.Amount__c is required for profile Standard User (layout L from org: required; readable from granted by: S (org)); observed: "Complete this field."']);
   assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c not on layout L (layout L from branch file) [predicted]')] }).causes, ['Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from branch file); observed: "Complete this field."']);
-  // verify says the form does not require it: that contradicts the block, so no cause.
-  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]')] }), { causes: [], searched: 1 });
+  // Any other FAIL (the form does not require it, the persona cannot read it) is no cause, and explain says what verify said.
+  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]')] }), { causes: ['NOT SEARCHED: required field: Req__c.Amount__c: FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]'], searched: 1 });
+  assert.deepEqual(explain({ required: [req('FAIL explain0 Amount__c cannot read Amount__c (layout L from org: required) [predicted]')] }), ['NO CAUSE: searched 1', 'NOT SEARCHED: required field: Req__c.Amount__c: FAIL explain0 Amount__c cannot read Amount__c (layout L from org: required) [predicted]']);
   assert.deepEqual(explain({ required: [req('ERROR explain0 Amount__c name a recordType: Req__c has record types')] }), ['NO CAUSE: searched 1', 'NOT SEARCHED: required field: Req__c.Amount__c: ERROR explain0 Amount__c name a recordType: Req__c has record types']);
   assert.deepEqual(explain({ required: [{ object: 'Req__c', unread: 'no project (no sf_verify_checks ran with one)' }] }), ['NO CAUSE: searched 0', 'NOT SEARCHED: required field: Req__c: no project (no sf_verify_checks ran with one)']);
 });
