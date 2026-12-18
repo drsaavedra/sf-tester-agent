@@ -2176,15 +2176,15 @@ function accessChecks(c, proj, all = []) {
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
 }
 
-// The branch set files the selected grants object or field checks' personas name, changed ones only under since. No
-// other set goes in: one could reference a tab, app or object the payload lacks and fail the whole validate.
+// The branch set files the selected grants object or field checks' personas name; under since (items), changed ones only.
+// No other set goes in: one could reference a tab, app or object the payload lacks and fail the whole validate.
 function personaSets(checks, proj, items) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   return [...names].flatMap((full) => {
     const own = ownName(proj.namespace, full);
     const f = resolveCI(proj, setFile(full)) ?? (own !== full ? resolveCI(proj, setFile(own)) : null);
     const rel = f && `permissionsets/${path.basename(f)}`;
-    return f && items.has(rel.replace(/\.permissionset-meta\.xml$/, '')) ? [{ file: path.relative(proj.root, f), rel }] : [];
+    return f && (!items.size || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
   });
 }
 

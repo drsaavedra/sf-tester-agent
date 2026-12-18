@@ -319,9 +319,10 @@ for example the load of the check file and the reads of a `pageRequired` check.
   Three limits. The test only inserts, so a rule whose formula reads `ISNEW`, `ISCHANGED` or `PRIORVALUE` is tried on one
   branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
   name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
-  red. With `--since`, each changed permission set file goes into the validate too, so the persona saves with the
-  grants of the branch. A set that the branch deletes stays out. Without `--since`, the persona has the grants of the
-  org. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
+  red. A permission set file goes into the validate only when the persona of a selected `grants` object or field
+  check names that set. Other changed sets stay out, because a set can refer to a tab, an app or an object that the
+  validate does not carry. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
+  for a set that a `grants` check also names. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
   their sharing, and the role and groups of a real user. An `apex` PASS adds that `runAs` ignores class access, so
   pair it with a `classAccess` check. A `flow` PASS adds flow access.
   A save error in a FAIL line starts with its status code and ends with its fields, when it has fields, for example
@@ -351,8 +352,9 @@ for example the load of the check file and the reads of a `pageRequired` check.
   An object or field check runs in the check-only validate of the `record` checks, so the `time:` line shows a
   `validate`. Each verb is one generated test method. The method makes the persona user, as a `record` check does,
   and reads the object describe and the field describe as that user under `runAs`. Thus the platform gives the
-  answer for muting, View All Fields, Modify All Data and View All Data. With `--since`, the changed permission set
-  files are in the same validate, so the answer is for the branch's grants. A field verb also needs the same verb on
+  answer for muting, View All Fields, Modify All Data and View All Data. The branch file of each permission set
+  that the persona names is in the same validate, so the answer is for the grants of the branch. With `--since`, only a
+  changed set file goes in. A field verb also needs the same verb on
   the object. When the object does not give it, the FAIL names the object verb that is missing.
   A permission check does not deploy. A permission set file on the branch decides for itself, else the org's
   `SetupEntityAccess` or user permission columns for the profile, the named sets and the groups decide, as for

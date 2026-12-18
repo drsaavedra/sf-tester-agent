@@ -594,6 +594,11 @@ test('the payload carries a permission set only when a selected grants object or
   touch(b.dir, files.slice(0, 3));
   await run(['verify', '--org', 'o', '--checks', b.file, '--since', 'main'], { git: gitOf(files), sf: b.sf });
   assert.deepEqual(sets(b.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
+  // With no --since, the persona's set as the branch holds it (one the org may not have yet) goes in too.
+  const c = selecting(t, { checks: [THREE, grants('g1', { read: true })] });
+  touch(c.dir, files.slice(1, 3));
+  await run(['verify', '--org', 'o', '--checks', c.file], { sf: c.sf });
+  assert.deepEqual(sets(c.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
 });
 
 test('with no ref, --items marks each mapped item no check covers UNCOVERED, and every check still runs', { timeout: 30_000 }, async (t) => {

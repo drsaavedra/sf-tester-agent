@@ -117,7 +117,7 @@ Check kinds, restriction rules, muting, `--cascade` and `--matrix`: [Verify a me
 
 ## What runAs can't see
 
-`runAs` is the platform's own answer for object and field access, so a `grants` check on an object or field now runs as Apex under `runAs`, in a check-only validate. With `--since`, the branch's changed permission sets go in too. Muting and View All Fields come from Salesforce, not from my reads of permission rows.
+`runAs` is the platform's own answer for object and field access, so a `grants` check on an object or field now runs as Apex under `runAs`, in a check-only validate. The branch files of the permission sets that the persona names go in too (with `--since`, only the changed ones). Muting and View All Fields come from Salesforce, not from my reads of permission rows.
 
 But a test proves the access it sets up. I measured where that stops on a 14-item permission bench: one scratch org, one profile, a key I wrote. A plain `runAs` test class got 12 of 14 right. The two it missed:
 
