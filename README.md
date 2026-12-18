@@ -63,7 +63,7 @@ flowchart LR
 2. **Access.** It runs your check file, or writes `grants` and `recordAccess` checks that you can keep.
 3. **The page.** It tests each requirement as each user, on a route from the org's metadata.
 4. **The report.** What to fix comes first, then the records it made, then each scenario's evidence and control. A missing permission or placement is a FAIL with its cause. It never fixes the org to make a test pass.
-5. **Explain, on a FAIL.** It reads metadata for the likely cause: the automation that last writes a field that didn't hold, the validation rule or required field that blocked a save, or the Apex call that failed. It also reloads a page that showed another value than the record, to see whether it was stale. A cause is marked predicted, and it never changes the verdict ([Explain a red](docs/reference.md#explain-a-red)).
+5. **Explain, on a FAIL.** It reads metadata for the likely cause: the automation that last writes a field that didn't hold, the validation rule or required field that blocked a save, or the Apex call that failed. It also reloads a page that showed another value than the record, to see whether it was stale. A cause is marked predicted, and it never changes the verdict ([Explain a FAIL](docs/reference.md#explain-a-fail)).
 6. **The route.** It's saved with its persona, for CI.
 
 From a checkout of this repo:

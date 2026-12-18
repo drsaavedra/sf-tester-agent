@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
 - [Running a test](#running-a-test): the brief, headed runs and production orgs
-- [Explain a red](#explain-a-red): the likely cause of a FAIL, its five families and its line format
+- [Explain a FAIL](#explain-a-fail): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
@@ -52,7 +52,7 @@ second record of the same object gets `2` (`squawk2Id`), an Id whose object cann
 that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
 `needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
 replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
-`--values`, or change its entry to one that makes a record. The route starts with the last green `sf_verify_checks` call of the session that has no
+`--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call.
 
@@ -68,7 +68,7 @@ or `{{stepN.<path>}}` to use. A literal that `end` cannot swap, a Name held only
 the route: `end` saves it as a candidate that lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
 or URL-encoded in a step's arguments. A name field that is a picklist, such as a Task's Subject, names nothing, so a
 free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
-whose Id no step held is not caught by its Name. Cutting dead ends and one green replay with no model are not built
+whose Id no step held is not caught by its Name. Cutting dead ends and one passing replay with no model are not built
 yet.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
@@ -80,7 +80,7 @@ scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildc
 reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS` before any step runs, naming its step,
 its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
-message names the first step that differs. A green, a red or a `STALE_ROUTE` replay lifts the refusal, and so does the
+message names the first step that differs. A replay that passes, fails or ends `STALE_ROUTE` lifts the refusal, and so does the
 end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
 of that requirement gets no `routeFirst` until `sf_end` or a start on another org. A negative scenario never gets one. A
 retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
@@ -106,7 +106,7 @@ The form is not in the check before the run: its fields come from the UI API as 
 persona's page. It is still compared where the route ends. `replay --baseline` runs a stale route anyway, to read a
 new baseline once a person accepts the change.
 
-A route that goes red is the result you want: the step that broke is the first place to look in the build. Gaps the
+A route that fails is the result you want: the step that broke is the first place to look in the build. Gaps the
 agent hits in its own tools go to an improvements log, so the next run reuses the workaround.
 
 The diagrams are Excalidraw files: open one in Excalidraw to edit it.
@@ -195,16 +195,16 @@ and the ones the brief names, and saves no route unless the brief asks. It leave
 brief says to delete it. Its tools still write through the UI, so saves fire real flows, triggers and emails. Use test
 accounts that can edit only test records.
 
-## Explain a red
+## Explain a FAIL
 
 A FAIL tells you that a requirement is not met. Explain tells you the likely cause. It runs after the verdict, and it
 never changes the verdict. It runs at two points:
 
 - `sf_scenario` `end` with the result FAIL. The lines are in the `explain` field of the result.
-- A red route in `replay`. The lines are on the route's CLI line (`(explain: ...)`) and in the JUnit `<system-out>`.
+- A failed route in `replay`. The lines are on the route's CLI line (`(explain: ...)`) and in the JUnit `<system-out>`.
 
 Explain does not run on a PASS or on another result. A cause family that stops with an error gives a `NOT SEARCHED`
-line, and the red stays as it is.
+line, and the FAIL stays as it is.
 
 ### The project
 
@@ -264,7 +264,7 @@ The same line from two checks prints one time.
 
 `sf_start` `explain: false` turns explain off for the session. Each FAIL of `sf_scenario` `end` then has no `explain`
 field. Explain is on by default. A restart of the session on the same org that does not give `explain` keeps the last
-value. Use the switch to compare the same reds with explain and without it. `replay` has no switch.
+value. Use the switch to compare the same failures with explain and without it. `replay` has no switch.
 
 ### What it does not do
 
@@ -288,7 +288,7 @@ cases written for the test, not taken from real orgs.
 
 `verify` checks a validation rule, a field required on a form, or an Apex call, as a persona, with no browser and no model. A
 check file kept in your project says what each requirement expects. `verify` reads the diff, runs the checks that
-cover what changed, and exits 0 green, 1 red, 2 bad usage or an org it could not read.
+cover what changed, and exits 0 on a pass, 1 on a failure, 2 on bad usage or an org it could not read.
 Give `--org` an admin's alias: `verify` and `sf_preflight` read the org as an admin, because the user's own access
 hides objects and apps. When the alias's user does not have View All Data, `verify` exits 2 with `NOT_ADMIN_ALIAS`
 and `sf_preflight` stops with the same code.
@@ -318,8 +318,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
   tests the branch before anything deploys; without it, the checks test the org as it is. Each check needs a case that saves and a case that does not, with its error text.
   Three limits. The test only inserts, so a rule whose formula reads `ISNEW`, `ISCHANGED` or `PRIORVALUE` is tried on one
   branch only, and the result notes `insert only`. A changed class goes into the validate with the branch's tests that
-  name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which turns the verify
-  red. A permission set file goes into the validate only when the persona of a selected `grants` object or field
+  name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which fails the verify
+  run. A permission set file goes into the validate only when the persona of a selected `grants` object or field
   check names that set. A group that the persona names goes in with its own file and its member sets, and the test
   recalculates the group (`Test.calculatePermissionSetGroup`). Other changed sets stay out, because a set can refer to
   a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
@@ -630,12 +630,12 @@ for example the load of the check file and the reads of a `pageRequired` check.
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
   and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
-  the app, is an ERROR line and the matrix goes on, red. When the component is an LWC on the branch and is named by its componentName, its
+  the app, is an ERROR line, and the matrix goes on but fails. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or
   getter that reads the import, or an import no plain directive reads, is `NOT_STATIC` and is left to Jest or a browser; a
   component named by identifier prints that the scan was skipped. `--junit` writes a case per cell (UNKNOWN skipped), a stop signal ends it
-  red, `--plan` with `--matrix` is exit 2, and `apex` checks in the file are left out with a note when the org is below API 67.0. Use it to pick which cases are worth a browser.
+  as a failure, `--plan` with `--matrix` is exit 2, and `apex` checks in the file are left out with a note when the org is below API 67.0. Use it to pick which cases are worth a browser.
 - **Which record page a persona gets** (`src/page.js`): `resolvePage` reads `profileActionOverrides` and `actionOverrides` of the app and
   the object's, and picks, most specific first: the app's row for the profile and the record's record type (a row with no
   record type matches only a record with none), the app default, the object default. Measured on a scratch org at API 66.0, View, large
@@ -704,7 +704,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   package directory is not an item, and that line does not list it. A package directory of `.` (or `./`) holds every
   file of the project, so that line also lists a changed file that is not metadata (`README.md`, `package.json`); where
   a file is under more than one package directory, the longest one names its item.
-- A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which is red, so a gap
+- A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
   (`classes/services/Foo`). A flow or a trigger in a subfolder of `flows/` or `triggers/` is keyed by its name only (`flows/Foo`, `triggers/Foo`), because its API name is unique. A trigger's source and its meta file are one item. The cascade map also finds triggers and record-triggered flows in subfolders. It reads a link to a file, and it does not follow a link to a folder. The class and flow lookups of `verify` do the same, and they skip a dead link. `--plan` lists each changed item with the checks that cover it and runs nothing.
@@ -769,7 +769,7 @@ Measured 2026-11-09. A Salesforce release can change what a check proves, so rec
 | Node | 24.21.0 locally, 24.x in CI | |
 | Claude Code CLI | 2.1.319 | Tool search, see Setup |
 
-On a new release, read these pages before you trust a green:
+On a new release, read these pages before you trust a pass:
 
 1. Apex Developer Guide, "Enforce Object and Field Permissions", section "Versioned Behavior Changes": did the user
    context default move?
@@ -814,20 +814,20 @@ checked 2, passed 1, failed 1, skipped 0
 A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
 the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a
 validity check that threw. `--junit` writes it as an `<error>`, not a `<failure>`, because the defect is not in the
-product. It is still red. These stay `FAIL`, because the change under test can cause them: a placeholder record the
-org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A red route whose
-rerun stops before the route keeps its first red, and its line says `rerun could not start`.
+product. It still fails the run. These stay `FAIL`, because the change under test can cause them: a placeholder record the
+org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A failed route whose
+rerun stops before the route keeps its first failure, and its line says `rerun could not start`.
 
 It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
 record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
-reason other than a stale route (an `--only` that matches nothing). A red route runs once more, on fresh per-route
-records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a red twice stays red. A
+reason other than a stale route (an `--only` that matches nothing). A failed route runs once more, on fresh per-route
+records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
-route whose validity check threw, a `STALE` red on a changed page and a run that was stopped get no rerun.
+route whose validity check threw, a `STALE` failure on a changed page and a run that was stopped get no rerun.
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
-removes at its end, for example a list view filter. After each red try that reached the route, `replay` runs the
-cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a red rerun.
+removes at its end, for example a list view filter. After each failed try that reached the route, `replay` runs the
+cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a failed rerun.
 A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. The same result on an earlier
 step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
 step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
@@ -835,10 +835,10 @@ route gets no rerun, and its line says `no rerun: its cleanup failed`. If the `s
 answer, the route can still run, so `replay` does not run the cleanup. It prints `CLEANUP FAIL` for that try.
 `replay --since` selects a route by its cleanup steps as well as by its route steps.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
-last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route goes red in its steps, the
+last-used one, and a catalogue entry with its own `app` restarts the session in it. After a route fails in its steps, the
 next route restarts the browser session in its app or the run's, so a route that failed between two app switches, or
 as another user, does not leave the next one there. With no app given, the restart opens the user's last-used app,
-which a red App Launcher switch may have changed: pass `--app` to rule that out. A route marked `sideEffects` is skipped unless you pass
+which a failed App Launcher switch may have changed: pass `--app` to rule that out. A route marked `sideEffects` is skipped unless you pass
 `--side-effects` or set `SF_TESTER_REPLAY_SIDE_EFFECTS=1`. `--values <file>` takes a JSON object of fixed values, for
 records you already have; a placeholder given there is not created. Give a record and its name together. A cancelled
 job (SIGTERM) finishes the route in hand, deletes what the run made, and exits 143. It creates and deletes records as the
@@ -901,7 +901,7 @@ everything selected has `sideEffects`, it says there is no route to run and exit
 A saved route also keeps `validity`: content hashes of the app that the session opened, and of the FlexiPage and the
 form that the route ended on. A session with no app given (`--app`, or the entry's `app`) keeps no app hash.
 `sf_run_route` returns this value and `sf_save_route` keeps it. A replay compares it with the page that the route
-ends on, so a red tells you when the page changed:
+ends on, so a failure tells you when the page changed:
 
 ```
 STALE checkbox-number@edit-dialog 5646ms step 1 sf_set_fields: FIELD_NOT_ON_FORM: Count__c is not on this user's form (changed since saved: form of SfUiProbe__c)
@@ -918,13 +918,13 @@ checked 2, passed 1, failed 0, skipped 1, 1 stale to remap
 ```
 
 `--junit` writes that route as a `<failure>` whose message is its stale reason, and counts it in `failures=`, not
-`skipped=`, so a page change cannot merge green. The console and the report differ on purpose. A rerun does not help,
+`skipped=`, so a page change cannot merge as a pass. The console and the report differ on purpose. A rerun does not help,
 because the route stays stale until you remap it with the tester (the `stale` row in "First run, then every push").
 
 So a `STALE` line comes from what only the end of the route can read, the form, or a page other than the saved one.
 `STALE` is a failure. The exit code and the `--junit` failure count stay the same, because the page change can be the
-defect. It tells you to look at the page first. A green route on a changed page stays a pass and shows the note. A
-route with no `validity` gives a plain `FAIL`. So does a red on another page, unless the app changed. The form hash is
+defect. It tells you to look at the page first. A passing route on a changed page stays a pass and shows the note. A
+route with no `validity` gives a plain `FAIL`. So does a failure on another page, unless the app changed. The form hash is
 the view of the session's user, and a route compares only the page that it ended on.
 
 A route saved after `sf_login_as` also keeps its persona: the profile and the permission sets of that user, with a hash of
@@ -946,10 +946,10 @@ between a scratch org and a Developer Edition org, so take the baseline on the o
 routes keep only the pages that the fixture deploys, because they replay on both.
 
 When you accept a page change, replay with `--baseline`. This runs a route that the check finds stale, and writes the new
-`validity` of each green route to the catalogue. To accept one route, add `--only '^<id>$'`: `--only` is a regular expression, so an id with no anchors also
+`validity` of each passing route to the catalogue. To accept one route, add `--only '^<id>$'`: `--only` is a regular expression, so an id with no anchors also
 matches a longer id. Give the same `--app` as your normal replay. A part that the replay read replaces the saved part.
 A part that it did not read keeps the saved value. A persona's set hashes merge per set: a set the read could not hash keeps its saved hash, and the `--baseline` log line counts those routes and names the first five. A
-red route keeps its old value, and `--since` does not select a route for a new `validity`.
+failed route keeps its old value, and `--since` does not select a route for a new `validity`.
 
 Each placeholder in the catalogue says how to make its value:
 
