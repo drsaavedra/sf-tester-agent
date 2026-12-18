@@ -95,7 +95,7 @@ async function gather(s, blocked = [], { org, verify, failed, form, ms = Infinit
   if (Date.now() >= until) return { rules: missed[0](), required: missed[1](), splits };
   const [rules, required] = await Promise.all([
     timed(rulesOf(s, blocked), until, missed[0]),
-    timed(requiredChecks(s, blocked, { org, verify }).catch((e) => [{ object: blocked[0].object, unread: e.message }]), until, missed[1]),
+    timed(requiredChecks(s, blocked, { org, verify }).catch((e) => asks.map((object) => ({ object, unread: `required fields not read: ${e.message}` }))), until, missed[1]),
   ]);
   return { rules, required, splits };
 }
