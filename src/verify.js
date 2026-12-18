@@ -911,10 +911,14 @@ const nsAnd = (col, ns) => (ns ? ` AND ${col} = '${sq(ns)}'` : '');
 // No prefix in the name means no prefix, or the project's own when it has one: an unrelated managed pkg__Foo never answers for Foo.
 const nsRule = (col, ns, proj) => (ns ? nsAnd(col, ns) : proj.namespace ? ` AND (${col} = null OR ${col} = '${sq(proj.namespace)}')` : ` AND ${col} = null`);
 // A branch file by its full name, else, in the project's own namespace, by the name without its ns__ prefix; rel builds the path from a name.
-const ownFile = (proj, rel, full, opt) => {
+// The branch path for a name, else for its unprefixed own name in the project's namespace; ownFile reads it.
+const ownPath = (proj, rel, full, opt) => {
   const own = ownName(proj.namespace, full, opt);
-  return branchFile(proj, rel(full)) ?? (own !== full ? branchFile(proj, rel(own)) : null);
+  return resolveCI(proj, rel(full)) ?? (own !== full ? resolveCI(proj, rel(own)) : null);
 };
+const ownFile = (proj, rel, full, opt) => { const f = ownPath(proj, rel, full, opt); return f ? readIn(f, 'utf8') : null; };
+// The PermissionSetAssignment rows of a user's active session-based sets, as a WHERE clause.
+const assignedSession = (user) => `AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`;
 // The check's FlexiPage: the branch file (its own prefix dropped), else the org's Metadata by DeveloperName and prefix.
 async function flexiPageOf(c, proj, q) {
   const xml = ownFile(proj, (n) => `flexipages/${n}.flexipage-meta.xml`, c.flexiPage);
@@ -1817,7 +1821,7 @@ async function userObjectRead(checks, ctx) {
       if (!uea) return { ...row, status: 'error', error: `UserEntityAccess has no row for ${ctx.self} on ${c.object}, so it gives no answer` };
       if (uea.IsReadable) return { ...row, status: 'pass', evidence: 'verified', detail: "the user's UserEntityAccess row" };
       // The row leaves out a session-based set until a session activates it: one assigned that grants read makes a false row no answer.
-      const sess = (await rest(`SELECT Parent.Name, Parent.NamespacePrefix FROM ${objectFrom(d.name, 'read')} AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(ctx.self)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true)`)).map((r) => memberName(r.Parent));
+      const sess = (await rest(`SELECT Parent.Name, Parent.NamespacePrefix FROM ${objectFrom(d.name, 'read')} AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE ${assignedSession(ctx.self)})`)).map((r) => memberName(r.Parent));
       if (sess.length) return { ...row, status: 'handoff', error: `UserEntityAccess says ${ctx.self} cannot read ${c.object}, but it holds the session-based ${sess.join(', ')}, which grants read only in a session that activates it; ${noFlow(sess)}` };
       return { ...row, status: 'fail', evidence: 'verified', error: `${whoOf(c)} cannot read ${c.object}; ${await grantedBy(ctx, () => false, objectFrom(d.name, 'read'), 'Parent.')}` };
     } catch (e) {
@@ -2090,7 +2094,7 @@ async function recordAccessCheck(c, ctx) {
   // URA ignored a session set not activated (n = 1, 11f); one activated in a session is not measured, so an expected yes
   // for a user holding any session-based source is the page's (choice 2, interim). An unexpected yes stays a FAIL.
   const wanted = yes.filter((v) => c.expect[v] === true);
-  const sess = wanted.length ? (await rest(`SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`)).map((r) => memberName(r.PermissionSet)) : [];
+  const sess = wanted.length ? (await rest(`SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE ${assignedSession(user)}`)).map((r) => memberName(r.PermissionSet)) : [];
   const hand = [...new Set([...open.verbs, ...(sess.length ? wanted : [])])];
   const detail = `read from UserRecordAccess for ${name}; ${open.note}${sess.length ? `; session-based ${sess.join(', ')}` : ''}`;
   const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
@@ -2181,8 +2185,7 @@ function accessChecks(c, proj, all = []) {
 function personaSets(checks, proj, items) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   return [...names].flatMap((full) => {
-    const own = ownName(proj.namespace, full);
-    const f = resolveCI(proj, setFile(full)) ?? (own !== full ? resolveCI(proj, setFile(own)) : null);
+    const f = ownPath(proj, setFile, full);
     const rel = f && `permissionsets/${path.basename(f)}`;
     return f && (!items.size || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
   });
