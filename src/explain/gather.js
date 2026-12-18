@@ -1,11 +1,14 @@
 'use strict';
 
-// What explain reads from the org, only after a FAIL verdict: each blocked object's active validation rules, and for a
-// required-field message, a pageRequired check of that field as the session's persona, run as sf_verify_checks runs one.
+// What explain reads from the org, only after a FAIL verdict: each blocked object's active validation rules, for a
+// required-field message a pageRequired check as the session's persona, and an api/ui split's page after a reload.
 const api = require('../api');
 const access = require('../access');
 const discover = require('../discover');
 const validity = require('../validity');
+const assert = require('../assert');
+const modal = require('../modal');
+const nav = require('../nav');
 const { rootOf } = require('./field');
 
 const REQ_FIELD = /^Complete this field\.?$/;
@@ -47,10 +50,31 @@ async function requiredChecks(s, blocked, { org, verify }) {
   return [...fields.filter((f) => f.unread), ...asked.map((f, i) => ({ ...f, profile, line: out.lines.find((l) => l.split(' ')[1] === `explain${i}`) ?? `not run: ${out.problems?.join('; ') || out.verdict}` }))];
 }
 
-async function gather(s, blocked = [], { org, verify } = {}) {
-  if (!blocked.length) return {};
-  const [rules, required] = await Promise.all([rulesOf(s, blocked), requiredChecks(s, blocked, { org, verify }).catch((e) => [{ object: blocked[0].object, unread: e.message }])]);
-  return { rules, required };
+// Each failed sf_assert_field whose record held the expected value while the page showed another, read again as
+// sf_assert_field reads it (a fresh page load), only from that record's page with no form or dialog open.
+async function splitsOf(s, failed = [], { form } = {}) {
+  const typed = (v) => (v === null ? '' : String(v).replace(/\r\n/g, '\n'));
+  const holds = (c, got) => assert.sameValue(typed(c.expected), got.api, got.apiDisplay);
+  const splits = failed.filter((c) => c.tool === 'sf_assert_field' && c.actual?.ui != null && 'api' in c.actual && holds(c, c.actual));
+  const out = [];
+  for (const c of splits) { // one page, so one read at a time
+    const x = { object: c.object, field: c.target.field, ui: c.actual.ui, api: c.actual.api };
+    try {
+      const why = !s ? 'no session' : form ? 'a form is open' : !nav.showsRecord(s.page.url(), c.target.recordId) ? `the page no longer shows ${c.target.recordId}`
+        : (await modal.open(s, { timeout: 0 })) ? 'a dialog is open' : null;
+      if (why) { out.push({ ...x, unread: why }); continue; }
+      const now = await assert.fieldValue(s, c.target.recordId, c.target.field, c.expected).catch((e) => { if (e.code !== 'FIELD_VALUE_MISMATCH' || !('ui' in e.evidence)) throw e; return { ...e.evidence, still: true }; });
+      out.push(!holds(c, now) ? { ...x, unread: `the record now holds ${JSON.stringify(now.api)}` } : { ...x, after: now.ui, ...(now.still && { still: true }) });
+    } catch (e) { out.push({ ...x, unread: e.message }); }
+  }
+  return out;
 }
 
-module.exports = { gather, requiredOf };
+async function gather(s, blocked = [], { org, verify, failed, form } = {}) {
+  const splits = await splitsOf(s, failed, { form });
+  if (!blocked.length) return { splits };
+  const [rules, required] = await Promise.all([rulesOf(s, blocked), requiredChecks(s, blocked, { org, verify }).catch((e) => [{ object: blocked[0].object, unread: e.message }])]);
+  return { rules, required, splits };
+}
+
+module.exports = { gather, requiredOf, splitsOf };

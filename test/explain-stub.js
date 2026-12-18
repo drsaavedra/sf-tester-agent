@@ -12,7 +12,16 @@ lib.form.save = async (f) => {
   if (['Blocked__c', 'Unread__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
   throw new SfUiError('CREATE_UNCONFIRMED', 'stub: it does not hold Status__c', { recordId: 'a01x', object: 'ScanCase01__c', values: { checked: [], mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }], notChecked: [] } });
 };
+// a0STALE and a0WRONG: the page shows Open while the record holds Won; a reload shows Won on a0STALE only.
+const shown = new Map();
 lib.assert.fieldValue = async (s, recordId, apiName, expected) => {
+  if (/^a0(STALE|WRONG)/.test(recordId)) {
+    s.page.url = () => `https://x/lightning/r/Split__c/${recordId}/view`;
+    const ui = recordId.startsWith('a0STALE') && shown.has(recordId) ? 'Won' : 'Open';
+    shown.set(recordId, true);
+    if (ui === expected) return { api: 'Won', apiDisplay: 'Won', ui };
+    throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, api: 'Won', apiDisplay: 'Won', ui, object: 'Split__c' });
+  }
   throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, api: 'Done', ui: 'Done', object: 'ScanCase01__c' });
 };
 lib.discover.objectContext = async (s, objectApiName) => {
@@ -22,6 +31,7 @@ lib.discover.objectContext = async (s, objectApiName) => {
 const call = lib.api.call;
 lib.api.call = async (s, p, o) => (p === '/ui-api/object-info/Req__c'
   ? { fields: { Amount__c: { apiName: 'Amount__c', label: 'Amount' }, Hidden__c: { apiName: 'Hidden__c', label: 'Hidden Field' } } } : call(s, p, o));
+lib.modal.open = async () => null; // no dialog over the page
 lib.validity.personaOf = async () => ({ profile: 'Standard User', permissionSets: ['Sales'] });
 // A pageRequired check as verify prints it: Amount__c required on the layout, Hidden__c not on it.
 const access = require('../src/access');

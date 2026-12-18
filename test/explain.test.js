@@ -213,3 +213,62 @@ test('sf_start explain: false leaves a FAIL unexplained, a restart on the same o
   assert.equal('explain' in on.body, false, 'on is the default, so the result does not say it');
   assert.deepEqual((await fail('D')).explain, ['NO CAUSE: searched 0']);
 });
+
+// 2: an api/ui split, read again after a reload and reported as observed, never as a cause.
+const { SfUiError } = require('../src/errors');
+const REC = 'a01000000000001AAA';
+const splitRed = (ui, extra) => ({ tool: 'sf_assert_field', oracle: 'both', target: { recordId: REC, field: 'Stage__c' }, expected: 'Won', actual: { api: 'Won', apiDisplay: 'Won', ui }, pass: false, object: 'Opp__c', ...extra });
+
+test('an api/ui split is STALE or NOT STALE after a reload, and neither is a cause', () => {
+  assert.deepEqual(explain({ splits: [{ object: 'Opp__c', field: 'Stage__c', ui: 'Open', api: 'Won', after: 'Won' }] }), ['NO CAUSE: searched 1', 'STALE: Opp__c.Stage__c showed "Open" until a reload, then "Won" as the record holds [verified]']);
+  assert.deepEqual(explain({ splits: [{ object: 'Opp__c', field: 'Stage__c', ui: 'Open', api: 'Won', after: 'Open', still: true }] }), ['NO CAUSE: searched 1', 'NOT STALE: Opp__c.Stage__c still shows "Open" after a reload while the record holds "Won" [verified]']);
+  assert.deepEqual(explain({ splits: [{ object: 'Opp__c', field: 'Stage__c', unread: 'a dialog is open' }] }), ['NO CAUSE: searched 0', 'NOT SEARCHED: api/ui split: Opp__c.Stage__c: a dialog is open']);
+  const found = () => ({ causes: ['rule R'], searched: 1 });
+  assert.deepEqual(explain({ splits: [{ object: 'O', field: 'F', ui: 'a', api: 'b', after: 'b' }] }, [require('../src/explain/split').apiUiSplit, found]), ['STALE: O.F showed "a" until a reload, then "b" as the record holds [verified]', 'CAUSE rule R [predicted]'], 'a CAUSE line drops NO CAUSE');
+});
+
+test('gather reloads a split only on its record page with no form or dialog, and only when the record holds the expected value', async (t) => {
+  const { splitsOf } = require('../src/explain/gather');
+  const modal = require('../src/modal');
+  const asserts = require('../src/assert');
+  let dialog = null;
+  t.mock.method(modal, 'open', async () => dialog);
+  let page = { ui: 'Won', api: 'Won' };
+  const reads = t.mock.method(asserts, 'fieldValue', async (s, id, field, expected) => {
+    if (page.ui !== expected || page.api !== expected) throw new SfUiError('FIELD_VALUE_MISMATCH', 'x', { expected, api: page.api, apiDisplay: page.api, ui: page.ui });
+    return { api: page.api, apiDisplay: page.api, ui: page.ui };
+  });
+  const s = { page: { url: () => `https://x/lightning/r/Opp__c/${REC}/view` } };
+  const base = { object: 'Opp__c', field: 'Stage__c', ui: 'Open', api: 'Won' };
+  assert.deepEqual(await splitsOf(s, [splitRed('Open')]), [{ ...base, after: 'Won' }], 'the reload shows the record\'s value');
+  page = { ui: 'Open', api: 'Won' };
+  assert.deepEqual(await splitsOf(s, [splitRed('Open')]), [{ ...base, after: 'Open', still: true }]);
+  page = { ui: 'Lost', api: 'Lost' };
+  assert.deepEqual(await splitsOf(s, [splitRed('Open')]), [{ ...base, unread: 'the record now holds "Lost"' }]);
+  const n = reads.mock.callCount();
+  assert.deepEqual(await splitsOf(s, [splitRed('Open')], { form: true }), [{ ...base, unread: 'a form is open' }]);
+  assert.deepEqual(await splitsOf({ page: { url: () => 'https://x/lightning/o/Opp__c/list' } }, [splitRed('Open')]), [{ ...base, unread: `the page no longer shows ${REC}` }]);
+  dialog = {};
+  assert.deepEqual(await splitsOf(s, [splitRed('Open')]), [{ ...base, unread: 'a dialog is open' }]);
+  assert.equal(reads.mock.callCount(), n, 'no reload past a guard');
+  // Not a split: the record does not hold the expected value, the page showed nothing, or the field was read by ui alone.
+  assert.deepEqual(await splitsOf(s, [{ ...splitRed('Open'), actual: { api: 'Lost', ui: 'Open' } }, splitRed(null), { ...splitRed('Open'), actual: { ui: 'Open' } }]), []);
+});
+
+test('sf_scenario end reads a FAIL\'s api/ui split again after a reload, and says what it saw', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-explain-split', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'stub' });
+  await call('sf_scenario', { plan: [{ title: 'S', kind: 'positive' }, { title: 'W', kind: 'positive' }] });
+  const red = async (title, recordId) => {
+    await call('sf_scenario', { start: title });
+    assert.equal((await call('sf_assert_field', { recordId, field: 'Stage__c', expected: 'Won' })).body.code, 'FIELD_VALUE_MISMATCH');
+    return (await call('sf_scenario', { end: title, result: 'FAIL', reason: 'the page shows Open' })).body;
+  };
+  assert.deepEqual((await red('S', 'a0STALE00000001')).explain, ['NO CAUSE: searched 1', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)', 'STALE: Split__c.Stage__c showed "Open" until a reload, then "Won" as the record holds [verified]']);
+  assert.deepEqual((await red('W', 'a0WRONG00000001')).explain, ['NO CAUSE: searched 1', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)', 'NOT STALE: Split__c.Stage__c still shows "Open" after a reload while the record holds "Won" [verified]']);
+});
