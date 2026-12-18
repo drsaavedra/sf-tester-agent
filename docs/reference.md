@@ -244,7 +244,7 @@ Some rules for each family:
 
 The validation rule, required field, api/ui split and failed Apex call families need the live session. Thus in
 `replay`, explain has only the step that failed, and only the field writer family can give a cause. On a route it
-reads a save that did not hold, not a failed `sf_assert_field`.
+reads a save that did not hold and a failed `sf_assert_field` step.
 
 ### The lines
 
