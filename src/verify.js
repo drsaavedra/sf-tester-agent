@@ -799,6 +799,19 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     const t1 = performance.now();
     time.generate = Math.round(t1 - t0); // the run's times, which its last-but-one line prints
     try { rep = await report(); } catch (e) { err = e.message; }
+    // A carried set that fails the deploy (it names a field, tab or class the org lacks): once more without the sets,
+    // so the other checks keep a verdict. rep and err are the second run's; only the sets' personas lose theirs.
+    const carried = new Map(sets.files.map((f) => [f.name.toLowerCase(), f]));
+    const setFails = list(rep?.details?.componentFailures).filter((b) => carried.has(String(b.fullName ?? path.basename(String(b.fileName ?? '')).replace(/\..*$/, '')).toLowerCase()));
+    const lostSets = new Map();
+    if (setFails.length) {
+      const why = setFails.map((b) => `${b.fullName ?? b.fileName}: ${b.problem ?? ''}`).join('; ');
+      for (const f of sets.files) { fs.rmSync(path.join(dir, 'force-app', 'main', 'default', f.rel), { force: true }); for (const by of f.from) lostSets.set(by, why); }
+      fs.rmSync(path.join(dir, 'mdapi'), { recursive: true, force: true });
+      rep = undefined;
+      err = undefined;
+      try { rep = await report(); } catch (e) { err = e.message; }
+    }
     time.validate = Math.round(performance.now() - t1);
     Object.assign(time, deployTimes(rep));
     const got = validate(methods, { rep, err, acts });
@@ -816,7 +829,10 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     // aside: a row of the cascade itself, not a case of any check.
     if (noLog) rows.push({ check: 'cascade', name: 'run', status: 'error', error: 'the validate ran the tests and returned no debug log of them', aside: true });
     for (const x of got.extra ?? []) rows.push({ check: 'carried', ...x, status: 'error', aside: true });
-    return [...early, ...await sessionHandoffs(rows, checks, { s, api, proj })];
+    const lostOf = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c.persona.permissionSets.filter((n) => lostSets.has(n))]));
+    const kept = rows.map((r) => (!lostOf.get(r.check)?.length ? r : { check: r.check, name: r.name, status: 'error',
+      error: `the branch's sets of ${lostOf.get(r.check).join(', ')} failed the validate, so runAs ran without them and gives no answer: ${lostSets.get(lostOf.get(r.check)[0])}` }));
+    return [...early, ...await sessionHandoffs(kept, checks, { s, api, proj })];
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -2200,14 +2216,16 @@ function accessChecks(c, proj, all = []) {
 async function personaSets(checks, proj, { since, items }, rest) {
   const names = new Set(checks.filter((c) => c.kind === 'grants' && c.permission == null).flatMap((c) => c.persona.permissionSets));
   const missed = new Map();
+  // [set, the persona name that brings it in]
   const sets = (await Promise.all([...names].map(async (full) => {
-    if (ownPath(proj, setFile, full)) return [full];
-    try { return (await groupOf(full, proj, rest))?.members.map((m) => m.name) ?? []; } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return []; }
+    if (ownPath(proj, setFile, full)) return [[full, full]];
+    try { return ((await groupOf(full, proj, rest))?.members ?? []).map((m) => [m.name, full]); } catch (e) { notUsage(e); if (bug(e)) throw e; missed.set(full, e.message); return []; }
   }))).flat();
-  const files = [...new Set(sets)].flatMap((full) => {
+  const files = [...new Set(sets.map(([n]) => n))].flatMap((full) => {
     const f = ownPath(proj, setFile, full);
     const rel = f && `permissionsets/${path.basename(f)}`;
-    return f && (!since || items.has(rel.replace(/\.permissionset-meta\.xml$/, ''))) ? [{ file: path.relative(proj.root, f), rel }] : [];
+    const key = rel && rel.replace(/\.permissionset-meta\.xml$/, '');
+    return f && (!since || items.has(key)) ? [{ file: path.relative(proj.root, f), rel, name: path.basename(key), from: sets.filter(([n]) => n === full).map(([, by]) => by) }] : [];
   });
   return { files, missed };
 }

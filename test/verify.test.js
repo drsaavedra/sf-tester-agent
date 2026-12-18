@@ -616,6 +616,26 @@ test('the payload carries a permission set only when a selected grants object or
   assert.deepEqual(sets(e.seen[0]), ['permissionsets/SfUi_Probe.permissionset-meta.xml']);
 });
 
+test('a carried set that fails the validate runs it again without the sets: only that persona\'s grants rows are ERROR', { timeout: 30_000 }, async (t) => {
+  const go = async (failure) => {
+    const p = project(t, [grants('g1', { read: true }), rec('r', [RULE])]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_XML(true));
+    const seen = [];
+    const failed = JSON.stringify({ status: 0, result: { status: 'Failed', details: { componentFailures: [failure] } } });
+    const answers = [OK_ENVELOPE, failed, OK_ENVELOPE, REPORT_OF(['c0_0', 'c1_0', 'c1_1'], {})];
+    const sf = async (args, { cwd }) => { seen.push(fs.readdirSync(path.join(cwd, D), { recursive: true }).filter((f) => f.endsWith('-meta.xml') && f.startsWith('permissionsets'))); return answers[seen.length - 1]; };
+    return { seen, r: await run(['verify', '--org', 'o', '--checks', p.file], { sf, api: org().api }) };
+  };
+  const { seen, r } = await go({ componentType: 'PermissionSet', fullName: 'SfUi_Probe', problem: 'In field: field - no CustomField named SfUiProbe__c.New__c found' });
+  assert.deepEqual(seen.map((s) => s.length), [1, 1, 0, 0], 'the second validate carries no set');
+  assert.ok(r.out.some((l) => l.startsWith('PASS r rejects')) && r.out.some((l) => l.startsWith('PASS r accepts')), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith('ERROR g1 read SfUiProbe__c') && l.includes('SfUi_Probe: In field: field - no CustomField named SfUiProbe__c.New__c found')), r.out.join('\n'));
+  // Control: a failure on anything but a carried set is not retried, and every row is an ERROR.
+  const other = await go({ componentType: 'CustomField', fullName: 'SfUiProbe__c.Count__c', problem: 'bad' });
+  assert.equal(other.seen.length, 2, 'one validate');
+  assert.ok(other.r.out.some((l) => l.startsWith('ERROR r rejects')), other.r.out.join('\n'));
+});
+
 test('a failed group lookup for a persona set carries none of its members, says so, and the run still validates', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('g1', { read: true })]);
   const o = org();
