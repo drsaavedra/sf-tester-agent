@@ -2,7 +2,8 @@
 
 // 1a, the field did not hold the value the test set or expected: the static automation scan names what writes that field
 // last on the save. Only a sure last writer is a cause; a tie, a hidden writer or none names nothing.
-const { read } = require('../../automation-scan/read');
+const fs = require('node:fs');
+const { read, walk } = require('../../automation-scan/read');
 const { chain } = require('../../automation-scan/chain');
 
 const UNHELD = ['SAVE_UNCONFIRMED', 'CREATE_UNCONFIRMED'];
@@ -33,6 +34,19 @@ function rootOf(verify) {
   return undefined;
 }
 
+// One graph per project root, read again when a file is added, removed or edited (a long session sees the developer edit).
+// ponytail: still walks and stats the tree per red; a rename that keeps count and times is missed.
+const graphs = new Map();
+function graphOf(root) {
+  const files = walk(root);
+  const stamp = `${files.length}:${files.reduce((m, f) => Math.max(m, fs.statSync(f).mtimeMs), 0)}`;
+  const hit = graphs.get(root);
+  if (hit?.stamp === stamp) return hit.graph;
+  const graph = read(root, files);
+  graphs.set(root, { stamp, graph });
+  return graph;
+}
+
 function fieldWriter({ failed = [], steps, verify }) {
   const missed = misses(failed);
   if (!missed.length) return undefined;
@@ -40,8 +54,7 @@ function fieldWriter({ failed = [], steps, verify }) {
   if (!root) return { causes: ['NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)'], searched: 0 };
   const event = eventOf(steps);
   if (!event) return { causes: ['NOT SEARCHED: field writer: no create or edit in the steps, so the save is not known'], searched: 0 };
-  // ponytail: reads the whole project once per red; cache by root if a run has many reds.
-  const graph = read(root);
+  const graph = graphOf(root);
   const causes = [];
   let searched = 0;
   for (const m of missed) {

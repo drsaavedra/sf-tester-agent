@@ -418,3 +418,16 @@ test('sf_scenario end gives its verdict when an org read for explain never answe
   const h = await call('sf_scenario', { end: 'H', result: 'FAIL', reason: 'the save was blocked' });
   assert.deepEqual([h.verdict, h.explain], ['FAIL', ['NO CAUSE: searched 0', 'NOT SEARCHED: save blocked: Hang__c validation rules not read', 'NOT SEARCHED: org reads (validation rules, required fields, api/ui split reload): no answer within 300 ms']], JSON.stringify(h));
 });
+
+test('a field red reads the project again once a file in it changes, as a developer edits a flow between two reds', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-explain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.cpSync(ONE, dir, { recursive: true });
+  const red = { failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { project: dir } };
+  assert.deepEqual(explain(red), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
+  const flow = path.join(dir, 'force-app/main/default/flows/ScanCase01_After_Flow.flow-meta.xml');
+  fs.writeFileSync(flow, fs.readFileSync(flow, 'utf8').replace('<status>Active</status>', '<status>Draft</status>'));
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(flow, later, later);
+  assert.ok(!explain(red).some((l) => l.includes('Flow:ScanCase01_After_Flow')), 'a draft flow runs on no save');
+});
