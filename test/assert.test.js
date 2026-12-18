@@ -71,7 +71,8 @@ test('assert, no org: a lookup expected by its 15-char id matches the stored 18'
     : { fields: { AccountId: { value: ID }, Account: { displayValue: 'Acme' } } }));
   await lib.assert.fieldValue({}, '003x', 'AccountId', ID.slice(0, 15), { via: 'api' });
   await lib.assert.fieldValue({}, '003x', 'AccountId', ID, { via: 'api' }); // control: the 18 matches as before
-  await assert.rejects(lib.assert.fieldValue({}, '003x', 'AccountId', OTHER, { via: 'api' }), { code: 'FIELD_VALUE_MISMATCH' });
+  // The object rides along for explain, which scans the writers of Contact.AccountId.
+  await assert.rejects(lib.assert.fieldValue({}, '003x', 'AccountId', OTHER, { via: 'api' }), { code: 'FIELD_VALUE_MISMATCH', evidence: { expected: OTHER, api: ID, apiDisplay: 'Acme', object: 'Contact' } });
 });
 
 // No org: the API stores a datetime and a time with milliseconds; the same instant typed without them matches.

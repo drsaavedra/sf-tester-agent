@@ -136,7 +136,7 @@ test('an edit-save that leaves the record checks each stored value against the o
   // Arm W: the stamp moved by the form's user (its other session or a flow), but the record never took the typed Phone.
   await leave();
   rows = [rec('2026-11-12T06:04:54.000+0000', old), rec('2026-11-12T06:04:58.000+0000', { ...saved, Phone: '555-0100' })];
-  await assert.rejects(form.save(f), (e) => e.code === 'SAVE_UNCONFIRMED' && JSON.stringify(e.evidence.values.mismatched) === '[{"apiName":"Phone","typed":"555-0108","stored":"555-0100"}]');
+  await assert.rejects(form.save(f), (e) => e.code === 'SAVE_UNCONFIRMED' && JSON.stringify(e.evidence.values.mismatched) === '[{"apiName":"Phone","typed":"555-0108","stored":"555-0100"}]' && e.evidence.object === 'Account');
 });
 
 // No org: the value checked is the one the form holds at Save, not the one typed earlier: a box typed again, a dependent

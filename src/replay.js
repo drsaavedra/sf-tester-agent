@@ -191,12 +191,15 @@ async function server(env = process.env) {
 
 // A red route's step and error: a failed step from ROUTE_STEP_FAILED's evidence, else from its message: a route refused
 // before any step ran, or a BAD_ARGS for a step value, which can come after steps ran and so can carry stale.
-function failure(text) {
+function failure(text, steps = []) {
   let body;
   try { body = JSON.parse(text); } catch { return { status: 'fail', error: text }; }
   const ev = body.evidence || {};
   const notes = { ...(ev.stale && { stale: ev.stale }), ...(ev.unread && { unread: ev.unread }) };
-  const why = { explain: explain({ failed: [ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message }] }) };
+  // explain reads the steps up to the red and the project of the route's own verify step.
+  const ran = ev.failedAt != null ? steps.slice(0, ev.failedAt + 1) : steps;
+  const verify = steps.find((x) => x.tool === 'sf_verify_checks')?.args;
+  const why = { explain: explain({ failed: [ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message }], steps: ran.map((x) => x.tool), verify }) };
   return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes, ...why } : { status: 'fail', step: ev.step, error: body.message, ...notes, ...why };
 }
 
@@ -365,7 +368,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const steps = combinations.fill(p.entry.route, v, placeholders);
           const out = await srv.call('sf_run_route', { steps, ...(p.entry.validity && { validity: p.entry.validity, onStale: 'run' }) }, routeCeiling(steps))
             .catch((e) => { unanswered = String(e.message || e); throw e; });
-          got = out.isError ? failure(out.text) : passed(out.text);
+          got = out.isError ? failure(out.text, steps) : passed(out.text);
         } catch (e) {
           // The test setup failed, not the product (a TAS failure): ERROR, still red. A refused placeholder record or an
           // APP_UNAVAILABLE stays FAIL.

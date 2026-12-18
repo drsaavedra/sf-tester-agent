@@ -13,6 +13,7 @@ const { z } = require('zod');
 const lib = require('.');
 const checks = require('./checks');
 const { explain } = require('./explain');
+const { UNHELD } = require('./explain/field');
 const { CLASSES, NOT_CAPTURED, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
 // Sessions by id, each with its browser (s), open form and Apex recorder. A call with no session input uses
@@ -153,6 +154,8 @@ const captured = (name, run) => async (args, extra = {}) => {
   let out;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) { if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true }); throw e; }
+  // The project a red's explain scans: the one this session's last verify read.
+  if (led && name === 'sf_verify_checks') led.verifyAt = { project: args.project, checksFile: args.checksFile };
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
@@ -303,6 +306,9 @@ function tool(name, description, shape, handler) {
       } catch (e) {
         // A Playwright wait that ran out is still a LOCATOR_TIMEOUT the agent can act on, so it gets the code and the page.
         const message = redact(String(e.message || e)).slice(0, ERROR_CHARS);
+        // A save that did not hold is no check, so explain keeps it apart; a route's failed step is the one it threw.
+        const failed = e.code === 'ROUTE_STEP_FAILED' ? e.evidence : e;
+        if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
         if (led && !extra.signal?.aborted && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
         const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: e.evidence }
           : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined } }) };
@@ -657,9 +663,9 @@ tool('sf_scenario', 'Mark the scenarios you test the requirements with, so the t
     }
     if (mark.end) {
       Object.assign(out, checks.finish(led, mark.end, mark.result));
-      // Read after the verdict, so a cause never decides one.
-      if (out.verdict === 'FAIL') out.explain = explain({ failed: out.checks.filter((c) => c.pass === false) });
       const steps = led.steps;
+      // Read after the verdict, so a cause never decides one.
+      if (out.verdict === 'FAIL') out.explain = explain({ failed: [...out.checks.filter((c) => c.pass === false), ...(led.missed || [])], steps: steps.map((x) => x.tool), verify: led.verifyAt });
       led.steps = [];
       // The page this scenario started on, then the one it leaves.
       const from = led.lastEntry;

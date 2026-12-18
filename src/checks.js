@@ -43,6 +43,7 @@ function begin(led, title) {
   if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is still open: end it before starting "${title}"`, { open: led.open, start: title });
   led.open = title;
   led.checks = [];
+  led.missed = []; // saves that did not hold, for explain
   led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }
@@ -130,7 +131,8 @@ function map(tool, args, out, err) {
     // A field the page does not show fails as ui null, with hidden saying whether a copy is in the page (2026-11-11).
     const actual = code === 'FIELD_NOT_SHOWN' ? { ui: null, notShown: true, hidden: !!got.hidden }
       : Object.fromEntries(['api', 'apiDisplay', 'ui'].filter((k) => k in got).map((k) => [k, got[k]]));
-    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']));
+    // The object rides outside the key, for explain: a pass has none to give.
+    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), got.object && { object: got.object });
   }
   if (tool === 'sf_api') {
     // Nothing at the path is actual null with missing true, a flag no value the API returns can imitate.

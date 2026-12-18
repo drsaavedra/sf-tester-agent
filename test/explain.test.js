@@ -24,3 +24,83 @@ test('a family that throws is named, and the others still answer', () => {
   assert.deepEqual(explain({ failed: [] }, [broken]), ['NO CAUSE: searched 0', 'NOT SEARCHED: scan: no project']);
   assert.deepEqual(explain({ failed: [] }, [broken, found]), ['NOT SEARCHED: scan: no project', 'predicted: rule R']);
 });
+
+// 1a: a field that did not hold its value, named by the static automation scan over the session's project.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+const { connectClient } = require('./helpers');
+const { fieldWriter } = require('../src/explain/field');
+
+const CASES = path.join(__dirname, 'automation-scan', 'cases');
+const ONE = path.join(CASES, '01-flow-overwrites-trigger'); // an after-save flow is the one sure last writer of Status__c on insert
+const FLOW = '[predicted] Flow:ScanCase01_After_Flow writes ScanCase01__c.Status__c last on insert (after-save-flows; branch file force-app/main/default/flows/ScanCase01_After_Flow.flow-meta.xml)';
+const assertRed = (object, expected, api) => ({ tool: 'sf_assert_field', target: { recordId: 'a01x', field: 'Status__c' }, expected, actual: { api, ui: api }, pass: false, ...(object && { object }) });
+const unheld = (code, object) => ({ tool: 'sf_save', code, evidence: { recordId: 'a01x', ...(object && { object }), values: { mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }] } } });
+
+test('a field red names the sure last writer the scan finds, from an assert or a save that did not hold', () => {
+  const steps = ['sf_create_record', 'sf_set_fields', 'sf_save', 'sf_assert_field'];
+  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New"`]);
+  for (const code of ['SAVE_UNCONFIRMED', 'CREATE_UNCONFIRMED']) {
+    assert.deepEqual(explain({ failed: [unheld(code, 'ScanCase01__c')], steps, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New"`], code);
+  }
+  // The same red after an edit: the flow runs on create only, so nothing writes the field on update.
+  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_edit_record'], verify: { project: ONE } }), ['NO CAUSE: searched 0']);
+});
+
+test('two writers with no order, or a red that is not a field, names no cause', () => {
+  const two = { failed: [{ ...assertRed('ScanCase50__c', 'A', 'B'), target: { recordId: 'a01x', field: 'Last__c' } }], steps: ['sf_create_record'], verify: { project: path.join(CASES, '50-same-14-flows-no-order') } };
+  assert.deepEqual(explain(two), ['NO CAUSE: searched 2']);
+  assert.equal(fieldWriter({ failed: [{ tool: 'sf_wait', expected: 'x', actual: null, pass: false }] }), undefined, 'not a field red: the family stays out');
+  assert.equal(fieldWriter({ failed: [assertRed(undefined, 'New', 'Done')] }), undefined, 'no object, nothing to scan');
+});
+
+test('a field red says why it searched nothing: no project, or no create or edit before it', () => {
+  const failed = [assertRed('ScanCase01__c', 'New', 'Done')];
+  assert.deepEqual(explain({ failed, steps: ['sf_create_record'] }), ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)']);
+  assert.deepEqual(explain({ failed, steps: ['sf_open_record'], verify: { project: ONE } }), ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: no create or edit in the steps, so the save is not known']);
+});
+
+test('a verify check file gives its project: the folder above it that holds sfdx-project.json', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'explain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.cpSync(ONE, dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }] }));
+  fs.mkdirSync(path.join(dir, 'checks'));
+  const checksFile = path.join(dir, 'checks', 'access.json');
+  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { checksFile } }), [`${FLOW}; observed: Status__c held "Done", expected "New"`]);
+});
+
+test('sf_scenario end explains a red from the session\'s verify project, its create, and a save that did not hold', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-explain', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'stub' });
+  const v = await call('sf_verify_checks', { org: 'stub', checks: [{}], project: ONE });
+  assert.equal(v.body.verdict, 'green', JSON.stringify(v.body));
+  await call('sf_scenario', { plan: [{ title: 'S', kind: 'positive' }, { title: 'A', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'S' });
+  assert.equal((await call('sf_create_record', { objectApiName: 'ScanCase01__c' })).isError, undefined);
+  assert.equal((await call('sf_save', {})).body.code, 'CREATE_UNCONFIRMED');
+  const s = await call('sf_scenario', { end: 'S', result: 'FAIL', reason: 'Status did not hold' });
+  assert.deepEqual([s.body.verdict, s.body.explain], ['FAIL', [`${FLOW}; observed: Status__c held "Done", expected "New"`]], JSON.stringify(s.body));
+  // A tester's PASS that a failed assert overrules is a FAIL whose cause comes after it; the earlier save is not this scenario's.
+  await call('sf_scenario', { start: 'A' });
+  await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
+  assert.equal((await call('sf_assert_field', { recordId: 'a01x', field: 'Status__c', expected: 'New' })).body.code, 'FIELD_VALUE_MISMATCH');
+  const a = await call('sf_scenario', { end: 'A', result: 'PASS' });
+  assert.deepEqual([a.body.verdict, a.body.overruled, a.body.explain], ['FAIL', true, [`${FLOW}; observed: Status__c held "Done", expected "New"`]], JSON.stringify(a.body));
+});
+
+test('a replay red explains from the route\'s own verify step and the steps up to the one that failed', () => {
+  const { failure } = require('../src/replay');
+  const steps = [{ tool: 'sf_verify_checks', args: { checks: [{}], project: ONE } }, { tool: 'sf_create_record', args: { objectApiName: 'ScanCase01__c' } }, { tool: 'sf_save', args: {} }, { tool: 'sf_edit_record', args: {} }];
+  const red = JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 2, tool: 'sf_save', code: 'CREATE_UNCONFIRMED', error: 'it does not hold Status__c', evidence: unheld('CREATE_UNCONFIRMED', 'ScanCase01__c').evidence } });
+  assert.deepEqual(failure(red, steps).explain, [`${FLOW}; observed: Status__c held "Done", expected "New"`], 'the edit after the failed step is not the save');
+  assert.deepEqual(failure(red, steps.slice(1)).explain, ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)']);
+});

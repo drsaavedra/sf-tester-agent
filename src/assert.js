@@ -126,7 +126,7 @@ async function fieldValue(s, recordId, apiName, expected, { via = 'both' } = {})
   const uiOk = !('ui' in result) || (whole ? storedOk && (want === '' || inWhole()) : spaced(shown) === spaced(want)) || num(field.dataType, result.ui) === num(field.dataType, want)
     || sameSet(result.ui)
     || (storedOk && ((stored.display != null && page === stored.display) || (dayDisplay != null && page === dayDisplay)));
-  if (!apiOk || !uiOk) throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, ...result });
+  if (!apiOk || !uiOk) throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, ...result, object: model.objectApiName });
   return result;
 }
 
