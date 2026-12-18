@@ -23,7 +23,7 @@ Apex and Jest tests while I build. Test Driven Verification after.
 
 ## Why test as the real user
 
-Most agentic testing patterns assume one UI. For a web page or a mobile app, you map the screens once, then rerun the scenarios to catch bugs and verify the work. Salesforce breaks that. A salesperson and their manager open the same record and can get a completely different UI: a different page, different fields and buttons, and different records, because profiles, permission sets, page assignments and sharing decide what each user sees. A UI map is true only for the user who made it, so a Salesforce test has to say who it runs as.
+Most agentic testing patterns assume one UI. For a web page or a mobile app, you map the screens once, then rerun the scenarios to catch bugs and verify the work. On Salesforce, the UI depends on who is looking. A salesperson and their manager open the same record and can get a completely different UI: a different page, different fields and buttons, and different records, because profiles, permission sets, page assignments and sharing decide what each user sees. A UI map is true only for the user who made it, so a Salesforce test has to say who it runs as.
 
 My coding agent's Apex has tests, and they cover the back end. An Apex test can check access, too. Salesforce's docs say that under `System.runAs`, "that user's sharing rules and object-level and field-level permissions are enforced" ([Apex docs on `runAs`](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-testing-tools-runas.html)). For plain DML and SOQL I measured the last two. They hold from API 67.0, and they didn't at 66.0.
 
