@@ -86,7 +86,9 @@ async function gather(s, blocked = [], { org, verify, failed, form, ms = Infinit
   if (!blocked.length) return { splits };
   const late = `no answer within ${ms} ms`;
   const objects = [...new Set(blocked.map((b) => b.object))];
-  const missed = [() => Object.fromEntries(objects.map((o) => [o, `not read: ${late}`])), () => objects.map((object) => ({ object, unread: `required fields not read: ${late}` }))];
+  // Required fields are asked only for a block with a required-field message.
+  const asks = [...new Set(blocked.filter((b) => (b.fieldErrors ?? []).some((e) => REQ_FIELD.test(e.message?.trim())) || (b.pageErrors ?? []).some((m) => REQ_PAGE.test(m.trim()))).map((b) => b.object))];
+  const missed = [() => Object.fromEntries(objects.map((o) => [o, `not read: ${late}`])), () => asks.map((object) => ({ object, unread: `required fields not read: ${late}` }))];
   // The reloads used the budget up: no org read starts, since one that answers late still runs on.
   if (Date.now() >= until) return { rules: missed[0](), required: missed[1](), splits };
   const [rules, required] = await Promise.all([

@@ -498,6 +498,16 @@ test('gather past its deadline starts no org read and names each as missed', asy
   assert.deepEqual([rules.mock.callCount(), runs.mock.callCount()], [0, 0], 'no org read started');
 });
 
+test('gather names required fields not read only for objects whose block asked for one', async (t) => {
+  const { gather } = require('../src/explain/gather');
+  t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => ({ objectApiName: o, onSave: { validationRules: [] } }));
+  t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'Standard User', permissionSets: [] }));
+  t.mock.method(require('../src/access'), 'run', () => new Promise(() => {}));
+  const blocked = [{ object: 'Rule__c', pageErrors: ['Amount must be positive'] }, { object: 'Opp__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }] }];
+  const got = await gather({}, blocked, { verify: { project: ONE }, ms: 100 });
+  assert.deepEqual(got.required, [{ object: 'Opp__c', unread: 'required fields not read: no answer within 100 ms' }]);
+});
+
 test('gather with no deadline waits for every org read', async (t) => {
   const { gather } = require('../src/explain/gather');
   t.mock.method(require('../src/discover'), 'objectContext', async (s, o) => { await new Promise((r) => { setTimeout(r, 20); }); return { objectApiName: o, onSave: { validationRules: [] } }; });
