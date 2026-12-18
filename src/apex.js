@@ -6,9 +6,10 @@
 function listen(s, onCall) {
   const listener = async (request) => {
     if (!/\/aura\?.*ApexAction\.execute/.test(request.url())) return;
-    const response = await request.response();
     let actions = [];
     try {
+      // Inside the try: a browser closed after the request rejects here, and a listener has no caller to catch it.
+      const response = await request.response();
       const message = new URLSearchParams(request.postData() || '').get('message');
       actions = JSON.parse(message).actions;
       const body = JSON.parse((await response.text()).replace(/^while\(1\);\s*/, ''));

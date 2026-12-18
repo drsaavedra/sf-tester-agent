@@ -393,3 +393,14 @@ test('a field red reads assert\'s own api verdict: a checkbox "True" or a decima
   const s = { page: { url: () => `https://x/lightning/r/ScanCase01__c/${REC}/view` } };
   assert.deepEqual(await splitsOf(s, [red('True', true, true)]), [{ object: 'ScanCase01__c', field: 'Status__c', ui: 'Old', api: true, after: 'Old', still: true }]);
 });
+
+test('an Apex request whose response rejects (the browser closed) is caught in the listener, not left unhandled', async () => {
+  const { failures } = require('../src/apex');
+  const page = new EventEmitter();
+  page.off = page.removeListener;
+  const got = [];
+  failures({ page }, (c) => got.push(c));
+  const [listener] = page.listeners('requestfinished');
+  await listener({ url: () => 'https://x/aura?r=1&aura.ApexAction.execute=1', postData: () => '', response: () => Promise.reject(new Error('Target page, context or browser has been closed')) });
+  assert.deepEqual(got, [], 'no ERROR call to explain');
+});
