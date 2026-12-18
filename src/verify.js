@@ -1816,6 +1816,9 @@ async function userObjectRead(checks, ctx) {
       const [uea] = entity?.DurableId ? await rest(`SELECT IsReadable FROM UserEntityAccess WHERE UserId = '${sq(ctx.self)}' AND EntityDefinitionId = '${sq(entity.DurableId)}'`) : [];
       if (!uea) return { ...row, status: 'error', error: `UserEntityAccess has no row for ${ctx.self} on ${c.object}, so it gives no answer` };
       if (uea.IsReadable) return { ...row, status: 'pass', evidence: 'verified', detail: "the user's UserEntityAccess row" };
+      // The row leaves out a session-based set until a session activates it: one assigned that grants read makes a false row no answer.
+      const sess = (await rest(`SELECT Parent.Name, Parent.NamespacePrefix FROM ${objectFrom(d.name, 'read')} AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(ctx.self)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true)`)).map((r) => memberName(r.Parent));
+      if (sess.length) return { ...row, status: 'handoff', error: `UserEntityAccess says ${ctx.self} cannot read ${c.object}, but it holds the session-based ${sess.join(', ')}, which grants read only in a session that activates it; ${noFlow(sess)}` };
       return { ...row, status: 'fail', evidence: 'verified', error: `${whoOf(c)} cannot read ${c.object}; ${await grantedBy(ctx, () => false, objectFrom(d.name, 'read'), 'Parent.')}` };
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
