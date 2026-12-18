@@ -1725,12 +1725,18 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
 }
 
 // The session-based sets a grants object or field check's verb rests on, from objectGrant or fieldLevel; none when another source grants it or nothing does.
+// Rows that cannot answer (Task, Event, a field only the branch holds) are no session grant, so the FAIL stays; a failed read throws.
 async function sessionGrant(c, verb, ctx) {
   const d = await describeOf(ctx, c.object);
   const sobject = d?.name ?? c.object;
-  if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
-  const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
-  return g.fls ? g.session : undefined;
+  try {
+    if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
+    const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
+    return g.fls ? g.session : undefined;
+  } catch (e) {
+    if (e.code || e instanceof Usage || bug(e)) throw e;
+    return undefined;
+  }
 }
 
 // The sets that grant one verb on the object, for a fail.
