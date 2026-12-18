@@ -12,12 +12,12 @@ Apex and Jest tests while I build. Test Driven Verification after.
 
 ## What it checks
 
-- **[Each user's access, layer by layer.](#access-layer-by-layer)** Before any page opens, it reads whether each user is set up. Then it checks permissions, field security, sharing, Apex class access and screen flows, for a real user with the persona's profile and permission sets. A failed check names its layer, and a missing grant names the permission sets that give it.
+- **[Each user's access, layer by layer.](#access-layer-by-layer)** Before any page opens, it reads whether each user is set up. Then it checks permissions, field security, sharing, Apex class access and screen flows, for the persona's profile and permission sets. A failed check names its layer, and a missing permission names the permission sets that give it. When a page test fails, explain names the likely cause.
 - **[52 MCP tools built for Lightning.](#the-page-as-that-user)** One tool per thing a user does, driven by Playwright in your installed Chrome, as the real user through Login As. It finds its way from the org's metadata and the accessibility tree, never from screenshots. Lookups, Dynamic Forms, list views, vanishing toasts and covered text are handled once, in code.
 - **[Regression replay with no model.](#replay-with-no-model)** A passing scenario saves its tool calls as a route, and CI replays it with no model and no tokens. Each route is checked against the org first, and a stale one is refused by name. `--since` replays only what a diff can reach.
 - **[Verdicts you can check.](#evidence-you-can-check)** Code decides PASS or FAIL from checks it can read back, such as a saved value or a shown text, and on a positive scenario it can overrule the agent. Every pass needs a control: a check that could have failed. The tester can't deploy or edit code. Where it loses, and where a verdict can still be wrong, are listed below.
 
-[Why](#why-test-as-the-real-user) · [How it works](#how-it-works) · [Why its own tools](#why-its-own-tools-not-a-skill-and-playwright) · [Access](#access-layer-by-layer) · [The page](#the-page-as-that-user) · [Replay](#replay-with-no-model) · [Evidence](#evidence-you-can-check) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Install](#install) · [Use](#use) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
+[Why](#why-test-as-the-real-user) · [How it works](#how-it-works) · [Why its own tools](#why-its-own-tools-not-a-skill-and-playwright) · [Access](#access-layer-by-layer) · [What runAs can't see](#what-runas-cant-see) · [The page](#the-page-as-that-user) · [Replay](#replay-with-no-model) · [Evidence](#evidence-you-can-check) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Install](#install) · [Use](#use) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
 
 ---
 
@@ -48,11 +48,21 @@ What sf-tester adds is a developer's order, and what stays after the run.
 
 ## How it works
 
+```mermaid
+flowchart LR
+  A["Access, no browser<br/>runAs in a check-only validate,<br/>and reads of the org"] -- green --> P["The page, in the browser,<br/>as each user"]
+  A -- FAIL --> F["The failed layer, named"]
+  P -- PASS --> R["A saved route,<br/>replayed in CI with no model"]
+  P -- FAIL --> X["Explain: the likely cause,<br/>from metadata"]
+  R -- red --> X
+```
+
 1. **Preflight.** With no browser, `sf_preflight` reads each named user's Login As, app, named objects and records, and a changed component's placement. A gap ends the run with one `SETUP NEEDED:` list.
 2. **Access.** It runs your check file, or writes `grants` and `recordAccess` checks that you can keep.
 3. **The page.** It tests each requirement as each user, on a route from the org's metadata.
 4. **The report.** What to fix comes first, then the records it made, then each scenario's evidence and control. A missing permission or placement is a FAIL with its cause. It never fixes the org to make a test pass.
-5. **The route.** It's saved with its persona, for CI.
+5. **Explain, on a red.** After a FAIL, it reads metadata for the likely cause: the automation that last writes a field that didn't hold, the validation rule or required field that blocked a save, or the Apex call that failed. It also reloads a page that showed another value than the record, to see whether it was stale. A cause is marked predicted, and it never changes the verdict ([Explain a red](docs/reference.md#explain-a-red)).
+6. **The route.** It's saved with its persona, for CI.
 
 From a checkout of this repo:
 
@@ -77,13 +87,13 @@ The cost is real. In the same bench, the tool schemas added about 10k tokens of 
 
 ## Access, layer by layer
 
-Salesforce decides access in layers. sf-tester checks each one on its own, with no browser where the org can answer, for an active user with the persona's profile and exactly its permission sets. So a failure names the layer. On one org and one user, the lower layers named the right layer for 5 of 6 known pitfalls. The sixth, a restriction rule, took a rule read plus a read as the user. Two assertions took 0.68 s and 0.64 s, and both matched the browser ([measured](bench/README.md#other-measurements-the-readme-quotes)).
+Salesforce decides access in layers. sf-tester checks each one on its own, with no browser where the org can answer: object and field access as a test user under `runAs`, and a record as an active user with the persona's profile and exactly its permission sets. So a failure names the layer. On one org and one user, the lower layers named the right layer for 5 of 6 known pitfalls. The sixth, a restriction rule, took a rule read plus a read as the user. Two assertions took 0.68 s and 0.64 s, and both matched the browser ([measured](bench/README.md#other-measurements-the-readme-quotes)).
 
 | Layer | Check | A failure names |
 |---|---|---|
 | The user, Login As and the app | `sf_preflight` | what the user can't reach, with the setup step |
-| Object permissions | `grants` | the missing verb, and the permission sets that give it |
-| Field-level security | `grants` with a field | the field verb, a missing object verb, and the sets that give it |
+| Object permissions | `grants`, under `runAs` | the missing verb |
+| Field-level security | `grants` with a field, under `runAs` | the field verb, and a missing object verb |
 | Custom and user permissions | `grants` with a permission | the permission and the sets that give it |
 | Apex class access | `classAccess` | the class the user can't call |
 | Sharing on one record | `recordAccess` | the verb on that record, and a sharing rule the branch changed |
@@ -104,6 +114,22 @@ Check kinds, restriction rules, muting, `--cascade` and `--matrix`: [Verify a me
 - An app goes by developer name or label, in any case. A label two Lightning apps share is `AMBIGUOUS`, naming both. The app item is marked predicted, because a user's own app list can differ for a standard app.
 
 </details>
+
+## What runAs can't see
+
+`runAs` is the platform's own answer for object and field access, so a `grants` check on an object or field now runs as Apex under `runAs`, in a check-only validate. With `--since`, the branch's changed permission sets go in too. Muting and View All Fields come from Salesforce, not from my reads of permission rows.
+
+But a test proves the access it sets up. I measured where that stops on a 14-item permission bench: one scratch org, one profile, a key I wrote. A plain `runAs` test class got 12 of 14 right. The two it missed:
+
+- **Apex class access.** `runAs` ignores it, so the test went green for a user the page blocks. `classAccess` reads it.
+- **A field only a layout makes required.** The API doesn't enforce it, so the test saw no required field. `pageRequired` reads the layout, and its answer is marked predicted.
+
+And two it can't see by design:
+
+- **Real records and real users.** A test sees no org data, so its persona has no shares. Rebuilt as a test user, a record shared by hand read as no access where the real user had it. `recordAccess` reads `UserRecordAccess` for a real user.
+- **A session-based permission set.** A test has no session, so it can't activate one (I tried one route). A `runAs` no on a set like that goes to the browser.
+
+On the same bench, `grants` under `runAs` got 9 of 9 of its items right. My permission-row reads had 1 wrong and 2 errors on those 9. Every `runAs` PASS now ends with what it didn't check, such as Apex class access and the page layer.
 
 ## The page, as that user
 
@@ -252,7 +278,7 @@ same route, check flipped to delete true    FAIL at step 0  VERIFY_NOT_GREEN
 same route, run as the admin                FAIL at step 3  VALUE_MISMATCH: deletable is true, not false
 ```
 
-That step 0 ran Apex under `runAs`. A route saved today starts with a `grants` check, which deploys nothing.
+That step 0 ran Apex under `runAs` in a check-only validate. A `grants` check does the same today, so nothing stays in the org.
 
 A tool-call cap ends open scenarios as not tested, never PASS. Headed runs, testing a `git diff`, up to 4 testers at once and the `BLOCKED:` line: [Running a test](docs/reference.md#running-a-test).
 
