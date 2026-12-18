@@ -15,8 +15,8 @@ function requiredField({ required = [] }) {
     const open = rest.indexOf('(');
     const [error, detail] = open < 0 ? [rest, ''] : [rest.slice(0, open).trim(), rest.slice(open + 1, rest.lastIndexOf(')'))];
     const seen = `observed: "${r.message}"`;
-    if (status === 'PASS') causes.push(`[predicted] ${r.object}.${r.field} is required for profile ${r.profile} (${detail}); ${seen}`);
-    else if (status === 'FAIL' && error.startsWith('not on ')) causes.push(`[predicted] ${r.object}.${r.field} is required but ${error}, the form profile ${r.profile} gets (${detail}); ${seen}`);
+    if (status === 'PASS') causes.push(`${r.object}.${r.field} is required for profile ${r.profile} (${detail}); ${seen}`);
+    else if (status === 'FAIL' && error.startsWith('not on ')) causes.push(`${r.object}.${r.field} is required but ${error}, the form profile ${r.profile} gets (${detail}); ${seen}`);
     else if (status !== 'FAIL') causes.push(`NOT SEARCHED: required field: ${r.object}.${r.field}: ${r.line}`);
   }
   return { causes, searched };

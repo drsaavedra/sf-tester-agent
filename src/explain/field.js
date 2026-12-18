@@ -46,7 +46,7 @@ function fieldWriter({ failed = [], steps, verify }) {
     searched += lw ? Math.max(lw.candidates?.length ?? 0, 1) : 0;
     if (!lw?.component || lw.confidence === 'ambiguous') continue;
     const source = graph.nodes.find((n) => n.id === lw.component)?.source;
-    causes.push(`[predicted] ${lw.component} writes ${m.object}.${m.field} last on ${event} (${lw.stage}; branch file ${source ?? 'unknown'}); observed: ${m.field} held ${JSON.stringify(m.got)}, expected ${JSON.stringify(m.expected)}`);
+    causes.push(`${lw.component} writes ${m.object}.${m.field} last on ${event} (${lw.stage}; branch file ${source ?? 'unknown'}); observed: ${m.field} held ${JSON.stringify(m.got)}, expected ${JSON.stringify(m.expected)}`);
   }
   return { causes, searched };
 }

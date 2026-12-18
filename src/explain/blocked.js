@@ -12,7 +12,7 @@ function saveBlocked({ blocked = [], rules = {} }) {
     searched += known.length;
     for (const message of [...fieldErrors.map((e) => e.message), ...pageErrors]) {
       const hit = known.filter((r) => r.message?.trim() === message?.trim());
-      if (hit.length === 1) causes.push(`[predicted] validation rule ${object}.${hit[0].name} blocks the save (org; shown on ${hit[0].field || 'the page'}); observed: "${message.trim()}"`);
+      if (hit.length === 1) causes.push(`validation rule ${object}.${hit[0].name} blocks the save (org; shown on ${hit[0].field || 'the page'}); observed: "${message.trim()}"`);
     }
   }
   return { causes: [...new Set(causes)], searched }; // one message can show on its field and the page

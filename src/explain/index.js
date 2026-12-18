@@ -12,7 +12,8 @@ function explain(evidence, families = FAMILIES) {
     try {
       const found = family(evidence);
       if (!found) continue;
-      lines.push(...found.causes);
+      // A cause reads like a verify line: status word first, tag last. Every cause is predicted: explain reads metadata.
+      lines.push(...found.causes.map((c) => (c.startsWith('NOT SEARCHED') ? c : `CAUSE ${c} [predicted]`)));
       searched += found.searched;
     } catch (e) {
       lines.push(`NOT SEARCHED: ${family.name || 'a family'}: ${e.message}`);

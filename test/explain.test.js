@@ -13,16 +13,16 @@ test('explain gives each family\'s causes, or NO CAUSE with how many it searched
   const skip = () => undefined;
   assert.deepEqual(explain(evidence, [none, skip, none]), ['NO CAUSE: searched 6']);
   let seen;
-  const found = (e) => { seen = e; return { causes: ['predicted: flow F set Status'], searched: 1 }; };
-  assert.deepEqual(explain(evidence, [none, found]), ['predicted: flow F set Status']);
+  const found = (e) => { seen = e; return { causes: ['flow F sets Status'], searched: 1 }; };
+  assert.deepEqual(explain(evidence, [none, found]), ['CAUSE flow F sets Status [predicted]']);
   assert.equal(seen, evidence, 'a family reads the evidence as given');
 });
 
 test('a family that throws is named, and the others still answer', () => {
   const broken = function scan() { throw new Error('no project'); };
-  const found = () => ({ causes: ['predicted: rule R'], searched: 1 });
+  const found = () => ({ causes: ['rule R'], searched: 1 });
   assert.deepEqual(explain({ failed: [] }, [broken]), ['NO CAUSE: searched 0', 'NOT SEARCHED: scan: no project']);
-  assert.deepEqual(explain({ failed: [] }, [broken, found]), ['NOT SEARCHED: scan: no project', 'predicted: rule R']);
+  assert.deepEqual(explain({ failed: [] }, [broken, found]), ['NOT SEARCHED: scan: no project', 'CAUSE rule R [predicted]']);
 });
 
 // 1a: a field that did not hold its value, named by the static automation scan over the session's project.
@@ -36,15 +36,15 @@ const { fieldWriter } = require('../src/explain/field');
 
 const CASES = path.join(__dirname, 'automation-scan', 'cases');
 const ONE = path.join(CASES, '01-flow-overwrites-trigger'); // an after-save flow is the one sure last writer of Status__c on insert
-const FLOW = '[predicted] Flow:ScanCase01_After_Flow writes ScanCase01__c.Status__c last on insert (after-save-flows; branch file force-app/main/default/flows/ScanCase01_After_Flow.flow-meta.xml)';
+const FLOW = 'CAUSE Flow:ScanCase01_After_Flow writes ScanCase01__c.Status__c last on insert (after-save-flows; branch file force-app/main/default/flows/ScanCase01_After_Flow.flow-meta.xml)';
 const assertRed = (object, expected, api) => ({ tool: 'sf_assert_field', target: { recordId: 'a01x', field: 'Status__c' }, expected, actual: { api, ui: api }, pass: false, ...(object && { object }) });
 const unheld = (code, object) => ({ tool: 'sf_save', code, evidence: { recordId: 'a01x', ...(object && { object }), values: { mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }] } } });
 
 test('a field red names the sure last writer the scan finds, from an assert or a save that did not hold', () => {
   const steps = ['sf_create_record', 'sf_set_fields', 'sf_save', 'sf_assert_field'];
-  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New"`]);
+  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
   for (const code of ['SAVE_UNCONFIRMED', 'CREATE_UNCONFIRMED']) {
-    assert.deepEqual(explain({ failed: [unheld(code, 'ScanCase01__c')], steps, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New"`], code);
+    assert.deepEqual(explain({ failed: [unheld(code, 'ScanCase01__c')], steps, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`], code);
   }
   // The same red after an edit: the flow runs on create only, so nothing writes the field on update.
   assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_edit_record'], verify: { project: ONE } }), ['NO CAUSE: searched 0']);
@@ -70,7 +70,7 @@ test('a verify check file gives its project: the folder above it that holds sfdx
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }] }));
   fs.mkdirSync(path.join(dir, 'checks'));
   const checksFile = path.join(dir, 'checks', 'access.json');
-  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { checksFile } }), [`${FLOW}; observed: Status__c held "Done", expected "New"`]);
+  assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: ['sf_create_record'], verify: { checksFile } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]);
 });
 
 test('sf_scenario end explains a red from the session\'s verify project, its create, and a save that did not hold', { timeout: 30_000 }, async (t) => {
@@ -88,20 +88,20 @@ test('sf_scenario end explains a red from the session\'s verify project, its cre
   assert.equal((await call('sf_create_record', { objectApiName: 'ScanCase01__c' })).isError, undefined);
   assert.equal((await call('sf_save', {})).body.code, 'CREATE_UNCONFIRMED');
   const s = await call('sf_scenario', { end: 'S', result: 'FAIL', reason: 'Status did not hold' });
-  assert.deepEqual([s.body.verdict, s.body.explain], ['FAIL', [`${FLOW}; observed: Status__c held "Done", expected "New"`]], JSON.stringify(s.body));
+  assert.deepEqual([s.body.verdict, s.body.explain], ['FAIL', [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]], JSON.stringify(s.body));
   // A tester's PASS that a failed assert overrules is a FAIL whose cause comes after it; the earlier save is not this scenario's.
   await call('sf_scenario', { start: 'A' });
   await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
   assert.equal((await call('sf_assert_field', { recordId: 'a01x', field: 'Status__c', expected: 'New' })).body.code, 'FIELD_VALUE_MISMATCH');
   const a = await call('sf_scenario', { end: 'A', result: 'PASS' });
-  assert.deepEqual([a.body.verdict, a.body.overruled, a.body.explain], ['FAIL', true, [`${FLOW}; observed: Status__c held "Done", expected "New"`]], JSON.stringify(a.body));
+  assert.deepEqual([a.body.verdict, a.body.overruled, a.body.explain], ['FAIL', true, [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`]], JSON.stringify(a.body));
 });
 
 test('a replay red explains from the route\'s own verify step and the steps up to the one that failed', () => {
   const { failure } = require('../src/replay');
   const steps = [{ tool: 'sf_verify_checks', args: { checks: [{}], project: ONE } }, { tool: 'sf_create_record', args: { objectApiName: 'ScanCase01__c' } }, { tool: 'sf_save', args: {} }, { tool: 'sf_edit_record', args: {} }];
   const red = JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 2, tool: 'sf_save', code: 'CREATE_UNCONFIRMED', error: 'it does not hold Status__c', evidence: unheld('CREATE_UNCONFIRMED', 'ScanCase01__c').evidence } });
-  assert.deepEqual(failure(red, steps).explain, [`${FLOW}; observed: Status__c held "Done", expected "New"`], 'the edit after the failed step is not the save');
+  assert.deepEqual(failure(red, steps).explain, [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`], 'the edit after the failed step is not the save');
   assert.deepEqual(failure(red, steps.slice(1)).explain, ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: no project (no sf_verify_checks ran with one)']);
 });
 
@@ -109,7 +109,7 @@ test('a replay red explains from the route\'s own verify step and the steps up t
 const { saveBlocked } = require('../src/explain/blocked');
 const RULES = [{ name: 'Amount_Positive', field: 'Amount__c', message: 'Amount must be positive' }, { name: 'Close_Date', field: null, message: 'Close date is past' }];
 const block = (...pageErrors) => ({ object: 'Opp__c', fieldErrors: [], pageErrors });
-const RULE = '[predicted] validation rule Opp__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive"';
+const RULE = 'CAUSE validation rule Opp__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive" [predicted]';
 
 test('a blocked save names the one org rule whose message it shows, once, and no rule for none or two', () => {
   const blocked = [{ object: 'Opp__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Amount must be positive ' }], pageErrors: ['Amount must be positive'] }];
@@ -139,7 +139,7 @@ test('sf_scenario end explains a blocked save on a FAIL from the org rules, and 
     return (await call('sf_scenario', { end: title, result, ...(result === 'FAIL' && { reason: 'the save was blocked' }) })).body;
   };
   const p = await blocked('P', 'Blocked__c', 'FAIL');
-  assert.deepEqual([p.verdict, p.explain], ['FAIL', ['[predicted] validation rule Blocked__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive"']], JSON.stringify(p));
+  assert.deepEqual([p.verdict, p.explain], ['FAIL', ['CAUSE validation rule Blocked__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive" [predicted]']], JSON.stringify(p));
   const n = await blocked('N', 'Blocked__c', 'PASS');
   assert.deepEqual([n.verdict, 'explain' in n], ['PASS', false], JSON.stringify(n));
   const u = await blocked('U', 'Unread__c', 'FAIL');
@@ -152,8 +152,8 @@ const req = (line, extra) => ({ object: 'Req__c', field: 'Amount__c', message: '
 
 test('a required-field block names where the persona\'s form requires it, or that the form does not show it', () => {
   const pass = 'PASS explain0 Amount__c (layout L from org: required; readable from granted by: S (org)) [predicted]';
-  assert.deepEqual(requiredField({ required: [req(pass)] }).causes, ['[predicted] Req__c.Amount__c is required for profile Standard User (layout L from org: required; readable from granted by: S (org)); observed: "Complete this field."']);
-  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c not on layout L (layout L from branch file) [predicted]')] }).causes, ['[predicted] Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from branch file); observed: "Complete this field."']);
+  assert.deepEqual(requiredField({ required: [req(pass)] }).causes, ['Req__c.Amount__c is required for profile Standard User (layout L from org: required; readable from granted by: S (org)); observed: "Complete this field."']);
+  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c not on layout L (layout L from branch file) [predicted]')] }).causes, ['Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from branch file); observed: "Complete this field."']);
   // verify says the form does not require it: that contradicts the block, so no cause.
   assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]')] }), { causes: [], searched: 1 });
   assert.deepEqual(explain({ required: [req('ERROR explain0 Amount__c name a recordType: Req__c has record types')] }), ['NO CAUSE: searched 1', 'NOT SEARCHED: required field: Req__c.Amount__c: ERROR explain0 Amount__c name a recordType: Req__c has record types']);
@@ -187,7 +187,7 @@ test('sf_scenario end traces a required-field block with a pageRequired check as
   await call('sf_verify_checks', { org: 'stub', checks: [{}], project: ONE });
   const after = await red('V');
   assert.deepEqual(after.explain, [
-    '[predicted] Req__c.Amount__c is required for profile Standard User (layout Req Layout from org: required; as Standard User [Sales] in 01-flow-overwrites-trigger (org)); observed: "Complete this field."',
-    '[predicted] Req__c.Hidden__c is required but not on layout Req Layout, the form profile Standard User gets (layout Req Layout from org; as Standard User [Sales] in 01-flow-overwrites-trigger); observed: "These required fields must be completed: Hidden Field"',
+    'CAUSE Req__c.Amount__c is required for profile Standard User (layout Req Layout from org: required; as Standard User [Sales] in 01-flow-overwrites-trigger (org)); observed: "Complete this field." [predicted]',
+    'CAUSE Req__c.Hidden__c is required but not on layout Req Layout, the form profile Standard User gets (layout Req Layout from org; as Standard User [Sales] in 01-flow-overwrites-trigger); observed: "These required fields must be completed: Hidden Field" [predicted]',
   ], JSON.stringify(after));
 });
