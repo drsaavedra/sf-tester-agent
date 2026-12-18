@@ -101,5 +101,7 @@ test('a plan\'s kind reaches end: a positive scenario with a failed check is FAI
     assert.equal(w.body.code, 'STALE_BUILD', JSON.stringify(w.body));
     const end = await call('sf_scenario', { end: title, result: 'PASS' });
     assert.deepEqual([end.body.verdict, end.body.checks.length, 'overruled' in end.body], [verdict, 1, verdict === 'FAIL'], JSON.stringify(end.body));
+    // A cause comes only with a red, after its verdict.
+    assert.deepEqual(end.body.explain, verdict === 'FAIL' ? ['NO CAUSE: searched 0'] : undefined, JSON.stringify(end.body));
   }
 });
