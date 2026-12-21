@@ -21570,7 +21570,7 @@
       "component": "lightning-button, brand variant (the Save button)",
       "container": "standard Edit dialog (page layout)",
       "interaction": "check the brand button's SLDS class, styling hook, colours, corner radius and height against the SLDS 2 spec",
-      "task": "On the SF UI Probe record {{probeId}}, press Edit, and check that the dialog has one button with the SLDS class slds-button_brand, and that its Save button matches the SLDS 2 brand button: the --slds-g-color-accent-container-1 hook reads #066afe, background #066AFE (rgb(6, 106, 254)), white text, the pill corner radius (15rem, 240px) and 32 px tall, then close the dialog without saving.",
+      "task": "On the SF UI Probe record {{probeId}}, press Edit, and check that the dialog has one button with the SLDS class slds-button_brand, and that its Save button matches the SLDS 2 brand button: the --slds-g-color-accent-container-1 hook reads #066afe, background rgb(6, 106, 254), white text, the pill corner radius (15rem, 240px) and 32 px tall, then close the dialog without saving.",
       "needs": [
         "probeId"
       ],
