@@ -130,7 +130,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 |---|---|
 | A colour, a font, a corner radius, a shadow | `sf_measure` with `styles`: the computed value, such as `background-color` or `border-radius` |
 | An SLDS class or styling hook | `sf_measure` with a `selector`, such as `button.slds-button_brand`, or a hook such as `--slds-g-color-accent-container-1` in `styles` |
-| A size, a gap or a position | `sf_measure`'s box, in CSS px, with a tolerance |
+| A size or a position | `sf_measure`'s box, in CSS px, with a tolerance |
 | Shown, not covered or cut off | `sf_on_top`, and `visible` in `sf_measure` |
 | A hover or focus style | `sf_hover`, then `sf_measure` |
 | A narrower window | `sf_viewport`, then `sf_measure` |
