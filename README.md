@@ -141,7 +141,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 - **Only a box size or position takes a px tolerance.** A style such as `border-radius: 240px` must match exactly.
 - **A relation between two elements isn't a check yet,** such as "left of the Add button" or "in one row". Comparing two readings from the same run proves nothing.
 - **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
-- **Style checks are new.** 1 of the 357 tested routes checks a style: a brand button's SLDS class, styling hook, colours, radius and height against the SLDS 2 styling hooks, and each check fails when its expected value changes ([measured](bench/README.md#other-measurements-the-readme-quotes)). Most of my runs check what shows.
+- **Style checks are new.** One tested route checks a style: a brand button's SLDS class, styling hook, colours, radius and height against the SLDS 2 styling hooks, and each check fails when its expected value changes ([measured](bench/README.md#other-measurements-the-readme-quotes)). Most of my runs check what shows.
 
 ## Access, layer by layer
 
