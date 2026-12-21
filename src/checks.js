@@ -96,8 +96,8 @@ const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
-    // A px number or a style value equal to an earlier reading of the same aim was copied from it. A true, a null or a share is
-    // a shape a requirement states, so it is never flagged.
+    // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
+    // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
     if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
     record(led.checks, rec); led.used = Date.now();
