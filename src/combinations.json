@@ -21674,7 +21674,7 @@
         }
       ],
       "status": "tested",
-      "notes": "expected values from the SLDS 2 styling hook index and global styling hooks pages (lightningdesignsystem.com): --slds-g-color-accent-container-1 #066AFE, --slds-g-color-on-accent-1 #FFFFFF, --slds-g-radius-border-pill 15rem, --slds-g-sizing-8 2rem for standard buttons. The Button page says only rounded corners, so the pill token is inferred. The SLDS 1 brand blue rgb(1, 118, 211) fails it with MEASURE_MISMATCH",
+      "notes": "expected values from the SLDS 2 styling hook index and global styling hooks pages (lightningdesignsystem.com): --slds-g-color-accent-container-1 #066AFE, --slds-g-color-on-accent-1 #FFFFFF, --slds-g-radius-border-pill 15rem, --slds-g-sizing-8 2rem for standard buttons. The Button page says only rounded corners, so the pill token is inferred. The SLDS 1 brand blue rgb(1, 118, 211) fails it with MEASURE_MISMATCH. It needs an org that draws SLDS 2: an org on SLDS 1 or with a custom brand colour in Themes and Branding fails it on the org, not the page",
       "verified": {
         "on": "2026-12-21",
         "by": "replay on a scratch org"
