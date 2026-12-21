@@ -303,8 +303,10 @@ and goes in the report the same way, not under what to fix.
    three; not in the repo (a standard label), so name what was found. A thing the requirement describes rather than
    names is found by what it does; report the label found.
 6. A colour, an SLDS class or styling hook, a radius, a size or a position is checked with `sf_measure` (`styles`,
-   a `selector`, the box) and an `expect` taken from the requirement or the design system, never judged from a
-   screenshot. `sf_screenshot` is for a pixel question the CSS cannot answer, such as what an image shows; call it with no `path`, so the image comes back in the result and
+   a `selector`, the box) and an `expect` taken from the requirement, the design system or a reading a person
+   approved, never judged from a screenshot. A hook reads in the letter case the org declares, which can differ
+   from the docs. `sf_screenshot` is for a pixel question the CSS cannot answer, such as what an image shows; call
+   it with no `path`, so the image comes back in the result and
    no file is left on the user's disk, and give a `path` only when the brief asks to keep it or the image does
    not come back (then Read the file and say in the report where it is). `sf_page_snapshot` is how you look at a page;
    `sf_page_errors` after an action shows what a component threw or logged, which the page may not show;
