@@ -96,10 +96,10 @@ const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
-    // A px number equal to an earlier reading of the same aim was copied from it. A true, a null or a share is a shape a requirement
-    // states, so it is never flagged.
+    // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
+    // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
-    if (aim && args.expect && typeof args.expect.value === 'number' && isPx(args.expect.path) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
+    if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
     record(led.checks, rec); led.used = Date.now();
   } else if (led && led.readings === readings && LAYOUT.includes(tool) && !args.expect && out && !err && !extra.signal?.aborted) { // a look the client cancelled was never seen
     led.readings.push({ tool, aim: JSON.stringify(pick(args, AIM)), out });
@@ -112,6 +112,8 @@ const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
 // The keys a layout result gives in px; every other number (count, rendered, inView, a share) is not a measure.
 const PX = ['x', 'y', 'width', 'height', 'left', 'top', 'right', 'bottom'];
 const isPx = (path) => PX.includes(path.split('.').at(-1));
+// A value a run can copy from a reading: a px number, or a computed style string.
+const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
 
 // A layout reading held to a value: expect.path is dotted keys into the result, and a number may differ by tolerance px.
 // The value comes from the requirement or a design, or from a first reading a person approved, never from the run itself.

@@ -1243,6 +1243,19 @@ test('an expect equal to an earlier reading of the same aim is marked weak, not 
   assert.deepEqual([other.pass, other.weak], [true, undefined]);
 });
 
+test('a style equal to an earlier reading of the same aim is marked weak, a keyword too; a differing style or another string is not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const styles = ['background-color', 'position'];
+  const hold = (path, value) => ['sf_measure', { selector: 'x', styles, expect: { path, value } }];
+  const end = await run(call, 'Copied style', 'PASS', [['sf_measure', { selector: 'x', styles }],
+    hold('elements.0.styles.background-color', 'rgb(6, 106, 254)'), hold('elements.0.styles.background-color', 'rgb(1, 118, 211)'),
+    hold('elements.0.styles.position', 'sticky'), hold('elements.0.tag', 'h2')]);
+  const [copied, spec, keyword, tag] = end.body.checks;
+  assert.deepEqual([copied.pass, copied.weak, copied.reason], [true, true, 'expect copied from a reading in this run'], JSON.stringify(end.body));
+  assert.deepEqual([spec.pass, spec.weak], [false, undefined]);
+  assert.deepEqual([keyword.pass, keyword.weak, tag.pass, tag.weak], [true, true, true, undefined], JSON.stringify(end.body));
+});
+
 test('an expect that states what a requirement states is not copied, though a look gave the same value', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const end = await run(call, 'Requirement shapes', 'PASS', [open, ['sf_on_top', { name: 'Save' }], ['sf_on_top', { name: 'Save', expect: { path: 'onTop', value: true } }],
