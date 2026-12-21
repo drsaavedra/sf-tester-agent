@@ -21600,9 +21600,7 @@
             "role": "button",
             "name": "Save",
             "styles": [
-              "background-color",
-              "color",
-              "border-radius"
+              "background-color"
             ],
             "expect": {
               "path": "elements.0.styles.background-color",
@@ -21617,9 +21615,7 @@
             "role": "button",
             "name": "Save",
             "styles": [
-              "background-color",
-              "color",
-              "border-radius"
+              "color"
             ],
             "expect": {
               "path": "elements.0.styles.color",
@@ -21634,8 +21630,6 @@
             "role": "button",
             "name": "Save",
             "styles": [
-              "background-color",
-              "color",
               "border-radius"
             ],
             "expect": {
@@ -21650,11 +21644,6 @@
             "inModal": true,
             "role": "button",
             "name": "Save",
-            "styles": [
-              "background-color",
-              "color",
-              "border-radius"
-            ],
             "expect": {
               "path": "elements.0.rect.height",
               "value": 32,
