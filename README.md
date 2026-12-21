@@ -1,29 +1,46 @@
 # sf-tester-agent
 
-**Your Apex tests pass. Your users still hit a missing permission.**
+**Test a Salesforce change as each real user, from their access down to the pixel.**
 
-sf-tester is a Claude Code agent that tests a Salesforce change the way a user meets it: access first, then the Lightning page, as each real user.
+*A Claude Code agent. It checks access first with no browser, reads colour, size and position from the page's CSS instead of a screenshot, and names the likely cause of a FAIL.*
 
-It started with one question: can an AI agent learn to navigate the Salesforce UI without computer vision? The answer became its own MCP tools that drive the page through Playwright and find their way from the org's metadata. The FlexiPage says where a component is, and the layout says which fields are required. A passing run saves its route, and CI replays it with no model.
+It started with one question: can an AI agent learn to navigate the Salesforce UI without computer vision? The browser has already worked out each element's SLDS classes, colour, size and position, so the agent reads that instead of guessing from pixels. Its own MCP tools drive the page through Playwright and find their way from the org's metadata. The FlexiPage says where a component is, and the layout says which fields are required. A passing run saves its route, and CI replays it with no model.
 
-Then I kept hitting the same bug. The trigger works in my org, QA opens it as their persona, and it fails, most of the time on access. So the agent now checks access first, layer by layer, for a real user with no browser, and a failure names the layer that failed.
+I use it the same way on every ticket. I settle the design in a prototype, build it, then sf-tester checks the built page against the prototype as each user who opens it. When something doesn't show, it checks access to say why.
 
 Apex and Jest tests while I build. Test Driven Verification after.
 
 ## What it checks
 
-- **[Each user's access, layer by layer.](#access-layer-by-layer)** Before any page opens, it reads whether each user is set up. Then it checks permissions, field security, sharing, Apex class access and screen flows, for the persona's profile and permission sets. A failed check names its layer, and a missing permission names the permission sets that give it. When a page test fails, explain names the likely cause.
-- **[52 MCP tools built for Lightning.](#the-page-as-that-user)** One tool per thing a user does, driven by Playwright in your installed Chrome, as the real user through Login As. It finds its way from the org's metadata and the accessibility tree, never from screenshots. Lookups, Dynamic Forms, list views, vanishing toasts and covered text are handled once, in code.
+- **[What each user sees.](#the-page-as-that-user)** 52 MCP tools, one per thing a user does, driven by Playwright in your installed Chrome, as the real user through Login As. It checks what a page, a modal or a hover panel shows that user. It finds its way from the org's metadata and the accessibility tree, never from screenshots. Lookups, Dynamic Forms, list views, vanishing toasts and covered text are handled once, in code.
+- **[How it looks, from the CSS.](#look-and-layout-from-the-css)** It reads each element's computed style: an SLDS class, an exact colour, a corner radius, a size in px. The expected value comes from the design system or the prototype, never from the screen.
+- **[Each user's access, layer by layer.](#access-layer-by-layer)** The reason a thing doesn't show. Before any page opens, it reads whether each user is set up. Then it checks permissions, field security, sharing, Apex class access and screen flows, for the persona's profile and permission sets. A failed check names its layer, and a missing permission names the permission sets that give it. When a page test fails, explain names the likely cause.
 - **[Regression replay with no model.](#replay-with-no-model)** A passing scenario saves its tool calls as a route, and CI replays it with no model and no tokens. Each route is checked against the org first, and a stale one is refused by name. `--since` replays only what a diff can reach.
 - **[Verdicts you can check.](#evidence-you-can-check)** Code decides PASS or FAIL from checks it can read back, such as a saved value or a shown text, and on a positive scenario it can overrule the agent. Every pass needs a control: a check that could have failed. The tester can't deploy or edit code. Where it loses, and where a verdict can still be wrong, are listed below.
 
-[Why](#why-test-as-the-real-user) · [How it works](#how-it-works) · [Why its own tools](#why-its-own-tools-not-a-skill-and-playwright) · [Access](#access-layer-by-layer) · [What runAs can't see](#what-runas-cant-see) · [The page](#the-page-as-that-user) · [Replay](#replay-with-no-model) · [Evidence](#evidence-you-can-check) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Install](#install) · [Use](#use) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
+[One button](#one-button-five-checks) · [Why](#why-test-as-the-real-user) · [How it works](#how-it-works) · [Why its own tools](#why-its-own-tools-not-a-skill-and-playwright) · [The page](#the-page-as-that-user) · [Look and layout](#look-and-layout-from-the-css) · [Access](#access-layer-by-layer) · [What runAs can't see](#what-runas-cant-see) · [Replay](#replay-with-no-model) · [Evidence](#evidence-you-can-check) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Install](#install) · [Use](#use) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
 
 ---
 
+## One button, five checks
+
+The Save button in a record's Edit dialog, checked against the SLDS 2 styling hooks. The route, replayed with no model:
+
+```
+step 0  sf_launch_action  Edit, on a test record
+step 1  sf_measure        one button with the class slds-button_brand      PASS
+step 2  sf_measure        background-color  rgb(6, 106, 254), #066AFE      PASS
+step 3  sf_measure        color             rgb(255, 255, 255)             PASS
+step 4  sf_measure        border-radius     240px, the 15rem pill token    PASS
+step 5  sf_measure        height            32 px                          PASS
+step 6  sf_modal          close, nothing saved
+```
+
+My first try used the SLDS 1 values and failed at step 2: `rgb(6, 106, 254)`, not `rgb(1, 118, 211)`. The org runs SLDS 2. Both are blue in a screenshot; the computed style says which. Change any one expected value and the route fails on that step ([measured](bench/README.md#other-measurements-the-readme-quotes)). The SLDS 2 Button page says only "rounded corners", so the pill token is my reading of it.
+
 ## Why test as the real user
 
-Most agentic testing patterns assume one UI. For a web page or a mobile app, you map the screens once, then rerun the scenarios to catch bugs and verify the work. On Salesforce, the UI depends on who is looking. A salesperson and their manager open the same record and can get a completely different UI: a different page, different fields and buttons, and different records, because profiles, permission sets, page assignments and sharing decide what each user sees. A UI map is true only for the user who made it, so a Salesforce test has to say who it runs as.
+Every user sees a different Salesforce. Most agentic testing patterns assume one UI. For a web page or a mobile app, you map the screens once, then rerun the scenarios to catch bugs and verify the work. On Salesforce, the UI depends on who is looking. A salesperson and their manager open the same record and can get a completely different UI: a different page, different fields and buttons, and different records, because profiles, permission sets, page assignments and sharing decide what each user sees. A UI map is true only for the user who made it, so a Salesforce test has to say who it runs as.
 
 My coding agent's Apex has tests, and they cover the back end. An Apex test can check access, too. Salesforce's docs say that under `System.runAs`, "that user's sharing rules and object-level and field-level permissions are enforced" ([Apex docs on `runAs`](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-testing-tools-runas.html)). For plain DML and SOQL I measured the last two. They hold from API 67.0, and they didn't at 66.0.
 
@@ -87,7 +104,64 @@ I could have written a skill and given my agent the Playwright MCP server. For o
 
 The cost is real. In the same bench, the tool schemas added about 10k tokens of starting context over the generic agent ([measured](bench/README.md#other-measurements-the-readme-quotes)). They load on demand now, but the agent still carries each schema it loads. And a run where I tried to break the tools found 93 problems ([docs/known-limits.md](docs/known-limits.md)).
 
+## The page, as that user
+
+The page tells you what a user gets. There's one MCP tool per user action, 52 in all, and a run's calls become its route.
+
+| What a user does | Tools |
+|---|---|
+| Reach a page | `sf_open_record`, `sf_open_tab`, `sf_open_list`, `sf_open_related_list`, `sf_search`, `sf_route` |
+| Fill and save a form | `sf_create_record`, `sf_edit_record`, `sf_edit_inline`, `sf_set_fields`, `sf_fill`, `sf_save` |
+| Act on a page | `sf_actions`, `sf_launch_action`, `sf_list`, `sf_click`, `sf_press`, `sf_hover`, `sf_upload_file` |
+| Check what it sees | `sf_assert_field`, `sf_wait`, `sf_toasts`, `sf_modal`, `sf_measure`, `sf_on_top`, `sf_page_errors` |
+| Be someone else | `sf_login_as`, `sf_whoami`, `sf_api` with `as=user` |
+
+- **It logs in as the real user.** `sf_login_as` switches the whole browser, then proves the page runs as that user (`WRONG_USER` otherwise). On a test org, 27 user changes each landed right, in under 4 s.
+- **No vision.** It reads the accessibility tree, and never navigates by screenshot or by guessing a URL. Each session runs in a named app, opened by URL, so the user's last-used app stays as it was.
+- **A save is confirmed.** `sf_save` returns saved, blocked or conflict. Every typed value is read back, so a box that cut it fails `VALUE_NOT_SET`.
+- **Shown means a user can see it.** Covered text fails `TEXT_COVERED`. On a seeded overlay defect, that took sf-tester from 0 of 6 catches to 6 of 6. The generic Playwright arm caught 0 of 3 ([measured](bench/README.md#other-measurements-the-readme-quotes)).
+- **Coverage is published.** From the run where I tried to break the tools: 173 of 492 App Builder components driven, 93 of 176 LWC base, 120 of 273 Aura, 35 of 66 flow screen ([docs/coverage](docs/coverage/)). Some basic ones, such as `lightning-button`, are still unticked.
+
+Every tool: [All tools](docs/reference.md#all-tools). Every error code: [Error codes](docs/reference.md#error-codes). What a tool can't do yet: [Limits](docs/known-limits.md#limits).
+
+<details>
+<summary>What the page tools handle, beyond the reference</summary>
+
+- **Forms.** `sf_set_fields` sets text, number, picklist, checkbox, lookup, date, datetime, multi-select and time fields in one call, dependent picklists in any order. A lookup goes by record name or a 15- or 18-character Id. Same-name records give `AMBIGUOUS` with their Ids, and polymorphic lookups switch object. A datetime is typed as wall time in the user's time zone. Seconds, impossible dates and the repeated hour when daylight saving ends are refused with a code. A date, time or number box is blurred so it parses, and a value it didn't keep is reported. `sf_form_model` reads a Dynamic Forms page, or the Create layout for New. A route records which model it ran on, and a later run on the other fails `SOURCE_MISMATCH`. `sf_assert_field` reads dates as ISO, address parts inside the shown address, and numbers bare or as shown.
+- **New records.** `sf_create_record` presses New as a user does, picks the record type in the picker, and never opens the form by URL. `CREATE_UNCONFIRMED` says the record exists, so it isn't created twice.
+- **Saves.** A save that leaves the record page is confirmed from `SystemModstamp`, `LastModifiedById` and each value the form held. A save conflict returns Salesforce's "Choose values to keep" dialog, and nothing is written until the tester picks. A duplicate rule alert over the form is `FORM_COVERED`, in under 1 s.
+- **Lists.** `sf_list` sorts, searches, selects, edits, mass edits, changes owner, deletes, filters, and switches Table, Kanban and Split View. Changes other users would see are undone in the same test. `sf_actions` applies Dynamic Actions rules.
+- **What shows.** Each page gets a `force:showToast` listener before Aura loads, and an LWC toast is read off the page for up to 5 s. Each action starts a new toast window, so an old toast never passes a later step. `sf_modal` answers `open: false` instead of throwing, and still finds a dialog hidden from assistive tech. Text cut off by a collapsed box or an off-stage carousel slide isn't shown. Text under a fixed bar is scrolled into view, read, and the scroll put back. A redraw's second copy of a control is counted again before `AMBIGUOUS`.
+- **Finding the way.** `sf_map_feature` maps where each component sits, the tab path to it, and the dialogs its buttons open. `sf_route` marks each hop as known from metadata or from code. `sf_lwc_read` says how it found a component, and one shown in two places is `AMBIGUOUS`, naming both. Clicks can be narrowed to a row, a column or an nth match, and a click that opens a menu returns the popup. A click that misses returns what the words did match, and the component each sits in. A cut snapshot says it's cut. A wrong field or object name returns the real name with its namespace prefix, or the 10 nearest. With no users named, it opens nothing and asks, and won't test as the admin.
+- **Behaviour.** The stacking, measuring and watching tools cross shadow roots and name the host. `sf_watch` reports the longest gap between samples, so a throttled page shows. `sf_on_top` works even under an open modal. A `sf_measure` selector sweep returns its count. `sf_apex` records the page's Apex calls with their return values. `sf_click` with `download` saves a download and returns its size. `sf_object_context` gives each user's access, and the validation rules, triggers and record-triggered flows that run on save.
+- **Running.** `sf_api` with `expect` asks again every 500 ms, up to 120 s, for a value an async save writes. Results carry timestamps, `sf_start` returns the org's clock offset, and no result carries an access token. `sf_screenshot` with no path writes no file, and never replaces one. A gap a tool can't handle goes to `sf_record_improvement`, and a repeat counts up. The next run reads `sf_improvements` first. The log lives outside the repo, since entries can name client components.
+
+</details>
+
+## Look and layout, from the CSS
+
+The browser has already turned the SLDS classes and styling hooks into a computed style for each element. `sf_measure` reads it, so a check holds the exact value: `rgb(6, 106, 254)`, not "blue".
+
+| The design says | sf-tester reads |
+|---|---|
+| A colour, a font, a corner radius, a shadow | `sf_measure` with `styles`: the computed value, such as `background-color` or `border-radius` |
+| An SLDS class or styling hook | `sf_measure` with a `selector`, such as `button.slds-button_brand`, or a hook such as `--slds-g-color-accent-container-1` in `styles` |
+| A size, a gap or a position | `sf_measure`'s box, in CSS px, with a tolerance |
+| Shown, not covered or cut off | `sf_on_top`, and `visible` in `sf_measure` |
+| A hover or focus style | `sf_hover`, then `sf_measure` |
+| A narrower window | `sf_viewport`, then `sf_measure` |
+| Text that wraps or is cut off | `sf_measure` with `textBox` |
+
+- **The expected value comes from the spec,** the design system or the prototype, never from the first run's screen.
+- **A colour is compared as the browser writes it,** `rgb(6, 106, 254)`, so a hex value from a spec is written as `rgb` first.
+- **Only a box size or position takes a px tolerance.** A style such as `border-radius: 240px` must match exactly.
+- **A relation between two elements isn't a check yet,** such as "left of the Add button" or "in one row". Comparing two readings from the same run proves nothing.
+- **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
+- **Style checks are new.** 1 of the 357 tested routes checks a style. Most of my runs check what shows.
+
 ## Access, layer by layer
+
+**Your Apex tests pass. Your users still hit a missing permission.** I kept hitting the same bug. The trigger works in my org, QA opens it as their persona, and it fails, most of the time on access. So the agent checks access first, layer by layer, for a real user with no browser, and a failure names the layer that failed.
 
 Salesforce decides access in layers. sf-tester checks each one on its own, with no browser where the org can answer: object and field access as a test user under `runAs`, and a record as an active user with the persona's profile and exactly its permission sets. So a failure names the layer. On one org and one user, the lower layers named the right layer for 5 of 6 known pitfalls. The sixth, a restriction rule, took a rule read plus a read as the user. Two assertions took 0.68 s and 0.64 s, and both matched the browser ([measured](bench/README.md#other-measurements-the-readme-quotes)).
 
@@ -132,40 +206,6 @@ And two it can't see by design:
 - **A session-based permission set.** A test has no session, so it can't activate one (I tried one route). A `runAs` no on a set like that goes to the browser.
 
 On the same bench, `grants` under `runAs` got 9 of 9 of its items right. My permission-row reads had 1 wrong and 2 errors on those 9. Every `runAs` PASS now ends with what it didn't check, such as Apex class access and the page layer.
-
-## The page, as that user
-
-The access check tells you what a user is allowed. The page tells you what they get. There's one MCP tool per user action, 52 in all, and a run's calls become its route.
-
-| What a user does | Tools |
-|---|---|
-| Reach a page | `sf_open_record`, `sf_open_tab`, `sf_open_list`, `sf_open_related_list`, `sf_search`, `sf_route` |
-| Fill and save a form | `sf_create_record`, `sf_edit_record`, `sf_edit_inline`, `sf_set_fields`, `sf_fill`, `sf_save` |
-| Act on a page | `sf_actions`, `sf_launch_action`, `sf_list`, `sf_click`, `sf_press`, `sf_hover`, `sf_upload_file` |
-| Check what it sees | `sf_assert_field`, `sf_wait`, `sf_toasts`, `sf_modal`, `sf_measure`, `sf_on_top`, `sf_page_errors` |
-| Be someone else | `sf_login_as`, `sf_whoami`, `sf_api` with `as=user` |
-
-- **It logs in as the real user.** `sf_login_as` switches the whole browser, then proves the page runs as that user (`WRONG_USER` otherwise). On a test org, 27 user changes each landed right, in under 4 s.
-- **No vision.** It reads the accessibility tree, and never navigates by screenshot or by guessing a URL. Each session runs in a named app, opened by URL, so the user's last-used app stays as it was.
-- **A save is confirmed.** `sf_save` returns saved, blocked or conflict. Every typed value is read back, so a box that cut it fails `VALUE_NOT_SET`.
-- **Shown means a user can see it.** Covered text fails `TEXT_COVERED`. On a seeded overlay defect, that took sf-tester from 0 of 6 catches to 6 of 6. The generic Playwright arm caught 0 of 3 ([measured](bench/README.md#other-measurements-the-readme-quotes)).
-- **Coverage is published.** From the run where I tried to break the tools: 173 of 492 App Builder components driven, 93 of 176 LWC base, 120 of 273 Aura, 35 of 66 flow screen ([docs/coverage](docs/coverage/)). Some basic ones, such as `lightning-button`, are still unticked.
-
-Every tool: [All tools](docs/reference.md#all-tools). Every error code: [Error codes](docs/reference.md#error-codes). What a tool can't do yet: [Limits](docs/known-limits.md#limits).
-
-<details>
-<summary>What the page tools handle, beyond the reference</summary>
-
-- **Forms.** `sf_set_fields` sets text, number, picklist, checkbox, lookup, date, datetime, multi-select and time fields in one call, dependent picklists in any order. A lookup goes by record name or a 15- or 18-character Id. Same-name records give `AMBIGUOUS` with their Ids, and polymorphic lookups switch object. A datetime is typed as wall time in the user's time zone. Seconds, impossible dates and the repeated hour when daylight saving ends are refused with a code. A date, time or number box is blurred so it parses, and a value it didn't keep is reported. `sf_form_model` reads a Dynamic Forms page, or the Create layout for New. A route records which model it ran on, and a later run on the other fails `SOURCE_MISMATCH`. `sf_assert_field` reads dates as ISO, address parts inside the shown address, and numbers bare or as shown.
-- **New records.** `sf_create_record` presses New as a user does, picks the record type in the picker, and never opens the form by URL. `CREATE_UNCONFIRMED` says the record exists, so it isn't created twice.
-- **Saves.** A save that leaves the record page is confirmed from `SystemModstamp`, `LastModifiedById` and each value the form held. A save conflict returns Salesforce's "Choose values to keep" dialog, and nothing is written until the tester picks. A duplicate rule alert over the form is `FORM_COVERED`, in under 1 s.
-- **Lists.** `sf_list` sorts, searches, selects, edits, mass edits, changes owner, deletes, filters, and switches Table, Kanban and Split View. Changes other users would see are undone in the same test. `sf_actions` applies Dynamic Actions rules.
-- **What shows.** Each page gets a `force:showToast` listener before Aura loads, and an LWC toast is read off the page for up to 5 s. Each action starts a new toast window, so an old toast never passes a later step. `sf_modal` answers `open: false` instead of throwing, and still finds a dialog hidden from assistive tech. Text cut off by a collapsed box or an off-stage carousel slide isn't shown. Text under a fixed bar is scrolled into view, read, and the scroll put back. A redraw's second copy of a control is counted again before `AMBIGUOUS`.
-- **Finding the way.** `sf_map_feature` maps where each component sits, the tab path to it, and the dialogs its buttons open. `sf_route` marks each hop as known from metadata or from code. `sf_lwc_read` says how it found a component, and one shown in two places is `AMBIGUOUS`, naming both. Clicks can be narrowed to a row, a column or an nth match, and a click that opens a menu returns the popup. A click that misses returns what the words did match, and the component each sits in. A cut snapshot says it's cut. A wrong field or object name returns the real name with its namespace prefix, or the 10 nearest. With no users named, it opens nothing and asks, and won't test as the admin.
-- **Behaviour.** The stacking, measuring and watching tools cross shadow roots and name the host. `sf_watch` reports the longest gap between samples, so a throttled page shows. `sf_on_top` works even under an open modal. A `sf_measure` selector sweep returns its count. `sf_apex` records the page's Apex calls with their return values. `sf_click` with `download` saves a download and returns its size. `sf_object_context` gives each user's access, and the validation rules, triggers and record-triggered flows that run on save.
-- **Running.** `sf_api` with `expect` asks again every 500 ms, up to 120 s, for a value an async save writes. Results carry timestamps, `sf_start` returns the org's clock offset, and no result carries an access token. `sf_screenshot` with no path writes no file, and never replaces one. A gap a tool can't handle goes to `sf_record_improvement`, and a repeat counts up. The next run reads `sf_improvements` first. The log lives outside the repo, since entries can name client components.
-
-</details>
 
 ## Replay, with no model
 
