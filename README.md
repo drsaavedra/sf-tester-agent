@@ -6,7 +6,7 @@
 
 It started with one question: can an AI agent learn to navigate the Salesforce UI without computer vision? The browser has already worked out each element's SLDS classes, colour, size and position, so the agent reads that instead of guessing from pixels. Its own MCP tools drive the page through Playwright and find their way from the org's metadata. The FlexiPage says where a component is, and the layout says which fields are required. A passing run saves its route, and CI replays it with no model.
 
-I use it the same way on every change. I settle the design in a prototype, build it, then sf-tester checks the built page against the prototype as each user who opens it. When something doesn't show, it checks access to say why.
+I use it the same way on every feature. I settle the design in a prototype, build it, then sf-tester checks the built page against the prototype as each user who opens it. When something doesn't show, it checks access to say why.
 
 Apex and Jest tests while I build. Test Driven Verification after.
 
@@ -18,25 +18,9 @@ Apex and Jest tests while I build. Test Driven Verification after.
 - **[Regression replay with no model.](#replay-with-no-model)** A passing scenario saves its tool calls as a route, and CI replays it with no model and no tokens. Each route is checked against the org first, and a stale one is refused by name. `--since` replays only what a diff can reach.
 - **[Verdicts you can check.](#evidence-you-can-check)** Code decides PASS or FAIL from checks it can read back, such as a saved value or a shown text, and on a positive scenario it can overrule the agent. Every pass needs a control: a check that could have failed. The tester can't deploy or edit code. Where it loses, and where a verdict can still be wrong, are listed below.
 
-[One button](#one-button-five-checks) · [Why](#why-test-as-the-real-user) · [How it works](#how-it-works) · [Why its own tools](#why-its-own-tools-not-a-skill-and-playwright) · [The page](#the-page-as-that-user) · [Look and layout](#look-and-layout-from-the-css) · [Access](#access-layer-by-layer) · [What runAs can't see](#what-runas-cant-see) · [Replay](#replay-with-no-model) · [Evidence](#evidence-you-can-check) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Install](#install) · [Use](#use) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
+[Why](#why-test-as-the-real-user) · [How it works](#how-it-works) · [Why its own tools](#why-its-own-tools-not-a-skill-and-playwright) · [The page](#the-page-as-that-user) · [Look and layout](#look-and-layout-from-the-css) · [Access](#access-layer-by-layer) · [What runAs can't see](#what-runas-cant-see) · [Replay](#replay-with-no-model) · [Evidence](#evidence-you-can-check) · [Where it loses](#where-it-loses) · [Known limits](#known-limits) · [Install](#install) · [Use](#use) · [Roadmap](#roadmap) · [Reference](docs/reference.md)
 
 ---
-
-## One button, five checks
-
-The Save button in a record's Edit dialog, checked against the SLDS 2 styling hooks. The route, replayed with no model:
-
-```
-step 0  sf_launch_action  Edit, on a test record
-step 1  sf_measure        one button with the class slds-button_brand      PASS
-step 2  sf_measure        background-color  rgb(6, 106, 254), #066AFE      PASS
-step 3  sf_measure        color             rgb(255, 255, 255)             PASS
-step 4  sf_measure        border-radius     240px, the 15rem pill token    PASS
-step 5  sf_measure        height            32 px                          PASS
-step 6  sf_modal          close, nothing saved
-```
-
-My first try used the SLDS 1 values and failed at step 2: `rgb(6, 106, 254)`, not `rgb(1, 118, 211)`. The org runs SLDS 2. Both are blue in a screenshot; the computed style says which. Change any one expected value and the route fails on that step ([measured](bench/README.md#other-measurements-the-readme-quotes)). The SLDS 2 Button page says only "rounded corners", so the pill token is my reading of it.
 
 ## Why test as the real user
 
@@ -157,7 +141,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 - **Only a box size or position takes a px tolerance.** A style such as `border-radius: 240px` must match exactly.
 - **A relation between two elements isn't a check yet,** such as "left of the Add button" or "in one row". Comparing two readings from the same run proves nothing.
 - **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
-- **Style checks are new.** 1 of the 357 tested routes checks a style. Most of my runs check what shows.
+- **Style checks are new.** 1 of the 357 tested routes checks a style: a brand button's SLDS class, colours, radius and height against the SLDS 2 styling hooks, and each check fails when its expected value changes ([measured](bench/README.md#other-measurements-the-readme-quotes)). Most of my runs check what shows.
 
 ## Access, layer by layer
 
