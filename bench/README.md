@@ -275,5 +275,6 @@ Each line is one measurement, with its date and its sample size.
   known pitfalls. The sixth, a restriction rule, took a rule read plus a read as the user. The reads for two
   assertions took 0.68 s and 0.64 s with no browser, and each gave the verdict the browser run gave.
 - **Brand button styles** (2026-12-21, one scratch org, route `brand-button-style@edit-dialog`, n = 1 per run): the
-  route passed with the SLDS 2 values. Each of its 5 checks failed `MEASURE_MISMATCH` when its expected value was
-  changed (the class count, the SLDS 1 background `rgb(1, 118, 211)`, the text colour, a 4px radius, a 30 px height).
+  route passed with the SLDS 2 values. Each of its 6 checks failed `MEASURE_MISMATCH` when its expected value was
+  changed (the class count, the hook as upper-case `#066AFE`, the SLDS 1 background `rgb(1, 118, 211)`, the text
+  colour, a 4px radius, a 30 px height).

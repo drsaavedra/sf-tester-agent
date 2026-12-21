@@ -21569,8 +21569,8 @@
       "id": "brand-button-style@edit-dialog",
       "component": "lightning-button, brand variant (the Save button)",
       "container": "standard Edit dialog (page layout)",
-      "interaction": "check the brand button's SLDS class, colours, corner radius and height against the SLDS 2 spec",
-      "task": "On the SF UI Probe record {{probeId}}, press Edit, and check that the dialog has one button with the SLDS class slds-button_brand, and that its Save button matches the SLDS 2 brand button: background #066AFE (rgb(6, 106, 254)), white text, the pill corner radius (15rem, 240px) and 32 px tall, then close the dialog without saving.",
+      "interaction": "check the brand button's SLDS class, styling hook, colours, corner radius and height against the SLDS 2 spec",
+      "task": "On the SF UI Probe record {{probeId}}, press Edit, and check that the dialog has one button with the SLDS class slds-button_brand, and that its Save button matches the SLDS 2 brand button: the --slds-g-color-accent-container-1 hook reads #066afe, background #066AFE (rgb(6, 106, 254)), white text, the pill corner radius (15rem, 240px) and 32 px tall, then close the dialog without saving.",
       "needs": [
         "probeId"
       ],
@@ -21590,6 +21590,21 @@
             "expect": {
               "path": "count",
               "value": 1
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "role": "button",
+            "name": "Save",
+            "styles": [
+              "--slds-g-color-accent-container-1"
+            ],
+            "expect": {
+              "path": "elements.0.styles.--slds-g-color-accent-container-1",
+              "value": "#066afe"
             }
           }
         },
