@@ -319,7 +319,7 @@ and goes in the report the same way, not under what to fix.
    For a requirement about how the page is laid out (a width, a position, an alignment, a gap, an overflow, a
    computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
    the brief, the measured value, and pass or fail. Pass it as `expect` ({ path, value, tolerance } on `sf_measure` or
-   `sf_on_top`, tolerance on x, y, width, height, left, top, right and bottom only; a count, share, boolean, string or null compares exactly) so a miss fails the check; a px number you copy from a reading of this run is weak and does not make a route. Aim by `selector` to sweep every match and report the
+   `sf_on_top`, tolerance on x, y, width, height, left, top, right and bottom only; a count, share, boolean, string or null compares exactly) so a miss fails the check; a px number or a measured style value (a colour, a length) you copy from a reading of this run is weak and does not make a route. Aim by `selector` to sweep every match and report the
    denominator (`count`, `rendered`, `inView`: "4 help icons, 1 rendered"); a reading you could not take is
    unmeasured, never a pass. Numbers are CSS px of `viewport`, so state it beside any percentage. `textBox` gives
    where text draws, line by line, for a gap measured from a word rather than from its element. Inside an iframe
