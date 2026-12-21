@@ -1157,7 +1157,7 @@ tool('sf_page_errors', 'Uncaught errors and console errors the page produced sin
 tool('sf_page_snapshot', 'Accessibility snapshot of the current page main area: what a screen reader sees. No vision. On a record page recordId is the record shown, for a later route step ({{stepN.recordId}} after a Clone or a New that a click saved).', {},
   async () => { const url = need().page.url(); return { url, recordId: lib.nav.recordIdOf(url), snapshot: await snapshot(await lib.act.mainOf(state.s.page)) }; });
 
-tool('sf_screenshot', 'A screenshot for pixel or layout measurement only, never for navigation. With no path it comes back in this result and no file is written; give a path only when the brief asks to keep the image; a path where a file already exists is BAD_ARGS, never replaced.',
+tool('sf_screenshot', 'A screenshot for a pixel question the CSS cannot answer, never for navigation; a layout or style check reads the CSS with sf_measure. With no path it comes back in this result and no file is written; give a path only when the brief asks to keep the image; a path where a file already exists is BAD_ARGS, never replaced.',
   { path: z.string().optional().describe('absolute .png path, to keep the file') },
   async ({ path }) => {
     if (path) { assertPng(path); await need().page.screenshot({ path }); return { path, kept: true }; }

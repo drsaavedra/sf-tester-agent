@@ -21564,6 +21564,121 @@
       "break": [
         "F-flow-16"
       ]
+    },
+    {
+      "id": "brand-button-style@edit-dialog",
+      "component": "lightning-button, brand variant (the Save button)",
+      "container": "standard Edit dialog (page layout)",
+      "interaction": "check the brand button's SLDS class, styling hook, colours, corner radius and height against the SLDS 2 spec",
+      "task": "On the SF UI Probe record {{probeId}}, press Edit, and check that the dialog has one button with the SLDS class slds-button_brand, and that its Save button matches the SLDS 2 brand button: the --slds-g-color-accent-container-1 hook reads #066afe, background rgb(6, 106, 254), white text, the pill corner radius (15rem, 240px) and 32 px tall, then close the dialog without saving.",
+      "needs": [
+        "probeId"
+      ],
+      "route": [
+        {
+          "tool": "sf_launch_action",
+          "args": {
+            "recordId": "{{probeId}}",
+            "apiName": "Edit"
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "selector": "button.slds-button_brand",
+            "expect": {
+              "path": "count",
+              "value": 1
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "role": "button",
+            "name": "Save",
+            "styles": [
+              "--slds-g-color-accent-container-1"
+            ],
+            "expect": {
+              "path": "elements.0.styles.--slds-g-color-accent-container-1",
+              "value": "#066afe"
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "role": "button",
+            "name": "Save",
+            "styles": [
+              "background-color"
+            ],
+            "expect": {
+              "path": "elements.0.styles.background-color",
+              "value": "rgb(6, 106, 254)"
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "role": "button",
+            "name": "Save",
+            "styles": [
+              "color"
+            ],
+            "expect": {
+              "path": "elements.0.styles.color",
+              "value": "rgb(255, 255, 255)"
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "role": "button",
+            "name": "Save",
+            "styles": [
+              "border-radius"
+            ],
+            "expect": {
+              "path": "elements.0.styles.border-radius",
+              "value": "240px"
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "role": "button",
+            "name": "Save",
+            "expect": {
+              "path": "elements.0.rect.height",
+              "value": 32,
+              "tolerance": 0.5
+            }
+          }
+        },
+        {
+          "tool": "sf_modal",
+          "args": {
+            "action": "close"
+          }
+        }
+      ],
+      "status": "tested",
+      "notes": "expected values from the SLDS 2 styling hook index and global styling hooks pages (lightningdesignsystem.com): --slds-g-color-accent-container-1 #066AFE, --slds-g-color-on-accent-1 #FFFFFF, --slds-g-radius-border-pill 15rem, --slds-g-sizing-8 2rem for standard buttons. The Button page says only rounded corners, so the pill token is inferred. The SLDS 1 brand blue rgb(1, 118, 211) fails it with MEASURE_MISMATCH. It needs an org that draws SLDS 2: an org on SLDS 1 fails it on the org, not the page (a custom brand colour in Themes and Branding may too, not measured)",
+      "verified": {
+        "on": "2026-12-21",
+        "by": "replay on a scratch org"
+      }
     }
   ],
   "candidates": [

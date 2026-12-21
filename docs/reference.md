@@ -1105,7 +1105,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName (one name ends in `__<name>`), matches (two or more do) or nearest, and hintUnread when the hint cannot be read. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
-| `sf_screenshot` | `localFile` | A screenshot for pixel or layout measurement only, never for navigation. |
+| `sf_screenshot` | `localFile` | A screenshot for a pixel question the CSS cannot answer, never for navigation; a layout or style check reads the CSS with sf_measure. |
 | `sf_map_feature` | `read` | Map a feature from this org's own metadata (Tooling API, read-only), kept for this session until sf_end or an sf_start that restarts it (map again after one) ... |
 | `sf_route` | `read` | The steps to a component (its API name) or a dialog (its label) from this session's sf_map_feature map, opening the record page first, in the shape sf_run_route takes ... |
 | `sf_run_route` | `runsTools` | Run a known route in one call: steps, each another sf-tester tool and its arguments (leave session out: the route's session applies), in order. |
