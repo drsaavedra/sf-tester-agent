@@ -6,7 +6,7 @@
 
 It started with one question: can an AI agent learn to navigate the Salesforce UI without computer vision? The browser has already worked out each element's SLDS classes, colour, size and position, so the agent reads that instead of guessing from pixels. Its own MCP tools drive the page through Playwright and find their way from the org's metadata. The FlexiPage says where a component is, and the layout says which fields are required. A passing run saves its route, and CI replays it with no model.
 
-I use it the same way on every ticket. I settle the design in a prototype, build it, then sf-tester checks the built page against the prototype as each user who opens it. When something doesn't show, it checks access to say why.
+I use it the same way on every change. I settle the design in a prototype, build it, then sf-tester checks the built page against the prototype as each user who opens it. When something doesn't show, it checks access to say why.
 
 Apex and Jest tests while I build. Test Driven Verification after.
 
