@@ -137,7 +137,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 | Text that wraps or is cut off | `sf_measure` with `textBox` |
 
 - **The expected value comes from the spec,** the design system or the prototype, never from the first run's screen.
-- **A value is compared exactly as the browser writes it,** letter case included: `rgb(6, 106, 254)` for a computed colour, and `#066afe` for a styling hook, which reads back as it was declared.
+- **A value is compared exactly as the browser writes it,** letter case included. A computed colour reads as `rgb(6, 106, 254)`. A styling hook reads with any `var()` resolved and in the letter case the org declares, so the SLDS docs' `#066AFE` is `#066afe` in the org.
 - **Only a box size or position takes a px tolerance.** A style such as `border-radius: 240px` must match exactly.
 - **A relation between two elements isn't a check yet,** such as "left of the Add button" or "in one row". Comparing two readings from the same run proves nothing.
 - **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
