@@ -96,8 +96,8 @@ const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
-    // A px number or a style value equal to an earlier reading of the same aim was copied from it. A true, a null or a share is
-    // a shape a requirement states, so it is never flagged.
+    // A px number or a measured style value equal to an earlier reading of the same aim was copied from it. A true, a null, a
+    // share or a keyword style (sticky, none) is a shape a requirement states, so it is never flagged.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
     if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
     record(led.checks, rec); led.used = Date.now();
@@ -112,8 +112,8 @@ const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
 // The keys a layout result gives in px; every other number (count, rendered, inView, a share) is not a measure.
 const PX = ['x', 'y', 'width', 'height', 'left', 'top', 'right', 'bottom'];
 const isPx = (path) => PX.includes(path.split('.').at(-1));
-// A value a run can copy from a reading: a px number, or a computed style string.
-const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
+// A value a run can copy from a reading: a px number, or a style string that holds a number (a colour, a length, a radius).
+const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || (typeof value === 'string' && path.split('.').at(-2) === 'styles' && /\d/.test(value));
 
 // A layout reading held to a value: expect.path is dotted keys into the result, and a number may differ by tolerance px.
 // The value comes from the requirement or a design, or from a first reading a person approved, never from the run itself.
