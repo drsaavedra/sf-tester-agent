@@ -53,7 +53,7 @@ What sf-tester adds is a developer's order, and what stays after the run.
 
 ```mermaid
 flowchart LR
-  A["Access, no browser<br/>runAs in a check-only validate,<br/>and reads of the org"] -- PASS --> P["The page, in the browser,<br/>as each user"]
+  A["Access, no browser<br/>runAs in a check-only validate,<br/>and reads of the org"] -- PASS --> P["The page, as each user:<br/>what shows and how it looks,<br/>read from the page and its CSS"]
   A -- FAIL --> F["The failed layer, named"]
   P -- PASS --> R["A saved route,<br/>replayed in CI with no model"]
   P -- FAIL --> X["Explain: the likely cause,<br/>from metadata"]
@@ -62,7 +62,7 @@ flowchart LR
 
 1. **Preflight.** With no browser, `sf_preflight` reads each named user's Login As, app, named objects and records, and a changed component's placement. A gap ends the run with one `SETUP NEEDED:` list.
 2. **Access.** It runs your check file, or writes `grants` and `recordAccess` checks that you can keep.
-3. **The page.** It tests each requirement as each user, on a route from the org's metadata.
+3. **The page.** It logs in as each user and opens the page the way they would, finding it from the org's metadata. For each requirement it checks what that user sees: a field's value, a modal's contents, a hover panel, a button that should or shouldn't be there, and how it looks from the CSS. Then it tries to break the change. Code decides each check from what it reads back, never from a screenshot.
 4. **The report.** What to fix comes first, then the records it made, then each scenario's evidence and control. A missing permission or placement is a FAIL with its cause. It never fixes the org to make a test pass.
 5. **Explain, on a FAIL.** It reads metadata for the likely cause: the automation that last writes a field that didn't hold, the validation rule or required field that blocked a save, or the Apex call that failed. It also reloads a page that showed another value than the record, to see whether it was stale. A cause is marked predicted, and it never changes the verdict ([Explain a FAIL](docs/reference.md#explain-a-fail)).
 6. **The route.** It's saved with its persona, for CI.
