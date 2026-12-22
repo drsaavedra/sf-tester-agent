@@ -99,20 +99,6 @@
                 <identifier>runtime_cdp_marketSegmentActivationMatchCount</identifier>
             </componentInstance>
         </itemInstances>
-        <itemInstances>
-            <componentInstance>
-                <componentInstanceProperties><name>decorate</name><value>true</value></componentInstanceProperties>
-                <componentInstanceProperties><name>richTextValue</name><value>&lt;p&gt;&lt;b&gt;SFUIC Pal A1-175: runtime_hcc_trust360:trust360&lt;/b&gt;&lt;/p&gt;</value></componentInstanceProperties>
-                <componentName>flexipage:richText</componentName>
-                <identifier>lbl_08</identifier>
-            </componentInstance>
-        </itemInstances>
-        <itemInstances>
-            <componentInstance>
-                <componentName>runtime_hcc_trust360:trust360</componentName>
-                <identifier>runtime_hcc_trust360_trust360</identifier>
-            </componentInstance>
-        </itemInstances>
         <name>main</name>
         <type>Region</type>
     </flexiPageRegions>
