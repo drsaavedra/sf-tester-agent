@@ -46,20 +46,6 @@
         <itemInstances>
             <componentInstance>
                 <componentInstanceProperties><name>decorate</name><value>true</value></componentInstanceProperties>
-                <componentInstanceProperties><name>richTextValue</name><value>&lt;p&gt;&lt;b&gt;SFUIC Pal A1-196: runtime_sales_cadencebuilder:createEditCadenceLite&lt;/b&gt;&lt;/p&gt;</value></componentInstanceProperties>
-                <componentName>flexipage:richText</componentName>
-                <identifier>lbl_04</identifier>
-            </componentInstance>
-        </itemInstances>
-        <itemInstances>
-            <componentInstance>
-                <componentName>runtime_sales_cadencebuilder:createEditCadenceLite</componentName>
-                <identifier>runtime_sales_cadencebuilder_createEditCadenceLite</identifier>
-            </componentInstance>
-        </itemInstances>
-        <itemInstances>
-            <componentInstance>
-                <componentInstanceProperties><name>decorate</name><value>true</value></componentInstanceProperties>
                 <componentInstanceProperties><name>richTextValue</name><value>&lt;p&gt;&lt;b&gt;SFUIC Pal A1-197: runtime_sales_campaign:guidedLeadCaptureFormSetup&lt;/b&gt;&lt;/p&gt;</value></componentInstanceProperties>
                 <componentName>flexipage:richText</componentName>
                 <identifier>lbl_05</identifier>
