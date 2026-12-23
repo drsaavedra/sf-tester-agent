@@ -1110,6 +1110,8 @@ test('sf_improvements stays under 3,000 characters, gives an area whole, and wit
   const { area, what } = form.improvements.find((e) => !e.tried);
   assert.equal((await call('sf_record_improvement', { area, kind: 'broken', what: 'reworded', sameAs: what })).body.what, what);
   assert.equal((await call('sf_fix_improvement', { area, what, fixedBy: 'abc1234' })).body.what, what);
+  const forms = async (more) => (await call('sf_improvements', { area, ...more })).body.improvements.length;
+  assert.deepEqual([await forms(), await forms({ all: true })], [8, 9], 'a fixed entry shows only with all');
 });
 
 test('sf_scenario is a localFile tool, so a route cannot hold it', { timeout: 30_000 }, async (t) => {
