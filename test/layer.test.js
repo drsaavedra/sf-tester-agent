@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, lwc, act, modal, layer } = require('..');
-const { expectReading } = require('../src/checks');
+const { expectReading, map } = require('../src/checks');
 const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 test('layer', { skip, timeout: 300_000 }, async (t) => {
@@ -407,25 +407,27 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
 });
 
 // An element whose read finds a fade, started by that read, and whose node goes on the fade's first frame: always inside
-// the wait, however slow the machine. The controls are the rows of the sweep that stay.
+// the wait, however slow the machine.
 test('layer measure of an element that goes mid-read, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const body = page.locator('body');
   const rows = '<div><p>First</p></div><div class="goes"><p>Row</p></div><div style="opacity:0.5"><p>Last</p></div>';
   // goes: a selector in the page, or with inside in its iframe; with replace a new row takes its place.
-  const open = async ({ goes = '.goes', inside = false, replace = false } = {}) => {
+  // drops: the row that goes instead, while goes is read.
+  const open = async ({ goes = '.goes', inside = false, replace = false, drops = goes } = {}) => {
     await page.setContent(inside ? `<iframe srcdoc='${rows}'></iframe>` : rows);
     await (inside ? page.frameLocator('iframe') : page).getByText('Row').waitFor();
-    await page.evaluate(([sel, frame, again]) => {
+    await page.evaluate(([sel, frame, again, other]) => {
       const n = (frame && sel !== 'iframe' ? document.querySelector('iframe').contentDocument : document).querySelector(sel);
+      const leaves = n.ownerDocument.querySelector(other);
       n.getAnimations = () => {
         const fade = n.animate([{ opacity: 0 }, { opacity: 1 }], 900);
-        fade.ready.then(() => (again ? n.replaceWith(n.cloneNode(true)) : n.remove()));
+        fade.ready.then(() => (again ? leaves.replaceWith(leaves.cloneNode(true)) : leaves.remove()));
         return [fade];
       };
-    }, [goes, inside, replace]);
+    }, [goes, inside, replace, drops]);
   };
-  const gone = (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true && /measure again/.test(e.message);
+  const gone = (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true && /: the element left the page while it was read: measure again$/.test(e.message);
 
   for (const [name, scope, aim, how] of [['a text', body, { text: 'Row' }], ['no aim', page.locator('.goes p'), {}],
     ['a text inside an iframe', body, { frame: 'iframe', text: 'Row' }, { inside: true }], ['an iframe that goes itself', body, { frame: 'iframe', text: 'Row' }, { inside: true, goes: 'iframe' }]]) {
@@ -435,13 +437,13 @@ test('layer measure of an element that goes mid-read, no org', { timeout: 30_000
     });
   }
 
-  for (const [name, how] of [['removed', {}], ['replaced', { replace: true }], ['removed inside an iframe', { inside: true }]]) {
-    await t.test(`a sweep keeps its other elements when one is ${name}, and an expect on that one fails`, async () => {
+  for (const [name, how] of [['removed', {}], ['replaced', { replace: true }], ['removed inside an iframe', { inside: true }], ['removed while the one before it is read', { drops: 'div:last-child' }]]) {
+    await t.test(`a sweep with a match ${name} is that NOT_FOUND, which no expect turns into a check`, async () => {
       await open(how);
-      const r = await layer.measure(body, { selector: 'p', ...(how.inside && { frame: 'iframe' }) });
-      assert.deepEqual([r.count, r.rendered, r.inView, r.elements[1]], [3, 2, 2, { detached: true }]);
-      assert.deepEqual([r.elements[0].drawnOpacity, r.elements[2].label, r.elements[2].drawnOpacity], [1, 'Last', 0.5]);
-      for (const [key, value] of [['drawnOpacity', 1], ['drawnOpacity', 0], ['clippedBy', null]]) assert.throws(() => expectReading(r, { path: `elements.1.${key}`, value }), { code: 'MEASURE_MISMATCH' });
+      const args = { selector: 'p', ...(how.inside && { frame: 'iframe' }) };
+      const e = await layer.measure(body, args).then((r) => assert.fail(JSON.stringify(r)), (err) => err);
+      assert.ok(gone(e), e.message);
+      assert.equal(map('sf_measure', { ...args, expect: { path: 'rendered', value: 0 } }, undefined, e), null);
     });
   }
 

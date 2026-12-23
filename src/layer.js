@@ -366,7 +366,7 @@ async function oneFrame(scope, frame, timeout) {
   return frames.first();
 }
 
-const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element was replaced while it was read: measure again', { detached: true }); return r; };
+const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element left the page while it was read: measure again', { detached: true }); return r; };
 
 // frame: a CSS selector for the one visible iframe in the scope (a Visualforce page); the aim and selector then work
 // inside it, and rects are mapped to page px through its position, border, padding and scale. visible and inView are
@@ -388,7 +388,6 @@ async function measure(scope, { frame, ...opts } = {}) {
   const shift = (b) => ({ ...b, x: px(X(b.x)), y: px(Y(b.y)), width: px(b.width * map.sx), height: px(b.height * map.sy), right: px(X(b.right)), bottom: px(Y(b.bottom)) });
   const S = own.shown;
   for (const e of out.elements) {
-    if (e.detached) continue;
     const rect = shift(e.rect);
     const area = rect.width * rect.height;
     // What shows inside the frame, in page px, then cut by where the iframe shows.
@@ -420,24 +419,22 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
   if (selector) {
     const all = scope.locator(selector);
     await all.first().waitFor({ state: 'attached', timeout }).catch(() => {}); // none after the wait is a count of 0
-    els = await all.elementHandles(); // the nodes themselves: one that goes mid-sweep shifts no other
+    els = await all.elementHandles(); // the nodes themselves: one that goes is told, and shifts no other
     count = els.length;
   } else {
     els = [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
   }
   const elements = [];
   for (const el of els.slice(0, MAX_MEASURED)) {
-    const e = await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe });
-    if (!selector) live(e);
-    if (!e.detached) Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true });
-    elements.push(e);
+    const e = live(await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe }));
+    elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }));
   }
   if (selector) await Promise.all(els.map((el) => el.dispose()));
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
     count,
-    rendered: elements.filter((e) => e.rect?.width > 0 && e.rect.height > 0).length,
+    rendered: elements.filter((e) => e.rect.width > 0 && e.rect.height > 0).length,
     inView: elements.filter((e) => e.visible > 0).length,
     ...(count > elements.length && { measured: elements.length }),
     elements,
