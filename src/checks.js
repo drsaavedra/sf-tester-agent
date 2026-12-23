@@ -123,7 +123,7 @@ function expectReading(out, { path, value, tolerance = 0 }) {
   const px = typeof value === 'number' && typeof actual === 'number' && isPx(path);
   const ok = px ? Math.abs(actual - value) <= tolerance : actual === value;
   const fading = at(out, path.split('.', 2).join('.'))?.fading; // of the element the path names: elements.0
-  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${fading ? '; the element was fading while it was read: measure again' : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(fading && { fading }) });
+  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${fading ? '; a fade was still running: wait for it to end, then measure again' : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(fading && { fading }) });
   return out;
 }
 

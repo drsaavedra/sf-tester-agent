@@ -371,10 +371,10 @@ test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outs
   assert.equal(miss({ path: 'elements.3.rect.y', value: 0 })?.evidence.actual, null);
 });
 
-test('a miss on an element read mid-fade says so and to measure again; a miss on another does not', () => {
+test('a miss on an element read mid-fade says to wait and measure again; a miss on another does not', () => {
   const out = { count: 2, elements: [{ drawnOpacity: 0.4, fading: true }, { drawnOpacity: 0.5 }] };
   const miss = (path) => { try { checks.expectReading(out, { path, value: 1 }); } catch (e) { return [e.evidence.fading, e.message.split('; ')[1]]; } };
-  assert.deepEqual(miss('elements.0.drawnOpacity'), [true, 'the element was fading while it was read: measure again']);
+  assert.deepEqual(miss('elements.0.drawnOpacity'), [true, 'a fade was still running: wait for it to end, then measure again']);
   for (const path of ['elements.1.drawnOpacity', 'count']) assert.deepEqual(miss(path), [undefined, undefined], path);
 });
 
