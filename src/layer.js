@@ -3,7 +3,7 @@
 // Stacking and clipping without vision: what paints on top at a target's centre and inset corners (hit tests
 // descend through shadow roots), and how much of its box survives the viewport and overflow-clipping ancestors.
 const { SfUiError } = require('./errors');
-const { resolve, lost } = require('./act');
+const { resolve } = require('./act');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
 // hit: false skips the hit tests and adds the rect at 0.1 px, overflow and the named computed styles; textBox adds
@@ -367,20 +367,13 @@ async function oneFrame(scope, frame, timeout) {
   return frames.first();
 }
 
-// A node or iframe that a re-render replaced mid-read is aimed at once more, so the reading is of the new one.
-async function measure(scope, opts) {
-  try { return await measureOnce(scope, opts); } catch (e) {
-    if (e.code ? !e.evidence?.detached : !lost(e)) throw e;
-    return measureOnce(scope, opts);
-  }
-}
-const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element left the page while it was read, twice', { detached: true }); return r; };
+const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element was replaced while it was read: measure again', { detached: true }); return r; };
 
 // frame: a CSS selector for the one visible iframe in the scope (a Visualforce page); the aim and selector then work
 // inside it, and rects are mapped to page px through its position, border, padding and scale. visible and inView are
 // also cut by where the iframe shows on the page. ponytail: one frame deep, that cut uses the iframe's border box,
 // and a rotated or skewed iframe reads as scaled (its bounding box is not its shape).
-async function measureOnce(scope, { frame, ...opts } = {}) {
+async function measure(scope, { frame, ...opts } = {}) {
   if (!frame) return measureIn(scope, opts);
   const iframe = await oneFrame(scope, frame, opts.timeout ?? 10_000);
   const [map, own] = await Promise.all([iframe.evaluate((f) => {
@@ -395,6 +388,7 @@ async function measureOnce(scope, { frame, ...opts } = {}) {
   const shift = (b) => ({ ...b, x: px(X(b.x)), y: px(Y(b.y)), width: px(b.width * map.sx), height: px(b.height * map.sy), right: px(X(b.right)), bottom: px(Y(b.bottom)) });
   const S = own.shown;
   for (const e of out.elements) {
+    if (e.detached) continue;
     const rect = shift(e.rect);
     const area = rect.width * rect.height;
     // What shows inside the frame, in page px, then cut by where the iframe shows.
@@ -426,18 +420,22 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
   if (selector) {
     const all = scope.locator(selector);
     await all.first().waitFor({ state: 'attached', timeout }).catch(() => {}); // none after the wait is a count of 0
-    count = await all.count();
-    els = Array.from({ length: Math.min(count, MAX_MEASURED) }, (_, i) => all.nth(i));
+    els = await all.elementHandles(); // the nodes themselves: one that goes mid-sweep shifts no other
+    count = els.length;
   } else {
     els = [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
   }
   const elements = [];
-  for (const el of els) elements.push(live(await el.evaluate(read, { hit: false, styles, textBox, withBox })));
+  for (const el of els.slice(0, MAX_MEASURED)) {
+    const e = await el.evaluate(read, { hit: false, styles, textBox, withBox });
+    elements.push(selector ? e : live(e));
+  }
+  if (selector) await Promise.all(els.map((el) => el.dispose()));
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
     count,
-    rendered: elements.filter((e) => e.rect.width > 0 && e.rect.height > 0).length,
+    rendered: elements.filter((e) => e.rect?.width > 0 && e.rect.height > 0).length,
     inView: elements.filter((e) => e.visible > 0).length,
     ...(count > elements.length && { measured: elements.length }),
     elements,

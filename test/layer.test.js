@@ -401,45 +401,54 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
   });
 });
 
-// Each aim meets a row that is fading in when a re-render replaces it 300 ms later with one drawn at half: the reading
-// is the new row's. The control is a row replaced every 100 ms, which no second try can read.
-test('layer measure of an element replaced mid-read, no org', { timeout: 60_000 }, async (t) => {
+// An element whose read finds a fade, started by that read, and whose node goes on the fade's first frame: always inside
+// the wait, however slow the machine. The controls are the rows of the sweep that stay.
+test('layer measure of an element that goes mid-read, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
-  const style = '<style>@keyframes in { from { opacity: 0 } }</style>';
-  const row = (css) => `<div id="r" style="${css}"><p>Row</p></div>`;
-  const [fading, half] = [row('animation:in 0.8s linear'), row('opacity:0.5')];
   const body = page.locator('body');
-  const drawn = async (scope, aim) => (await layer.measure(scope, aim)).elements.map((e) => [e.drawnOpacity, e.rect.width > 0]);
-  const swap = () => page.evaluate(([s, a, b]) => {
-    document.body.innerHTML = s + a;
-    setTimeout(() => { document.getElementById('r').outerHTML = b; }, 300);
-  }, [style, fading, half]);
-  const inFrame = (next) => page.evaluate(([s, a, b, change]) => {
-    document.body.innerHTML = s + '<iframe></iframe>';
-    const f = document.querySelector('iframe');
-    if (change === 'own fade') f.style.animation = 'in 0.8s linear';
-    return new Promise((ok) => {
-      f.onload = () => { f.onload = null; ok(); setTimeout(() => {
-        if (change === 'row') f.contentDocument.getElementById('r').outerHTML = b;
-        if (change === 'document') f.srcdoc = b;
-        if (['iframe', 'own fade'].includes(change)) { const g = document.createElement('iframe'); g.srcdoc = b; f.replaceWith(g); }
-      }, 300); };
-      f.srcdoc = change === 'own fade' ? b : a;
-    });
-  }, [style, style + fading, half, next]);
+  const rows = '<div><p>First</p></div><div class="goes"><p>Row</p></div><div style="opacity:0.5"><p>Last</p></div>';
+  // goes: a selector in the page, or with inside in its iframe; with replace a new row takes its place.
+  const open = async ({ goes = '.goes', inside = false, replace = false } = {}) => {
+    await page.setContent(inside ? `<iframe srcdoc='${rows}'></iframe>` : rows);
+    await (inside ? page.frameLocator('iframe') : page).getByText('Row').waitFor();
+    await page.evaluate(([sel, frame, again]) => {
+      const n = (frame && sel !== 'iframe' ? document.querySelector('iframe').contentDocument : document).querySelector(sel);
+      n.getAnimations = () => {
+        const fade = n.animate([{ opacity: 0 }, { opacity: 1 }], 900);
+        fade.ready.then(() => (again ? n.replaceWith(n.cloneNode(true)) : n.remove()));
+        return [fade];
+      };
+    }, [goes, inside, replace]);
+  };
+  const gone = (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true && /measure again/.test(e.message);
 
-  for (const [name, scope, aim] of [['a text', body, { text: 'Row' }], ['a selector', body, { selector: 'p' }], ['no aim', page.locator('#r p'), {}]]) {
-    await t.test(`aimed by ${name}`, async () => { await swap(); assert.deepEqual(await drawn(scope, aim), [[0.5, true]]); });
+  for (const [name, scope, aim, how] of [['a text', body, { text: 'Row' }], ['no aim', page.locator('.goes p'), {}],
+    ['a text inside an iframe', body, { frame: 'iframe', text: 'Row' }, { inside: true }], ['an iframe that goes itself', body, { frame: 'iframe', text: 'Row' }, { inside: true, goes: 'iframe' }]]) {
+    await t.test(`${name}: NOT_FOUND that says to measure again, not a reading of 0`, async () => {
+      await open({ ...how, replace: true });
+      await assert.rejects(layer.measure(scope, { timeout: 2_000, ...aim }), gone);
+    });
   }
-  for (const what of ['row', 'document', 'iframe', 'own fade']) { // own fade: the iframe itself is fading in when it goes
-    await t.test(`inside an iframe, replaced: ${what}`, async () => { await inFrame(what); assert.deepEqual(await drawn(body, { frame: 'iframe', selector: 'p' }), [[0.5, true]]); });
+
+  for (const [name, how] of [['removed', {}], ['replaced', { replace: true }], ['removed inside an iframe', { inside: true }]]) {
+    await t.test(`a sweep keeps its other elements when one is ${name}, and an expect on that one fails`, async () => {
+      await open(how);
+      const r = await layer.measure(body, { selector: 'p', ...(how.inside && { frame: 'iframe' }) });
+      assert.deepEqual([r.count, r.rendered, r.inView, r.elements[1]], [3, 2, 2, { detached: true }]);
+      assert.deepEqual([r.elements[0].drawnOpacity, r.elements[2].label, r.elements[2].drawnOpacity], [1, 'Last', 0.5]);
+      for (const [key, value] of [['drawnOpacity', 1], ['drawnOpacity', 0], ['clippedBy', null]]) assert.throws(() => expectReading(r, { path: `elements.1.${key}`, value }), { code: 'MEASURE_MISMATCH' });
+    });
   }
-  await t.test('replaced again on the second try is NOT_FOUND, never a reading of 0', async () => {
-    await page.evaluate(([s, a]) => {
-      document.body.innerHTML = s + a;
-      setInterval(() => { document.getElementById('r').outerHTML = a; }, 100);
-    }, [style, fading]);
-    await assert.rejects(layer.measure(body, { selector: 'p' }), (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true);
+
+  await t.test('a frame that navigates away mid-read is not a gone element', async () => {
+    await open({ inside: true });
+    await page.evaluate(() => {
+      const f = document.querySelector('iframe');
+      const n = f.contentDocument.querySelector('.goes');
+      const a = n.animate([{ opacity: 0 }, { opacity: 1 }], 900);
+      n.getAnimations = () => { a.currentTime = 0; f.srcdoc = 'Next'; return [a]; };
+    });
+    await assert.rejects(layer.measure(body, { frame: 'iframe', text: 'Row', timeout: 2_000 }), (e) => { t.diagnostic(e.message.split('\n')[0]); return e.code === undefined; });
   });
 });
 
