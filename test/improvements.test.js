@@ -101,7 +101,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     fs.writeFileSync(f, log.map((e) => JSON.stringify(e)).join('\n'));
 
     const { improvements: kept, leftOut } = improvements.view({ file: f });
-    assert.ok(JSON.stringify({ improvements: kept, leftOut }).length <= 2900, 'the cap leaves room for at');
+    assert.ok(JSON.stringify({ improvements: kept, leftOut }).length <= 2900, 'the cap leaves room for the server\'s at timestamps');
     assert.ok(kept.every((e) => Object.keys(e).join() === 'area,what,tried' && e.tried), 'only gaps with a tried, in three keys');
     assert.ok(kept.length >= 5, `the long entry hides none after it: ${kept.length} listed`);
     const order = improvements.list({ file: f }).map((e) => e.what);
