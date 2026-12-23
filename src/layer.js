@@ -375,12 +375,13 @@ const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the elem
 async function measure(scope, { frame, ...opts } = {}) {
   if (!frame) return measureIn(scope, opts);
   const iframe = await oneFrame(scope, frame, opts.timeout ?? 10_000);
-  const [map, own] = await Promise.all([iframe.evaluate((f) => {
+  const own = live(await iframe.evaluate(read, { hit: false, withBox: true })); // first, since it waits for the iframe's own fade
+  const map = await iframe.evaluate((f) => {
     const r = f.getBoundingClientRect();
     const c = getComputedStyle(f);
     const [sx, sy] = [r.width / f.offsetWidth || 1, r.height / f.offsetHeight || 1]; // a CSS transform on it or above
     return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy };
-  }), iframe.evaluate(read, { hit: false, withBox: true }).then(live)]);
+  });
   const out = await measureIn(iframe.contentFrame().locator('body'), opts, own);
   const px = (v) => Math.round(v * 10) / 10;
   const [X, Y] = [(v) => map.x + v * map.sx, (v) => map.y + v * map.sy];

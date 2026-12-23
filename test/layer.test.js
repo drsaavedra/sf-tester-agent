@@ -499,6 +499,17 @@ test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
     assert.deepEqual([r.elements[0].visible, r.inView, r.elements[0].shown], [0, 0, undefined], JSON.stringify(r.elements[0]));
   });
 
+  await t.test('an iframe that slides as it fades in is placed where it ends', async () => {
+    const f = page.locator('iframe[title="Legacy page"]');
+    await f.evaluate((el) => {
+      const fade = el.animate([{ opacity: 0, transform: 'translateX(90px)' }, { opacity: 1, transform: 'none' }], 600);
+      fade.pause(); // at its first frame until the read finds it, so nothing before the wait sees the end
+      el.getAnimations = () => { if (fade.playState === 'paused') fade.play(); return [fade]; };
+    });
+    const r = await layer.measure(body, { frame: 'iframe[title="Legacy page"]', selector: '.box' });
+    assert.deepEqual([r.frame.x, r.elements[0].rect.x, r.elements[0].visible], [frameAt.x + 7, frameAt.x + 15, 1]);
+  });
+
   // The frame's own viewport does not cut the text (its div is 300 px wide); the iframe's 60 px box must.
   await t.test('text past the iframe edge is cut to it and marked clipped', async () => {
     const r = await layer.measure(body, { frame: 'iframe[title="Narrow"]', selector: '.wide', textBox: true });
