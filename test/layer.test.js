@@ -368,6 +368,15 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
     assert.equal(pulse.fading, true);
   });
 
+  await t.test('a parent that only moves is not waited for', async () => {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="moves"><p>Moves</p></div>');
+      window.move = document.getElementById('moves').animate([{ transform: 'translateX(9px)' }, { transform: 'none' }], 900);
+    });
+    const r = await read({ selector: '#moves p' });
+    assert.deepEqual([r.drawnOpacity, r.fading, await page.evaluate(() => window.move.playState)], [1, undefined, 'running'], 'the read ended before the move did');
+  });
+
   await t.test('the time a fade has left counts its speed and its direction', async () => {
     const play = (text, duration, at, rate) => page.evaluate(([x, d, c, r]) => {
       const box = document.createElement('div');
