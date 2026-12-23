@@ -367,6 +367,23 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
     assert.equal(pulse.fading, true);
   });
 
+  await t.test('the time a fade has left counts its speed and its direction', async () => {
+    const play = (text, duration, at, rate) => page.evaluate(([x, d, c, r]) => {
+      const box = document.createElement('div');
+      box.innerHTML = `<p>${x}</p>`;
+      document.body.append(box);
+      const a = box.animate([{ opacity: 0.2 }, { opacity: 0.4 }], d);
+      [a.currentTime, a.playbackRate] = [c, r];
+    }, [text, duration, at, rate]);
+    await play('Sped up', 6_000, 0, 10); // 0.6 s left, 6 s at full speed
+    await play('Reversed', 60_000, 600, -1); // 0.6 s left, 59 s if it ran forward
+    for (const text of ['Sped up', 'Reversed']) assert.deepEqual([await drawn(text), (await read({ text })).fading], [1, undefined], text);
+    await play('Long', 60_000, 30_000, -1);
+    const from = Date.now();
+    assert.equal((await read({ text: 'Long' })).fading, true);
+    assert.ok(Date.now() - from < 900, `30 s left is not waited for: ${Date.now() - from} ms`);
+  });
+
   await t.test('an iframe that is itself fading marks what it holds as fading', async () => {
     assert.equal((await read({ frame: 'iframe', selector: 'p' })).fading, undefined, 'control: a still iframe');
     await page.evaluate(() => { document.querySelector('iframe').style.animation = 'pulse 0.4s infinite'; });

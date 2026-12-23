@@ -274,7 +274,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
     }
     fades = faders.flatMap((n) => n.getAnimations()).filter((a) => a.playState === 'running' && a.effect.getKeyframes().some((k) => 'opacity' in k || 'filter' in k));
     // A fade with over 1 s left, or one that repeats, is not waited for: the reading is mid-fade and says fading.
-    const ending = fades.filter((a) => a.effect.getComputedTiming().endTime - a.currentTime <= 1000);
+    const ending = fades.filter((a) => ((a.playbackRate < 0 ? 0 : a.effect.getComputedTiming().endTime) - a.currentTime) / a.playbackRate <= 1000);
     if (settle && ending.length) return Promise.race([Promise.allSettled(ending.map((a) => a.finished)), new Promise((ok) => { setTimeout(ok, 1000); })]).then(() => read(el, { hit, styles, textBox, withBox, settle: false }));
   }
   const drawn = (n, c = getComputedStyle(n)) => [...c.filter.matchAll(/opacity\(([^)]+)\)/g)].reduce((o, m) => o * m[1], Number(c.opacity));
