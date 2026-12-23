@@ -149,7 +149,7 @@ and goes in the report the same way, not under what to fix.
    (a production org, a bad check, an org it could not read, an org alias whose user lacks View All Data
    (`NOT_ADMIN_ALIAS`: give an admin's alias), git diffs past 60 s): report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
-1. `sf_improvements` first: it lists the workarounds earlier runs found, so reuse one instead of rediscovering it;
+1. `sf_improvements` first: it lists known gaps and what past runs `tried`: reuse what worked, skip what failed;
    `leftOut` counts the gaps it left out by area, and `area` lists all of one. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container
    the requirement names; with no filter it gives an index of components and the containers each is tested in, so pass
    `component@container` as `component`, e.g. `slider@record-tab`; a candidate is not checked yet): it lists combinations that already have a checked route, on the fixture org or in the

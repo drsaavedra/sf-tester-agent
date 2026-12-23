@@ -88,7 +88,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.deepEqual(improvements.list({ file: bad, all: true }).map((e) => e.what).sort(), ['a', 'b']);
   });
 
-  await t.test('brief lists workarounds only, most seen first, under the cap, and counts the rest by area', () => {
+  await t.test('brief lists only gaps with a tried, most seen first, under the cap, and counts the rest by area', () => {
     const f = path.join(path.dirname(file), 'brief.jsonl');
     const areas = ['Form', 'form', 'lookup', 'navigation', 'modal', 'actions', 'flow', 'search', 'upload'];
     const log = Array.from({ length: 45 }, (_, i) => ({
@@ -102,7 +102,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
 
     const { improvements: kept, leftOut } = improvements.brief({ file: f });
     assert.ok(JSON.stringify({ improvements: kept, leftOut }).length <= 2900, 'the cap leaves room for at');
-    assert.ok(kept.every((e) => Object.keys(e).join() === 'area,what,tried' && e.tried), 'workarounds only, in three keys');
+    assert.ok(kept.every((e) => Object.keys(e).join() === 'area,what,tried' && e.tried), 'only gaps with a tried, in three keys');
     assert.ok(kept.length >= 5, `the long entry hides none after it: ${kept.length} listed`);
     const order = improvements.list({ file: f }).map((e) => e.what);
     assert.deepEqual(kept.map((e) => e.what), order.filter((w) => kept.some((e) => e.what === w)), 'whole, in list order');
