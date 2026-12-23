@@ -294,13 +294,14 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
   const size = r.width * r.height;
   const visible = size ? Math.round((area(box) / size) * 100) / 100 : 0;
   if (!hit) {
+    const opacity = faders.reduce((o, n) => o * drawn(n), 1);
     const px = (v) => Math.round(v * 10) / 10;
     const c = getComputedStyle(el);
     return {
       ...describe(el),
       rect: { x: px(r.left), y: px(r.top), width: px(r.width), height: px(r.height), right: px(r.right), bottom: px(r.bottom) },
       visible, clippedBy,
-      drawnOpacity: Math.round(faders.reduce((o, n) => o * drawn(n), 1) * 100) / 100,
+      drawnOpacity: withBox ? opacity : Math.round(opacity * 100) / 100, // inside an iframe measure rounds it, once
       ...(fades.length && { fading: true }),
       overflow: { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight },
       styles: Object.fromEntries(styles.map((p) => [p, c.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`))])),

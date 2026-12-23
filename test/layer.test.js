@@ -316,7 +316,7 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
     <x-shell style="display:block;opacity:0.8"><p>Slotted</p></x-shell><x-shell>Host text</x-shell>
     <div style="opacity:0.5"><p id="aura">Aura</p></div>
     <button disabled style="opacity:0.45">Disabled</button><input placeholder="Placeholder">
-    <iframe title="Faded" style="opacity:0.5" srcdoc="<div style='opacity:0.5'><p>Framed</p></div>"></iframe>`);
+    <iframe title="Faded" style="opacity:0.5" srcdoc="<div style='opacity:0.5'><p>Framed</p></div><i style='opacity:0.446'>Rounded once</i>"></iframe>`);
   await page.evaluate(() => {
     for (const x of document.querySelectorAll('x-shell')) x.attachShadow({ mode: 'open' }).innerHTML = '<div style="opacity:0.5"><slot></slot></div><p>Inner</p>';
     // As synthetic shadow answers for an Aura component on a record page: a parent far above the real one.
@@ -354,6 +354,7 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
 
   await t.test('the iframe\'s fade reaches the text inside it', async () => {
     assert.equal((await read({ frame: 'iframe', selector: 'p' })).drawnOpacity, 0.25);
+    assert.equal((await read({ frame: 'iframe', selector: 'i' })).drawnOpacity, 0.22, '0.446 at half is 0.223; rounded to 0.45 first it is 0.23');
   });
 
   await t.test('a parent still fading in is read once it is done, and one that repeats is read as it is', async () => {
