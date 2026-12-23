@@ -378,16 +378,21 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
   });
 
   await t.test('the time a fade has left counts its speed and its direction', async () => {
+    // The read itself starts the fade, so it always meets the whole of the time left.
     const play = (text, duration, at, rate) => page.evaluate(([x, d, c, r]) => {
       const box = document.createElement('div');
       box.innerHTML = `<p>${x}</p>`;
       document.body.append(box);
       const a = box.animate([{ opacity: 0.2 }, { opacity: 0.4 }], d);
+      a.pause();
       [a.currentTime, a.playbackRate] = [c, r];
+      box.getAnimations = () => { if (a.playState === 'paused') a.play(); return [a]; };
     }, [text, duration, at, rate]);
-    await play('Sped up', 6_000, 0, 10); // 0.6 s left, 6 s at full speed
-    await play('Reversed', 60_000, 600, -1); // 0.6 s left, 59 s if it ran forward
-    for (const text of ['Sped up', 'Reversed']) assert.deepEqual([await drawn(text), (await read({ text })).fading], [1, undefined], text);
+    for (const [text, ...how] of [['Sped up', 6_000, 0, 10], ['Reversed', 60_000, 600, -1]]) { // 0.6 s left each; 6 s and 59 s by the clock of a plain fade
+      await play(text, ...how);
+      const r = await read({ text });
+      assert.deepEqual([r.drawnOpacity, r.fading], [1, undefined], text);
+    }
     await play('Long', 60_000, 30_000, -1);
     const from = Date.now();
     assert.equal((await read({ text: 'Long' })).fading, true);
