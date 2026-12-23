@@ -149,8 +149,8 @@ and goes in the report the same way, not under what to fix.
    (a production org, a bad check, an org it could not read, an org alias whose user lacks View All Data
    (`NOT_ADMIN_ALIAS`: give an admin's alias), git diffs past 60 s): report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
-1. `sf_improvements` first: it lists known gaps and the workarounds earlier runs found, so reuse a workaround
-   instead of rediscovering it. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container
+1. `sf_improvements` first: it lists the workarounds earlier runs found, so reuse one instead of rediscovering it;
+   `leftOut` counts the gaps it left out by area, and `area` lists all of one. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container
    the requirement names; with no filter it gives an index of components and the containers each is tested in, so pass
    `component@container` as `component`, e.g. `slider@record-tab`; a candidate is not checked yet): it lists combinations that already have a checked route, on the fixture org or in the
    user's own catalogue, so fill its placeholders and run it with `sf_run_route` rather than exploring. When `sf_scenario` `start` returns `routeFirst` (a positive scenario only), the server refuses the tools that act on the page `ROUTE_FIRST` until you run one of its routes with `sf_run_route` (its `call` as given, each placeholder filled, with a record of your own or the saved value its `values` lists, no step changed: a `{{name}}` sent unfilled is refused `BAD_ARGS` and lifts nothing); a replay that passes, fails or ends `STALE_ROUTE`, or a passing `end` that saves its route promoted, lifts the refusal for that requirement for the rest of the run, and a route of other acting steps, its own id with changed steps included, is refused too. Inside the scenario, pass its `id` and the `validity` it lists, if any: `sf_run_route` checks it against the org before any step runs. Valid replays with no exploring. `STALE_ROUTE` means the org changed since the route was saved (its `evidence.stale` names what): remap it, find the route again as below for a route the catalogue lacks and run what you find, in the same scenario if it is positive, or in a positive scenario of its own, planned with `replaces:` the stale id, if it is negative (a negative scenario saves no Draft); the positive scenario's passing run then saves a new Draft that names the stale route (`evidence.replaces`); the stale route stays as it is for a person, and a second, different remap of it waits beside the first Draft. Never rerun a stale route with `onStale: 'run'`: that is for a person reading a new baseline. A result whose `check` is `unknown` compared nothing, or could not run the check (an org error, no answer in 20 s, a validity this version cannot read): it ran, so report it as unchecked and say why from `check.unchecked`. An id ending in `~profile~perm-sets` was saved as that persona: `sf_login_as` a user the brief names who matches before you run it, or report it as not tested, as a `stale` of `persona:` means the run proved nothing for it. Report any `stale`, in the result or in a failure's `evidence`, with the verdict: it names what differs from the saved route, a failure with `stale` is still a failure, and a record of another record type or another org can differ with no change to the page. An absent `stale` does not prove the page is unchanged: it compares only what both reads hold, where the route ended or failed. A person accepts a real change with `replay --baseline` (see the README), once the tested route passes.
@@ -364,7 +364,7 @@ and goes in the report the same way, not under what to fix.
 ## Improvements
 
 The tools grow from what testing runs into, so record every gap in them with `sf_record_improvement`, once per
-distinct gap, and keep testing. When `sf_improvements` already lists the same gap, pass that entry's `what` as
+distinct gap, and keep testing. First call `sf_improvements` with the gap's `area`: when it lists the same gap, pass that entry's `what` as
 `sameAs` so it counts up instead of adding a reworded copy. This is about the tools, not the org: a coded error that describes the org
 (`RECORD_UNAVAILABLE`, `FIELD_NOT_EDITABLE`, `ACTION_NOT_AVAILABLE` for a persona without access) is a finding
 for the report, not an improvement. Record when:
@@ -388,7 +388,7 @@ errors }`: the gaps this session recorded and its tool errors, newest 20, with `
 is an org finding, which goes in the report (an error a negative scenario expected counts as one, and so does a
 `NO_SESSION` on a session the server closed: name the close); your own slip
 (arguments you got wrong, a `sameAs` the log does not hold), which needs nothing; or a tool gap, which you record now,
-with `sameAs` when `sf_improvements` lists it, unless you recorded it during the run. Several errors from one gap are one
+with `sameAs` when `sf_improvements` lists it for that `area`, unless you recorded it during the run. Several errors from one gap are one
 record. A gap recorded after `sf_end` is not in `recorded`. The list holds only calls on this session after its first
 `sf_start`: account for an earlier error, a call that was cancelled or timed out on the client, or one the tool schema
 refused, from what you saw.

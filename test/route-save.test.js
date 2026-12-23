@@ -1080,12 +1080,36 @@ test('sf_launch_action returns the toasts of an action that opens no dialog', { 
 
 test('sf_improvements says how many log lines did not parse, and only when some did', { timeout: 30_000 }, async (t) => {
   const { call, dir } = await serve(t);
-  const ok = { area: 'a', kind: 'missing', what: 'w', seen: 1 };
+  const ok = { area: 'a', kind: 'missing', what: 'w', tried: 't', seen: 1 };
   fs.writeFileSync(path.join(dir, 'imp.jsonl'), `${JSON.stringify(ok)}\n`);
   assert.equal('skipped' in (await call('sf_improvements')).body, false);
   fs.appendFileSync(path.join(dir, 'imp.jsonl'), '{"cut short\n');
   const r = await call('sf_improvements');
   assert.deepEqual([r.body.improvements.length, r.body.skipped], [1, 1], JSON.stringify(r.body));
+});
+
+test('sf_improvements stays under 3,000 characters, gives an area whole, and with all gives full entries', { timeout: 30_000 }, async (t) => {
+  const { call, dir } = await serve(t);
+  // The last ten are tiny, so they fill the cap to within one of them and the server's timestamps have to fit too.
+  const log = Array.from({ length: 45 }, (_, i) => ({
+    area: ['form', 'lookup', 'modal', 'flow', 'search'][i % 5], kind: 'broken', what: `Gap ${i} ${'x'.repeat(i < 35 ? 130 : 0)}`, ...(i % 3 && { tried: `way ${i} ${'y'.repeat(i < 35 ? 150 : 0)}` }),
+    evidence: 'e'.repeat(120), suggestion: 's'.repeat(80), seen: 45 - i,
+  }));
+  fs.writeFileSync(path.join(dir, 'imp.jsonl'), `${log.map((e) => JSON.stringify(e)).join('\n')}\n{"cut short\n`);
+  const size = ({ body }) => JSON.stringify(body).length; // the body parsed from the returned text, so the same length
+  const short = await call('sf_improvements');
+  const full = await call('sf_improvements', { all: true });
+  t.diagnostic(`${size(full)} characters in full, ${size(short)} short`);
+  assert.ok(size(short) < 3000 && size(short) > 2900, `${size(short)} characters`);
+  assert.equal(short.body.improvements.length + Object.values(short.body.leftOut ?? {}).reduce((a, b) => a + b, 0), 45);
+  assert.deepEqual(full.body.improvements, log);
+  assert.deepEqual((await call('sf_improvements', { area: 'Form', all: true })).body.improvements, log.filter((e) => e.area === 'form'));
+  const form = (await call('sf_improvements', { area: 'Form' })).body;
+  assert.deepEqual([form.improvements.length, 'leftOut' in form], [9, false]);
+  assert.deepEqual([short, full, { body: form }].map((r) => r.body.skipped), [1, 1, 1]);
+  const { area, what } = form.improvements.find((e) => !e.tried);
+  assert.equal((await call('sf_record_improvement', { area, kind: 'broken', what: 'reworded', sameAs: what })).body.what, what);
+  assert.equal((await call('sf_fix_improvement', { area, what, fixedBy: 'abc1234' })).body.what, what);
 });
 
 test('sf_scenario is a localFile tool, so a route cannot hold it', { timeout: 30_000 }, async (t) => {

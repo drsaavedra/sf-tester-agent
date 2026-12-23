@@ -355,9 +355,9 @@ const appNow = (s, list) => lib.session.currentApp(s, list).then(
 
 const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await locator.ariaSnapshot(), max));
 
-tool('sf_improvements', 'Known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. Fixed ones only with all; skipped counts log lines that did not parse, when any. Needs no session.',
-  { area: z.string().optional(), all: z.boolean().optional().describe('include entries already marked fixed') },
-  async ({ area, all }) => { const l = lib.improvements.list({ area, all }); return { improvements: l, ...(l.skipped && { skipped: l.skipped }) }; });
+tool('sf_improvements', 'Workarounds for known gaps in the sf-tester tools, most seen first; leftOut counts the open gaps not listed, by area. With area, every open gap in it. skipped counts log lines that did not parse, when any. Needs no session.',
+  { area: z.string().optional(), all: z.boolean().optional().describe('for maintainers: full entries, fixed ones too') },
+  async ({ area, all }) => { if (!all) return lib.improvements.brief({ area }); const l = lib.improvements.list({ area, all }); return { improvements: l, ...(l.skipped && { skipped: l.skipped }) }; });
 
 tool('sf_combinations', 'UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route: on the sf-tester fixture org, or on your own org when the catalogue your session\'s sf_start named (pass that session), or else SF_TESTER_COMBINATIONS, names your catalogue file. Optionally filtered by component or container (any part, any case). Each gives a user-terms task, the placeholders it needs and a route: fill the {{name}} placeholders and run it with sf_run_route instead of exploring. An entry that has a validity (what the route was saved against: app and page hashes, and the persona it ran as) lists it: pass it to sf_run_route with the id, and log in as a user who matches a persona in it first. With no filter it gives an index: components, each with what the route does and the containers it is tested in (an id is component@container, e.g. slider@record-tab), a legend of those containers, and candidates (routes not yet promoted to tested); pass an id as component for that entry\'s route. An sf_verify_checks step\'s checksFile or project, stored relative to the catalogue\'s folder, comes absolute. catalogue reads that file instead of the session\'s, such as a ticket\'s after sf_end. With no session and no catalogue given while an open named session keeps its own catalogue, it refuses BAD_ARGS: pass your session, "default" for the default one. Needs no open browser.',
   { component: z.string().optional().describe('any part of the component, an entry id, or its task or requirement (case, spaces and punctuation aside), so the name of the card or field the requirement names finds its route'), container: z.string().optional(), catalogue: catalogueInput },
@@ -411,7 +411,7 @@ tool('sf_record_improvement', 'Record something the sf-tester tools could not do
     area: z.string().describe('the tool area or page part: form, lookup, navigation, modal, upload, actions, flow, search, a component name'),
     kind: z.enum(['missing', 'broken', 'workaround', 'flaky']),
     what: z.string().describe('one sentence: what a user can do that the tools could not'),
-    sameAs: z.string().optional().describe('when this repeats a gap sf_improvements already lists, that entry\'s what, so it counts up'),
+    sameAs: z.string().optional().describe('when this repeats a gap sf_improvements lists for this area, that entry\'s what, so it counts up'),
     tried: z.string().optional().describe('the tool calls tried'),
     evidence: z.string().optional().describe('error code, message, snapshot excerpt'),
     suggestion: z.string().optional().describe('the tool or option that would have done it'),
