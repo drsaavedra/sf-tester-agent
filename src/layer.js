@@ -3,7 +3,7 @@
 // Stacking and clipping without vision: what paints on top at a target's centre and inset corners (hit tests
 // descend through shadow roots), and how much of its box survives the viewport and overflow-clipping ancestors.
 const { SfUiError } = require('./errors');
-const { resolve } = require('./act');
+const { resolve, lost } = require('./act');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
 // hit: false skips the hit tests and adds the rect at 0.1 px, overflow and the named computed styles; textBox adds
@@ -262,6 +262,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
   // and no ancestor fades a modal dialog or popover. ponytail: not colour alpha, mask, blend mode or an SVG filter.
   const faders = [];
   if (!hit) {
+    if (!el.isConnected) return { detached: true }; // removed before the read or during the wait below: no reading
     // Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and region; a TreeWalker does not.
     const tree = document.createTreeWalker(document);
     const above = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || n.host; };
@@ -363,11 +364,20 @@ async function oneFrame(scope, frame, timeout) {
   return frames.first();
 }
 
+// A node or iframe that a re-render replaced mid-read is aimed at once more, so the reading is of the new one.
+async function measure(scope, opts) {
+  try { return await measureOnce(scope, opts); } catch (e) {
+    if (e.code ? !e.evidence?.detached : !lost(e)) throw e;
+    return measureOnce(scope, opts);
+  }
+}
+const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element left the page while it was read, twice', { detached: true }); return r; };
+
 // frame: a CSS selector for the one visible iframe in the scope (a Visualforce page); the aim and selector then work
 // inside it, and rects are mapped to page px through its position, border, padding and scale. visible and inView are
 // also cut by where the iframe shows on the page. ponytail: one frame deep, that cut uses the iframe's border box,
 // and a rotated or skewed iframe reads as scaled (its bounding box is not its shape).
-async function measure(scope, { frame, ...opts } = {}) {
+async function measureOnce(scope, { frame, ...opts } = {}) {
   if (!frame) return measureIn(scope, opts);
   const iframe = await oneFrame(scope, frame, opts.timeout ?? 10_000);
   const [map, own] = await Promise.all([iframe.evaluate((f) => {
@@ -375,7 +385,7 @@ async function measure(scope, { frame, ...opts } = {}) {
     const c = getComputedStyle(f);
     const [sx, sy] = [r.width / f.offsetWidth || 1, r.height / f.offsetHeight || 1]; // a CSS transform on it or above
     return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy };
-  }), iframe.evaluate(read, { hit: false, withBox: true })]);
+  }), iframe.evaluate(read, { hit: false, withBox: true }).then(live)]);
   const out = await measureIn(iframe.contentFrame().locator('body'), { ...opts, withBox: true });
   const px = (v) => Math.round(v * 10) / 10;
   const [X, Y] = [(v) => map.x + v * map.sx, (v) => map.y + v * map.sy];
@@ -419,7 +429,7 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
     els = [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
   }
   const elements = [];
-  for (const el of els) elements.push(await el.evaluate(read, { hit: false, styles, textBox, withBox }));
+  for (const el of els) elements.push(live(await el.evaluate(read, { hit: false, styles, textBox, withBox })));
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),

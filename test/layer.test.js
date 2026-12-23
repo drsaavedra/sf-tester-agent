@@ -366,6 +366,48 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
   });
 });
 
+// Each aim meets a row that is fading in when a re-render replaces it 300 ms later with one drawn at half: the reading
+// is the new row's. The control is a row replaced every 100 ms, which no second try can read.
+test('layer measure of an element replaced mid-read, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const style = '<style>@keyframes in { from { opacity: 0 } }</style>';
+  const row = (css) => `<div id="r" style="${css}"><p>Row</p></div>`;
+  const [fading, half] = [row('animation:in 0.8s linear'), row('opacity:0.5')];
+  const body = page.locator('body');
+  const drawn = async (scope, aim) => (await layer.measure(scope, aim)).elements.map((e) => [e.drawnOpacity, e.rect.width > 0]);
+  const swap = () => page.evaluate(([s, a, b]) => {
+    document.body.innerHTML = s + a;
+    setTimeout(() => { document.getElementById('r').outerHTML = b; }, 300);
+  }, [style, fading, half]);
+  const inFrame = (next) => page.evaluate(([s, a, b, change]) => {
+    document.body.innerHTML = s + '<iframe></iframe>';
+    const f = document.querySelector('iframe');
+    if (change === 'own fade') f.style.animation = 'in 0.8s linear';
+    return new Promise((ok) => {
+      f.onload = () => { f.onload = null; ok(); setTimeout(() => {
+        if (change === 'row') f.contentDocument.getElementById('r').outerHTML = b;
+        if (change === 'document') f.srcdoc = b;
+        if (['iframe', 'own fade'].includes(change)) { const g = document.createElement('iframe'); g.srcdoc = b; f.replaceWith(g); }
+      }, 300); };
+      f.srcdoc = change === 'own fade' ? b : a;
+    });
+  }, [style, style + fading, half, next]);
+
+  for (const [name, scope, aim] of [['a text', body, { text: 'Row' }], ['a selector', body, { selector: 'p' }], ['no aim', page.locator('#r p'), {}]]) {
+    await t.test(`aimed by ${name}`, async () => { await swap(); assert.deepEqual(await drawn(scope, aim), [[0.5, true]]); });
+  }
+  for (const what of ['row', 'document', 'iframe', 'own fade']) { // own fade: the iframe itself is fading in when it goes
+    await t.test(`inside an iframe, replaced: ${what}`, async () => { await inFrame(what); assert.deepEqual(await drawn(body, { frame: 'iframe', selector: 'p' }), [[0.5, true]]); });
+  }
+  await t.test('replaced again on the second try is NOT_FOUND, never a reading of 0', async () => {
+    await page.evaluate(([s, a]) => {
+      document.body.innerHTML = s + a;
+      setInterval(() => { document.getElementById('r').outerHTML = a; }, 100);
+    }, [style, fading]);
+    await assert.rejects(layer.measure(body, { selector: 'p' }), (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true);
+  });
+});
+
 // frame on a local page: an iframe 50 px in with a 2 px border, holding a 100 px box and a button; the control is
 // the same selector without frame, which cannot see inside.
 test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
