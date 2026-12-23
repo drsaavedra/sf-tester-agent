@@ -122,7 +122,9 @@ function expectReading(out, { path, value, tolerance = 0 }) {
   // Tolerance is for px keys. A count, a share (visible, 0 to 1), a boolean, a string or null compares exactly.
   const px = typeof value === 'number' && typeof actual === 'number' && isPx(path);
   const ok = px ? Math.abs(actual - value) <= tolerance : actual === value;
-  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}`, { path, expected: value, tolerance, actual: actual ?? null });
+  const el = at(out, path.split('.', 2).join('.')); // the element the path names: elements.0
+  const state = ['fading', 'detached'].find((k) => el?.[k]);
+  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${state ? `; the element was ${state} while it was read: measure again` : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(state && { [state]: true }) });
   return out;
 }
 

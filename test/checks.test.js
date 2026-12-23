@@ -371,6 +371,14 @@ test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outs
   assert.equal(miss({ path: 'elements.3.rect.y', value: 0 })?.evidence.actual, null);
 });
 
+test('a miss on an element read mid-fade, or gone, says so and to measure again; a miss on another does not', () => {
+  const out = { count: 3, elements: [{ drawnOpacity: 0.4, fading: true }, { detached: true }, { drawnOpacity: 0.5 }] };
+  const miss = (path) => { try { checks.expectReading(out, { path, value: 1 }); } catch (e) { return [e.evidence.fading, e.evidence.detached, e.message.split('; ')[1]]; } };
+  assert.deepEqual(miss('elements.0.drawnOpacity'), [true, undefined, 'the element was fading while it was read: measure again']);
+  assert.deepEqual(miss('elements.1.drawnOpacity'), [undefined, true, 'the element was detached while it was read: measure again']);
+  for (const path of ['elements.2.drawnOpacity', 'count']) assert.deepEqual(miss(path), [undefined, undefined, undefined], path);
+});
+
 test('sf_measure and sf_on_top with expect record the layout oracle, the reading on a pass and the miss on a fail', () => {
   const args = { expect: { path: 'elements.0.rect.height', value: 204, tolerance: 5 } };
   const target = { path: 'elements.0.rect.height', tolerance: 5 };
