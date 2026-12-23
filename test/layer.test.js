@@ -304,6 +304,68 @@ test('a pointer-events none label is not covered by the input under it, no org',
   assert.deepEqual((await pg.locator('p').evaluate(layer.read, { covered: true })).covered.map((c) => c.text), ['Blind'], 'control: an overlay still covers blind text');
 });
 
+// drawnOpacity on a local page: each text's own opacity reads 1 but one, and the fade sits on an ancestor. The controls
+// are a text beside each fade that nothing fades, so a walk that stops early or goes too far misreads one of them.
+test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<style>@keyframes in { from { opacity: 0 } } @keyframes pulse { from { opacity: 0.2 } to { opacity: 0.3 } }</style>
+    <p>Plain</p><div style="opacity:0.5"><div><p>Parent</p></div><p style="opacity:0.5">Both</p>
+      <dialog><p>Dialog</p></dialog><div popover><p>Popover</p></div></div>
+    <div style="filter:brightness(1) opacity(40%)"><p>Filter</p></div>
+    <div style="display:contents;opacity:0.5"><p>No box</p></div>
+    <x-shell style="display:block;opacity:0.8"><p>Slotted</p></x-shell><x-shell>Host text</x-shell>
+    <div style="opacity:0.5"><p id="aura">Aura</p></div>
+    <button disabled style="opacity:0.45">Disabled</button><input placeholder="Placeholder">
+    <iframe title="Faded" style="opacity:0.5" srcdoc="<div style='opacity:0.5'><p>Framed</p></div>"></iframe>`);
+  await page.evaluate(() => {
+    for (const x of document.querySelectorAll('x-shell')) x.attachShadow({ mode: 'open' }).innerHTML = '<div style="opacity:0.5"><slot></slot></div><p>Inner</p>';
+    // As synthetic shadow answers for an Aura component on a record page: a parent far above the real one.
+    Object.defineProperty(document.getElementById('aura'), 'parentNode', { get: () => document.body });
+    document.querySelector('dialog').showModal();
+    document.querySelector('[popover]').showPopover();
+  });
+  const body = page.locator('body');
+  const read = async (aim) => (await layer.measure(body, { styles: ['opacity'], ...aim })).elements[0];
+  const drawn = async (text) => (await read({ text })).drawnOpacity;
+
+  await t.test('a faded parent fails an expect of 1 that the text\'s own opacity passes', async () => {
+    const r = await layer.measure(body, { text: 'Parent', styles: ['opacity'] });
+    assert.equal(expectReading(r, { path: 'elements.0.styles.opacity', value: '1' }), r, 'control: its own CSS reads as not faded');
+    assert.throws(() => expectReading(r, { path: 'elements.0.drawnOpacity', value: 1 }), (e) => e.code === 'MEASURE_MISMATCH' && e.evidence.actual === 0.5);
+    assert.deepEqual([await drawn('Plain'), await drawn('Both')], [1, 0.25]);
+  });
+
+  await t.test('filter: opacity() on a parent counts', async () => assert.equal(await drawn('Filter'), 0.4));
+
+  await t.test('the walk goes through the slot an element, or a host\'s own text, is drawn in', async () => {
+    assert.deepEqual([await drawn('Slotted'), await drawn('Host text')], [0.4, 0.5]);
+    assert.equal((await read({ selector: 'x-shell p:text("Inner")' })).drawnOpacity, 0.8, 'from inside the shadow root to the host');
+  });
+
+  await t.test('a parent that a patched parentNode skips still counts', async () => assert.equal(await drawn('Aura'), 0.5));
+
+  await t.test('a parent with no box, or below a modal dialog or a popover, fades nothing', async () => {
+    assert.deepEqual([await drawn('No box'), await drawn('Dialog'), await drawn('Popover')], [1, 1, 1]);
+  });
+
+  await t.test('a disabled button reads its own fade, and an input with a placeholder reads 1', async () => {
+    assert.deepEqual([(await read({ selector: 'button' })).drawnOpacity, (await read({ selector: 'input' })).drawnOpacity], [0.45, 1]);
+  });
+
+  await t.test('the iframe\'s fade reaches the text inside it', async () => {
+    assert.equal((await read({ frame: 'iframe', selector: 'p' })).drawnOpacity, 0.25);
+  });
+
+  await t.test('a parent still fading in is read once it is done, and one that repeats is read as it is', async () => {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div style="animation:in 0.8s linear"><p>Fading in</p></div><div style="animation:pulse 0.4s infinite"><p>Pulse</p></div>');
+    });
+    assert.equal(await drawn('Fading in'), 1);
+    const [from, pulse] = [Date.now(), await drawn('Pulse')];
+    assert.ok(pulse >= 0.2 && pulse <= 0.3 && Date.now() - from < 900, `${pulse} after ${Date.now() - from} ms`);
+  });
+});
+
 // frame on a local page: an iframe 50 px in with a 2 px border, holding a 100 px box and a button; the control is
 // the same selector without frame, which cannot see inside.
 test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
