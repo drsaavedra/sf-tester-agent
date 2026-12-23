@@ -68,21 +68,23 @@ function list({ area, all = false, file = defaultFile() } = {}) {
   return Object.defineProperty(out, 'skipped', { value: entries.bad.length });
 }
 
-// What a tester reads at the start of a run: 2900 leaves room for the timestamps the server adds under 3,000 characters.
+// What sf_improvements returns: all in full, one area whole, or a short list. 2900 leaves the server's timestamps room under 3,000.
 // ponytail: leftOut is not cut, so about 200 areas would pass the cap by themselves; list only the top areas then.
-const MAX_BRIEF = 2900;
-function brief({ area, file } = {}) {
-  const open = list({ area, file });
+const MAX_SHORT = 2900;
+function view({ area, all, file } = {}) {
+  const open = list({ area, all, file });
+  const skipped = open.skipped && { skipped: open.skipped };
+  if (all) return { improvements: open, ...skipped };
   const result = (kept) => {
     const left = Object.entries(Object.groupBy(open.filter((e) => !kept.includes(e)), (e) => fold(e.area)));
     return {
       improvements: kept.map((e) => ({ area: e.area, what: e.what, ...(e.tried && { tried: e.tried }) })),
       ...(left.length && { leftOut: Object.fromEntries(left.map(([a, es]) => [a, es.length])) }),
-      ...(open.skipped && { skipped: open.skipped }),
+      ...skipped,
     };
   };
   if (area) return result(open);
-  return result(open.filter((e) => e.tried).reduce((kept, e) => (JSON.stringify(result([...kept, e])).length <= MAX_BRIEF ? [...kept, e] : kept), []));
+  return result(open.filter((e) => e.tried).reduce((kept, e) => (JSON.stringify(result([...kept, e])).length <= MAX_SHORT ? [...kept, e] : kept), []));
 }
 
-module.exports = { record, fix, list, brief, KINDS };
+module.exports = { record, fix, list, view, KINDS };
