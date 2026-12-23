@@ -1188,7 +1188,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 12 | `act.js`, `combinations.js`, `discover.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 13 | `act.js`, `combinations.js`, `discover.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 1 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 4 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |

@@ -43,7 +43,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, and L39 from the admin alias check.
+A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading.
 
 ### Forms and fields
 
@@ -99,6 +99,10 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 ### App Builder pages
 
 - **L29** `sf_page_snapshot`: a page whose content is in an iframe, for example a Visualforce tab or a web tab. `sf_page_snapshot` takes no `frame`. `sf_wait`, `sf_click`, `sf_fill` and `sf_measure` take `frame`.
+
+### Layout readings
+
+- **L40** `sf_measure`: `drawnOpacity` counts `opacity` and `filter: opacity()` on the element and on what is above it. It does not count a transparent text colour, a mask, a blend mode or an SVG filter. It also does not count a fade on something inside the element: a component whose text is in a faded inner element gives 1. Thus a check for 1 can pass on a text that is not easy to read. Aim at the text itself, and read its colour with `styles`.
 
 ### Sessions and users
 
