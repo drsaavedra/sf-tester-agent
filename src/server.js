@@ -355,7 +355,7 @@ const appNow = (s, list) => lib.session.currentApp(s, list).then(
 
 const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await locator.ariaSnapshot(), max));
 
-tool('sf_improvements', 'Known gaps in sf-tester tools and what earlier runs tried (some failed), most seen first; leftOut counts open gaps not listed, by area. With area, every open gap in it. skipped counts unparsed log lines. Needs no session.',
+tool('sf_improvements', 'Known sf-tester tool gaps, most seen first: a workaround\'s tried worked, another kind\'s may have failed. leftOut counts gaps not listed, by area; area lists all of one. skipped counts unparsed log lines. Needs no session.',
   { area: z.string().optional(), all: z.boolean().optional().describe('for maintainers: full entries, fixed ones too') },
   async ({ area, all }) => lib.improvements.view({ area, all }));
 

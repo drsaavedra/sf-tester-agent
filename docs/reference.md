@@ -1060,7 +1060,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 
 | Tool | Class | What it does |
 |---|---|---|
-| `sf_improvements` | `read` | Known gaps in sf-tester tools and what earlier runs tried (some failed), most seen first; `leftOut` counts open gaps not listed, by area. With `area`, every open gap in it. |
+| `sf_improvements` | `read` | Known sf-tester tool gaps, most seen first: a `workaround`'s `tried` worked, another kind's may have failed. `leftOut` counts gaps not listed, by area; `area` lists all of one. |
 | `sf_combinations` | `read` | UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route ... |
 | `sf_verify_checks` | `apiRead` | Check access before the UI, with no browser: runs sf-tester verify, each check as its persona, on a check file kept in the project (checksFile) or on checks you write (checks, with project). |
 | `sf_preflight` | `apiRead` | Before sf_start, whether each user the brief names is ready, with no browser: per user, its persona (profile and assigned permission sets and groups) and items, each ok, missing (with the setup step) or unknown (with why)... |

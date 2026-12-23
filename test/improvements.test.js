@@ -92,7 +92,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     const f = path.join(path.dirname(file), 'view.jsonl');
     const areas = ['Form', 'form', 'lookup', 'navigation', 'modal', 'actions', 'flow', 'search', 'upload'];
     const log = Array.from({ length: 45 }, (_, i) => ({
-      area: areas[i % 9], kind: 'broken', what: `Gap ${i}: ${'the control on the page is not found by its label. '.repeat(3)}`,
+      area: areas[i % 9], kind: improvements.KINDS[i % 4], what: `Gap ${i}: ${'the control on the page is not found by its label. '.repeat(3)}`,
       ...(i % 3 && { tried: `Way ${i}: ${'sf_page_snapshot, then sf_click on the row. '.repeat(3)}` }),
       evidence: 'NOT_FOUND '.repeat(12), suggestion: 'read the label from the part '.repeat(4), seen: 1 + (i % 7),
     }));
@@ -102,7 +102,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
 
     const { improvements: kept, leftOut } = improvements.view({ file: f });
     assert.ok(JSON.stringify({ improvements: kept, leftOut }).length <= 2900, 'the cap leaves room for the server\'s at timestamps');
-    assert.ok(kept.every((e) => Object.keys(e).join() === 'area,what,tried' && e.tried), 'only gaps with a tried, in three keys');
+    assert.ok(kept.every((e) => Object.keys(e).join() === 'area,kind,what,tried' && e.tried), 'only gaps with a tried, in four keys');
     assert.ok(kept.length >= 5, `the long entry hides none after it: ${kept.length} listed`);
     const order = improvements.list({ file: f }).map((e) => e.what);
     assert.deepEqual(kept.map((e) => e.what), order.filter((w) => kept.some((e) => e.what === w)), 'whole, in list order');
@@ -110,7 +110,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.equal('Form' in leftOut, false, 'one count per area, in any case');
 
     const form = improvements.view({ file: f, area: ' FORM ' });
-    assert.deepEqual(form, { improvements: log.filter((e) => /^form$/i.test(e.area)).sort((a, b) => b.seen - a.seen).map(({ area, what, tried }) => ({ area, what, ...(tried && { tried }) })) }, 'the whole area, uncut');
+    assert.deepEqual(form, { improvements: log.filter((e) => /^form$/i.test(e.area)).sort((a, b) => b.seen - a.seen).map(({ area, kind, what, tried }) => ({ area, kind, what, ...(tried && { tried }) })) }, 'the whole area, uncut');
     for (const { area, what } of form.improvements) assert.equal(improvements.record({ area, kind: 'broken', what: 'reworded', sameAs: what }, { file: f }).what, what);
     assert.equal(improvements.list({ file: f }).length, 44, 'each sameAs counted up');
   });
@@ -118,7 +118,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
   await t.test('view has no leftOut when every open entry is listed', () => {
     const f = path.join(path.dirname(file), 'small.jsonl');
     improvements.record(entry, { file: f });
-    assert.deepEqual(improvements.view({ file: f }), { improvements: [{ area: entry.area, what: entry.what, tried: entry.tried }] });
+    assert.deepEqual(improvements.view({ file: f }), { improvements: [{ area: entry.area, kind: entry.kind, what: entry.what, tried: entry.tried }] });
   });
 
   await t.test('list on a log that does not exist yet is empty', () => {

@@ -78,7 +78,7 @@ function view({ area, all, file } = {}) {
   const result = (kept) => {
     const left = Object.entries(Object.groupBy(open.filter((e) => !kept.includes(e)), (e) => fold(e.area)));
     return {
-      improvements: kept.map((e) => ({ area: e.area, what: e.what, ...(e.tried && { tried: e.tried }) })),
+      improvements: kept.map((e) => ({ area: e.area, kind: e.kind, what: e.what, ...(e.tried && { tried: e.tried }) })),
       ...(left.length && { leftOut: Object.fromEntries(left.map(([a, es]) => [a, es.length])) }),
       ...skipped,
     };
