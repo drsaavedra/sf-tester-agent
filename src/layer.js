@@ -261,6 +261,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
   // What can fade el, from its own text (a host's text can sit in a faded slot) up. An element with no box fades nothing,
   // and no ancestor fades a modal dialog or popover. ponytail: not colour alpha, mask, blend mode or an SVG filter.
   const faders = [];
+  let fades = [];
   if (!hit) {
     if (!el.isConnected) return { detached: true }; // removed before the read or during the wait below: no reading
     // Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and region; a TreeWalker does not.
@@ -271,10 +272,10 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
       faders.push(n);
       if (n.matches(':modal, :popover-open')) break;
     }
-    // A fade with over 1 s left, or one that repeats, is read as it is.
-    const fades = !settle ? [] : faders.flatMap((n) => n.getAnimations()).filter((a) => a.playState === 'running'
-      && a.effect.getComputedTiming().endTime - a.currentTime <= 1000 && a.effect.getKeyframes().some((k) => 'opacity' in k || 'filter' in k));
-    if (fades.length) return Promise.race([Promise.allSettled(fades.map((a) => a.finished)), new Promise((ok) => { setTimeout(ok, 1000); })]).then(() => read(el, { hit, styles, textBox, withBox, settle: false }));
+    fades = faders.flatMap((n) => n.getAnimations()).filter((a) => a.playState === 'running' && a.effect.getKeyframes().some((k) => 'opacity' in k || 'filter' in k));
+    // A fade with over 1 s left, or one that repeats, is not waited for: the reading is mid-fade and says fading.
+    const ending = fades.filter((a) => a.effect.getComputedTiming().endTime - a.currentTime <= 1000);
+    if (settle && ending.length) return Promise.race([Promise.allSettled(ending.map((a) => a.finished)), new Promise((ok) => { setTimeout(ok, 1000); })]).then(() => read(el, { hit, styles, textBox, withBox, settle: false }));
   }
   const drawn = (n, c = getComputedStyle(n)) => [...c.filter.matchAll(/opacity\(([^)]+)\)/g)].reduce((o, m) => o * m[1], Number(c.opacity));
 
@@ -300,6 +301,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
       rect: { x: px(r.left), y: px(r.top), width: px(r.width), height: px(r.height), right: px(r.right), bottom: px(r.bottom) },
       visible, clippedBy,
       drawnOpacity: Math.round(faders.reduce((o, n) => o * drawn(n), 1) * 100) / 100,
+      ...(fades.length && { fading: true }),
       overflow: { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight },
       styles: Object.fromEntries(styles.map((p) => [p, c.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`))])),
       ...(withBox && { shown: box }),
@@ -407,7 +409,7 @@ async function measureOnce(scope, { frame, ...opts } = {}) {
       return { ...c, width: px(c.right - c.x), height: px(c.bottom - c.y), ...((l.clipped || sideways) && { clipped: true }) };
     };
     // The iframe's own fade, and its ancestors', reach what it holds.
-    Object.assign(e, { rect, drawnOpacity: Math.round(e.drawnOpacity * own.drawnOpacity * 100) / 100 }, e.textLines && { textLines: e.textLines.map(shift).map(cut).filter(Boolean) });
+    Object.assign(e, { rect, drawnOpacity: Math.round(e.drawnOpacity * own.drawnOpacity * 100) / 100 }, own.fading && { fading: true }, e.textLines && { textLines: e.textLines.map(shift).map(cut).filter(Boolean) });
     if (share < e.visible) Object.assign(e, { visible: share, clippedBy: e.clippedBy || own.clippedBy || { tag: 'iframe', label: own.label, hosts: own.hosts } });
   }
   out.inView = out.elements.filter((e) => e.visible > 0).length;

@@ -360,9 +360,17 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
     await page.evaluate(() => {
       document.body.insertAdjacentHTML('beforeend', '<div style="animation:in 0.8s linear"><p>Fading in</p></div><div style="animation:pulse 0.4s infinite"><p>Pulse</p></div>');
     });
-    assert.equal(await drawn('Fading in'), 1);
-    const [from, pulse] = [Date.now(), await drawn('Pulse')];
-    assert.ok(pulse >= 0.2 && pulse <= 0.3 && Date.now() - from < 900, `${pulse} after ${Date.now() - from} ms`);
+    const done = await read({ text: 'Fading in' });
+    assert.deepEqual([done.drawnOpacity, 'fading' in done], [1, false]);
+    const [from, pulse] = [Date.now(), await read({ text: 'Pulse' })];
+    assert.ok(pulse.drawnOpacity >= 0.2 && pulse.drawnOpacity <= 0.3 && Date.now() - from < 900, `${pulse.drawnOpacity} after ${Date.now() - from} ms`);
+    assert.equal(pulse.fading, true);
+  });
+
+  await t.test('an iframe that is itself fading marks what it holds as fading', async () => {
+    assert.equal((await read({ frame: 'iframe', selector: 'p' })).fading, undefined, 'control: a still iframe');
+    await page.evaluate(() => { document.querySelector('iframe').style.animation = 'pulse 0.4s infinite'; });
+    assert.equal((await read({ frame: 'iframe', selector: 'p' })).fading, true);
   });
 });
 
