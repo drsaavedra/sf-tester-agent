@@ -470,7 +470,7 @@ test('layer measure of an element that goes mid-read, no org', { timeout: 30_000
       const a = n.animate([{ opacity: 0 }, { opacity: 1 }], 900);
       n.getAnimations = () => { a.currentTime = 0; f.srcdoc = 'Next'; return [a]; };
     });
-    await assert.rejects(layer.measure(body, { frame: 'iframe', text: 'Row', timeout: 2_000 }), (e) => { t.diagnostic(e.message.split('\n')[0]); return e.code === undefined; });
+    await assert.rejects(layer.measure(body, { frame: 'iframe', text: 'Row', timeout: 2_000 }), (e) => e.code === undefined && /Execution context was destroyed.*navigation/.test(e.message));
   });
 });
 
