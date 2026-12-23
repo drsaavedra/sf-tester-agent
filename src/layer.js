@@ -294,14 +294,13 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
   const size = r.width * r.height;
   const visible = size ? Math.round((area(box) / size) * 100) / 100 : 0;
   if (!hit) {
-    const opacity = faders.reduce((o, n) => o * drawn(n), 1);
     const px = (v) => Math.round(v * 10) / 10;
     const c = getComputedStyle(el);
     return {
       ...describe(el),
       rect: { x: px(r.left), y: px(r.top), width: px(r.width), height: px(r.height), right: px(r.right), bottom: px(r.bottom) },
       visible, clippedBy,
-      drawnOpacity: withBox ? opacity : Math.round(opacity * 100) / 100, // inside an iframe measure rounds it, once
+      drawnOpacity: faders.reduce((o, n) => o * drawn(n), 1),
       ...(fades.length && { fading: true }),
       overflow: { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight },
       styles: Object.fromEntries(styles.map((p) => [p, c.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`))])),
@@ -382,7 +381,7 @@ async function measure(scope, { frame, ...opts } = {}) {
     const [sx, sy] = [r.width / f.offsetWidth || 1, r.height / f.offsetHeight || 1]; // a CSS transform on it or above
     return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy };
   }), iframe.evaluate(read, { hit: false, withBox: true }).then(live)]);
-  const out = await measureIn(iframe.contentFrame().locator('body'), { ...opts, withBox: true });
+  const out = await measureIn(iframe.contentFrame().locator('body'), opts, own);
   const px = (v) => Math.round(v * 10) / 10;
   const [X, Y] = [(v) => map.x + v * map.sx, (v) => map.y + v * map.sy];
   const shift = (b) => ({ ...b, x: px(X(b.x)), y: px(Y(b.y)), width: px(b.width * map.sx), height: px(b.height * map.sy), right: px(X(b.right)), bottom: px(Y(b.bottom)) });
@@ -403,15 +402,15 @@ async function measure(scope, { frame, ...opts } = {}) {
       const sideways = c.x > l.x + 0.5 || c.right < l.right - 0.5;
       return { ...c, width: px(c.right - c.x), height: px(c.bottom - c.y), ...((l.clipped || sideways) && { clipped: true }) };
     };
-    // The iframe's own fade, and its ancestors', reach what it holds.
-    Object.assign(e, { rect, drawnOpacity: Math.round(e.drawnOpacity * own.drawnOpacity * 100) / 100 }, own.fading && { fading: true }, e.textLines && { textLines: e.textLines.map(shift).map(cut).filter(Boolean) });
+    Object.assign(e, { rect }, e.textLines && { textLines: e.textLines.map(shift).map(cut).filter(Boolean) });
     if (share < e.visible) Object.assign(e, { visible: share, clippedBy: e.clippedBy || own.clippedBy || { tag: 'iframe', label: own.label, hosts: own.hosts } });
   }
   out.inView = out.elements.filter((e) => e.visible > 0).length;
   return { ...out, frame: { selector: frame, x: px(map.x), y: px(map.y), ...(map.sx !== 1 && { scale: px(map.sx) }) } };
 }
 
-async function measureIn(scope, { name, role = 'button', text, row, column, nth, selector, styles = [], textBox = false, withBox = false, timeout = 10_000 } = {}) {
+// iframe: the reading of the one the scope is in, whose fade reaches what it holds.
+async function measureIn(scope, { name, role = 'button', text, row, column, nth, selector, styles = [], textBox = false, timeout = 10_000 } = {}, iframe) {
   const named = name != null || text != null;
   if (named && selector) throw new SfUiError('BAD_ARGS', 'aim by name or text, or by selector, not both');
   if (!named && !selector && !scope.ariaSnapshot) throw new SfUiError('BAD_ARGS', 'name an element, give a selector, or give a component or modal as the target');
@@ -427,8 +426,10 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
   }
   const elements = [];
   for (const el of els.slice(0, MAX_MEASURED)) {
-    const e = await el.evaluate(read, { hit: false, styles, textBox, withBox });
-    elements.push(selector ? e : live(e));
+    const e = await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe });
+    if (!selector) live(e);
+    if (!e.detached) Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true });
+    elements.push(e);
   }
   if (selector) await Promise.all(els.map((el) => el.dispose()));
   const page = scope.page ? scope.page() : scope;
