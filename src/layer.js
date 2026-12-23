@@ -425,11 +425,12 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
     els = [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
   }
   const elements = [];
-  for (const el of els.slice(0, MAX_MEASURED)) {
-    const e = live(await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe }));
-    elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }));
-  }
-  if (selector) await Promise.all(els.map((el) => el.dispose()));
+  try {
+    for (const el of els.slice(0, MAX_MEASURED)) {
+      const e = live(await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe }));
+      elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }));
+    }
+  } finally { if (selector) await Promise.all(els.map((el) => el.dispose())); }
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),

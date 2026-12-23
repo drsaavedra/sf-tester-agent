@@ -447,6 +447,21 @@ test('layer measure of an element that goes mid-read, no org', { timeout: 30_000
     });
   }
 
+  await t.test('a sweep lets go of every node it held, when it throws too', async () => {
+    let held;
+    const spied = { locator: (selector) => {
+      const all = page.locator(selector);
+      const own = all.elementHandles;
+      all.elementHandles = async () => { held = await own.call(all); return held; };
+      return all;
+    } };
+    await open();
+    await assert.rejects(layer.measure(spied, { selector: 'p' }), gone);
+    assert.equal(held.length, 3);
+    assert.equal(await page.evaluate(() => 1), 1); // control: the page is open, so closed below is the handle
+    for (const h of held) await assert.rejects(h.evaluate(() => 1), /has been closed/);
+  });
+
   await t.test('a frame that navigates away mid-read is not a gone element', async () => {
     await open({ inside: true });
     await page.evaluate(() => {
