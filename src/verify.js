@@ -674,14 +674,14 @@ const list = (x) => [].concat(x || []);
 // The signal stops the validate on Ctrl-C, so the temp folder's finally still runs.
 // ponytail: the org's check-only deploy keeps running after the local sf dies; cancelling needs --async and a job id.
 const execSf = (args, { cwd, signal }) => new Promise((resolve, reject) => {
-  // sf waits for its log file's writer before it exits (measured: 0.35 s a call), so the log is off unless the caller sets it.
-  execFile('sf', args, { cwd, signal, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { SF_DISABLE_LOG_FILE: 'true', ...process.env } }, (e, out) => (e && !out ? reject(e) : resolve(out)));
+  // sf waits for its log file's writer before it exits (measured: 0.35 s a call), so the log is off unless SF_DISABLE_LOG_FILE says otherwise.
+  execFile('sf', args, { cwd, signal, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, SF_DISABLE_LOG_FILE: process.env.SF_DISABLE_LOG_FILE || 'true' } }, (e, out) => (e && !out ? reject(e) : resolve(out)));
 });
 
 // A stop or a bug in this code keeps its own message, also as the cause of a cancelled validate's: only the org or the CLI failing is "did not answer".
 const bug = (e) => e instanceof TypeError || e instanceof ReferenceError;
 const noAnswer = (e, signal, label = 'validate did not answer') => (signal?.aborted || bug(e) || bug(e?.cause) ? e : new Error(`${label}: ${String(e.message).slice(0, 300)}`));
-// The sf route: a check-only validate of the payload folder, then its report. Its test level and time limit are
+// The sf route: a check-only validate of the payload folder, and its report when the validate failed. Its test level and time limit are
 // ranlog.VALIDATE, the ones ranlog.validate sends over SOAP for --cascade.
 async function sfReport(sf, { org, dir, signal, tests }) {
   let env;

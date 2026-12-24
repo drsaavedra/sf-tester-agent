@@ -1510,6 +1510,8 @@ test('the sf child runs with its log file off, unless the caller sets it', { tim
   process.env.PATH = `${bin}${path.delimiter}${was.PATH}`;
   delete process.env.SF_DISABLE_LOG_FILE;
   assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: true\n');
+  process.env.SF_DISABLE_LOG_FILE = ''; // a CI variable that is not defined
+  assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: true\n', 'set but empty');
   process.env.SF_DISABLE_LOG_FILE = 'false';
   assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: false\n');
 });
