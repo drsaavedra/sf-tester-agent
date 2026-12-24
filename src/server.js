@@ -406,12 +406,12 @@ tool('sf_fix_improvement', 'Mark a recorded improvement fixed by a commit, so te
   },
   async (entry) => lib.improvements.fix(entry));
 
-tool('sf_record_improvement', 'Record something the sf-tester tools could not do, or did only by a workaround, so the tools improve. A repeat counts up. sameArea in the answer lists the area\'s other gaps: when one is the same gap, make the call once more with sameAs, and the two become one. Needs no session; pass yours so sf_end counts it.',
+tool('sf_record_improvement', 'Record something the sf-tester tools could not do, or did only by a workaround, so the tools improve. A repeat counts up. A new entry returns sameArea, the area\'s other open gaps (dropped: how many more): if one is the same, call again with sameAs to merge. Needs no session; pass yours so sf_end counts it.',
   {
     area: z.string().describe('the tool area or page part: form, lookup, navigation, modal, upload, actions, flow, search, a component name'),
     kind: z.enum(['missing', 'broken', 'workaround', 'flaky']),
     what: z.string().describe('one sentence: what a user can do that the tools could not'),
-    sameAs: z.string().optional().describe('the line of sameArea that is the same gap'),
+    sameAs: z.string().optional().describe('the sameArea line your new entry repeats'),
     tried: z.string().optional().describe('the tool calls tried'),
     evidence: z.string().optional().describe('error code, message, snapshot excerpt'),
     suggestion: z.string().optional().describe('the tool or option that would have done it'),
