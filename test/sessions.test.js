@@ -184,9 +184,11 @@ test('sf_end lists the session\'s tool errors and recorded gaps, then drops them
   const refused = await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'another', sameAs: 'no such gap', session }, 10_000);
   assert.equal(refused.body.code, 'NOT_FOUND');
   await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'no ledger', session: 'ghost' }, 10_000);
+  const fold = await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'no ledger', sameAs: 'a gap', session }, 10_000);
+  assert.deepEqual([fold.body.folded, fold.body.seen], [true, 2], JSON.stringify(fold.body));
   assert.equal((await call('sf_end', { session: 'ghost' }, 10_000)).body.code, 'NO_SESSION', 'recording makes no ledger for an id nobody started');
   const { improvements } = (await call('sf_end', { session }, 10_000)).body;
-  assert.equal(improvements.recorded, 1, 'the refused one is not counted');
+  assert.equal(improvements.recorded, 1, 'the refused one and the fold are not counted');
   assert.deepEqual(improvements.errors.map((e) => [e.tool, e.code]), [['sf_api', 'API_ERROR'], ['sf_api', 'UNEXPECTED'], ['sf_run_route', 'API_ERROR'], ['sf_record_improvement', 'NOT_FOUND']]);
   assert.match(improvements.errors[0].at, /^\d{4}-/);
   assert.ok(improvements.errors[1].message.length <= 200, 'first 200 characters');
@@ -456,7 +458,7 @@ test('a same-document URL change during an entry step that throws is not opened,
 // No org: with no session open there is no page, so a route run past its pre-run check opened none.
 test('sf_run_route with no session reads no page', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
-  const r = await call('sf_run_route', { steps: [{ tool: 'sf_improvements' }], validity: { page: { object: 'Stub__c', formHash: 'then' } }, onStale: 'run' }, 10_000);
+  const r = await call('sf_run_route', { steps: [{ tool: 'sf_combinations' }], validity: { page: { object: 'Stub__c', formHash: 'then' } }, onStale: 'run' }, 10_000);
   assert.deepEqual([r.body.stale, r.body.unread], [undefined, ['page: the route opened no page']], JSON.stringify(r.body));
 });
 

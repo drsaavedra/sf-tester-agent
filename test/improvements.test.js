@@ -37,6 +37,37 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.equal(improvements.list({ file, area: 'lookup' }).length, 1, 'a refused sameAs adds nothing');
   });
 
+  await t.test('a new entry lists what else its area holds open, and sameAs folds it into the one named', () => {
+    const f = path.join(path.dirname(file), 'fold.jsonl');
+    const add = (what, more) => improvements.record({ area: 'modal', kind: 'broken', what, ...more }, { file: f });
+    assert.equal('sameArea' in add('alone'), false, 'no key when the area holds no other');
+    improvements.record({ area: 'list', kind: 'broken', what: 'another area' }, { file: f });
+    add('closed'); add('often'); add('often');
+    improvements.fix({ area: 'modal', what: 'closed', fixedBy: 'abc1234' }, { file: f });
+    const twin = add('often, reworded', { tried: 'sf_press Escape' });
+    assert.deepEqual([twin.seen, twin.sameArea], [1, ['often', 'alone']]);
+    assert.equal('sameArea' in add('often'), false, 'a repeat has nothing left to match');
+    add('often, reworded'); // met again before the fold: both sightings count
+    const saved = add('often, reworded', { sameAs: 'often' });
+    assert.deepEqual([saved.what, saved.seen, saved.tried, saved.folded], ['often', 5, 'sf_press Escape', true]);
+    assert.deepEqual(improvements.list({ file: f, area: 'modal' }).map((e) => [e.what, e.seen, e.folded, e.sameArea]), [['often', 5, undefined, undefined], ['alone', 1, undefined, undefined]]);
+  });
+
+  await t.test('sameAs folds no entry this process did not add', () => {
+    const f = path.join(path.dirname(file), 'older.jsonl');
+    fs.writeFileSync(f, ['one', 'older'].map((what) => `${JSON.stringify({ area: 'tabs', kind: 'broken', what, seen: 1 })}\n`).join(''));
+    const saved = improvements.record({ area: 'tabs', kind: 'broken', what: 'older', sameAs: 'one' }, { file: f });
+    assert.deepEqual([saved.seen, saved.folded], [2, undefined]);
+    assert.equal(improvements.list({ file: f }).length, 2);
+  });
+
+  await t.test('the area list stops at 1,500 characters and holds each line whole', () => {
+    const f = path.join(path.dirname(file), 'long.jsonl');
+    const line = (n) => `${n} ${'x'.repeat(398)}`;
+    for (const n of [1, 2, 3, 4]) improvements.record({ area: 'long', kind: 'broken', what: line(n) }, { file: f });
+    assert.deepEqual(improvements.record({ area: 'long', kind: 'broken', what: 'new' }, { file: f }).sameArea, [1, 2, 3].map(line));
+  });
+
   await t.test('list filters by area and puts the most seen first', () => {
     improvements.record({ area: 'navigation', kind: 'missing', what: 'No tool opens an app from the App Launcher' }, { file });
     assert.deepEqual(improvements.list({ file, area: 'navigation' }).map((e) => e.area), ['navigation']);

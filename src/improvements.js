@@ -29,6 +29,17 @@ function read(file) {
 
 const write = (file, entries) => fs.writeFileSync(file, [...entries.map((e) => JSON.stringify(e)), ...entries.bad].join('\n') + '\n');
 
+// The entries this process added, by key: a call with sameAs may fold only one of these, never an older entry.
+const added = new Set();
+const SAME_AREA_CHARS = 1500;
+
+// The area's other open entries by what, most seen first, whole (sameAs must match one), up to SAME_AREA_CHARS in all.
+function sameArea(entries, saved) {
+  let left = SAME_AREA_CHARS;
+  return entries.filter((e) => e !== saved && !e.fixed && inArea(saved.area)(e)).sort((a, b) => b.seen - a.seen)
+    .map((e) => String(e.what)).filter((w) => w.length <= left && (left -= w.length, true));
+}
+
 function record({ area, kind, what, sameAs, tried, evidence, suggestion }, { file = defaultFile() } = {}) {
   if (!area || !what || !KINDS.includes(kind)) {
     throw new SfUiError('BAD_ARGS', `an improvement needs an area, what happened, and a kind of ${KINDS.join(', ')}`, { area, kind, what });
@@ -39,15 +50,21 @@ function record({ area, kind, what, sameAs, tried, evidence, suggestion }, { fil
   // A reworded repeat names the entry it repeats in sameAs; exact wording alone missed those.
   const found = entries.find((e) => key(e) === key({ area, what: sameAs || what }));
   if (sameAs && !found) throw new SfUiError('NOT_FOUND', `no improvement in ${area} reads "${sameAs}"`, { area, known: entries.filter(inArea(area)).map((e) => e.what) });
+  // The call before this one added the same gap in its own words: its entry goes into the one sameAs names.
+  const twin = found && entries.find((e) => e !== found && key(e) === key(entry) && added.has(key(e)));
   // A repeat keeps its first wording and takes the latest details, so the log shows the current state.
   const saved = found
-    ? Object.assign(found, Object.fromEntries(Object.entries({ kind, tried, evidence, suggestion }).filter(([, v]) => v)), { seen: found.seen + 1, lastSeen: now })
+    ? Object.assign(found, ...[twin ?? {}, entry].map((e) => Object.fromEntries(['kind', 'tried', 'evidence', 'suggestion'].filter((k) => e[k]).map((k) => [k, e[k]]))), { seen: found.seen + (twin?.seen ?? 1), lastSeen: now })
     : { ...entry, seen: 1, firstSeen: now, lastSeen: now };
+  if (twin) entries.splice(entries.indexOf(twin), 1);
   if (saved.fixed) { saved.reopened = saved.fixed; delete saved.fixed; }
   if (!found) entries.push(saved);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   write(file, entries);
-  return saved;
+  if (found) return twin ? { ...saved, folded: true } : saved;
+  added.add(key(saved));
+  const others = sameArea(entries, saved);
+  return others.length ? { ...saved, sameArea: others } : saved;
 }
 
 // Marks an entry fixed by a commit, so list stops offering it; recording it again reopens it as a regression.

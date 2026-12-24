@@ -96,7 +96,7 @@ test('every tool has exactly one class: a new tool is classed in src/tool-limits
 
 test('a route step cannot reach a tool outside the tester\'s tools line, nor a tool that records the run', () => {
   assert.deepEqual(tools.filter((t) => !testerTools.includes(t) && !NOT_A_STEP.includes(t)), []);
-  assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
+  assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_improvements', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
 test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', { timeout: 30_000 }, async () => {
@@ -233,7 +233,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
 // The agent reads each named user's readiness before the browser, and a gap ends the run with a setup list, not BLOCKED.
 test('the agent runs sf_preflight before sf_start and stops on a missing item with the setup list', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  const step0 = agent.slice(agent.indexOf('0. Access first'), agent.indexOf('1. `sf_improvements` first'));
+  const step0 = agent.slice(agent.indexOf('0. Access first'), agent.indexOf('1. Read `sf_combinations`'));
   assert.ok(step0.indexOf('call `sf_preflight` before `sf_start`') > -1 && step0.indexOf('`sf_preflight`') < step0.indexOf('Then `sf_start` (step 1)'), step0.slice(0, 300));
   assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\. An `unknown` item does not stop the run/);
   assert.match(step0, /only what every user in the call is expected to reach/);
