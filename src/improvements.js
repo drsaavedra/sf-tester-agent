@@ -59,14 +59,14 @@ function record({ area, kind, what, sameAs, tried, evidence, suggestion }, { fil
   const run = runs.get(session) ?? runs.set(session, { added: new Map(), folds: new Set() }).get(session);
   const scope = JSON.stringify([file, fold(area)]);
   const call = JSON.stringify([file, sameAs, entry]);
-  const mine = run.added.get(scope);
+  const own = run.added.get(scope) === key(entry); // the session's last new entry in this area, named again by its what
   // A retried fold answers as the first did, unless its gap was added again since.
-  if (run.folds.has(call) && mine !== key(entry)) return { ...found, folded: true };
-  // The session's last new entry goes into the one sameAs names, however this call words it; named itself, it is a repeat.
-  const twin = sameAs && mine !== key(found) ? entries.find((e) => key(e) === mine) : undefined;
+  if (run.folds.has(call) && !own) return { ...found, folded: true };
+  // Only that entry goes into the one sameAs names: any other what may be another gap, and a lost gap is worse than a second line.
+  const twin = own && entries.find((e) => e !== found && key(e) === key(entry));
   // A repeat keeps its first wording and takes the latest details, so the log shows the current state.
   const saved = found
-    ? Object.assign(found, ...[twin ?? {}, entry].map((e) => Object.fromEntries(['kind', 'tried', 'evidence', 'suggestion'].filter((k) => e[k]).map((k) => [k, e[k]]))), { seen: found.seen + (twin?.seen ?? 1), lastSeen: now })
+    ? Object.assign(found, ...[twin || {}, entry].map((e) => Object.fromEntries(['kind', 'tried', 'evidence', 'suggestion'].filter((k) => e[k]).map((k) => [k, e[k]]))), { seen: found.seen + (twin?.seen ?? 1), lastSeen: now })
     : { ...entry, seen: 1, firstSeen: now, lastSeen: now };
   if (twin) entries.splice(entries.indexOf(twin), 1);
   if (saved.fixed) { saved.reopened = saved.fixed; delete saved.fixed; }

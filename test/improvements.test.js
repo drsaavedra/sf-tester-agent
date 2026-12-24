@@ -48,7 +48,7 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.deepEqual([twin.seen, twin.sameArea], [1, ['often', 'alone']]);
     assert.equal('sameArea' in add('often'), false, 'a repeat has nothing left to match');
     add('often, reworded'); // met again before the fold: both sightings count
-    const saved = add('often, in a third wording', { sameAs: 'often' });
+    const saved = add('often, reworded', { sameAs: 'often' });
     assert.deepEqual([saved.what, saved.seen, saved.tried, saved.folded], ['often', 5, 'sf_press Escape', true]);
     assert.deepEqual(improvements.list({ file: f, area: 'modal' }).map((e) => [e.what, e.seen, e.folded, e.sameArea]), [['often', 5, undefined, undefined], ['alone', 1, undefined, undefined]]);
   });
@@ -79,6 +79,16 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     const saved = add('X');
     assert.deepEqual([saved.seen, saved.folded], [3, undefined]);
     assert.deepEqual(improvements.list({ file: f }).map((e) => [e.what, e.seen]), [['X', 3]]);
+  });
+
+  await t.test('sameAs on another what is a repeat of the entry it names, and the session\'s new entry stays whole', () => {
+    const f = path.join(path.dirname(file), 'distinct.jsonl');
+    const add = (what, sameAs, tried) => improvements.record({ area: 'tabs', kind: 'broken', what, sameAs, tried }, { file: f });
+    add('K');
+    const added = add('N', undefined, 'how N was met');
+    for (const [what, seen] of [['K', 2], ['K, reworded', 3]]) assert.deepEqual([add(what, 'K').folded, improvements.list({ file: f })[0].seen], [undefined, seen], what);
+    assert.deepEqual(improvements.list({ file: f }).map((e) => [e.what, e.seen, e.tried]), [['K', 3, undefined], ['N', 1, added.tried]]);
+    assert.equal(add('N', 'K').seen, 4, 'control: N named by its what still folds');
   });
 
   await t.test('a retried fold answers folded again and counts nothing', () => {
