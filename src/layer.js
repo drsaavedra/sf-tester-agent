@@ -8,7 +8,8 @@ const { resolve } = require('./act');
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
 // hit: false skips the hit tests and adds the rect at 0.1 px, overflow and the named computed styles; textBox adds
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
-function read(el, { hit = true, styles = [], textBox = false, withBox = false, covered = false, scroll = false, budget = 1000 } = {}) {
+// settle waits for a fade that is running, so the reading is of the page at rest.
+function read(el, { hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000 } = {}) {
   const up = (n) => n.assignedSlot || n.parentNode || n.host; // composed parent; synthetic shadow patches contains()
   // Alpha from rgba(r, g, b, a) or a CSS Color 4 form (oklch(l c h / a), where "/ none" is 0); none given is opaque.
   const fill = (c) => {
@@ -257,6 +258,27 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, c
     });
   });
 
+  // What can fade el, from its own text (a host's text can sit in a faded slot) up. An element with no box fades nothing,
+  // and no ancestor fades a modal dialog or popover. ponytail: not colour alpha, mask, blend mode or an SVG filter.
+  const faders = [];
+  let fades = [];
+  if (!hit) {
+    if (!el.isConnected) return { detached: true }; // removed before the read or during the wait below: no reading
+    // Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and region; a TreeWalker does not.
+    const tree = document.createTreeWalker(document);
+    const above = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || n.host; };
+    for (let n = [...el.childNodes].find((k) => k.nodeType === 3 && /\S/.test(k.nodeValue)) || el; n; n = above(n)) {
+      if (n.nodeType !== 1 || getComputedStyle(n).display === 'contents') continue;
+      faders.push(n);
+      if (n.matches(':modal, :popover-open')) break;
+    }
+    fades = faders.flatMap((n) => n.getAnimations()).filter((a) => a.playState === 'running' && a.effect.getKeyframes().some((k) => 'opacity' in k || 'filter' in k));
+    // A fade with over 1 s left, or one that repeats, is not waited for: the reading is mid-fade and says fading.
+    const ending = fades.filter((a) => ((a.playbackRate < 0 ? 0 : a.effect.getComputedTiming().endTime) - a.currentTime) / a.playbackRate <= 1000);
+    if (settle && ending.length) return Promise.race([Promise.allSettled(ending.map((a) => a.finished)), new Promise((ok) => { setTimeout(ok, 1000); })]).then(() => read(el, { hit, styles, textBox, withBox, settle: false }));
+  }
+  const drawn = (n, c = getComputedStyle(n)) => [...c.filter.matchAll(/opacity\(([^)]+)\)/g)].reduce((o, m) => o * m[1], Number(c.opacity));
+
   const r = el.getBoundingClientRect();
   const box0 = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) };
   const own = getComputedStyle(el).position;
@@ -278,6 +300,8 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, c
       ...describe(el),
       rect: { x: px(r.left), y: px(r.top), width: px(r.width), height: px(r.height), right: px(r.right), bottom: px(r.bottom) },
       visible, clippedBy,
+      drawnOpacity: faders.reduce((o, n) => o * drawn(n), 1),
+      ...(fades.length && { fading: true }),
       overflow: { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight },
       styles: Object.fromEntries(styles.map((p) => [p, c.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`))])),
       ...(withBox && { shown: box }),
@@ -342,6 +366,8 @@ async function oneFrame(scope, frame, timeout) {
   return frames.first();
 }
 
+const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element left the page while it was read: measure again', { detached: true }); return r; };
+
 // frame: a CSS selector for the one visible iframe in the scope (a Visualforce page); the aim and selector then work
 // inside it, and rects are mapped to page px through its position, border, padding and scale. visible and inView are
 // also cut by where the iframe shows on the page. ponytail: one frame deep, that cut uses the iframe's border box,
@@ -349,13 +375,14 @@ async function oneFrame(scope, frame, timeout) {
 async function measure(scope, { frame, ...opts } = {}) {
   if (!frame) return measureIn(scope, opts);
   const iframe = await oneFrame(scope, frame, opts.timeout ?? 10_000);
-  const [map, own] = await Promise.all([iframe.evaluate((f) => {
+  const own = live(await iframe.evaluate(read, { hit: false, withBox: true })); // first, since it waits for the iframe's own fade
+  const map = await iframe.evaluate((f) => {
     const r = f.getBoundingClientRect();
     const c = getComputedStyle(f);
     const [sx, sy] = [r.width / f.offsetWidth || 1, r.height / f.offsetHeight || 1]; // a CSS transform on it or above
     return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy };
-  }), iframe.evaluate(read, { hit: false, withBox: true })]);
-  const out = await measureIn(iframe.contentFrame().locator('body'), { ...opts, withBox: true });
+  });
+  const out = await measureIn(iframe.contentFrame().locator('body'), opts, own);
   const px = (v) => Math.round(v * 10) / 10;
   const [X, Y] = [(v) => map.x + v * map.sx, (v) => map.y + v * map.sy];
   const shift = (b) => ({ ...b, x: px(X(b.x)), y: px(Y(b.y)), width: px(b.width * map.sx), height: px(b.height * map.sy), right: px(X(b.right)), bottom: px(Y(b.bottom)) });
@@ -382,7 +409,8 @@ async function measure(scope, { frame, ...opts } = {}) {
   return { ...out, frame: { selector: frame, x: px(map.x), y: px(map.y), ...(map.sx !== 1 && { scale: px(map.sx) }) } };
 }
 
-async function measureIn(scope, { name, role = 'button', text, row, column, nth, selector, styles = [], textBox = false, withBox = false, timeout = 10_000 } = {}) {
+// iframe: the reading of the one the scope is in, whose fade reaches what it holds.
+async function measureIn(scope, { name, role = 'button', text, row, column, nth, selector, styles = [], textBox = false, timeout = 10_000 } = {}, iframe) {
   const named = name != null || text != null;
   if (named && selector) throw new SfUiError('BAD_ARGS', 'aim by name or text, or by selector, not both');
   if (!named && !selector && !scope.ariaSnapshot) throw new SfUiError('BAD_ARGS', 'name an element, give a selector, or give a component or modal as the target');
@@ -391,13 +419,18 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
   if (selector) {
     const all = scope.locator(selector);
     await all.first().waitFor({ state: 'attached', timeout }).catch(() => {}); // none after the wait is a count of 0
-    count = await all.count();
-    els = Array.from({ length: Math.min(count, MAX_MEASURED) }, (_, i) => all.nth(i));
+    els = await all.elementHandles(); // the nodes themselves: one that goes is told, and shifts no other
+    count = els.length;
   } else {
     els = [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
   }
   const elements = [];
-  for (const el of els) elements.push(await el.evaluate(read, { hit: false, styles, textBox, withBox }));
+  try {
+    for (const el of els.slice(0, MAX_MEASURED)) {
+      const e = live(await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe }));
+      elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }));
+    }
+  } finally { if (selector) await Promise.all(els.map((el) => el.dispose())); }
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),

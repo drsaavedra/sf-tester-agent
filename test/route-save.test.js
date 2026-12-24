@@ -1259,10 +1259,12 @@ test('a style equal to an earlier reading of the same aim is marked weak, a keyw
 test('an expect that states what a requirement states is not copied, though a look gave the same value', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const end = await run(call, 'Requirement shapes', 'PASS', [open, ['sf_on_top', { name: 'Save' }], ['sf_on_top', { name: 'Save', expect: { path: 'onTop', value: true } }],
-    ['sf_measure', { selector: 'x' }], ['sf_measure', { selector: 'x', expect: { path: 'elements.0.visible', value: 0.5 } }]]);
-  assert.deepEqual(end.body.checks.map((c) => c.weak), [undefined, undefined], JSON.stringify(end.body));
+    ['sf_measure', { selector: 'x' }], ['sf_measure', { selector: 'x', expect: { path: 'elements.0.visible', value: 0.5 } }],
+    ['sf_measure', { selector: 'x', expect: { path: 'elements.0.drawnOpacity', value: 1 } }]]);
+  assert.deepEqual(end.body.checks.map((c) => c.weak), [undefined, undefined, undefined], JSON.stringify(end.body));
   assert.equal(end.body.route.saved, true);
   assert.equal(saved().length, 1);
+  assert.equal(saved()[0].route.at(-1).args.expect.path, 'elements.0.drawnOpacity', 'a replay reads it again');
 });
 
 test('a look in an earlier scenario, or before the page opened, is not one an expect copies', { timeout: 30_000 }, async (t) => {

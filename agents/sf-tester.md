@@ -320,6 +320,8 @@ and goes in the report the same way, not under what to fix.
    the text stays covered. Text under a fixed bar reads covered in a snapshot and shown to `sf_wait`: `sf_wait` decides. A pass with
    `coverUnchecked: true` did not read every copy's paint by the deadline (a busy page): wait again, or report it as unproved. Keep `sf_on_top` for stacking
    and clipping bugs.
+   When a person must see or read a text, or its look is stated, also `expect` `elements.0.drawnOpacity` 1 with
+   `sf_measure` on that `text`, unless it is disabled or meant to be faded.
    For a requirement about how the page is laid out (a width, a position, an alignment, a gap, an overflow, a
    computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
    the brief, the measured value, and pass or fail. Pass it as `expect` ({ path, value, tolerance } on `sf_measure` or

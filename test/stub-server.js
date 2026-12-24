@@ -195,7 +195,7 @@ lib.session.resize = async (s, { width, height = 956 }) => (s.size = { width, he
 lib.session.viewportOf = (s) => s.size ?? { width: 1470, height: 956 }; // sf_viewport reflows nothing
 // sf_measure and sf_on_top read a fixed layout: a 200 px tall box, half in view.
 const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky' };
-lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5,
+lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5, drawnOpacity: 1,
   ...(styles.length ? { styles: Object.fromEntries(styles.map((s) => [s, STUB_STYLES[s] ?? ''])) } : {}) }] });
 lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
 lib.navmap.build = async () => ({ seconds: 0, rounds: 0, pages: {}, components: {} }); // sf_map_feature maps nothing

@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, lwc, act, modal, layer } = require('..');
-const { expectReading } = require('../src/checks');
+const { expectReading, map } = require('../src/checks');
 const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 test('layer', { skip, timeout: 300_000 }, async (t) => {
@@ -304,6 +304,176 @@ test('a pointer-events none label is not covered by the input under it, no org',
   assert.deepEqual((await pg.locator('p').evaluate(layer.read, { covered: true })).covered.map((c) => c.text), ['Blind'], 'control: an overlay still covers blind text');
 });
 
+// drawnOpacity on a local page: each text's own opacity reads 1 but one, and the fade sits on an ancestor. The controls
+// are a text beside each fade that nothing fades, so a walk that stops early or goes too far misreads one of them.
+test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<style>@keyframes in { from { opacity: 0 } } @keyframes pulse { from { opacity: 0.2 } to { opacity: 0.3 } }</style>
+    <p>Plain</p><div style="opacity:0.5"><div><p>Parent</p></div><p style="opacity:0.5">Both</p>
+      <dialog><p>Dialog</p></dialog><div popover><p>Popover</p></div></div>
+    <div style="filter:brightness(1) opacity(40%)"><p>Filter</p></div>
+    <div style="display:contents;opacity:0.5"><p>No box</p></div>
+    <x-shell style="display:block;opacity:0.8"><p>Slotted</p></x-shell><x-shell>Host text</x-shell>
+    <div style="opacity:0.5"><p id="aura">Aura</p></div>
+    <button disabled style="opacity:0.45">Disabled</button><input placeholder="Placeholder">
+    <iframe title="Faded" style="opacity:0.5" srcdoc="<div style='opacity:0.5'><p>Framed</p></div><i style='opacity:0.446'>Rounded once</i>"></iframe>`);
+  await page.evaluate(() => {
+    for (const x of document.querySelectorAll('x-shell')) x.attachShadow({ mode: 'open' }).innerHTML = '<div style="opacity:0.5"><slot></slot></div><p>Inner</p>';
+    // As synthetic shadow answers for an Aura component on a record page: a parent far above the real one.
+    Object.defineProperty(document.getElementById('aura'), 'parentNode', { get: () => document.body });
+    document.querySelector('dialog').showModal();
+    document.querySelector('[popover]').showPopover();
+  });
+  const body = page.locator('body');
+  const read = async (aim) => (await layer.measure(body, { styles: ['opacity'], ...aim })).elements[0];
+  const drawn = async (text) => (await read({ text })).drawnOpacity;
+
+  await t.test('a faded parent fails an expect of 1 that the text\'s own opacity passes', async () => {
+    const r = await layer.measure(body, { text: 'Parent', styles: ['opacity'] });
+    assert.equal(expectReading(r, { path: 'elements.0.styles.opacity', value: '1' }), r, 'control: its own CSS reads as not faded');
+    assert.throws(() => expectReading(r, { path: 'elements.0.drawnOpacity', value: 1 }), (e) => e.code === 'MEASURE_MISMATCH' && e.evidence.actual === 0.5);
+    assert.deepEqual([await drawn('Plain'), await drawn('Both')], [1, 0.25]);
+  });
+
+  await t.test('filter: opacity() on a parent counts', async () => assert.equal(await drawn('Filter'), 0.4));
+
+  await t.test('the walk goes through the slot an element, or a host\'s own text, is drawn in', async () => {
+    assert.deepEqual([await drawn('Slotted'), await drawn('Host text')], [0.4, 0.5]);
+    assert.equal((await read({ selector: 'x-shell p:text("Inner")' })).drawnOpacity, 0.8, 'from inside the shadow root to the host');
+  });
+
+  await t.test('a parent that a patched parentNode skips still counts', async () => assert.equal(await drawn('Aura'), 0.5));
+
+  await t.test('a parent with no box, or below a modal dialog or a popover, fades nothing', async () => {
+    assert.deepEqual([await drawn('No box'), await drawn('Dialog'), await drawn('Popover')], [1, 1, 1]);
+  });
+
+  await t.test('a disabled button reads its own fade, and an input with a placeholder reads 1', async () => {
+    assert.deepEqual([(await read({ selector: 'button' })).drawnOpacity, (await read({ selector: 'input' })).drawnOpacity], [0.45, 1]);
+  });
+
+  await t.test('the iframe\'s fade reaches the text inside it', async () => {
+    assert.equal((await read({ frame: 'iframe', selector: 'p' })).drawnOpacity, 0.25);
+    assert.equal((await read({ frame: 'iframe', selector: 'i' })).drawnOpacity, 0.22, '0.446 at half is 0.223; rounded to 0.45 first it is 0.23');
+  });
+
+  await t.test('a parent still fading in is read once it is done, and one that repeats is read as it is', async () => {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div style="animation:in 0.8s linear"><p>Fading in</p></div><div style="animation:pulse 0.4s infinite"><p>Pulse</p></div>');
+    });
+    const done = await read({ text: 'Fading in' });
+    assert.deepEqual([done.drawnOpacity, 'fading' in done], [1, false]);
+    const [from, pulse] = [Date.now(), await read({ text: 'Pulse' })];
+    assert.ok(pulse.drawnOpacity >= 0.2 && pulse.drawnOpacity <= 0.3 && Date.now() - from < 900, `${pulse.drawnOpacity} after ${Date.now() - from} ms`);
+    assert.equal(pulse.fading, true);
+  });
+
+  await t.test('a parent that only moves is not waited for', async () => {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="moves"><p>Moves</p></div>');
+      window.move = document.getElementById('moves').animate([{ transform: 'translateX(9px)' }, { transform: 'none' }], 900);
+    });
+    const r = await read({ selector: '#moves p' });
+    assert.deepEqual([r.drawnOpacity, r.fading, await page.evaluate(() => window.move.playState)], [1, undefined, 'running'], 'the read ended before the move did');
+  });
+
+  await t.test('the time a fade has left counts its speed and its direction', async () => {
+    // The read itself starts the fade, so it always meets the whole of the time left.
+    const play = (text, duration, at, rate) => page.evaluate(([x, d, c, r]) => {
+      const box = document.createElement('div');
+      box.innerHTML = `<p>${x}</p>`;
+      document.body.append(box);
+      const a = box.animate([{ opacity: 0.2 }, { opacity: 0.4 }], d);
+      a.pause();
+      [a.currentTime, a.playbackRate] = [c, r];
+      box.getAnimations = () => { if (a.playState === 'paused') a.play(); return [a]; };
+    }, [text, duration, at, rate]);
+    for (const [text, ...how] of [['Sped up', 6_000, 0, 10], ['Reversed', 60_000, 600, -1]]) { // 0.6 s left each; 6 s and 59 s by the clock of a plain fade
+      await play(text, ...how);
+      const r = await read({ text });
+      assert.deepEqual([r.drawnOpacity, r.fading], [1, undefined], text);
+    }
+    await play('Long', 60_000, 30_000, -1);
+    const from = Date.now();
+    assert.equal((await read({ text: 'Long' })).fading, true);
+    assert.ok(Date.now() - from < 900, `30 s left is not waited for: ${Date.now() - from} ms`);
+  });
+
+  await t.test('an iframe that is itself fading marks what it holds as fading', async () => {
+    assert.equal((await read({ frame: 'iframe', selector: 'p' })).fading, undefined, 'control: a still iframe');
+    await page.evaluate(() => { document.querySelector('iframe').style.animation = 'pulse 0.4s infinite'; });
+    assert.equal((await read({ frame: 'iframe', selector: 'p' })).fading, true);
+  });
+});
+
+// An element whose read finds a fade, started by that read, and whose node goes on the fade's first frame: always inside
+// the wait, however slow the machine.
+test('layer measure of an element that goes mid-read, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const rows = '<div><p>First</p></div><div class="goes"><p>Row</p></div><div style="opacity:0.5"><p>Last</p></div>';
+  // goes: a selector in the page, or with inside in its iframe; with replace a new row takes its place.
+  // drops: the row that goes instead, while goes is read.
+  const open = async ({ goes = '.goes', inside = false, replace = false, drops = goes } = {}) => {
+    await page.setContent(inside ? `<iframe srcdoc='${rows}'></iframe>` : rows);
+    await (inside ? page.frameLocator('iframe') : page).getByText('Row').waitFor();
+    await page.evaluate(([sel, frame, again, other]) => {
+      const n = (frame && sel !== 'iframe' ? document.querySelector('iframe').contentDocument : document).querySelector(sel);
+      const leaves = n.ownerDocument.querySelector(other);
+      n.getAnimations = () => {
+        const fade = n.animate([{ opacity: 0 }, { opacity: 1 }], 900);
+        fade.ready.then(() => (again ? leaves.replaceWith(leaves.cloneNode(true)) : leaves.remove()));
+        return [fade];
+      };
+    }, [goes, inside, replace, drops]);
+  };
+  const gone = (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true && /: the element left the page while it was read: measure again$/.test(e.message);
+
+  for (const [name, scope, aim, how] of [['a text', body, { text: 'Row' }], ['no aim', page.locator('.goes p'), {}],
+    ['a text inside an iframe', body, { frame: 'iframe', text: 'Row' }, { inside: true }], ['an iframe that goes itself', body, { frame: 'iframe', text: 'Row' }, { inside: true, goes: 'iframe' }]]) {
+    await t.test(`${name}: NOT_FOUND that says to measure again, not a reading of 0`, async () => {
+      await open({ ...how, replace: true });
+      await assert.rejects(layer.measure(scope, { timeout: 2_000, ...aim }), gone);
+    });
+  }
+
+  for (const [name, how] of [['removed', {}], ['replaced', { replace: true }], ['removed inside an iframe', { inside: true }], ['removed while the one before it is read', { drops: 'div:last-child' }]]) {
+    await t.test(`a sweep with a match ${name} is that NOT_FOUND, which no expect turns into a check`, async () => {
+      await open(how);
+      const args = { selector: 'p', ...(how.inside && { frame: 'iframe' }) };
+      const e = await layer.measure(body, args).then((r) => assert.fail(JSON.stringify(r)), (err) => err);
+      assert.ok(gone(e), e.message);
+      assert.equal(map('sf_measure', { ...args, expect: { path: 'rendered', value: 0 } }, undefined, e), null);
+    });
+  }
+
+  await t.test('a sweep lets go of every node it held, when it throws too', async () => {
+    let held;
+    const spied = { locator: (selector) => {
+      const all = page.locator(selector);
+      const own = all.elementHandles;
+      all.elementHandles = async () => { held = await own.call(all); return held; };
+      return all;
+    } };
+    await open();
+    await assert.rejects(layer.measure(spied, { selector: 'p' }), gone);
+    assert.equal(held.length, 3);
+    assert.equal(await page.evaluate(() => 1), 1); // control: the page is open, so closed below is the handle
+    for (const h of held) await assert.rejects(h.evaluate(() => 1), /has been closed/);
+  });
+
+  await t.test('a frame that navigates away mid-read is not a gone element', async () => {
+    await open({ inside: true });
+    await page.evaluate(() => {
+      const f = document.querySelector('iframe');
+      const n = f.contentDocument.querySelector('.goes');
+      const a = n.animate([{ opacity: 0 }, { opacity: 1 }], 900);
+      n.getAnimations = () => { a.currentTime = 0; f.srcdoc = 'Next'; return [a]; };
+    });
+    await assert.rejects(layer.measure(body, { frame: 'iframe', text: 'Row', timeout: 2_000 }), (e) => e.code === undefined && /Execution context was destroyed.*navigation/.test(e.message));
+  });
+});
+
 // frame on a local page: an iframe 50 px in with a 2 px border, holding a 100 px box and a button; the control is
 // the same selector without frame, which cannot see inside.
 test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
@@ -349,6 +519,17 @@ test('layer measure frame, no org', { timeout: 30_000 }, async (t) => {
   await t.test('what shows inside the frame and what the page shows of the frame must overlap', async () => {
     const r = await layer.measure(body, { frame: 'iframe[title="Above"]', selector: '.box' });
     assert.deepEqual([r.elements[0].visible, r.inView, r.elements[0].shown], [0, 0, undefined], JSON.stringify(r.elements[0]));
+  });
+
+  await t.test('an iframe that slides as it fades in is placed where it ends', async () => {
+    const f = page.locator('iframe[title="Legacy page"]');
+    await f.evaluate((el) => {
+      const fade = el.animate([{ opacity: 0, transform: 'translateX(90px)' }, { opacity: 1, transform: 'none' }], 600);
+      fade.pause(); // at its first frame until the read finds it, so nothing before the wait sees the end
+      el.getAnimations = () => { if (fade.playState === 'paused') fade.play(); return [fade]; };
+    });
+    const r = await layer.measure(body, { frame: 'iframe[title="Legacy page"]', selector: '.box' });
+    assert.deepEqual([r.frame.x, r.elements[0].rect.x, r.elements[0].visible], [frameAt.x + 7, frameAt.x + 15, 1]);
   });
 
   // The frame's own viewport does not cut the text (its div is 300 px wide); the iframe's 60 px box must.
