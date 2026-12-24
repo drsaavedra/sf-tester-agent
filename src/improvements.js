@@ -14,6 +14,9 @@ const fold = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').trim();
 const key = (e) => `${fold(e.area)}\u0000${fold(e.what)}`;
 const inArea = (area) => (e) => fold(e.area) === fold(area); // an area matches in any case or spacing, as key() does
 
+// The open entries (all: fixed ones too) of an area, or of every area with none given, most seen first.
+const seenFirst = (entries, area, all) => entries.filter((e) => (!area || inArea(area)(e)) && (all || !e.fixed)).sort((a, b) => b.seen - a.seen);
+
 // A line that does not parse (a write cut short, a hand edit) is skipped and kept in entries.bad, and every
 // write puts it back as it was, so one bad line neither stops the log nor gets lost from it.
 function read(file) {
@@ -36,7 +39,7 @@ const SAME_AREA_CHARS = 1500;
 // The area's other open entries by what, most seen first, whole (sameAs must match one), up to SAME_AREA_CHARS in all.
 function sameArea(entries, saved) {
   let left = SAME_AREA_CHARS;
-  return entries.filter((e) => e !== saved && !e.fixed && inArea(saved.area)(e)).sort((a, b) => b.seen - a.seen)
+  return seenFirst(entries, saved.area).filter((e) => e !== saved)
     .map((e) => String(e.what)).filter((w) => w.length <= left && (left -= w.length, true));
 }
 
@@ -81,7 +84,7 @@ function fix({ area, what, fixedBy }, { file = defaultFile() } = {}) {
 // The array carries skipped (not enumerable, so it compares as a plain list): the lines that did not parse.
 function list({ area, all = false, file = defaultFile() } = {}) {
   const entries = read(file);
-  const out = entries.filter((e) => (!area || inArea(area)(e)) && (all || !e.fixed)).sort((a, b) => b.seen - a.seen);
+  const out = seenFirst(entries, area, all);
   return Object.defineProperty(out, 'skipped', { value: entries.bad.length });
 }
 
