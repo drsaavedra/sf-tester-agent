@@ -311,6 +311,12 @@ than that can show `0 ms`. They do not show when the deploy result has no dates.
 includes the write of the `--junit` file. `total` is the full run, and it also includes the time that no stage names,
 for example the load of the check file and the reads of a `pageRequired` check.
 
+`covers` says which changed item, or which item of a page map, a check answers for. A check file always needs it. A check
+written in the `checks` of `sf_verify_checks`, in a call with no `since` and no `items`, needs it only when the run
+reads it: a `record` check, an `apex` check, and a `classAccess` check with no `class`. On the other kinds, such a call
+ignores `covers`, but a `flow` or `flowAccess` check that gives it must name its own flow there. Add `covers` before you
+keep such a check in a check file.
+
 - **`record` checks** (validation rules, fields required at field level) become one generated Apex test, run by a
   check-only `sf project deploy validate --test-level RunSpecifiedTests`. The test makes the persona user from
   `{ profile, permissionSets }`, saves each case as that user and asserts saved or rejected, and the error text.
@@ -439,8 +445,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
     "expect": { "read": true, "edit": false }, "timeoutMs": 30000 }
   ```
 - **`flowAccess` checks** say whether the persona can run a screen flow, and what the flow can do with the persona's
-  data, with no deploy. Give the `flow` (the API name without a namespace) and `expect.run` (true or false). `covers`
-  must hold `flows/<flow>`. The check reads the flow from its file on the branch. When the branch has no file, or the
+  data, with no deploy. Give the `flow` (the API name without a namespace) and `expect.run` (true or false). `covers`,
+  where it is needed, must hold `flows/<flow>`. The check reads the flow from its file on the branch. When the branch has no file, or the
   `processType` is not `Flow`, the check is an ERROR. The check gives these lines, in this sequence:
   - **The run line** (`<flow> run`). For a restricted flow (`isAdditionalPermissionRequiredToRun` true), the persona
     can run it when a set or the profile enables the flow. A permission set file on the branch decides for itself, with a
@@ -545,7 +551,7 @@ for example the load of the check file and the reads of a `pageRequired` check.
   classes the check covers go into it, so the branch's code runs. Each covered class that the `act` names and that has an `@AuraEnabled` method also gets a
   generated `classAccess` check for the persona, unless a `classAccess` check that runs already expects access true for that class and persona; a slash in a check id or a case name is BAD_CHECK, as result ids use it. `input` takes plain values and dates, no lists or objects, and a number in
   `expect.returns` equals the returned number whatever its type or scale (`2` equals `2.0`). The generated class deploys at the org's latest API version, read when `verify` connects. From 67.0 Apex runs in user context by default, so plain DML and SOQL in an `act` enforce the persona's object permissions and FLS under `System.runAs`; at 66.0 they did not (measured on a scratch org: a persona without create inserted a record, and one without FLS read the field). Code the `act` calls runs at its own class's API version, as it does for the real user. The whole `act` runs as the persona, and sf-tester does not set data up for it: write any setup the persona must not be checked on in system mode yourself (`insert as system rec;`, `update as system rec;`, `[SELECT ... WITH SYSTEM_MODE]`), or a refused setup step reads as a failed requirement. Screen flows are not covered.
-- **`flow` checks** run a flow as a persona with no browser. Name the `flow` (an API name, and `covers` must hold `flows/<name>`, also for a flow in a subfolder of `flows/`; add
+- **`flow` checks** run a flow as a persona with no browser. Name the `flow` (an API name, and `covers`, where it is needed, must hold `flows/<name>`, also for a flow in a subfolder of `flows/`; add
   `classes/<Invocable>` for an invocable it calls) and give cases: `input` and `expect` of `returns` or `throws`, as for `apex`.
   `verify` reads the flow's kind from its file on the branch and generates the Apex, so you write no `act`. An **autolaunched**
   flow is started with `Flow.Interview.createInterview(name, input).start()` (`createInterview(namespace, name, input)` when the project has a namespace), and `expect.returns` is an object of output
