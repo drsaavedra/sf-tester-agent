@@ -173,7 +173,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   let out;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) {
-    const key = led && name === 'sf_wait' && ['TIMEOUT', 'TEXT_COVERED'].includes(e.code) && waitKey(args);
+    const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED'].includes(e.code) && waitKey(args); // 0 checks once: no wait
     if (key && !led.waits.has(key)) led.waits.set(key, began);
     if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
     throw e;

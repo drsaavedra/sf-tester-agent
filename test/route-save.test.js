@@ -245,6 +245,8 @@ test('a wait that ran out and passed when sent again is saved with the time the 
   assert.ok(first > 30_300 && first < 35_000, String(first));
   assert.equal(second, 500);
   assert.deepEqual(await times('Bounded', [late, wait(300), wait(119_900)]), [120_000]);
+  // A probe that checks once gave the page no wait, so it does not start the count.
+  assert.deepEqual(await times('Probed', [late, wait(0), ['sf_api', { path: '/slow' }], wait(500)]), [500]);
   assert.deepEqual(await times('Longer', [late, wait(300), wait(150_000)]), [150_000]);
 });
 
