@@ -536,6 +536,24 @@ test('a validate report maps each method: pass, fail with its message, and a met
   assert.match(m.out.at(-1), /passed 1, failed 1, errors 1$/);
 });
 
+test('a succeeded validate that prints its test results is not read again; any other answer still is', { timeout: 30_000 }, async (t) => {
+  const ok = { id: '0Af9H000009Y79xSAC', done: true, status: 'Succeeded', details: { runTestResult: { numTestsRun: '3', successes: ['c0_0', 'c0_1', 'c0_2'].map((methodName) => ({ name: 'SfTesterVerifyTest', methodName })) } } };
+  const calls = async (env) => {
+    const { file, seen, sf } = selecting(t, { answers: [JSON.stringify(env), REPORT] });
+    const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
+    return [seen.map((x) => x.args[2]), r.code];
+  };
+  assert.deepEqual(await calls({ status: 0, result: ok }), [['validate'], 0]);
+  // REPORT holds a failure, so each of these exits 1 only when the report was read.
+  for (const [why, env] of Object.entries({
+    'a failed exit': { status: 1, result: ok },
+    'not done': { status: 0, result: { ...ok, done: false } },
+    'not Succeeded': { status: 0, result: { ...ok, status: 'Failed' } },
+    'no test result': { status: 0, result: { ...ok, details: {} } },
+    'only the id': { status: 1, data: { deployId: ok.id } },
+  })) assert.deepEqual(await calls(env), [['validate', 'report'], 1], why);
+});
+
 test('a run prints its time per stage before the counts, and splits the validate by the deploy result\'s own dates', { timeout: 30_000 }, async (t) => {
   const dated = JSON.parse(REPORT);
   Object.assign(dated.result, { createdDate: '2026-11-25T00:00:00.000Z', startDate: '2026-11-25T00:00:02.000Z', completedDate: '2026-11-25T00:00:09.000Z' });

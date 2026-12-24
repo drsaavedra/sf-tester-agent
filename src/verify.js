@@ -688,6 +688,9 @@ async function sfReport(sf, { org, dir, signal, tests }) {
   try { env = parse(await sf(['project', 'deploy', 'validate', '--source-dir', 'force-app', '--test-level', ranlog.VALIDATE.testLevel, ...tests.flatMap((n) => ['--tests', n]), '-o', org, '--wait', String(ranlog.VALIDATE.minutes), '--json'], { cwd: dir, signal })); } catch (e) { throw noAnswer(e, signal); }
   const id = env.result?.id || env.data?.deployId;
   if (!id) throw new Error(`${env.name || 'validate'}: ${env.message}`);
+  // A validate that succeeded prints the whole deploy result, the one report reads again; a failed one prints only its id.
+  const got = env.result;
+  if (env.status === 0 && got?.done === true && got.status === 'Succeeded' && got.details?.runTestResult) return { ...got, id };
   try { return { ...parse(await sf(['project', 'deploy', 'report', '--job-id', id, '-o', org, '--json'], { cwd: dir, signal })).result, id }; } catch (e) { throw noAnswer(e, signal, `report ${id} did not answer`); }
 }
 
