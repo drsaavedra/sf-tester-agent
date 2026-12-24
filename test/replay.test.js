@@ -428,10 +428,10 @@ test('the CLI replay sends a verify step\'s relative path from the --catalogue f
   const call = async (name, args, timeout) => { if (name === 'sf_run_route') { sent.push(args.steps.slice(2)); ceilings.push(timeout); } return tools.call(name, args); };
   assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@x$'], { log: () => {}, warn: () => {}, rest, tools: { ...tools, call } }), 0);
   assert.deepEqual(sent, [[{ tool: 'sf_verify_checks', args: { checksFile: path.join(path.dirname(file), 'checks', 'ok.json') } }, { tool: 'sf_verify_checks', args: { checks: [{}], project: '/abs/proj' } }]]);
-  assert.deepEqual(ceilings, [300_000 + 30 * 60_000], 'the unreadable check file adds a validate\'s time; checks of no validate kind add none');
+  assert.deepEqual(ceilings, [330_000 + 30 * 60_000], 'the route\'s wait adds its 30 s and the unreadable check file adds a validate\'s time; checks of no validate kind add none');
   ceilings.length = 0;
   assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^a@x$'], { log: () => {}, warn: () => {}, rest, tools: { ...tools, call } }), 0);
-  assert.deepEqual(ceilings, [300_000], 'control: a route with no verify step keeps the UI ceiling');
+  assert.deepEqual(ceilings, [330_000], 'control: a route with no verify step adds its wait only');
 });
 
 test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', { timeout: 30_000 }, (t) => {
@@ -453,6 +453,8 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'bad.json') })]), UI + VAL, 'an unparsable file counts as a validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'nochecks.json') })]), UI + VAL, 'a file with no checks list counts as a validate');
   assert.equal(replay.routeCeiling([{ tool: 'sf_open_record', args: {} }]), UI, 'control: no verify step');
+  const wait = (timeoutMs) => ({ tool: 'sf_wait', args: { text: 'x', ...(timeoutMs !== undefined && { timeoutMs }) } });
+  assert.equal(replay.routeCeiling([wait(120_000), wait(120_000), wait(120_000), wait(), wait(0)]), UI + 390_000, 'every wait can run out in turn, one with no timeoutMs at its 30 s');
   // recordAccess checks wait one after another: each adds its timeoutMs and one last read.
   const RA = (timeoutMs) => ({ kind: 'recordAccess', ...(timeoutMs !== undefined && { timeoutMs }) });
   assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 2 * (120_000 + 30_000), 'two waiting checks');
