@@ -38,11 +38,12 @@ const runs = new Map();
 const endRun = (session) => { runs.delete(session); };
 const SAME_AREA_CHARS = 1500;
 
-// The area's other open entries by what, most seen first, whole (sameAs must match one), up to SAME_AREA_CHARS in all.
+// The area's other open entries by what, whole (sameAs must match one), up to SAME_AREA_CHARS in all; dropped counts the rest.
 function sameArea(entries, saved) {
   let left = SAME_AREA_CHARS;
-  return seenFirst(entries, saved.area).filter((e) => e !== saved)
-    .map((e) => String(e.what)).filter((w) => w.length <= left && (left -= w.length, true));
+  const others = seenFirst(entries, saved.area).filter((e) => e !== saved).map((e) => String(e.what));
+  const kept = others.filter((w) => w.length <= left && (left -= w.length, true));
+  return { ...(others.length && { sameArea: kept }), ...(kept.length < others.length && { dropped: others.length - kept.length }) };
 }
 
 function record({ area, kind, what, sameAs, tried, evidence, suggestion }, { file = defaultFile(), session = 'default' } = {}) {
@@ -75,8 +76,7 @@ function record({ area, kind, what, sameAs, tried, evidence, suggestion }, { fil
   if (twin) { run.added.delete(scope); run.folds.add(call); return { ...saved, folded: true }; }
   if (found) return saved;
   run.added.set(scope, key(saved));
-  const others = sameArea(entries, saved);
-  return others.length ? { ...saved, sameArea: others } : saved;
+  return { ...saved, ...sameArea(entries, saved) };
 }
 
 // Marks an entry fixed by a commit, so list stops offering it; recording it again reopens it as a regression.

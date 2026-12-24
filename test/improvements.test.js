@@ -94,11 +94,14 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.equal(add('reworded', 'one').seen, 3, 'control: the gap added again folds again');
   });
 
-  await t.test('the area list stops at 1,500 characters and holds each line whole', () => {
+  await t.test('the area list stops at 1,500 characters, holds each line whole and counts the rest', () => {
     const f = path.join(path.dirname(file), 'long.jsonl');
     const line = (n) => `${n} ${'x'.repeat(398)}`;
-    for (const n of [1, 2, 3, 4]) improvements.record({ area: 'long', kind: 'broken', what: line(n) }, { file: f });
-    assert.deepEqual(improvements.record({ area: 'long', kind: 'broken', what: 'new' }, { file: f }).sameArea, [1, 2, 3].map(line));
+    const add = (what) => improvements.record({ area: 'long', kind: 'broken', what }, { file: f });
+    const saved = [1, 2, 3, 4, 5].map((n) => add(line(n)));
+    assert.equal('dropped' in saved[3], false, 'control: three lines fit');
+    const last = add('new');
+    assert.deepEqual([last.sameArea, last.dropped], [[1, 2, 3].map(line), 2]);
   });
 
   await t.test('list filters by area and puts the most seen first', () => {
