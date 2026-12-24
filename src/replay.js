@@ -456,7 +456,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route stale to remap is red, as the CLI exits 1 for it, though it did not run.
   const kind = (r) => (r.remap ? 'fail' : r.status);
   const count = (status) => results.filter((r) => kind(r) === status).length;
-  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => errorTag(r.error) };
+  const body = { pass: () => '', fail: (r) => `<failure message="${esc(tried({ ...r, error: r.error || r.reason }))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => errorTag(r.error) };
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');

@@ -55,7 +55,8 @@ replay on the same org runs as saved, and `end` returns them as `placeholders`. 
 `--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call. When an `sf_wait` ran out and the same wait then passed with no action between,
-the saved wait holds the time that the page had in total, which can be more than any one call had, to a maximum of 120 s.
+the saved wait holds the time that the page had in total, which can be more than any one call had, to a maximum of 120 s (a call
+that asked for more keeps its own time).
 
 `SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left as
 `tested`, and the tester promotes a route it judges sound when it saves the route with `sf_save_route` and `promote`.
