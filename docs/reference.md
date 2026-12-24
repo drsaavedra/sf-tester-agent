@@ -839,7 +839,8 @@ It exits 0 when every route passes, and 1 when a route fails or errors, any rout
 record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
 reason other than a stale route (an `--only` that matches nothing). A failed route runs once more, on fresh per-route
-records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. A
+records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. The
+line of such a route leads with the failure of the first try, and gives the failure of the rerun after it when the two differ. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
 route whose validity check threw, a `STALE` failure on a changed page and a run that was stopped get no rerun.
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and

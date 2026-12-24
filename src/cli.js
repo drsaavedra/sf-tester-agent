@@ -75,10 +75,13 @@ function tabLabels(files, base, git, top, dirs = []) {
 
 // The first five of a list, then "and N more".
 const shown = (from) => (from.length > 5 ? `${from.slice(0, 5).join(', ')} and ${from.length - 5} more` : from.join(', '));
-// A route that needed a rerun says so, with its first red's first line unless the rerun repeated it, so a pass hides no flake.
-const rerun = ({ status, step, error, retried: t }) => {
-  const first = (status === 'fail' && t.step === step && t.error === error) ? '' : tried(t).split('\n')[0];
-  return `(${status === 'pass' ? 'passed on rerun' : 'red on rerun too'}${first && `; first try: ${first}`})`;
+// A route that needed a rerun says so: a pass with its first red's first line, so it hides no flake, and a red, whose line
+// leads with the first try, with the rerun's when it differs.
+const rerun = ({ status, retried: first, rerun: again }) => {
+  const red = status !== 'pass';
+  const other = red ? again : first;
+  const said = red && tried(again) === tried(first) ? '' : tried(other).split('\n')[0];
+  return `(${red ? 'red on rerun too' : 'passed on rerun'}${said && `; ${red ? 'rerun' : 'first try'}: ${said}`})`;
 };
 // A red names the requirement its route proves, so the reader sees what broke, not only which step.
 // A red on a changed page is still a red: STALE leads the line so the reader looks at the page first.

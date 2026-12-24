@@ -862,7 +862,19 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
   assert.equal(cli.line({ id: 'a@x', status: 'fail', ms: 1, ranAs: '005b, not the saved user 005a' }), 'FAIL a@x 1ms (ran as 005b, not the saved user 005a)', 'a route run as another user says so on the console too');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, note: 'unknown: no validity saved' }]), /"><system-out>validity unknown: no validity saved<\/system-out><\/testcase>/, 'a pass that checked nothing says so');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, retried: { step: 1 } }]), /"><flakyFailure message="step 1" type="rerun"\/><system-out>rerun after a red: step 1<\/system-out><\/testcase>/);
-  assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 2, error: 'x', retried: { step: 1, error: 'y' } }]), /"><failure message="step 2 x"\/><system-out>rerun after a red: step 1 y<\/system-out><\/testcase>/, 'a red twice keeps its first red in system-out');
+  assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 1, error: 'y', retried: { step: 1, error: 'y' }, rerun: { step: 2, error: 'x' } }]), /"><failure message="step 1 y"\/><system-out>red on rerun too: step 2 x<\/system-out><\/testcase>/, 'a red twice keeps its rerun\'s red in system-out');
+});
+
+test('a route red twice for two reasons leads with the first try\'s failure and gives the rerun\'s after it', { timeout: 30_000 }, async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  let tries = 0;
+  const red = (step, error) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: step, tool: 'sf_wait', error } }) });
+  const call = async (name, args) => (name !== 'sf_run_route' ? tools.call(name, args) : (tries += 1) === 1 ? red(1, 'TIMEOUT: no "Saved"') : red(0, 'NOT_FOUND: no record\nlog'));
+  const out = [];
+  const xml = path.join(path.dirname(file), 'two.xml');
+  assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@', '--junit', xml], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools: { ...tools, call } }), 1);
+  assert.match(out[3], /^FAIL b@x \d+ms step 1 sf_wait: TIMEOUT: no "Saved" \(unknown: no validity saved\) \(red on rerun too; rerun: step 0 sf_wait: NOT_FOUND: no record\) /);
+  assert.match(fs.readFileSync(xml, 'utf8'), /<failure message="step 1 sf_wait: TIMEOUT: no &#34;Saved&#34;"\/><system-out>[^<]*red on rerun too: step 0 sf_wait: NOT_FOUND: no record/);
 });
 
 // A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
