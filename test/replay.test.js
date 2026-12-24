@@ -510,6 +510,12 @@ test('a step value a changed page emptied is STALE too', () => {
   assert.deepEqual(replay.failure(JSON.stringify(body)), { status: 'fail', step: 1, error: body.message, stale: ['form of X'], explain: ['NO CAUSE: searched 0'] });
 });
 
+test('a wait for a toast that ran out names the toasts that did show', () => {
+  const red = (code, toasts) => replay.failure(JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 1, tool: 'sf_wait', code, error: `${code}: none of a toast with "Saved" within 300 ms`, evidence: { conditions: [{ toast: 'Saved' }], toasts } } })).error;
+  assert.equal(red('TIMEOUT', [{ type: 'error', title: 'Not saved', message: 'Enter\na Name' }, { title: 'Offline' }]), 'sf_wait: TIMEOUT: none of a toast with "Saved" within 300 ms; toasts shown: error "Not saved: Enter a Name", toast "Offline"');
+  assert.equal(red('TIMEOUT', []), 'sf_wait: TIMEOUT: none of a toast with "Saved" within 300 ms', 'control: no toast showed');
+});
+
 test('a red with no change, or no baseline, stays a plain FAIL', { timeout: 30_000 }, async (t) => {
   const same = moved(t, { red: true });
   assert.equal(await same.run(), 1);
