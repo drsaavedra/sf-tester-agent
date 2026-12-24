@@ -1232,6 +1232,13 @@ function planRoute(steps) {
     return { name, run: h.run, args: parsed.data };
   });
 }
+// A direct sf_save answers with a block or a conflict; in a route nobody reads it, and a later check can pass on the old value.
+function assertSaved(r) {
+  if (r.outcome === 'saved') return;
+  const said = [...r.fieldErrors.map((e) => `${e.label}: ${e.message}`), ...r.pageErrors].join('; ').replace(/\s+/g, ' ');
+  if (r.outcome === 'conflict') throw new lib.SfUiError('SAVE_CONFLICT', 'another save changed the record since the form opened, so nothing was saved', r);
+  throw new lib.SfUiError('SAVE_BLOCKED', `nothing was saved: ${said}`, r);
+}
 const validityShape = lib.validity.shape;
 // What a STALE_ROUTE refusal tells the caller to do next, by the scenario the route ran in.
 const staleNext = ({ negative, open, id, remap }) => {
@@ -1241,7 +1248,7 @@ const staleNext = ({ negative, open, id, remap }) => {
   if (!remap) return 'plan the scenario with replaces naming the stale route';
   return id !== remap ? `this scenario's Draft names ${remap}, so ${id} needs a scenario of its own` : `this scenario's Draft will name ${remap}`;
 };
-tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s whole result, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
+tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked). An sf_save step that does not end saved fails it too (SAVE_BLOCKED or SAVE_CONFLICT).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s whole result, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
   { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() })).min(1), id: z.string().min(1).optional().describe('a saved route\'s id, from sf_combinations'), onStale: z.enum(['refuse', 'run']).optional().describe('refuse is the default; run skips the compare, for the CLI replay only: a tester finds a stale route again instead'), validity: z.unknown().optional().describe('a saved route\'s validity, from sf_combinations; leave it out for a route that has none') },
   unwound(async ({ steps, id, validity, onStale = 'refuse' }, extra) => {
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
@@ -1317,6 +1324,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       page?.on?.('domcontentloaded', heard);
       try {
         last = await run(args, name === 'sf_verify_checks' ? { ...extra, led } : extra);
+        if (name === 'sf_save') assertSaved(last);
       } catch (e) {
         const at = state.s?.page.url();
         if (at !== start || reuses(name, args, at) || (navigated && isEntry({ tool: name, args }))) opened = true; // a step that moved or reused the page before it threw
