@@ -417,8 +417,8 @@ tool('sf_record_improvement', 'Record something the sf-tester tools could not do
     suggestion: z.string().optional().describe('the tool or option that would have done it'),
   },
   async (entry) => {
-    const out = lib.improvements.record(entry, { session: state.id });
     const led = ledgers.get(state.id);
+    const out = lib.improvements.record(entry, { session: led }); // with no ledger, the one session such calls share
     if (led && !out.folded) led.recorded += 1; // a fold is a gap this session already counted
     return out;
   });
@@ -788,7 +788,6 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
-      if (!sameUser) lib.improvements.endRun(id); // a gap recorded after the last run's sf_end is not this run's
       // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
       if (!sameUser) Object.assign(led, { verify: undefined, open: null, lifted: undefined, gen: led.gen + 1 });
       else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
@@ -1384,7 +1383,6 @@ tool('sf_end', 'Close the browser session: the default one, or the one session n
   const led = ledgers.get(id);
   const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
   ledgers.delete(id);
-  lib.improvements.endRun(id);
   return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
 });
 

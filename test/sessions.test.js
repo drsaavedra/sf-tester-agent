@@ -203,7 +203,7 @@ test('sf_end lists the session\'s tool errors and recorded gaps, then drops them
   assert.equal((await call('sf_end', {}, 10_000)).body.improvements, undefined, 'omitted when both are empty');
 });
 
-// No org: sameAs folds what this run added; a new run on the same id, or a call after sf_end, starts with nothing to fold.
+// No org: what a sameAs may fold goes with the session's ledger, so a call after sf_end, or a new run on the id, finds nothing to fold.
 test('a session that ended leaves no gap for a later sameAs to fold', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   const gap = async (what, sameAs) => (await call('sf_record_improvement', { area: 'form', kind: 'broken', what, sameAs }, 10_000)).body.folded;
@@ -218,6 +218,22 @@ test('a session that ended leaves no gap for a later sameAs to fold', { timeout:
   await gap('its own');
   await call('sf_start', { org: 'stub' }, 10_000); // a persona's restart is the same run
   assert.equal(await gap('its own', 'known'), true, 'control: its own gap');
+});
+
+test('a session the idle sweep freed leaves no gap for a later sameAs to fold', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, { SF_TESTER_IDLE_MS: '100' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const { session } = (await call('sf_start', { org: 'stub', session: 'new' }, 10_000)).body;
+  const gap = async (what, sameAs) => (await call('sf_record_improvement', { area: 'form', kind: 'broken', what, sameAs, session }, 10_000)).body.folded;
+  await gap('known');
+  await gap('first');
+  await gap('second');
+  assert.equal(await gap('first', 'known'), true, 'control: folds while the session is there');
+  for (let i = 0; i < 2; i += 1) { // one start closes the idle browser, the next frees the ledger
+    await new Promise((r) => setTimeout(r, 300));
+    await call('sf_start', { org: 'stub' }, 10_000);
+  }
+  assert.equal(await gap('second', 'known'), undefined);
+  assert.equal((await call('sf_end', { session }, 10_000)).body.code, 'NO_SESSION', 'control: the sweep freed it');
 });
 
 // No org: a cap close takes the browser, not the list: the tester's sf_end still reads what its run met.
