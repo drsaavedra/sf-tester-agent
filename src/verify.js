@@ -197,7 +197,7 @@ function badChecks(file, proj = null, mapped = true) {
       if (typeof c.flow !== 'string' || !FIELD.test(c.flow)) return fail('flow must be a plain API name');
       if (c.flow.includes('__')) return fail('flow must be the API name without a namespace: the project sets it');
       // Matched to what the check runs: a check that names a flow but does not cover it would leave that flow's change UNCOVERED.
-      if (mapped && !c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
+      if (c.covers.length && !c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
       // A flow verify hands off (a screen flow) runs no case, so its check needs none, left out or []; cases it gives are still checked.
       if ((c.cases == null || (Array.isArray(c.cases) && !c.cases.length)) && proj && ((x) => x != null && flowPlan(x).hand)(flowXml(proj, c.flow))) return;
       const shape = caseShape(c.cases, 2, 'needs two or more cases, each with a name and expect');
@@ -231,7 +231,7 @@ function badChecks(file, proj = null, mapped = true) {
     if (c.kind === 'flowAccess') {
       if (typeof c.flow !== 'string' || !FIELD.test(c.flow)) return fail('flow must be a plain API name');
       if (c.flow.includes('__')) return fail('flow must be the API name without a namespace: the project sets it');
-      if (mapped && !c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
+      if (c.covers.length && !c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
       if (typeof c.expect?.run !== 'boolean') return fail('expect.run must be true or false');
       return;
     }
@@ -2333,8 +2333,9 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       try { file = JSON.parse(fs.readFileSync(checks, 'utf8')); } catch (e) { throw new Usage(`${checks} is not JSON: ${e.message}`); }
     }
     // Checks written in a call with no since and no items meet no change, so covers is dropped where no run reads it.
+    // A flow kind keeps one it was given: naming another flow there is a slip that its PASS would hide.
     const mapped = !a.project || a.since != null || a.items != null;
-    if (!mapped) for (const c of file.checks) if (c && !runsOnCovers(c)) c.covers = [];
+    if (!mapped) for (const c of file.checks) if (c && !runsOnCovers(c)) c.covers = ['flow', 'flowAccess'].includes(c.kind) ? c.covers ?? [] : [];
     const bad = badChecks(file, proj, mapped);
     if (bad.length) throw new Usage(bad.map((b) => `BAD_CHECK ${b}`).join('\n'));
     try { only = a.only && new RegExp(a.only); } catch { throw new Usage(`--only ${a.only} is not a regular expression`); }

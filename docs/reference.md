@@ -314,7 +314,8 @@ for example the load of the check file and the reads of a `pageRequired` check.
 `covers` says which changed item, or which item of a page map, a check answers for. A check file always needs it. A check
 written in the `checks` of `sf_verify_checks`, in a call with no `since` and no `items`, needs it only when the run
 reads it: a `record` check, an `apex` check, and a `classAccess` check with no `class`. On the other kinds, such a call
-ignores `covers`. Add `covers` before you keep such a check in a check file.
+ignores `covers`, but a `flow` or `flowAccess` check that gives it must name its own flow there. Add `covers` before you
+keep such a check in a check file.
 
 - **`record` checks** (validation rules, fields required at field level) become one generated Apex test, run by a
   check-only `sf project deploy validate --test-level RunSpecifiedTests`. The test makes the persona user from

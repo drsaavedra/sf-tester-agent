@@ -5724,6 +5724,9 @@ test('checks written in a call need covers only with since or items, or where th
   assert.equal((await problems([...free, ...reads])).split('\nusage')[0], ['a', 'b', 'c'].map((id) => `BAD_CHECK ${id}: no covers`).join('\n'));
   const empty = await inline(t, reads.map((c) => ({ ...c, covers: [] })), answers());
   assert.equal(empty.out.join('\n').split('\nusage')[0], ['a', 'b', 'c'].map((id) => `BAD_CHECK ${id}: no covers`).join('\n'), 'an empty list too');
+  // A flow kind that gives covers names its own flow there; another flow's key is a slip, not a detail to drop.
+  const other = await inline(t, free.slice(-2).map((c) => ({ ...c, covers: ['flows/F_Other'] })), answers());
+  assert.equal(other.out.join('\n').split('\nusage')[0], ['f', 'fa'].map((id) => `BAD_CHECK ${id}: covers must include flows/F_Auto`).join('\n'));
   // With since or items, a check with no covers would leave its change UNCOVERED, so it is asked for.
   const { dir } = project(t, []);
   for (const map of [{ since: 'main' }, { items: [SHARE] }]) {
