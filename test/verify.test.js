@@ -1483,6 +1483,19 @@ test('the stop signal reaches sf, and a stopped validate removes the temp folder
   assert.ok(Date.now() - t0 < 5000);
 });
 
+test('the sf child runs with its log file off, unless the caller sets it', { timeout: 30_000 }, async (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-sf-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(bin, 'sf'), '#!/bin/sh\necho "log off: $SF_DISABLE_LOG_FILE"\n', { mode: 0o755 });
+  const was = { PATH: process.env.PATH, SF_DISABLE_LOG_FILE: process.env.SF_DISABLE_LOG_FILE };
+  t.after(() => { for (const [k, v] of Object.entries(was)) if (v == null) delete process.env[k]; else process.env[k] = v; });
+  process.env.PATH = `${bin}${path.delimiter}${was.PATH}`;
+  delete process.env.SF_DISABLE_LOG_FILE;
+  assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: true\n');
+  process.env.SF_DISABLE_LOG_FILE = 'false';
+  assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: false\n');
+});
+
 test('a FlexiPage check does not look up the custom object, which only a layout needs', { timeout: 30_000 }, async (t) => {
   const p = project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   const o = org({ flexi: { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] }] } });

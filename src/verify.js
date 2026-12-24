@@ -674,7 +674,8 @@ const list = (x) => [].concat(x || []);
 // The signal stops the validate on Ctrl-C, so the temp folder's finally still runs.
 // ponytail: the org's check-only deploy keeps running after the local sf dies; cancelling needs --async and a job id.
 const execSf = (args, { cwd, signal }) => new Promise((resolve, reject) => {
-  execFile('sf', args, { cwd, signal, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }, (e, out) => (e && !out ? reject(e) : resolve(out)));
+  // sf waits for its log file's writer before it exits (measured: 0.35 s a call), so the log is off unless the caller sets it.
+  execFile('sf', args, { cwd, signal, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { SF_DISABLE_LOG_FILE: 'true', ...process.env } }, (e, out) => (e && !out ? reject(e) : resolve(out)));
 });
 
 // A stop or a bug in this code keeps its own message, also as the cause of a cancelled validate's: only the org or the CLI failing is "did not answer".
