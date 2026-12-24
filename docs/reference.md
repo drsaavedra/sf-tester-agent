@@ -54,7 +54,8 @@ that the catalogue already holds with another value gets `_` and the 6-character
 replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
 `--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
-unless the route already runs the same call.
+unless the route already runs the same call. When an `sf_wait` ran out and the same wait then passed with no action between,
+the saved wait holds the time that the page had in total, which can be more than any one call had, to a maximum of 120 s.
 
 `SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left as
 `tested`, and the tester promotes a route it judges sound when it saves the route with `sf_save_route` and `promote`.
@@ -841,6 +842,7 @@ auth here, an org that cannot be read at connect (its auth or its API, as `verif
 reason other than a stale route (an `--only` that matches nothing). A failed route runs once more, on fresh per-route
 records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. The
 line of such a route leads with the failure of the first try, and gives the failure of the rerun after it when the two differ. A
+failed `sf_wait` for a toast also names the toasts that showed. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
 route whose validity check threw, a `STALE` failure on a changed page and a run that was stopped get no rerun.
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
