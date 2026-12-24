@@ -536,6 +536,24 @@ test('a validate report maps each method: pass, fail with its message, and a met
   assert.match(m.out.at(-1), /passed 1, failed 1, errors 1$/);
 });
 
+test('a succeeded validate that prints its test results is not read again; any other answer still is', { timeout: 30_000 }, async (t) => {
+  const ok = { id: '0Af9H000009Y79xSAC', done: true, status: 'Succeeded', details: { runTestResult: { numTestsRun: '3', successes: ['c0_0', 'c0_1', 'c0_2'].map((methodName) => ({ name: 'SfTesterVerifyTest', methodName })) } } };
+  const calls = async (env) => {
+    const { file, seen, sf } = selecting(t, { answers: [JSON.stringify(env), REPORT] });
+    const r = await run(['verify', '--org', 'o', '--checks', file], { sf });
+    return [seen.map((x) => x.args[2]), r.code];
+  };
+  assert.deepEqual(await calls({ status: 0, result: ok }), [['validate'], 0]);
+  // REPORT holds a failure, so each of these exits 1 only when the report was read.
+  for (const [why, env] of Object.entries({
+    'a failed exit': { status: 1, result: ok },
+    'not done': { status: 0, result: { ...ok, done: false } },
+    'not Succeeded': { status: 0, result: { ...ok, status: 'Failed' } },
+    'no test result': { status: 0, result: { ...ok, details: {} } },
+    'only the id': { status: 1, data: { deployId: ok.id } },
+  })) assert.deepEqual(await calls(env), [['validate', 'report'], 1], why);
+});
+
 test('a run prints its time per stage before the counts, and splits the validate by the deploy result\'s own dates', { timeout: 30_000 }, async (t) => {
   const dated = JSON.parse(REPORT);
   Object.assign(dated.result, { createdDate: '2026-11-25T00:00:00.000Z', startDate: '2026-11-25T00:00:02.000Z', completedDate: '2026-11-25T00:00:09.000Z' });
@@ -1481,6 +1499,21 @@ test('the stop signal reaches sf, and a stopped validate removes the temp folder
   const t0 = Date.now();
   await assert.rejects(verify.execSf(['x'], { cwd: bin, signal: stop.signal }), { name: 'AbortError' });
   assert.ok(Date.now() - t0 < 5000);
+});
+
+test('the sf child runs with its log file off, unless the caller sets it', { timeout: 30_000 }, async (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-sf-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(bin, 'sf'), '#!/bin/sh\necho "log off: $SF_DISABLE_LOG_FILE"\n', { mode: 0o755 });
+  const was = { PATH: process.env.PATH, SF_DISABLE_LOG_FILE: process.env.SF_DISABLE_LOG_FILE };
+  t.after(() => { for (const [k, v] of Object.entries(was)) if (v == null) delete process.env[k]; else process.env[k] = v; });
+  process.env.PATH = `${bin}${path.delimiter}${was.PATH}`;
+  delete process.env.SF_DISABLE_LOG_FILE;
+  assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: true\n');
+  process.env.SF_DISABLE_LOG_FILE = ''; // a CI variable that is not defined
+  assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: true\n', 'set but empty');
+  process.env.SF_DISABLE_LOG_FILE = 'false';
+  assert.equal(await verify.execSf(['x'], { cwd: bin }), 'log off: false\n');
 });
 
 test('a FlexiPage check does not look up the custom object, which only a layout needs', { timeout: 30_000 }, async (t) => {

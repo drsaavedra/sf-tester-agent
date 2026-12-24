@@ -674,19 +674,23 @@ const list = (x) => [].concat(x || []);
 // The signal stops the validate on Ctrl-C, so the temp folder's finally still runs.
 // ponytail: the org's check-only deploy keeps running after the local sf dies; cancelling needs --async and a job id.
 const execSf = (args, { cwd, signal }) => new Promise((resolve, reject) => {
-  execFile('sf', args, { cwd, signal, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }, (e, out) => (e && !out ? reject(e) : resolve(out)));
+  // sf waits for its log file's writer before it exits (measured: 0.35 s a call), so the log is off unless SF_DISABLE_LOG_FILE says otherwise.
+  execFile('sf', args, { cwd, signal, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, SF_DISABLE_LOG_FILE: process.env.SF_DISABLE_LOG_FILE || 'true' } }, (e, out) => (e && !out ? reject(e) : resolve(out)));
 });
 
 // A stop or a bug in this code keeps its own message, also as the cause of a cancelled validate's: only the org or the CLI failing is "did not answer".
 const bug = (e) => e instanceof TypeError || e instanceof ReferenceError;
 const noAnswer = (e, signal, label = 'validate did not answer') => (signal?.aborted || bug(e) || bug(e?.cause) ? e : new Error(`${label}: ${String(e.message).slice(0, 300)}`));
-// The sf route: a check-only validate of the payload folder, then its report. Its test level and time limit are
+// The sf route: a check-only validate of the payload folder, and its report when the validate failed. Its test level and time limit are
 // ranlog.VALIDATE, the ones ranlog.validate sends over SOAP for --cascade.
 async function sfReport(sf, { org, dir, signal, tests }) {
   let env;
   try { env = parse(await sf(['project', 'deploy', 'validate', '--source-dir', 'force-app', '--test-level', ranlog.VALIDATE.testLevel, ...tests.flatMap((n) => ['--tests', n]), '-o', org, '--wait', String(ranlog.VALIDATE.minutes), '--json'], { cwd: dir, signal })); } catch (e) { throw noAnswer(e, signal); }
   const id = env.result?.id || env.data?.deployId;
   if (!id) throw new Error(`${env.name || 'validate'}: ${env.message}`);
+  // A validate that succeeded prints the whole deploy result, the one report reads again; a failed one prints only its id.
+  const got = env.result;
+  if (env.status === 0 && got?.done === true && got.status === 'Succeeded' && got.details?.runTestResult) return { ...got, id };
   try { return { ...parse(await sf(['project', 'deploy', 'report', '--job-id', id, '-o', org, '--json'], { cwd: dir, signal })).result, id }; } catch (e) { throw noAnswer(e, signal, `report ${id} did not answer`); }
 }
 
