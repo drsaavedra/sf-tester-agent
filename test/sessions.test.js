@@ -184,11 +184,16 @@ test('sf_end lists the session\'s tool errors and recorded gaps, then drops them
   const refused = await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'another', sameAs: 'no such gap', session }, 10_000);
   assert.equal(refused.body.code, 'NOT_FOUND');
   await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'no ledger', session: 'ghost' }, 10_000);
-  const fold = await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'no ledger', sameAs: 'a gap', session }, 10_000);
-  assert.deepEqual([fold.body.folded, fold.body.seen], [true, 2], JSON.stringify(fold.body));
+  const repeat = await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'no ledger', sameAs: 'a gap', session }, 10_000);
+  assert.deepEqual([repeat.body.folded, repeat.body.seen], [undefined, 2], 'another session\'s entry is not folded, so this is a repeat');
+  await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'a gap, reworded', session }, 10_000);
+  for (const time of ['fold', 'retry']) {
+    const { body } = await call('sf_record_improvement', { area: 'form', kind: 'broken', what: 'in other words', sameAs: 'a gap', session }, 10_000);
+    assert.deepEqual([body.folded, body.seen], [true, 3], time);
+  }
   assert.equal((await call('sf_end', { session: 'ghost' }, 10_000)).body.code, 'NO_SESSION', 'recording makes no ledger for an id nobody started');
   const { improvements } = (await call('sf_end', { session }, 10_000)).body;
-  assert.equal(improvements.recorded, 1, 'the refused one and the fold are not counted');
+  assert.equal(improvements.recorded, 3, 'the gap, its repeat and the reworded one, not the refused one, the fold or its retry');
   assert.deepEqual(improvements.errors.map((e) => [e.tool, e.code]), [['sf_api', 'API_ERROR'], ['sf_api', 'UNEXPECTED'], ['sf_run_route', 'API_ERROR'], ['sf_record_improvement', 'NOT_FOUND']]);
   assert.match(improvements.errors[0].at, /^\d{4}-/);
   assert.ok(improvements.errors[1].message.length <= 200, 'first 200 characters');
@@ -196,6 +201,23 @@ test('sf_end lists the session\'s tool errors and recorded gaps, then drops them
   assert.deepEqual((await call('sf_end', { session: other }, 10_000)).body.improvements.errors.length, 1);
   await call('sf_start', { org: 'stub', session: 'default' }, 10_000);
   assert.equal((await call('sf_end', {}, 10_000)).body.improvements, undefined, 'omitted when both are empty');
+});
+
+// No org: sameAs folds what this run added; a new run on the same id, or a call after sf_end, starts with nothing to fold.
+test('a session that ended leaves no gap for a later sameAs to fold', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const gap = async (what, sameAs) => (await call('sf_record_improvement', { area: 'form', kind: 'broken', what, sameAs }, 10_000)).body.folded;
+  await call('sf_start', { org: 'stub' }, 10_000);
+  await gap('known');
+  await gap('from the run');
+  await call('sf_end', {}, 10_000);
+  assert.equal(await gap('a', 'known'), undefined, 'after sf_end');
+  await gap('after the end');
+  await call('sf_start', { org: 'stub' }, 10_000);
+  assert.equal(await gap('b', 'known'), undefined, 'in the next run');
+  await gap('its own');
+  await call('sf_start', { org: 'stub' }, 10_000); // a persona's restart is the same run
+  assert.equal(await gap('c', 'known'), true, 'control: its own gap');
 });
 
 // No org: a cap close takes the browser, not the list: the tester's sf_end still reads what its run met.
