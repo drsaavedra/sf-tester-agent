@@ -5700,3 +5700,37 @@ test('componentVisible: a ruled target with no hidden case is an ERROR before an
   assert.match(r.out[0], /^ERROR d d Delete on force:highlightsPanel has a visibility rule/, r.out.join('\n'));
   assert.ok(!o.asked.some((q) => /FROM (ObjectPermissions|FieldPermissions|CustomPermission)/.test(q)), o.asked.join('\n'));
 });
+
+// Checks as sf_verify_checks sends the ones written in a call: parsed, with their project.
+const inline = async (t, checks, o, more = {}) => {
+  const out = [];
+  const code = await verify.main({ org: 'x', checks, project: project(t, []).dir }, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), api: o.api, sf: async () => assert.fail('no sf'), ...more });
+  return { code, out };
+};
+
+test('checks written in a call need covers only with since or items, or where the run reads it', { timeout: 30_000 }, async (t) => {
+  const answers = () => org({ access: [URA(true)], users: [['005A', ['SfUi_Probe']]] });
+  const noTime = (r) => [r.code, r.out.filter((l) => !l.startsWith('time: '))];
+  const one = (covers) => ra('r', { read: true }, { covers });
+  const good = noTime(await inline(t, [one([SHARE])], answers()));
+  assert.equal(good[0], 0, good[1].join('\n'));
+  for (const covers of [undefined, [], ['objects/SfUiPrivate__c/fields/X__c'], 'x']) assert.deepEqual(noTime(await inline(t, [one(covers)], answers())), good, `the same lines with covers ${JSON.stringify(covers)}`);
+  // Every kind whose run does not read covers passes the shape check without it; the three that read it do not.
+  const flow = { id: 'f', kind: 'flow', flow: 'F_Auto', persona: one().persona, cases: [{ name: 'a', expect: { returns: { x: 1 } } }, { name: 'b', expect: { returns: { x: 2 } } }] };
+  const free = [one(), grants('g', { read: true }), page('p'), vis('v'), klass('k'), flow, { ...flow, id: 'fa', kind: 'flowAccess', cases: undefined, expect: { run: true } }];
+  const reads = [rec('a', []), apex('b'), klass('c', { class: undefined })];
+  const problems = async (checks, more) => (await inline(t, checks.map((c) => ({ ...c, covers: undefined })), answers(), { connect: async () => ({ production: true }), ...more })).out.join('\n');
+  assert.match(await problems(free), /^x is a production org/, 'past the shape check');
+  assert.equal((await problems([...free, ...reads])).split('\nusage')[0], ['a', 'b', 'c'].map((id) => `BAD_CHECK ${id}: no covers`).join('\n'));
+  const empty = await inline(t, reads.map((c) => ({ ...c, covers: [] })), answers());
+  assert.equal(empty.out.join('\n').split('\nusage')[0], ['a', 'b', 'c'].map((id) => `BAD_CHECK ${id}: no covers`).join('\n'), 'an empty list too');
+  // With since or items, a check with no covers would leave its change UNCOVERED, so it is asked for.
+  const { dir } = project(t, []);
+  for (const map of [{ since: 'main' }, { items: [SHARE] }]) {
+    const out = [];
+    assert.equal(await verify.main({ org: 'x', checks: [one()], project: dir, ...map }, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => assert.fail('no connect'), api: answers().api }), 2);
+    assert.match(out.join('\n'), /^BAD_CHECK r: no covers/, JSON.stringify(map));
+  }
+  // A check file is for every change, so it always needs covers.
+  assert.match((await gora(project(t, [one([])]), answers())).out.join('\n'), /^BAD_CHECK r: no covers/);
+});

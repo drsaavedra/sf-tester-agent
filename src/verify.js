@@ -110,9 +110,13 @@ const badThrows = (k) => 'throws' in k.expect && (typeof k.expect.throws !== 'st
 // Nested lists and objects are left out of input: a date, a datetime or a plain value only.
 const plainOf = (o, keyOk = () => true) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.entries(o).every(([n, v]) => keyOk(n) && valueOk(v));
 
+// The kinds whose run reads covers: a record check's rule note, an apex check's class access, a bundle's classes.
+// For any other, covers only says which change or page item the check answers for.
+const runsOnCovers = (c) => ['record', 'apex'].includes(c.kind) || (c.kind === 'classAccess' && c.class == null);
+
 // The check file's problems, each naming its check. A record check needs a saving and a failing case, so each one
-// carries its own control arm.
-function badChecks(file, proj = null) {
+// carries its own control arm. mapped: covers is asked of every kind, not only of those whose run reads it.
+function badChecks(file, proj = null, mapped = true) {
   const bad = [];
   if (!file || !Array.isArray(file.checks)) return ['the check file must hold { "checks": [...] }'];
   const seen = new Set();
@@ -135,7 +139,7 @@ function badChecks(file, proj = null) {
     // A classAccess or apex check names no object; a flow check names one only when a case uses record, checked in its own branch.
     // A grants check on a permission names no object either.
     if (c.kind !== 'classAccess' && c.kind !== 'apex' && c.kind !== 'flow' && c.kind !== 'flowAccess' && !(c.kind === 'grants' && c.permission != null) && (typeof c.object !== 'string' || !FIELD.test(c.object))) return fail('no object');
-    if (!Array.isArray(c.covers) || !c.covers.length || c.covers.some((x) => typeof x !== 'string')) return fail('no covers');
+    if (!Array.isArray(c.covers) || (!c.covers.length && (mapped || runsOnCovers(c))) || c.covers.some((x) => typeof x !== 'string')) return fail('no covers');
     // The class name reaches a RegExp and a file lookup.
     const odd = c.covers.find((k) => k.startsWith('classes/') && !FIELD.test(classOf(k)));
     if (odd) return fail(`${odd}: a class in covers must end in a plain API name`);
@@ -193,7 +197,7 @@ function badChecks(file, proj = null) {
       if (typeof c.flow !== 'string' || !FIELD.test(c.flow)) return fail('flow must be a plain API name');
       if (c.flow.includes('__')) return fail('flow must be the API name without a namespace: the project sets it');
       // Matched to what the check runs: a check that names a flow but does not cover it would leave that flow's change UNCOVERED.
-      if (!c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
+      if (mapped && !c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
       // A flow verify hands off (a screen flow) runs no case, so its check needs none, left out or []; cases it gives are still checked.
       if ((c.cases == null || (Array.isArray(c.cases) && !c.cases.length)) && proj && ((x) => x != null && flowPlan(x).hand)(flowXml(proj, c.flow))) return;
       const shape = caseShape(c.cases, 2, 'needs two or more cases, each with a name and expect');
@@ -227,7 +231,7 @@ function badChecks(file, proj = null) {
     if (c.kind === 'flowAccess') {
       if (typeof c.flow !== 'string' || !FIELD.test(c.flow)) return fail('flow must be a plain API name');
       if (c.flow.includes('__')) return fail('flow must be the API name without a namespace: the project sets it');
-      if (!c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
+      if (mapped && !c.covers.includes(`flows/${c.flow}`)) return fail(`covers must include flows/${c.flow}`);
       if (typeof c.expect?.run !== 'boolean') return fail('expect.run must be true or false');
       return;
     }
@@ -762,6 +766,7 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
   const notes = new Map();
   const run = checks.flatMap((c) => {
     // A record check only inserts, so a rule whose formula reads ISNEW, ISCHANGED or PRIORVALUE is tried on one branch only: an update would try the other.
+    // Only a record check's covers is read here, so record is in runsOnCovers.
     const upd = c.kind === 'record' && c.covers.filter((k) => keyType(k) === 'validationRules').map((k) => /\b(ISNEW|ISCHANGED|PRIORVALUE)\s*\(/i.exec(block(branchFile(proj, `${k}.validationRule-meta.xml`) ?? '', 'errorConditionFormula').join('\n'))?.[1]).find(Boolean);
     if (upd) notes.set(c.id, `insert only: the rule reads ${upd.toUpperCase()}, which an update would exercise and this check does not`);
     if (c.kind === 'grants') notes.set(c.id, "the persona's describe under runAs");
@@ -2200,6 +2205,7 @@ async function runClasses(checks, ctx) {
   for (const c of checks) {
     // After a stop a later check is not visited: no import read, no ERROR; main reports it as stopped.
     if (ctx.signal?.aborted) break;
+    // This run reads covers, so its kind is in runsOnCovers.
     const names = c.class ? [c.class] : [...new Set(c.covers.filter((k) => k.startsWith('lwc/')).flatMap((k) => apexImports(ctx.proj, k)))];
     if (!names.length) out.push({ check: c.id, name: c.id, status: 'error', error: 'no class, and no covered lwc bundle imports Apex' });
     for (const name of names) {
@@ -2221,6 +2227,7 @@ function accessChecks(c, proj, all = []) {
   const bare = (n) => n.replace(/^\w+?__/, '').toLowerCase();
   // The classes a classAccess check asks about: its own, else those its covered bundles import.
   const named = (x) => (x.class ? [x.class] : x.covers.filter((k) => k.startsWith('lwc/')).flatMap((k) => apexImports(proj, k))).map(bare);
+  // This run reads covers, so its kind is in runsOnCovers.
   return c.covers.filter((k) => k.startsWith('classes/')).map(classOf).filter((name) => {
     // The act names the class, and no check that runs already asks the same of this persona; the class is found at any depth.
     if (!new RegExp(`\\b${name}\\b`, 'i').test(act)) return false;
@@ -2325,7 +2332,10 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       proj = loadProject(checks);
       try { file = JSON.parse(fs.readFileSync(checks, 'utf8')); } catch (e) { throw new Usage(`${checks} is not JSON: ${e.message}`); }
     }
-    const bad = badChecks(file, proj);
+    // Checks written in a call with no since and no items meet no change, so covers is dropped where no run reads it.
+    const mapped = !a.project || a.since != null || a.items != null;
+    if (!mapped) for (const c of file.checks) if (c && !runsOnCovers(c)) c.covers = [];
+    const bad = badChecks(file, proj, mapped);
     if (bad.length) throw new Usage(bad.map((b) => `BAD_CHECK ${b}`).join('\n'));
     try { only = a.only && new RegExp(a.only); } catch { throw new Usage(`--only ${a.only} is not a regular expression`); }
     // A pattern that names no check in the file is a typo; one that names checks no change reaches is a NOT RUN.
