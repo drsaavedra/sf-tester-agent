@@ -14,13 +14,14 @@ if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_ST
 lib.session.aliasUsername = async (alias) => { if (alias === 'unresolvable') throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
-// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast.
+// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys).
 let raiseToast = () => {};
 const realPress = lib.act.press;
 lib.act.press = async (page, opts) => {
   if (!page.toasts) return realPress(page, opts);
   await lib.act.armToasts(page);
   if (opts.key === 'Toast') raiseToast({ type: 'success', title: 'Saved' });
+  if (opts.key === 'Late') setTimeout(raiseToast, 700, { type: 'success', title: 'Saved', ...JSON.parse(process.env.STUB_LATE || '{}') }); // a slow save
   return {};
 };
 lib.session.start = async ({ alias }, opts = {}) => {

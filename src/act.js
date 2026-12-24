@@ -486,7 +486,8 @@ function readBack(want, got, { rich = false, label, ...evidence } = {}) {
 
 // Waits for text to show (or, with gone, to leave) inside the scope: a spinner's label, a status line, a result.
 // With any, for the first of several (a text, or a toast raised since the last action or page open), and says which.
-async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}) {
+const WAIT_MS = 30_000;
+async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
   const conds = any || [{ text, gone }];
   if ((any && (text != null || gone)) || !conds.length || conds.some((c) => (c.text == null) === (c.toast == null))) {
     throw new SfUiError('BAD_ARGS', 'give text or any (gone goes inside each any condition), and each condition a text or a toast, not both', { text, gone, any });
@@ -602,4 +603,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, WAIT_MS, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
