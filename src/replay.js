@@ -207,7 +207,7 @@ function failure(text, steps = []) {
   const asCheck = ev.failedAt != null && steps[ev.failedAt] && checks.map(ev.tool, steps[ev.failedAt].args, undefined, { code: ev.code, evidence: ev.evidence });
   const why = { explain: explain({ failed: [asCheck || (ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message })], steps: ran.map((x) => x.tool), verify }) };
   // A wait that ran out names the toasts that did show: an error toast there often says why.
-  const toasts = (ev.code === 'TIMEOUT' && ev.evidence?.toasts) || [];
+  const toasts = (['TIMEOUT', 'TEXT_COVERED'].includes(ev.code) && ev.evidence?.toasts) || [];
   const shown = toasts.length ? `; toasts shown: ${toasts.map((x) => `${x.type ?? 'toast'} "${[x.title, x.message].filter(Boolean).join(': ').replace(/\s+/g, ' ')}"`).join(', ')}` : '';
   return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}${shown}`, ...notes, ...why } : { status: 'fail', step: ev.step, error: body.message, ...notes, ...why };
 }

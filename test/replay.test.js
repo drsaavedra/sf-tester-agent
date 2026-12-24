@@ -541,6 +541,7 @@ test('a rerun that ends in a setup error leaves the first try\'s FAIL, and names
 test('a wait for a toast that ran out names the toasts that did show', () => {
   const red = (code, toasts) => replay.failure(JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 1, tool: 'sf_wait', code, error: `${code}: none of a toast with "Saved" within 300 ms`, evidence: { conditions: [{ toast: 'Saved' }], toasts } } })).error;
   assert.equal(red('TIMEOUT', [{ type: 'error', title: 'Not saved', message: 'Enter\na Name' }, { title: 'Offline' }]), 'sf_wait: TIMEOUT: none of a toast with "Saved" within 300 ms; toasts shown: error "Not saved: Enter a Name", toast "Offline"');
+  assert.equal(red('TEXT_COVERED', [{ type: 'error', title: 'Not saved' }]), 'sf_wait: TEXT_COVERED: none of a toast with "Saved" within 300 ms; toasts shown: error "Not saved"', 'a covered text carries them too');
   assert.equal(red('TIMEOUT', []), 'sf_wait: TIMEOUT: none of a toast with "Saved" within 300 ms', 'control: no toast showed');
 });
 
