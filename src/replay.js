@@ -411,7 +411,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           const retried = { step: first.step, error: first.error };
           got = !reached ? { ...first, ms, rerunRefused: again.error }
             : again.status === 'pass' ? { ...again, ms, retried }
-              : { ...again, ...first, ms, retried, rerun: { step: again.step, error: again.error } };
+              : { ...first, ms, retried, rerun: { step: again.step, error: again.error, ...(again.stale && { stale: again.stale }) } };
         }
         Object.assign(r, got);
       }
@@ -437,8 +437,9 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
   return { stamp, results, cleanup, errors };
 }
 
-// A failed try as one text, "step N error", for the CLI line and the JUnit report alike; either part can be missing.
-const tried = ({ step, error }) => [step != null && `step ${step}`, error].filter(Boolean).join(' ');
+// A failed try as one text, "step N error", for the CLI line and the JUnit report alike; either part can be missing. A
+// rerun on a page that changed says stale first.
+const tried = ({ step, error, stale }) => [stale && `stale (${stale.join('; ')}):`, step != null && `step ${step}`, error].filter(Boolean).join(' ');
 
 // A route that turns CI red: it failed, it errored, or it is stale to remap and did not run.
 const isRed = (r) => ['fail', 'error'].includes(r.status) || Boolean(r.remap);
