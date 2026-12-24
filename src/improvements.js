@@ -82,7 +82,7 @@ function fix({ area, what, fixedBy }, { file = defaultFile() } = {}) {
   if (!area || !what || !fixedBy) throw new SfUiError('BAD_ARGS', 'a fix needs the entry\'s area and what, and fixedBy (a commit)', { area, what, fixedBy });
   const entries = read(file);
   const found = entries.find((e) => key(e) === key({ area, what }));
-  if (!found) throw new SfUiError('NOT_FOUND', `no improvement in ${area} reads "${what}"`, { area, open: entries.filter((e) => inArea(area)(e) && !e.fixed).map((e) => e.what) });
+  if (!found) throw new SfUiError('NOT_FOUND', `no improvement in ${area} reads "${what}"`, { area, open: seenFirst(entries, area).map((e) => e.what) });
   found.fixed = { by: fixedBy, at: new Date().toISOString() };
   write(file, entries);
   return found;

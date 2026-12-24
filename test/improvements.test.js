@@ -162,6 +162,9 @@ test('improvements', { timeout: 30_000 }, async (t) => {
     assert.deepEqual(improvements.list({ file: f, area: 'lookup' }), [], 'control: another area matches nothing');
     assert.throws(() => improvements.record({ area: 'FORM', kind: 'broken', what: 'b', sameAs: 'x' }, { file: f }), (e) => e.code === 'NOT_FOUND' && e.evidence.known.join() === 'a');
     assert.throws(() => improvements.fix({ area: 'form', what: 'x', fixedBy: 'abc1234' }, { file: f }), (e) => e.code === 'NOT_FOUND' && e.evidence.open.join() === 'a');
+    for (const what of ['b', 'b', 'closed']) improvements.record({ area: 'form', kind: 'broken', what }, { file: f });
+    improvements.fix({ area: 'form', what: 'closed', fixedBy: 'abc1234' }, { file: f });
+    assert.throws(() => improvements.fix({ area: 'form', what: 'x', fixedBy: 'abc1234' }, { file: f }), (e) => { assert.deepEqual(e.evidence.open, ['b', 'a'], 'open ones, most seen first'); return true; });
   });
 
   await t.test('a line that does not parse is skipped and counted, and a write keeps it', () => {
