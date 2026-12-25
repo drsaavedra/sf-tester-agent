@@ -935,6 +935,21 @@ test('onTop puts back a scrolled box that parentNode does not climb through, no 
   });
 });
 
+// A script can scroll an overflow:hidden stage and a user cannot, so its off-stage slide is not on top. The stage sits
+// below the fold, so the target is scrolled to first.
+test('onTop does not count a button on a hidden carousel slide as on top, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (overflow, name) => {
+    await page.setContent(`<div style="height:2000px"></div><div id="stage" style="width:300px;overflow:${overflow}"><div style="display:flex">
+      ${['One', 'Two', 'Three'].map((n) => `<div style="flex:0 0 300px"><button>${n}</button></div>`).join('')}</div></div><div style="height:2000px"></div>`);
+    const r = await layer.onTop(page.locator('body'), { name });
+    return [r.onTop, r.scrolled.y > 500, await page.evaluate(() => [scrollY, document.getElementById('stage').scrollLeft])];
+  };
+  assert.deepEqual(await read('hidden', 'One'), [true, true, [0, 0]], 'control: the slide on the stage');
+  assert.deepEqual(await read('auto', 'Two'), [true, true, [0, 0]], 'control: a stage the user can scroll');
+  assert.deepEqual(await read('hidden', 'Two'), [false, true, [0, 0]]);
+});
+
 // Centring a target in an iframe scrolls the page around the iframe too, a box and the window; the second page scrolls its
 // window alone (quirks mode, a body that scrolls), so no element holds the scroll.
 test('onTop puts back the page around an iframe, no org', { timeout: 30_000 }, async (t) => {

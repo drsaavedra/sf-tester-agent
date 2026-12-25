@@ -202,7 +202,9 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     // ponytail: frameElement is null for a cross-origin parent, so what the scroll moved there stays moved.
     for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
-    return { saved, back: () => [...saved, ...windows].forEach(put) };
+    // Only boxes a user can scroll stay scrolled: an overflow:hidden one (a carousel stage) goes back before the read.
+    saved.filter(([n]) => n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)).forEach(put);
+    return { back: () => [...saved, ...windows].forEach(put) };
   };
   if (centre) {
     const r = el.getBoundingClientRect();
@@ -255,9 +257,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
     // user scrolls to read it, so a fixed bar it sits under is not its cover; shown text keeps the first read and the page where it is.
     if (late || !scroll || !r.drawn || r.covered.length < r.checked || (r.covered.length && !pinned && !unseen)) return r; // a cover that scrolls with the text is not cleared by scrolling
-    const { saved, back } = centred();
-    // Only boxes a user can scroll stay scrolled: an overflow:hidden one (a carousel stage) goes back before the pass.
-    saved.filter(([n]) => n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)).forEach(put);
+    const { back } = centred();
     // One frame on, so a script that docks or undocks a header on scroll has run; the timer is for a hidden page.
     return new Promise((done, fail) => {
       let ran = false;
