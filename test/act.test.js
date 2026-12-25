@@ -5,6 +5,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 
@@ -592,6 +594,24 @@ test('modal.find sees the hidden box over a dialog that a patched parentElement 
     await jump(page);
     assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, '<div class="viewport">');
   });
+});
+
+test('modal.find sees a hidden box in the shadow root a dialog is slotted into, or around the root it is in, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const dialog = '<div role="dialog" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div>';
+  const hide = (inner) => `<div class="viewport" aria-hidden="true">${inner}</div>`;
+  for (const [how, light, shadow] of [['slotted', `<x-f>${dialog}</x-f>`, hide('<slot></slot>')], ['inside', hide('<x-f></x-f>'), dialog], ['control: not hidden', '<x-f></x-f>', dialog]]) await t.test(how, async () => {
+    await page.setContent(light);
+    await page.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, shadow);
+    assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, how.startsWith('control') ? undefined : '<div class="viewport">');
+  });
+});
+
+// Page functions cannot share a helper, so the climb is written out in each file: one fixed alone leaves the others wrong.
+test('the composed-parent climb is the same line in every file, no org', () => {
+  const lines = ['layer', 'act', 'modal'].map((f) => fs.readFileSync(path.join(__dirname, `../src/${f}.js`), 'utf8').split('\n').filter((l) => /const up = /.test(l)).map((l) => l.trim()));
+  assert.deepEqual(lines.map((l) => l.length), [1, 1, 1]);
+  assert.equal(new Set(lines.flat()).size, 1, lines.flat().join('\n'));
 });
 
 test('a missed click does not blame the button\'s own content that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {
