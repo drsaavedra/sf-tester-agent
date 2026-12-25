@@ -112,9 +112,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
    once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
    whole-file call fails on checks outside the change, report them as outside the change; the routes then save without
-   the access check.
-   Pass the brief's check file as
-   `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
+   the access check. Pass the brief's check file as `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
    requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
    (any other requirement: the kind whose question it asks), in the shape the tool's text gives, with `requirement` word for word from the
    brief, and pass `project`: the absolute path of the folder holding the `sfdx-project.json` you pick in this order,
@@ -196,8 +194,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
      what the box holds (`got`): it cut or rewrote what you typed, which is the finding; do not type it again.
      A snapshot ending `[cut at N of M characters]` is partial: scope to a component (`lwcApiName`) to see the rest.
      `sf_wait` waits for a result or a spinner to go, `sf_upload_file` gives files to a file input; `sf_click` with `download` saves the file a click downloads
-     A docked
-     activity composer or an open utility panel is a dialog: reach it with `inModal`. Inside an iframe (a report, a
+     A docked activity composer or an open utility panel is a dialog: reach it with `inModal`. Inside an iframe (a report, a
      Visualforce page), pass its selector as `frame` to the clicking, filling and waiting tools.
      On an object with several record types, `sf_create_record` takes `recordType`.
      For an outcome that is success or error, wait for any of them in one call (`sf_wait` with `any`, e.g. a

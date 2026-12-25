@@ -206,7 +206,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(fs.readFileSync(path.join(REPO, 'src', 'combinations.js'), 'utf8'), /The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute\./);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
-  assert.match(said('sf_verify_checks'), /Only green is a pass: nothing checked means no check passed or failed, and not run that the checks could not start \(problems says why\)/);
+  assert.match(said('sf_verify_checks'), /Only green is a pass\. nothing checked: no check passed or failed\. not run: the checks could not start, and problems says why\./);
   // A non-admin alias is a "not run" (verify.js returns 2 on NOT_ADMIN_ALIAS): the problem names the user and the fix.
   assert.match(verify.notAdmin({ viewAllData: false, username: 'p@x.y' }, 'org'), /org connects as p@x\.y, who lacks View All Data: .*give an admin's alias/);
   assert.match(server, /The alias user's persona is read to compare, not to keep: a save of this would make it a persona route\.\s+const \{ persona, \.\.\.own \} = read \|\| \{\};\s+\/\/ Unless the route is that persona's/);
@@ -220,16 +220,18 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
 test('a pure access requirement goes to grants and a save to runAs', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
-  assert.match(said, /- grants, can it read, create, edit or delete an object or field, or does it hold a permission: object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \} \(a field asks read or edit\); or permission \(custom or user, no object\), expect: \{ held \}\n/);
+  assert.match(said, /- grants, can it read, create, edit or delete an object or field, or does it hold a permission: \{ object, field\?, expect: \{ read\?, create\?, edit\?, delete\? \} \} \(a field asks read or edit\), or \{ permission, expect: \{ held \} \} \(a custom or user permission\)\n/);
   assert.match(said, /- record, does a save go through: .*\n- apex, what a call returns: .*\n- flow, what a flow does: .*\n- flowAccess, can it run a screen flow, /);
-  assert.match(said, /- recordAccess, can it reach one record: object, match: \{ field: value \} finding exactly one record, expect: \{ read\?, edit\?, delete\?, transfer\?, share\? \}, timeoutMs\? .*Read for a real user with exactly the persona's profile and sets\n/);
-  assert.match(said, /a grants PASS is not proof that a save succeeds/);
-  assert.match(said, /What a PASS does not show follows not checked: in its line/);
-  assert.match(said, /record, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org\. It uses the project's file of each permission set the persona names, not the org's/);
+  assert.match(said, /- recordAccess, can it reach one record: \{ object, match: \{ field: value \} finding exactly one record, expect: \{ read\?, edit\?, delete\?, transfer\?, share\? \}, timeoutMs\? .*\}, read for a real user with exactly the persona's profile and sets\n/);
+  assert.match(said, /a grants PASS is no proof that a save succeeds/);
+  assert.match(said, /After not checked: a PASS line lists what it does not show/);
+  assert.match(said, /record, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org\. A grants one uses the project's file of each permission set its persona names, not the org's/);
   assert.match(said, /recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it/);
   assert.match(said, /A PASS or FAIL ends \[verified\], the platform answered, or \[predicted\], worked out from a branch file or metadata: report that PASS as predicted, never as verified/);
   assert.match(said, /NEEDS BROWSER \(only the page decides; it says why and what to read\)/);
   assert.doesNotMatch(said, /UserFieldAccess|declared and computed split/);
+  // A record check with no covers is refused with "no covers" alone, so the text says which items each kind takes.
+  assert.match(said, /record needs one, the field or rule it tests \(objects\/Account\/fields\/X__c, objects\/Account\/validationRules\/R\), and so do apex \(classes\/C\) and a classAccess with no class \(lwc\/b\)\. With since, items or a check file every kind does: /);
   // Object and field grants run under runAs: controls is refused, and the problem says why.
   const grants = { id: 'a', kind: 'grants', persona: { profile: 'P' }, object: 'Account', covers: ['permissionsets/S'], expect: { read: true } };
   assert.deepEqual(verify.badChecks({ checks: [grants] }), [], 'control: without controls it is a good check');
@@ -321,9 +323,10 @@ test('agent looks a quoted label up in step 0 repo only', () => {
 test('sf_verify_checks says when a page check needs a recordType', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
-  assert.match(said, /- pageRequired, is a field required on the layout or page: object, field, recordType\?, flexiPage\? with app, expect: \{ required \}\n/);
-  assert.match(said, /- componentVisible: object, flexiPage, app, component or field, action\?, recordType\?, cases: /);
-  assert.match(said, /recordType is needed when the object has active record types/);
+  assert.match(said, /- pageRequired, is a field required on the layout or page: \{ object, field, recordType\?, flexiPage\? with app, expect: \{ required \} \}\n/);
+  assert.match(said, /- componentVisible, does it see a component, action or field on a page: \{ object, flexiPage, app, component or field, action\?, recordType\?, cases: /);
+  // Only these two kinds read it: a record check with a recordType saves with the persona's default one and does not say so.
+  assert.match(said, /- componentVisible, .*\nThe last two need recordType when the object has active record types/);
   // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks; the ERROR asks for the case.
   assert.match(said, /one shown, and one hidden when a visibility rule applies/);
   const lines = fs.readFileSync(path.join(REPO, 'src', 'verify.js'), 'utf8');
