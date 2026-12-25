@@ -91,8 +91,9 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   const outside = (n, box) => { for (; n; n = up(n)) if (n === box) return false; return !!box; };
   // The children of e, then those of its open shadow root.
   const kids = (e) => [...e.childNodes, ...(e.shadowRoot ? e.shadowRoot.childNodes : [])].values();
-  // The element a text node draws in: a <slot> has no box of its own, and one directly in a shadow root climbs to the
-  // root, whose box is its host.
+  // The element a text's cover is weighed from: a <slot> has no box of its own, and one directly in a shadow root climbs
+  // to the root, whose box is its host. A host's own text stays with the host, so a label under its own transparent input
+  // is not covered; what cuts or hides it is read from its slot (shows, clipFrom).
   const boxOf = (t) => {
     let n = t.parentElement || t.parentNode?.host;
     while (n && getComputedStyle(n).display === 'contents') { n = up(n); if (n?.nodeType === 11) n = n.host; }
@@ -164,7 +165,8 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   };
   // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
   // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
-  function* drawnTexts(n, { skipAria = false } = {}) {
+  // unshown is called for a host's own text that a box around its slot hides: the host itself still reads as visible.
+  function* drawnTexts(n, { skipAria = false, unshown = () => {} } = {}) {
     const stack = [kids(n)];
     while (stack.length) {
       const { value: c, done } = stack[stack.length - 1].next();
@@ -174,7 +176,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
       const start = v.search(/\S/);
       if (start < 0) continue;
       const parent = boxOf(c);
-      if (!parent || !shows(c)) continue;
+      if (!parent || !shows(c)) { if (parent?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) unshown(); continue; }
       yield { c, v, start, parent };
     }
   }
@@ -240,8 +242,8 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     const scroller = scrollerOf(el);
     const pass = () => {
       const out = [];
-      let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: drawn text a collapsed box cut to nothing
-      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true })) {
+      let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: text a collapsed box cut to nothing, or one around its slot hides
+      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: () => { clipped = true; } })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
