@@ -196,11 +196,13 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_start'), /keeps the access check that leads saved routes \(the last green whole-file sf_verify_checks\) only when it restarts a live browser; a start on another org drops both: after a start that was not a live restart, run sf_verify_checks again/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
   assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so leave since out for a persona with no permission set/);
-  assert.match(said('sf_scenario'), /a green verdict and no since is kept where it ran/);
-  assert.match(said('sf_scenario'), /the session's last such call on its own org, outside a scenario and with no only, before the plan too, leads every route end saves until sf_end, or an sf_start that is not a restart of the live session on the same org, unless the route holds the same call/);
+  assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
+  assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart/);
   assert.match(said('sf_run_route'), /takes an absolute checksFile or project and meets the call's own argument rules \(BAD_ARGS before any step otherwise/);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
-  assert.match(said('sf_scenario'), /an sf_verify_checks call with a green verdict and no since is kept where it ran, before the page opens too \(there, a call repeated with the same arguments once, the last\)/);
+  assert.match(server, /A verify call needs no page, so one before the page opens is kept where it ran and is no entry\./);
+  assert.match(server, /a retried verify keeps its last run only, so a replay runs each validate once/);
+  assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_save_route'), /its checksFile or project, an absolute path, is stored relative to the catalogue's folder/);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
