@@ -197,23 +197,17 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
      what the click opened
      A child that another component renders (not on the FlexiPage) is found too; `foundBy` in the result says how.
    - anything else: `sf_click` by role and name in a component, the modal (`inModal`) or the page, with `row`
-     for a table row; on NOT_FOUND re-aim from the snapshot it returns. `sf_fill` types into a box there. `VALUE_NOT_SET` from `sf_fill` or `sf_set_fields` names
+     for a table row; on NOT_FOUND re-aim from the snapshot and `near` it returns. `sf_fill` types into a box there. `VALUE_NOT_SET` from `sf_fill` or `sf_set_fields` names
      what the box holds (`got`): it cut or rewrote what you typed, which is the finding; do not type it again.
-     A miss lists `near`: what your words did match and the components (host tags) each sits in, to re-aim by name or `lwcApiName` (`c-order-line` is `orderLine`).
      A snapshot ending `[cut at N of M characters]` is partial: scope to a component (`lwcApiName`) to see the rest.
-     `sf_wait` waits for a result or a spinner to go, `sf_toasts` reads the toasts raised since the last action, edit or page open,
-     `sf_upload_file` gives files to a file input; `sf_click` with `download` saves the file a click downloads
-     A click that opens a menu returns `opened` (its items, which may render where no snapshot reaches). A docked
+     `sf_wait` waits for a result or a spinner to go, `sf_upload_file` gives files to a file input; `sf_click` with `download` saves the file a click downloads
+     A docked
      activity composer or an open utility panel is a dialog: reach it with `inModal`. Inside an iframe (a report, a
      Visualforce page), pass its selector as `frame` to the clicking, filling and waiting tools.
      On an object with several record types, `sf_create_record` takes `recordType`.
      For an outcome that is success or error, wait for any of them in one call (`sf_wait` with `any`, e.g. a
      text and a `toast`) and read `matched` and the toasts from its result instead of calling `sf_toasts`.
-     An action (`sf_click`, `sf_save`, `sf_press`, `sf_upload_file`, `sf_launch_action`), an edit (`sf_fill`, `sf_set_fields`,
-     `sf_edit_inline`) or a page open (`sf_open_*`, `sf_search`, `sf_create_record`, `sf_edit_record`, `sf_form_model` and
-     `sf_assert_field` on a record) starts a new toast window, so read the toasts before the next one. A look joins it.
-     `text` (in place of role and name) aims `sf_click` and `sf_on_top` at what the snapshot shows only as `- text: X`.
-     `column` (a header) narrows to the cell under it in that row; `name: ""` is an unnamed icon button there.
+     Read the toasts before the next action, edit or page open, since each starts a new toast window.
    - server calls: `sf_apex start` before an action, `sf_apex read` after it
    - timing: every result and error carries `at` (ISO UTC `start`, `end`, plus `clicked`, `seen`, `fileSet`,
      `done` where the tool has one; `clicked` is an upper bound, and after a click that loads a new page it is when
@@ -246,10 +240,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    scenario. `end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps.
    A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`. `sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check. On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it: `end` clears the steps, so a check alone saves no route of the requirement. Report the `verdict` that `end` returns, not
    the `result` you passed; on `overruled: true` say so in the report row and name the failed check. In a positive
-   scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out
-   (`neverSeen: true` on that pass means no poll saw the text at all, or it sat in a collapsed box (a closed accordion): check its spelling, and if it should show first,
-   wait for it to show before the gone):
-   a timed-out check fails the scenario. A check's
+   scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out: a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
    `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
    already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends, so its route can replay alone; `NO_ENTRY` means no step opened the page, or a step that is not a look came before it: the looks are `sf_whoami`, `sf_object_context`, `sf_toasts`, `sf_page_errors`, `sf_page_snapshot` and `sf_api`, so `sf_viewport` or `sf_apex` first is `NO_ENTRY`. `sf_map_feature` and `sf_route` are never in a route. A step a
@@ -291,13 +282,8 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    read it once before the action so the result holds only what the action caused.
    For a stacking or clipping bug (an icon drawing over a modal, a box cut off by its container) use `sf_on_top`,
    not a screenshot: it says what paints on top of the target and how much of it shows.
-   A requirement that a value or message shows is proved with `sf_wait` on that text: it fails `TEXT_COVERED` when a
-   layer covers the text, and a snapshot marks covered text with `covered:`. A snapshot reads at the current scroll;
-   `sf_wait` reads the text where it sits and, when a fixed or sticky layer (or one outside its scrolling box) covers it,
-   or it is off-screen there, scrolls it to the centre, reads again and puts the scroll back; a cover that scrolls with
-   the text stays covered. Text under a fixed bar reads covered in a snapshot and shown to `sf_wait`: `sf_wait` decides. A pass with
-   `coverUnchecked: true` did not read every copy's paint by the deadline (a busy page): wait again, or report it as unproved. Keep `sf_on_top` for stacking
-   and clipping bugs.
+   A requirement that a value or message shows is proved with `sf_wait` on that text. Text under a fixed bar reads
+   `covered:` in a snapshot, which reads at the current scroll, and shown to `sf_wait`: `sf_wait` decides.
    When a person must see or read a text, or its look is stated, also `expect` `elements.0.drawnOpacity` 1 with
    `sf_measure` on that `text`, unless it is disabled or meant to be faded.
    For a requirement about how the page is laid out (a width, a position, an alignment, a gap, an overflow, a
