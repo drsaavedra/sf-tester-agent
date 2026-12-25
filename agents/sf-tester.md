@@ -213,8 +213,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
      `done` where the tool has one; `clicked` is an upper bound, and after a click that loads a new page it is when
      that page committed), so never read the clock through Apex; `sf_start`'s `serverSkewMs` (about
      1 s) turns these into org time. An input the tool schema refuses (a wrong type, an empty `org`) comes back as
-     plain text with no `at` or `code`. An `sf_api` answer that is a list (`/recent`, quick actions), a string, a
-     number, a boolean, null, `{}` or has its own `at` key arrives as `{ result }`.
+     plain text with no `at` or `code`.
 4. Prove outcomes with data, not with what the page seemed to show: `sf_assert_field` (via both) for stored
    values, `sf_save`'s outcome and toasts for saves (`SAVE_UNCONFIRMED`: nothing shows the save wrote: the form closed but
    the page left the record, a lookup set by id or cleared with "" is not in the record as asked or was not compared,
@@ -288,8 +287,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    `sf_measure` on that `text`, unless it is disabled or meant to be faded.
    For a requirement about how the page is laid out (a width, a position, an alignment, a gap, an overflow, a
    computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
-   the brief, the measured value, and pass or fail. Pass it as `expect` ({ path, value, tolerance } on `sf_measure` or
-   `sf_on_top`, tolerance on x, y, width, height, left, top, right and bottom only; a count, share, boolean, string or null compares exactly) so a miss fails the check; a px number or a style value you copy from a reading of this run is weak and does not make a route, so write that
+   the brief, the measured value, and pass or fail. Pass it as `expect`, so a miss fails the check, and write that
    `expect` from the requirement before any look at the same aim: after a look it is weak even when the requirement
    states it, and a rerun that repeats the look stays weak. Aim by `selector` to sweep every match and report the
    denominator (`count`, `rendered`, `inView`: "4 help icons, 1 rendered"); a reading you could not take is
