@@ -182,6 +182,14 @@ test('sf_scenario names every route reason end can give', { timeout: 30_000 }, a
   assert.deepEqual(reasons.filter((r) => !listed.find((t) => t.name === 'sf_scenario').description.includes(r)), []);
 });
 
+// The one list of the steps that may come before a scenario's page is in sf_scenario's text, from the code's own list.
+test('sf_scenario names every step that may come before the page, and the agent does not repeat them', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const may = listed.find((t) => t.name === 'sf_scenario').description.match(/NO_ENTRY, no step opened the page, or another step came before the one that did \(only (.*?) may\)/)[1].match(/sf_\w+/g);
+  assert.deepEqual([...may].sort(), [...LOOKS, 'sf_verify_checks'].sort());
+  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8'), /NO_ENTRY/);
+});
+
 test('the route tools\' descriptions carry the validity and persona rules', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
