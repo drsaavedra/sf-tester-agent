@@ -186,7 +186,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
   assert.match(said('sf_combinations'), /validity/);
-  assert.match(said('sf_save_route'), /persona route given promote is saved as a candidate/);
+  assert.match(said('sf_save_route'), /With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote/);
   assert.match(listed.find((t) => t.name === 'sf_save_route').inputSchema.properties.promote.description, /never for a persona route/);
   assert.match(said('sf_run_route'), /unread/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org/);
@@ -195,7 +195,9 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_start'), /A restart on the same org keeps the open scenario, and the headed, budget, saveRoutes, explain and catalogue it leaves out, but not app: give that again\. Only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again, without `since`, before the next scenario/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
-  assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so leave since out for a persona with no permission set/);
+  assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so a persona with no permission set needs a second call without since/);
+  // The agent makes that call after a red too: the check since left out is in no line.
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /call it once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save, and after any verdict when a persona has no permission set/);
   assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
   assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart/);
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
@@ -203,6 +205,8 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(server, /A verify call needs no page, so one before the page opens is kept where it ran and is no entry\./);
   assert.match(server, /a retried verify keeps its last run only, so a replay runs each validate once/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
+  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto/);
+  assert.match(said('sf_verify_checks'), /or no cases for a flow that only the browser can run, such as a screen flow/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(fs.readFileSync(path.join(REPO, 'src', 'combinations.js'), 'utf8'), /The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute\./);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
@@ -210,7 +214,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   // A non-admin alias is a "not run" (verify.js returns 2 on NOT_ADMIN_ALIAS): the problem names the user and the fix.
   assert.match(verify.notAdmin({ viewAllData: false, username: 'p@x.y' }, 'org'), /org connects as p@x\.y, who lacks View All Data: .*give an admin's alias/);
   assert.match(server, /The alias user's persona is read to compare, not to keep: a save of this would make it a persona route\.\s+const \{ persona, \.\.\.own \} = read \|\| \{\};\s+\/\/ Unless the route is that persona's/);
-  assert.match(said('sf_run_route'), /check: unknown means that nothing was compared, so the route ran unchecked/);
+  assert.match(said('sf_run_route'), /check\.state unknown means that nothing was compared, so the route ran unchecked/);
   assert.match(said('sf_run_route'), /a failure with stale is still a failure/);
   assert.match(said('sf_run_route'), /No stale is no proof that the page is unchanged/);
   assert.match(listed.find((t) => t.name === 'sf_run_route').inputSchema.properties.onStale.description, /for the CLI replay only: a tester finds a stale route again instead/);
@@ -238,7 +242,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.match(said, /record, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org\. A grants one uses the project's file of each permission set its persona names, not the org's/);
   assert.match(said, /recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it/);
   assert.match(said, /A PASS or FAIL ends \[verified\], the platform answered, or \[predicted\], worked out from a branch file or metadata: report that PASS as predicted, never as verified/);
-  assert.match(said, /NEEDS BROWSER \(only the page decides; it says why and what to read\)/);
+  assert.match(said, /NEEDS BROWSER \(only the page decides; it says why, and for recordAccess which read to make first\)/);
   assert.doesNotMatch(said, /UserFieldAccess|declared and computed split/);
   // A record check with no covers is refused with "no covers" alone, so the text says which items each kind takes.
   assert.match(said, /record needs one, the field or rule it tests \(objects\/Account\/fields\/X__c, objects\/Account\/validationRules\/R\), and so do apex \(classes\/C\) and a classAccess with no class \(lwc\/b\)\. With since, items or a check file every kind does: /);
@@ -261,7 +265,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.doesNotMatch(start, /sf_verify_checks, which runs a validate/);
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /a `recordAccess` check for each requirement about one record \(any other requirement: the kind whose question it asks\), in the shape the tool's text gives/);
-  assert.match(agent, /Do what a `NEEDS BROWSER` line says when its requirement runs in the browser; start a screen flow from its quick action or page, as no tool opens a `\/flow\/` URL/);
+  assert.match(agent, /A `NEEDS BROWSER` line is yours to answer when its requirement runs in the browser: make the read it names first, if it names one, then test on the page what is still open\. Start a screen flow from its quick action or page, as no tool opens a `\/flow\/` URL/);
   assert.doesNotMatch(agent, /declared yes, computed no|no persona control/);
 });
 
@@ -336,7 +340,8 @@ test('sf_verify_checks says when a page check needs a recordType', { timeout: 30
   assert.match(said, /- pageRequired, is a field required on the layout or page: \{ object, field, recordType\?, flexiPage\? with app, expect: \{ required \} \}\n/);
   assert.match(said, /- componentVisible, does it see a component, action or field on a page: \{ object, flexiPage, app, component or field, action\?, recordType\?, cases: /);
   // Only these two kinds read it: a record check with a recordType saves with the persona's default one and does not say so.
-  assert.match(said, /- componentVisible, .*\nThe last two need recordType when the object has active record types/);
+  // On a layout, a type with no row of its own is an ERROR too (verify.js, "no layout row for record type").
+  assert.match(said, /\ncomponentVisible, and pageRequired with flexiPage, need recordType when the object has active record types; pageRequired on a layout takes one only when the profile's layouts are assigned by record type, so leave it out there until an ERROR asks for it/);
   // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks; the ERROR asks for the case.
   assert.match(said, /one shown, and one hidden when a visibility rule applies/);
   const lines = fs.readFileSync(path.join(REPO, 'src', 'verify.js'), 'utf8');

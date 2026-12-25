@@ -110,7 +110,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    without it too), since no requirement runs as the alias owner.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
-   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
+   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save, and after any verdict when a persona has no permission set, because `since` does not select its `grants` checks when its profile changed. If that
    whole-file call fails on checks outside the change, report them as outside the change; the routes then save without
    the access check. Pass the brief's check file as `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
    requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
@@ -128,8 +128,8 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
    A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
-   (`add a case where it does not show`) on a check you wrote. Do what a `NEEDS BROWSER` line says when its
-   requirement runs in the browser; start a screen flow from its quick action or page, as no tool opens a `/flow/` URL. Skip this step only on a production org, when
+   (`add a case where it does not show`) on a check you wrote. A `NEEDS BROWSER` line is yours to answer when
+   its requirement runs in the browser: make the read it names first, if it names one, then test on the page what is still open. Start a screen flow from its quick action or page, as no tool opens a `/flow/` URL. Skip this step only on a production org, when
    the brief says to, or when resumed with `no repo: skip the access check` (below), and say in the report that access was not checked first and why. When that order picks none
    (none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the
    answer can be the folder that holds the one to use), open nothing and end BLOCKED: `BLOCKED: no Salesforce project
