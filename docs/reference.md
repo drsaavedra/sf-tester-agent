@@ -151,10 +151,11 @@ The install commands are in the [README](../README.md#install). This section hol
 
 You need Node 24 or later, the Salesforce CLI logged in to your org, and Google Chrome.
 
-The agent file lists `ToolSearch`, so the tester loads each tool's schema when it first needs it instead of all at the
-start: about 17k fewer tokens of starting context, and 17% to 37% fewer cache-read tokens per run on the bench. This
-relies on Claude Code's tool search, measured with CLI 2.1.319 and its default settings; a setting that turns tool
-search off loads every schema at the start again.
+The agent file lists `ToolSearch`, so the tester does not load the schema of every tool at the start. Its first call
+loads the tools that most runs use, which the agent file names, and it loads any other tool when a step needs it. Before
+the agent file named them, this gave about 17k fewer tokens of starting context, and 17% to 37% fewer cache-read tokens
+per run on the bench. This relies on Claude Code's tool search, measured with CLI 2.1.319 and its default settings; a
+setting that turns tool search off loads every schema at the start again.
 
 The agent file sets `omitClaudeMd: true`, which needs Claude Code 2.1.271 or later. The tester then starts without the
 `CLAUDE.md` files, the rules and the saved memory of the user and the project. Managed policy files still load. Thus the
