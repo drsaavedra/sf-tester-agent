@@ -392,6 +392,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     // The name as a whole word, so a box named "Re" does not match "Remove Selected".
     const esc = label.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
     const word = new RegExp(`(^|\\W)${esc}(\\W|$)`, 'i');
+    // parentNode here, not the composed parent: a slotted box and its button share the light tree, not the slot they draw in.
     let clearBy;
     for (let n = e.parentNode; n && !clearBy; n = n.parentNode || n.host) {
       // Beside a second control, a bulk "Remove Selected" may be anyone's: the button must name the box.

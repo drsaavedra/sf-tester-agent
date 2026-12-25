@@ -356,6 +356,16 @@ test('fill on a held box in a namespaced or lightning- host is not SELECTION_HEL
   }
 });
 
+// Both sit in the slot of a card inside the wrapper: the composed parent meets the card first and would stop there.
+test('fill finds the clear button of a held box that a wrapper component slots into another one, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<c-wrap><input readonly role="combobox" aria-label="Lead" value="Cy Dor"><button aria-label="Clear Lead Selection">x</button></c-wrap>');
+  await page.evaluate(() => {
+    document.querySelector('c-wrap').attachShadow({ mode: 'open' }).innerHTML = '<x-card><slot></slot></x-card>';
+  });
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Lead', value: 'Di Eng', timeout: 2_000 }), (e) => e.code === 'SELECTION_HELD' && e.evidence.clear === 'Clear Lead Selection');
+});
+
 test('fill finds a clear button in the same wrapper as a sibling combobox', { timeout: 30_000 }, async (t) => {
   const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead Selection">x</button></div>
     <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
