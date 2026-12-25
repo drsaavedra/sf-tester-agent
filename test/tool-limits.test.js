@@ -212,10 +212,10 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
   assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto/);
-  assert.match(said('sf_verify_checks'), /or no cases for a flow that only the browser can run, such as a screen flow/);
+  assert.match(said('sf_verify_checks'), /or no cases for a flow that verify hands off \(screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait\)/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
-  assert.match(said('sf_verify_checks'), /green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER or NOT RUN line in a green is still unanswered\. nothing checked \(no check passed or failed\) and not run \(the checks could not start, and problems says why\) are no pass\./);
+  assert.match(said('sf_verify_checks'), /green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER, NOT RUN or not checkable yet: line in a green is still unanswered\. nothing checked \(no check passed or failed\) and not run \(the checks could not start, and problems says why\) are no pass\./);
   // A non-admin alias is a "not run" (verify.js returns 2 on NOT_ADMIN_ALIAS): the problem names the user and the fix.
   assert.match(verify.notAdmin({ viewAllData: false, username: 'p@x.y' }, 'org'), /org connects as p@x\.y, who lacks View All Data: .*give an admin's alias/);
   assert.match(said('sf_run_route'), /check\.state unknown means that nothing was compared, so the route ran unchecked/);
@@ -228,7 +228,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
 test('sf_wait and sf_save say which passes prove less than they seem to', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
-  assert.match(said('sf_wait'), /It does not read opacity, so a faded text passes, also one at opacity 0: when a person must see the text, also expect elements\.0\.drawnOpacity 1 with sf_measure on it/);
+  assert.match(said('sf_wait'), /It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too\. When a person must see the text, also expect elements\.0\.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded/);
   assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
   assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that no poll saw it showing/);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
