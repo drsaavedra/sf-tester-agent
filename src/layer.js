@@ -137,7 +137,9 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   // clips it (a closed accordion); an absolute or fixed box (out, el's own position) is not cut below its containing block.
   // ponytail: transform, filter, backdrop-filter, perspective, contain, content-visibility auto and will-change make a
   // fixed box's containing block, not other rules (container-type is left out: unmeasured).
-  const clipFrom = (n, b, out = null) => {
+  // hard: only the axes a user cannot scroll cut it.
+  const scrolls = (o) => ['auto', 'scroll'].includes(o);
+  const clipFrom = (n, b, out = null, hard = false) => {
     let [by, shut] = [null, false];
     for (; n; n = up(n)) {
       if (n.nodeType !== 1 || n === document.body || n === document.documentElement) continue;
@@ -147,7 +149,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
       if (holds || (out === 'absolute' && c.position !== 'static')) out = null; // n is the containing block, so it clips
       if (out) continue; // a fixed calendar over a scrolling modal's edge (F-flow-16)
       if (['absolute', 'fixed'].includes(c.position)) out = c.position;
-      const [cx, cy] = [c.overflowX !== 'visible', c.overflowY !== 'visible'];
+      const [cx, cy] = [c.overflowX, c.overflowY].map((o) => o !== 'visible' && !(hard && scrolls(o)));
       if ((!cx && !cy) || c.display === 'inline') continue; // overflow has no effect on an inline box
       const p = n.getBoundingClientRect();
       const [left, top] = [p.left + n.clientLeft, p.top + n.clientTop];
@@ -215,23 +217,36 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     const [saved, windows] = [[], [[window, scrollX, scrollY]]];
     const keep = (from) => { for (let n = from; n; n = up(n)) if (n.nodeType === 1) saved.push([n, n.scrollLeft, n.scrollTop]); };
     keep(el);
+    const own = [...saved]; // the boxes in el's own document
+    const back = () => [...saved, ...windows].forEach(put);
     // ponytail: frameElement is null for a cross-origin parent, so what the scroll moved there stays moved.
     for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
     // Only what a user can scroll stays scrolled: an overflow:hidden box (a carousel stage) goes back before the read, on
-    // the axis it cuts. That moves el, so the boxes a user can scroll, then the window, centre it again.
-    const boxes = saved.filter(([n]) => n !== n.ownerDocument.documentElement && n !== n.ownerDocument.body)
-      .map(([n, left, top]) => { const c = getComputedStyle(n); const [x, y] = [c.overflowX, c.overflowY].map((o) => ['auto', 'scroll'].includes(o)); return { n, left, top, x, y }; });
-    const was = el.getBoundingClientRect();
+    // the axis it cuts. The viewport is no box: it scrolls by html's overflow, or by body's when html has none.
+    const html = document.documentElement;
+    const viewport = getComputedStyle(html).overflowX === 'visible' && document.body ? document.body : html;
+    const boxes = own.filter(([n]) => n !== html && n !== viewport)
+      .map(([n, left, top]) => { const c = getComputedStyle(n); return { n, left, top, x: scrolls(c.overflowX), y: scrolls(c.overflowY) }; });
     for (const b of boxes) put([b.n, b.x ? b.n.scrollLeft : b.left, b.y ? b.n.scrollTop : b.top]);
-    const now = el.getBoundingClientRect();
-    if (now.left !== was.left || now.top !== was.top) {
-      const off = (to) => { const r = el.getBoundingClientRect(); return [(r.left + r.right - to.left - to.right) / 2, (r.top + r.bottom - to.top - to.bottom) / 2]; };
-      for (const b of boxes) if ((b.x || b.y) && b.n.ownerDocument === document) { const [x, y] = off(b.n.getBoundingClientRect()); put([b.n, b.n.scrollLeft + (b.x ? x : 0), b.n.scrollTop + (b.y ? y : 0)]); }
-      const [x, y] = off({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
-      put([window, scrollX + x, scrollY + y]);
+    // That can move el, so what shows of it is centred again, by the boxes a user can scroll and then the window. ponytail:
+    // nothing outside a fixed layer is scrolled, also when a transformed ancestor makes the layer move with the page.
+    const off = (to) => {
+      const { position } = getComputedStyle(el);
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const { box: b } = clipFrom(up(el), { left, right, top, bottom }, ['absolute', 'fixed'].includes(position) ? position : null, true);
+      return [(b.left + b.right - to.left - to.right) / 2, (b.top + b.bottom - to.top - to.bottom) / 2];
+    };
+    for (const [n] of own) {
+      const b = boxes.find((k) => k.n === n);
+      if (b && (b.x || b.y)) { const [x, y] = off(n.getBoundingClientRect()); put([n, n.scrollLeft + (b.x ? x : 0), n.scrollTop + (b.y ? y : 0)]); }
+      if (getComputedStyle(n).position === 'fixed') return { back };
     }
-    return { back: () => [...saved, ...windows].forEach(put) };
+    const locked = (o) => ['hidden', 'clip'].includes(o);
+    const c = getComputedStyle(viewport);
+    const [x, y] = off({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+    put([window, scrollX + (locked(c.overflowX) ? 0 : x), scrollY + (locked(c.overflowY) ? 0 : y)]);
+    return { back };
   };
   if (centre) {
     const r = el.getBoundingClientRect();

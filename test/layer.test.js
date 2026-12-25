@@ -1014,6 +1014,55 @@ test('a target that a hidden box moves as it goes back is centred again, no org'
   });
 });
 
+// Each card holds more than it shows, to the side, and its button lies past the right edge of the panel or the page.
+test('a target that a hidden box moves sideways is centred again, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const [what, open, close] of [['the page', '', ''], ['a panel', '<div style="width:600px;overflow:auto">', '</div>']]) await t.test(`${what} scrolls`, async () => {
+    await page.setContent(`${open}<div style="width:8000px"><div style="position:relative;margin-left:3000px;width:3000px;height:60px;overflow:hidden">
+      <button style="position:absolute;left:2500px">Go</button><i style="position:absolute;left:6000px">x</i></div></div>${close}`);
+    const r = await layer.onTop(page.locator('body'), { name: 'Go' });
+    assert.equal(r.onTop, true, JSON.stringify(r.points[0]));
+  });
+});
+
+// The text is longer than the box that cuts it, so its middle is a part no user sees: the part that shows is centred.
+test('covered read with scroll keeps the part of a long text that shows in view, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (cover) => {
+    await page.setContent(`<div style="height:2000px"></div><div style="position:relative;height:200px;overflow:hidden"><p style="margin:0;height:3000px">Long words</p>${cover}</div><div style="height:4000px"></div>`);
+    const r = await page.locator('p').evaluate(layer.read, { covered: true, scroll: true });
+    return [r.checked, r.covered.length, r.clipped];
+  };
+  assert.deepEqual(await read(''), [1, 0, false]);
+  assert.deepEqual(await read('<i style="position:absolute;inset:0;background:#fff"></i>'), [1, 1, false], 'its cover is seen');
+});
+
+// The card holds more than it shows and its button lies past the viewport once the card is back.
+test('a target is centred again only by what a user can scroll, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const card = '<div style="height:2000px"></div><div style="position:relative;height:2000px;overflow:hidden"><button style="position:absolute;top:1500px">Go</button><i style="position:absolute;top:4000px">x</i></div><div style="height:2000px"></div>';
+  const top = async (css) => { await page.setContent(`<!DOCTYPE html><style>${css}</style><body>${card}</body>`); return (await layer.onTop(page.locator('body'), { name: 'Go' })).onTop; };
+  assert.equal(await top(''), true, 'control: the page scrolls');
+  assert.equal(await top('body { overflow: hidden }'), false, 'a page locked on body');
+  assert.equal(await top('html { overflow: hidden }'), false, 'a page locked on html');
+  const wide = '<div style="width:8000px"><div style="position:relative;margin-left:3000px;width:3000px;height:60px;overflow:hidden"><button style="position:absolute;left:2500px">Go</button><i style="position:absolute;left:6000px">x</i></div></div>';
+  await page.setContent(`<!DOCTYPE html><body style="overflow-x:hidden">${wide}</body>`);
+  assert.equal((await layer.onTop(page.locator('body'), { name: 'Go' })).onTop, false, 'a page locked sideways');
+  assert.equal(await top('html { overflow: hidden; height: 100% } body { overflow: auto; height: 100%; margin: 0 }'), true, 'a body that scrolls in a locked page');
+});
+
+// Scrolling the page cannot move a fixed layer, and a popover that closes on scroll would be gone.
+test('onTop does not scroll the page behind a fixed layer, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div style="height:4000px"></div><div id="pop" style="position:fixed;top:20px;left:20px;width:200px;height:100px;overflow:hidden"><button style="margin-top:900px">Below</button></div>`);
+  await page.evaluate(() => { scrollTo(0, 500); window.scrolls = 0; });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { window.scrolls = 0; addEventListener('scroll', () => { window.scrolls++; }); });
+  assert.equal((await layer.onTop(page.locator('body'), { name: 'Below' })).onTop, false);
+  await page.waitForTimeout(100);
+  assert.deepEqual(await page.evaluate(() => [scrollY, window.scrolls]), [500, 0]);
+});
+
 // Centring a target in an iframe scrolls the page around the iframe too, a box and the window; the second page scrolls its
 // window alone (quirks mode, a body that scrolls), so no element holds the scroll.
 test('onTop puts back the page around an iframe, no org', { timeout: 30_000 }, async (t) => {
