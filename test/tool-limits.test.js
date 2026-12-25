@@ -192,8 +192,9 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /VERIFY_NOT_RUN for not run or nothing checked/);
   assert.match(said('sf_run_route'), /counts against the session's budget as a direct call does/);
-  assert.match(said('sf_start'), /a route is one call, plus one for each sf_verify_checks step/);
-  assert.match(said('sf_start'), /keeps the access check that leads saved routes \(the last green whole-file sf_verify_checks\) only when it restarts a live browser; a start on another org drops both: after a start that was not a live restart, run sf_verify_checks again/);
+  assert.match(listed.find((t) => t.name === 'sf_start').inputSchema.properties.budget.description, /a route is one call, plus one for each sf_verify_checks step/);
+  assert.match(said('sf_start'), /A restart on the same org keeps the open scenario and each setting it leaves out; only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again, without `since`, before the next scenario/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
   assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so leave since out for a persona with no permission set/);
   assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
@@ -240,8 +241,8 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.match(lines, /asUser\(`\/ui-api\/records\/\$\{found\[0\]\.Id\}\?layoutTypes=Full&modes=View`\)\} \(403: no access\)/);
   assert.match(lines, /read \$\{path\} with sf_api as=user after sf_login_as, and open the page only if that read cannot answer/);
   // The budget counts every call (charge in src/server.js), so no description may say a validate is why.
-  const start = listed.find((t) => t.name === 'sf_start').description;
-  assert.match(start, /sf_verify_checks, which is counted/);
+  const start = JSON.stringify(listed.find((t) => t.name === 'sf_start'));
+  assert.match(start, /sf_verify_checks is counted/);
   assert.doesNotMatch(start, /sf_verify_checks, which runs a validate/);
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /a `recordAccess` check for each requirement about one record \(any other requirement: the kind whose question it asks\), in the shape the tool's text gives/);
@@ -376,7 +377,7 @@ test('agent offers verify --cascade only as the last step, in two cases', () => 
 test('sf_start says which aliases start without the Login As policy', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_start').description;
-  assert.match(said, /not known to hold View All Data \(a persona's own alias, or one whose View All Data read failed\), a failed policy read gives loginAsEnabled null/);
-  assert.match(said, /On an alias known to hold View All Data a failed policy read fails the start\./);
-  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /means the policy read failed on an alias not known to hold View All Data/);
+  assert.match(said, /loginAsEnabled, whether sf_login_as can work \(null: an alias not known to hold View All Data, such as a persona's own, could not read the policy, as loginAsUnread says: go on, sf_login_as reads it again\)/);
+  assert.match(server, /only a Login As needs it, and sf_login_as reads it again\. A known admin's failed read fails the start\./);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /If a requirement needs another persona and `loginAsEnabled` is false, stop and report/);
 });
