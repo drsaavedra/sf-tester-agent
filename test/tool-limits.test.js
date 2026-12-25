@@ -206,7 +206,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(fs.readFileSync(path.join(REPO, 'src', 'combinations.js'), 'utf8'), /The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute\./);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
-  assert.match(said('sf_verify_checks'), /Only green is a pass\. nothing checked: no check passed or failed\. not run: the checks could not start, and problems says why\./);
+  assert.match(said('sf_verify_checks'), /green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER or NOT RUN line in a green is still unanswered\. nothing checked \(no check passed or failed\) and not run \(the checks could not start, and problems says why\) are no pass\./);
   // A non-admin alias is a "not run" (verify.js returns 2 on NOT_ADMIN_ALIAS): the problem names the user and the fix.
   assert.match(verify.notAdmin({ viewAllData: false, username: 'p@x.y' }, 'org'), /org connects as p@x\.y, who lacks View All Data: .*give an admin's alias/);
   assert.match(server, /The alias user's persona is read to compare, not to keep: a save of this would make it a persona route\.\s+const \{ persona, \.\.\.own \} = read \|\| \{\};\s+\/\/ Unless the route is that persona's/);
@@ -214,6 +214,16 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /a failure with stale is still a failure/);
   assert.match(said('sf_run_route'), /No stale is no proof that the page is unchanged/);
   assert.match(listed.find((t) => t.name === 'sf_run_route').inputSchema.properties.onStale.description, /for the CLI replay only: a tester finds a stale route again instead/);
+});
+
+// A result that looks like a pass and is not one has no error after it, so the text is the only place that says so.
+test('sf_wait and sf_save say which passes prove less than they seem to', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const said = (name) => listed.find((t) => t.name === name).description;
+  assert.match(said('sf_wait'), /It does not read opacity, so a faded text passes, also one at opacity 0: when a person must see the text, also expect elements\.0\.drawnOpacity 1 with sf_measure on it/);
+  assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
+  assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that no poll saw it showing/);
+  assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
 });
 
 // The tool lists each check kind by the question it answers and says what a PASS proves; the agent picks the kind from that list.
