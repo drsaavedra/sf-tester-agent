@@ -2189,7 +2189,7 @@ test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-b
   const go = (o, bad) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(bad ? [] : ['c0_1'], bad ?? { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c' })) });
   // A test cannot activate a session-based set (measured), so runAs cannot show a grant that rests on one.
   const r = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] }));
-  assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g1 read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe') && l.includes('sf_login_as runs no login flow')), r.out.join('\n'));
+  assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g1 read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe') && l.includes('so it cannot show a grant that rests on it; sf_login_as runs no login flow')), r.out.join('\n'));
   // Control: the session-based set grants delete, not read, so it cannot be why read is missing: the FAIL stands.
   const other = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'], objectGrants: ['Delete'] }));
   assert.ok(other.out.some((l) => l.startsWith('FAIL g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c')), other.out.join('\n'));

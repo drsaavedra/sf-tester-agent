@@ -151,10 +151,11 @@ The install commands are in the [README](../README.md#install). This section hol
 
 You need Node 24 or later, the Salesforce CLI logged in to your org, and Google Chrome.
 
-The agent file lists `ToolSearch`, so the tester loads each tool's schema when it first needs it instead of all at the
-start: about 17k fewer tokens of starting context, and 17% to 37% fewer cache-read tokens per run on the bench. This
-relies on Claude Code's tool search, measured with CLI 2.1.319 and its default settings; a setting that turns tool
-search off loads every schema at the start again.
+The agent file lists `ToolSearch`, so the tester does not load the schema of every tool at the start. Its first call
+loads the tools that most runs use, which the agent file names, and it loads any other tool when a step needs it. Before
+the agent file named them, this gave about 17k fewer tokens of starting context, and 17% to 37% fewer cache-read tokens
+per run on the bench. This relies on Claude Code's tool search, measured with CLI 2.1.319 and its default settings; a
+setting that turns tool search off loads every schema at the start again.
 
 The agent file sets `omitClaudeMd: true`, which needs Claude Code 2.1.271 or later. The tester then starts without the
 `CLAUDE.md` files, the rules and the saved memory of the user and the project. Managed policy files still load. Thus the
@@ -393,9 +394,13 @@ keep such a check in a check file.
   A `grants` check covers `permissionsets`, `fields` and
   `customPermissions` keys. A `permissionsets` key must be one of the persona's own sets, a `fields` key must name the
   check's object and field, and a `customPermissions` key must name the check's `permission`. A `fields` key thus
-  never selects an object check. With `--since`, a check for a persona with a profile and no permission sets runs
-  only when the field or the custom permission that it names and covers changed. A changed profile selects no check,
-  because `profiles` is not a cover type, so run an object check of that persona without `--since`. A field change
+  never selects an object check. A changed profile selects no check, for a persona with permission sets too, because
+  `profiles` is not a cover type: with `--since`, the run prints `not checkable yet: profiles/<name>`. Thus run the
+  checks of a persona whose profile changed again without `--since`. A failure there is part of the change. An object
+  check of a persona with no permission sets has no key to cover. Thus it is a `BAD_CHECK` (`no covers`) with `since`
+  and in a check file, and one `BAD_CHECK` stops the whole run: give it in the `checks` of `sf_verify_checks`, in a call
+  with no `since`. A field check or a permission check of that persona runs with `--since` when the field or the custom
+  permission that it names and covers changed. A field change
   reads as covered by the grant read alone, but the grant read proves only field-level security. A change to a formula,
   a picklist value or a required setting on that field needs a `record` check.
 
@@ -1073,14 +1078,14 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | Tool | Class | What it does |
 |---|---|---|
 | `sf_improvements` | `read` | For maintainers: known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. |
-| `sf_combinations` | `read` | UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...) that already have a checked route ... |
-| `sf_verify_checks` | `apiRead` | Check access before the UI, with no browser: runs sf-tester verify, each check as its persona, on a check file kept in the project (checksFile) or on checks you write (checks, with project). |
-| `sf_preflight` | `apiRead` | Before sf_start, whether each user the brief names is ready, with no browser: per user, its persona (profile and assigned permission sets and groups) and items, each ok, missing (with the setup step) or unknown (with why)... |
+| `sf_combinations` | `read` | Checked routes for UI combinations (a base component in a container: record page tab, sidebar, LightningModal, screen flow...), from the catalogue your session's sf_start names, else SF_TESTER_COMBINATIONS, else the sf-tester fixture org's. |
+| `sf_verify_checks` | `apiRead` | Check a persona's access before the UI, with no browser: what it can read, edit, save, run or see. |
+| `sf_preflight` | `apiRead` | Before sf_start, whether each user the brief names is ready, with no browser. |
 | `sf_fix_improvement` | `localFile` | Mark a recorded improvement fixed by a commit, so testing stops working around it. |
 | `sf_record_improvement` | `localFile` | Record something the sf-tester tools could not do, or did only by a workaround, so the tools improve. |
-| `sf_scenario` | `localFile` | Mark the scenarios you test the requirements with, so the transcript shows each one under its requirement and `end` can judge it. |
-| `sf_start` | `login` | Start a browser session logged into Lightning as the owner of an sf CLI alias, ending that session first if open. |
-| `sf_login_as` | `login` | Become another user for this whole session (needs Login As enabled). |
+| `sf_scenario` | `localFile` | Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. |
+| `sf_start` | `login` | Start a browser session logged into Lightning as the owner of an sf CLI alias; one open on the same id ends first. |
+| `sf_login_as` | `login` | Become another user for this whole session, until sf_start returns it to the alias owner. |
 | `sf_whoami` | `read` | The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read ... |
 | `sf_open_record` | `readSideEffect` | Open a record page and wait until it has loaded. |
 | `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name, its label, or its API name without a managed package's ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. |
@@ -1093,39 +1098,39 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_form_model` | `readSideEffect` | The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. |
 | `sf_object_context` | `read` | The Salesforce facts a tester cannot see on the page, for one object ... |
 | `sf_edit_record` | `readSideEffect` | Open the standard Edit dialog for a record as this user. |
-| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user (CUSTOM_HOME when the object home is a custom page) ... |
+| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user ... |
 | `sf_edit_inline` | `readSideEffect` | Open inline edit from the pencil on one view field of a record page (the detail panel becomes a form with a footer Save). |
-| `sf_set_fields` | `read` | Set fields on the open edit form by API name. |
+| `sf_set_fields` | `read` | Set fields on the open edit form by API name; sf_save then stores them. |
 | `sf_save` | `uiWrite` | Save the open form. |
 | `sf_cancel` | `read` | Cancel the open edit form ... |
 | `sf_lwc_read` | `readSideEffect` | Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. |
 | `sf_upload_file` | `uiWrite` | Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would ... |
-| `sf_click` | `uiWrite` | Click by role and accessible name (name "" for an unnamed icon button), or by exact text for an element with no role, in a component (recordId + lwcApiName, opens the record), the newest modal (inModal), or the current page ... |
-| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text (a native select, or a combobox that takes no text such as a button or a read-only box, takes value as an option label and picks it; VALUE_NOT_FOUND lists the options) ... |
+| `sf_click` | `uiWrite` | Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. |
+| `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label. |
 | `sf_press` | `uiWrite` | Press a key on whatever has focus ... |
 | `sf_on_top` | `readSideEffect` | Stacking and clipping check on a target ... |
 | `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page), so a tooltip opens or a hover style applies ... |
 | `sf_viewport` | `read` | Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. |
 | `sf_measure` | `readSideEffect` | Layout readings in CSS px of the viewport ... |
-| `sf_toasts` | `read` | The toasts raised since the last action, edit or page open (type, title, message), even ones already gone or raised before a page load ... |
-| `sf_wait` | `readSideEffect` | Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner label; at.seen is when it did. |
+| `sf_toasts` | `read` | The toasts raised since the last action ... |
+| `sf_wait` | `readSideEffect` | Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. |
 | `sf_modal` | `read` | Read the newest open modal (snapshot) or close it. |
 | `sf_apex` | `read` | Record the Apex calls the page makes: start, read what was logged so far, or stop. |
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
 | `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
-| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only (PATH_REFUSED for any other); a /query or /queryAll 400 for a wrong name carries realName (one name ends in `__<name>`), matches (two or more do) or nearest, and hintUnread when the hint cannot be read. |
+| `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for a pixel question the CSS cannot answer, never for navigation; a layout or style check reads the CSS with sf_measure. |
 | `sf_map_feature` | `read` | Map a feature from this org's own metadata (Tooling API, read-only), kept for this session until sf_end or an sf_start that restarts it (map again after one) ... |
 | `sf_route` | `read` | The steps to a component (its API name) or a dialog (its label) from this session's sf_map_feature map, opening the record page first, in the shape sf_run_route takes ... |
-| `sf_run_route` | `runsTools` | Run a known route in one call: steps, each another sf-tester tool and its arguments (leave session out: the route's session applies), in order. |
-| `sf_save_route` | `localFile` | Save a route sf_scenario end did not save (its reason says why), or a red route you recovered, to your own catalogue: the catalogue you pass, else the file your session's sf_start catalogue names, else SF_TESTER_COMBINATIONS, as a candidate that sf_combinations lists at once. |
+| `sf_run_route` | `runsTools` | Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). |
+| `sf_save_route` | `localFile` | Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. |
 | `sf_promote_route` | `localFile` | Promote a candidate route in your own catalogue to tested, so replays and CI run it ... |
 | `sf_end` | `read` | Close the browser session: the default one, or the one session names. |
 
-Every tool also takes `session`: the session id sf_start returned; leave out for the one default session.
+Every tool also takes `session`: the id sf_start returned; leave out for the default session.
 
 ### Timings
 
@@ -1146,14 +1151,18 @@ check refuses) has no `timings`.
 ### `sf_start` parameters
 
 - `org` (string, required): sf CLI alias or username
-- `session` (string, optional): "new" for a session of your own; an id sf_start returned to restart it; leave out for the default session
-- `app` (string, optional): the Lightning app to test in, by developer name or label (any case); a later sf_login_as re-opens it
-- `appLabel` (string, optional): with app as a developer name, the app label the brief quotes: a route sf_scenario end saves names it in place of app, so its replay fails on a rename; ignored without app
-- `headed` (boolean, optional): true opens a visible browser window, for a person who wants to watch the run; a restart that leaves it out keeps the last choice for that session, headless at first
-- `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; 0 for no limit; a restart that leaves it out keeps the last one for that session, none at first
-- `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; off by default on a production org, on elsewhere; a restart that leaves it out keeps the last one given for that session on the same org, and takes the default on another
-- `catalogue` (string, optional): absolute path of your own route catalogue (`.json`; the file is made at the first save), such as `<ticket task folder>/assets/routes.json`. `sf_combinations`, `sf_scenario` end, `sf_save_route` and `sf_promote_route` given this session use it instead of `SF_TESTER_COMBINATIONS`. A relative path, a path that does not end in `.json`, a folder that does not exist, a path that is not a file, an existing file that is not a route catalogue (a JSON object with only the keys `about`, `placeholders`, `combinations`, `candidates` and `replaced`, its lists lists; one that cannot be read is refused too) or the bundled `src/combinations.json` is refused with `BAD_ARGS` before the browser opens. It is kept for the session, so parallel testers on different tickets each use their own: a restart on the same org that leaves it out keeps the session's, and a new session, another org or a start after `sf_end` has none until it names one, never another session's. Called with no `catalogue`, `sf_combinations`, `sf_save_route` and `sf_promote_route` refuse with `BAD_ARGS` when no session is given while an open named session keeps one (the error names the open sessions; `"default"` names the default session), and with `NO_SESSION` for a session they cannot find. All three also take `catalogue` themselves, checked the same way and used before the session's, so a ticket's candidate can be promoted after `sf_end`. A route whose validity holds a persona needs no logged-in session, so `sf_save_route` saves it then too, given the `catalogue`. Any other route takes its persona from the session that logged in, so `sf_save_route` refuses it with `BAD_ARGS` for no session while a named session is open, and with `NO_SESSION` for a session it names that has no open browser, whatever `catalogue` says. The tester agent passes a brief's `Catalogue: <path>` line here.
-- `explain` (boolean, optional): whether sf_scenario end explains a FAIL (on by default); false turns it off for this session, as a comparison without explain needs; a restart on the same org that leaves it out keeps the last one given
+- `session` (string, optional): "new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session
+- `app` (string, optional): the Lightning app to test in, by developer name or label (any case), which a later sf_login_as re-opens; pages and components can differ by app. Without it, the user's last-used app
+- `appLabel` (string, optional): with app as a developer name, the app label the brief quotes: a saved route names it, so its replay fails on a rename
+- `headed` (boolean, optional): true opens a visible browser window, for a person who wants to watch; headless by default
+- `budget` (number, optional): tool calls this session may make before BUDGET_SPENT; no limit by default, or with 0. sf_verify_checks is counted, and a route is one call, plus one for each sf_verify_checks step
+- `saveRoutes` (boolean, optional): whether sf_scenario end saves a passing scenario's route; by default off on a production org, on elsewhere
+- `catalogue` (string, optional): absolute path of your own route catalogue (`.json`, made at the first save), e.g. `<ticket task folder>/assets/routes.json`: the route tools and sf_scenario end given this session use it instead of SF_TESTER_COMBINATIONS. A relative path, a path that does not end in `.json`, a folder that does not exist, a path that is not a file, an existing file that is not a route catalogue (a JSON object with only the keys `about`, `placeholders`, `combinations`, `candidates` and `replaced`, its lists lists; one that cannot be read is refused too) or the bundled `src/combinations.json` is refused with `BAD_ARGS` before the browser opens. It is kept for the session, so parallel testers on different tickets each use their own: a restart on the same org that leaves it out keeps the session's, and a new session, another org or a start after `sf_end` has none until it names one, never another session's. Called with no `catalogue`, `sf_combinations`, `sf_save_route` and `sf_promote_route` refuse with `BAD_ARGS` when no session is given while an open named session keeps one (the error names the open sessions; `"default"` names the default session), and with `NO_SESSION` for a session they cannot find. All three also take `catalogue` themselves, checked the same way and used before the session's, so a ticket's candidate can be promoted after `sf_end`. A route whose validity holds a persona needs no logged-in session, so `sf_save_route` saves it then too, given the `catalogue`. Any other route takes its persona from the session that logged in, so `sf_save_route` refuses it with `BAD_ARGS` for no session while a named session is open, and with `NO_SESSION` for a session it names that has no open browser, whatever `catalogue` says. The tester agent passes a brief's `Catalogue: <path>` line here.
+- `explain` (boolean, optional): false: sf_scenario end does not explain a FAIL, for a comparison without it
+
+A restart of the session on the same org keeps the `headed`, `budget`, `saveRoutes`, `explain` and `catalogue` that it
+leaves out, but not `app`. A restart on another org keeps only `headed` and `budget`. Only a restart of a live browser
+on the same org keeps the access check that leads saved routes, so run `sf_verify_checks` again after any other start.
 
 ## Error codes
 

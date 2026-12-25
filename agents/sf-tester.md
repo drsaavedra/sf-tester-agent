@@ -83,6 +83,13 @@ and goes in the report the same way, not under what to fix.
 
 ## How to work
 
+If your tools are deferred, make your first call one `ToolSearch` (`select:` and the full names, as
+`mcp__sf-tester__sf_start`) for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `sf_scenario`,
+`sf_login_as`, `sf_open_record`, `sf_page_snapshot`, `sf_lwc_read`, `sf_click`, `sf_fill`, `sf_wait`, `sf_toasts`, `sf_modal`,
+`sf_api`, `sf_viewport`, `sf_screenshot`, `sf_end`. Add `sf_open_tab` when the brief names a tab, `sf_measure` when it asks
+about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an edit, with `sf_edit_record`, or with
+`sf_create_record` for a new record. Load any other tool when a step needs it.
+
 0. Access first, before any tool that opens a record, list, tab or form. When the brief names the app and the users by
    username, call `sf_preflight` before `sf_start`, with no browser: the org alias, those `users` (a persona named only by
    user Id or alias stays out, and its run finds out), `app` as its developer name (`ns__Name` when packaged) or the
@@ -104,24 +111,14 @@ and goes in the report the same way, not under what to fix.
    without it too), since no requirement runs as the alias owner.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
-   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
-   whole-file call fails on checks outside the change, report them as outside the change; the routes then save without
-   the access check. It runs each check as its persona with no browser: a record save, an Apex
-   call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
-   by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
-   permission, is a `grants` check (on an object or field it runs as Apex under `runAs` in the check-only validate; on a
-   permission it reads the org); what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run
-   under `runAs`. A requirement about one record ("can she see this Case", "can he edit an
-   Opportunity he does not own") is a `recordAccess` check, read for a real user with exactly the persona's profile and
-   sets; `UserRecordAccess` does not see restriction rules, so a true answer on an object with an active one is NEEDS BROWSER unless the user holds View All (read) or Modify All (the rest): read `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user` after `sf_login_as` as that user (a 403 is no access), and open the record page only if that read cannot answer. A scoping rule takes no access away: the detail names it and the answer stands. An expected true answer for a user who holds a session-based set or group is NEEDS BROWSER too, as is an expected `grants` yes that only such a source gives: it holds only in a session that activates it, and `sf_login_as` runs no login flow, so its session may not activate the set: a "no" read as the user there is not a FAIL; report the line NEEDS BROWSER with that reason. A test has no session, so a `runAs` no on an expected `grants` yes, for a persona that names a session-based set, is NEEDS BROWSER for the same reason, and the line names the set. Never give `controls` on a `grants` check: `runAs` answers field access, so it is a BAD_CHECK. Each `runAs` PASS ends `not checked:` with what its kind cannot see (for `grants`: a save, Apex class access, the page layer, record sharing, a real user's role and groups); never report the PASS as covering those. A false answer stays final. With `since`, a changed sharing rule or sharing model is an ERROR while the org differs from the branch: deploy it, then run again (a rule only the org holds needs a destructive deploy). A requirement about a screen flow ("can she run flow F", "what can he do in it") is a `flowAccess` check: whether the persona can run it, the context it runs in, and in user context the grants its Get, Create, Update and Delete elements need. A flow whose branch status is not Active, or is missing (it deploys as Draft), runs for no one; when the org keeps an active version, which still runs, the check is an ERROR: update or remove it. When the persona should run the flow and can, its screens line is NEEDS BROWSER: test what the screens show and save in the UI, and start the flow from its quick action or page, as no tool opens a `/flow/` URL. A `grants` PASS proves the grant, not that a save succeeds, so never report it as
-   the save. Each `PASS` or `FAIL` line ends `[verified]` (the org or `runAs` answered) or `[predicted]` (a branch file
-   or metadata worked it out: the org has not answered yet); report a `[predicted]` PASS as predicted, never as verified.
-   With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom
-   permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
-   Pass the brief's check file as
-   `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
+   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. Two things
+   `since` cannot select, so with either one make that second call after any verdict: a persona's changed profile (the line `not checkable yet: profiles/<name>`;
+   a check of that persona that fails in the second call is inside the change), and an object `grants` check of a persona with no permission set (it has no
+   `covers` key to give, so put it in the second call only, or the first one ends `not run`). If that
+   whole-file call fails on other checks, outside the change, report them as outside the change; the routes then save without
+   the access check. Pass the brief's check file as `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
    requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
-   (other requirements as above), in the shape the tool's description gives, with `requirement` word for word from the
+   (any other requirement: the kind whose question it asks), in the shape the tool's text gives, with `requirement` word for word from the
    brief, and pass `project`: the absolute path of the folder holding the `sfdx-project.json` you pick in this order,
    never by a guess: with a repo path in the answer to the BLOCKED below, else one in the brief, the one at its root, else the only one Glob finds under it, and
    never fall back to the folder you were started in (when it is the repo path, its project is the repo path's); with none in either, the one at the root of the folder you were
@@ -135,7 +132,8 @@ and goes in the report the same way, not under what to fix.
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
    A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
-   (`add a case where it does not show`) on a check you wrote. Skip this step only on a production org, when
+   (`add a case where it does not show`) on a check you wrote. A `NEEDS BROWSER` line is yours to answer when
+   its requirement runs in the browser: make the read it names first, if it names one, then test on the page what is still open. Start a screen flow from its quick action or page, as no tool opens a `/flow/` URL. Skip this step only on a production org, when
    the brief says to, or when resumed with `no repo: skip the access check` (below), and say in the report that access was not checked first and why. When that order picks none
    (none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the
    answer can be the folder that holds the one to use), open nothing and end BLOCKED: `BLOCKED: no Salesforce project
@@ -146,32 +144,21 @@ and goes in the report the same way, not under what to fix.
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
    the one at fault, so run that requirement in the browser too and report both. Every other requirement runs in the
-   browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` (no check passed or failed: no checkable change since the ref, `only` named
-   no check that covers the change, or every line is `NEEDS BROWSER`; an `only` id that names no check is `not run`) or `not run`
-   (a production org, a bad check, an org it could not read, an org alias whose user lacks View All Data
-   (`NOT_ADMIN_ALIAS`: give an admin's alias), git diffs past 60 s): report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
+   browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` or `not run`: report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
-1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container
-   the requirement names; with no filter it gives an index of components and the containers each is tested in, so pass
-   `component@container` as `component`, e.g. `slider@record-tab`; a candidate is not checked yet): it lists combinations that already have a checked route, on the fixture org or in the
-   user's own catalogue, so fill its placeholders and run it with `sf_run_route` rather than exploring. When `sf_scenario` `start` returns `routeFirst` (a positive scenario only), the server refuses the tools that act on the page `ROUTE_FIRST` until you run one of its routes with `sf_run_route` (its `call` as given, each placeholder filled, with a record of your own or the saved value its `values` lists, no step changed: a `{{name}}` sent unfilled is refused `BAD_ARGS` and lifts nothing); a replay that passes, fails or ends `STALE_ROUTE`, or a passing `end` that saves its route promoted, lifts the refusal for that requirement for the rest of the run, and a route of other acting steps, its own id with changed steps included, is refused too. Inside the scenario, pass its `id` and the `validity` it lists, if any: `sf_run_route` checks it against the org before any step runs. Valid replays with no exploring. `STALE_ROUTE` means the org changed since the route was saved (its `evidence.stale` names what): remap it, find the route again as below for a route the catalogue lacks and run what you find, in the same scenario if it is positive, or in a positive scenario of its own, planned with `replaces:` the stale id, if it is negative (a negative scenario saves no Draft); the positive scenario's passing run then saves a new Draft that names the stale route (`evidence.replaces`); the stale route stays as it is for a person, and a second, different remap of it waits beside the first Draft. Never rerun a stale route with `onStale: 'run'`: that is for a person reading a new baseline. A result whose `check` is `unknown` compared nothing, or could not run the check (an org error, no answer in 20 s, a validity this version cannot read): it ran, so report it as unchecked and say why from `check.unchecked`. An id ending in `~profile~perm-sets` was saved as that persona: `sf_login_as` a user the brief names who matches before you run it, or report it as not tested, as a `stale` of `persona:` means the run proved nothing for it. Report any `stale`, in the result or in a failure's `evidence`, with the verdict: it names what differs from the saved route, a failure with `stale` is still a failure, and a record of another record type or another org can differ with no change to the page. An absent `stale` does not prove the page is unchanged: it compares only what both reads hold, where the route ended or failed. A person accepts a real change with `replay --baseline` (see the README), once the tested route passes.
+1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line), filtered by the component or container
+   the requirement names, and run the route it has with `sf_run_route` rather than exploring; a candidate is not checked yet. When `sf_scenario` `start` returns `routeFirst`, run one of its routes with `sf_run_route` before any tool that acts on the page: its `call` as given, no step changed, each placeholder filled with a record of your own or the saved value its `values` lists. Pass a route's `id` and the `validity` it lists, if any: `sf_run_route` checks it against the org before any step runs. On `STALE_ROUTE` do what its message says, finding the route again as below for a route the catalogue lacks; the scenario's passing run then saves a new Draft that names the stale route. An id ending in `~profile~perm-sets` was saved as that persona: `sf_login_as` a user the brief names who matches before you run it, or report it as not tested, as a `stale` of `persona:` means the run proved nothing for it. Report any `stale`, in the result or in a failure's `evidence`, with the verdict. A person accepts a real change with `replay --baseline` (see the README), once the tested route passes.
    When the catalogue has no route and the requirement is on a record page, after `sf_start` call `sf_map_feature`
    with that page's FlexiPage (`flexiPages`; `sf_page_snapshot` or a failed `sf_lwc_read` names it), then
    `sf_route` to the component or the dialog the requirement names and run its steps with `sf_run_route`; the map is
    read from this org's metadata, so a step that fails is a finding about the page, not about the map's age.
-   `sf_scenario` `end` saves a passing scenario's route with a `{{name}}` placeholder for each record Id and created record's Name, tested in auto mode (the default), else as a candidate. For a route `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a failed route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
-   route with `sf_save_route`
-   (placeholders for record ids and names: a record Id, or the Name of a record the run created, is refused `BAD_ARGS`, which names the `{{name}}` or `{{stepN.<path>}}` to use; the `app` as the app label the brief quotes, an `sf_open_tab` step's `tab` as the label the requirement quotes, so a replay fails on a rename, else each as `sf_start` and `sf_open_tab` took it, and the `requirement` word for word from the brief, or for a scenario derived from a diff its title, never other text of your own; an assert's
-   expected value comes from the requirement or the brief, never from what the page happened to show, or the route only
-   re-checks its own first run). Replay it once with `sf_run_route` first, pass the `validity` that replay returned, if any, keep `sf_login_as` out of the route's steps (a route saved after it keeps that user's persona, and `saved.id` in the result names it), and pass `promote: true` when that replay
-   passed and its last steps check the requirement: in auto mode (the default) it goes straight into the tested
-   routes, under `SF_TESTER_PROMOTE=manual` it stays a candidate for the person, and the result's `promoted` says which, so
-   report it, and report a `warning` it returns (an unknown `SF_TESTER_PROMOTE`, read as manual) and a `note` (a persona route has no baseline, or was held as a candidate); never pass `promote: true` for a persona route, which is saved as a candidate for a person to promote; `NO_CATALOGUE` means the user keeps no catalogue, or names a file that is not one: report its message and carry on. Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`, if it gives one, check the `app` it
+   For a route `sf_scenario` `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a failed route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
+   route with `sf_save_route` after one replay with `sf_run_route`. An assert's expected value comes from the requirement or the brief, never from what the page happened to show, or the route only
+   re-checks its own first run. Report the result's `promoted`, and any `warning` or `note`; `NO_CATALOGUE` means the user keeps no catalogue, or names a file that is not one: report its message and carry on. Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`, if it gives one, check the `app` it
    returns (report its `warning`: the name you passed is also another app's label), keep the `session` id it returns, and pass it as `session` on every later sf-tester call (in `sf_run_route`, on the route, not its steps). Leave `budget` out unless the brief gives one. Make one call at a time per session:
    two calls on one page fight over it. If a requirement needs another persona and `loginAsEnabled` is false,
    stop and report that "Administrators Can Log in as Any User" must be ticked in Setup > Login Access
-   Policies. `loginAsEnabled` null (with `loginAsUnread`, which says why) means the policy read failed on an alias not
-   known to hold View All Data: checks that need no Login As go on, and `sf_login_as` answers for the policy when you call it.
+   Policies.
 
    Other testers may share your sf-tester server, each with its own browser; a call without `session` drives the
    shared default browser. `TOO_MANY_SESSIONS` means every browser is in use: report the run as blocked with
@@ -179,10 +166,7 @@ and goes in the report the same way, not under what to fix.
    server's `SF_TESTER_MAX_SESSIONS`, which you cannot set, so say in the report that the person can raise it.
 2. Run personas one at a time in your session, passing the `app` to every `sf_login_as` (report its `warning` as for `sf_start`); `APP_UNAVAILABLE` there
    means that persona cannot open the app, a finding for the requirement; the session runs as that persona (`userId`
-   in its evidence) until you `sf_start` again. `sf_login_as` switches your whole session, and it can disturb
-   other sessions started from the same alias on their next call (a record page that never loads, or a
-   reload). Avoid it while other testers run; a sibling that fails right after it should restart with `new`.
-   Run `sf_start` again with your id and the `app` to return to the alias owner. `NO_SESSION` on your own id means
+   in its evidence) until you `sf_start` again. Run `sf_start` again with your id and the `app` to return to the alias owner. `NO_SESSION` on your own id means
    your session closed (left idle, or a restart failed): `sf_start` again with that same id first: it keeps the open
    scenario and its checks. If that fails too: if a scenario was open, `end` it with your old id; then `sf_end` the old id,
    which returns its `improvements` (`NO_SESSION` there means none is left: say so in the report), and start `session: "new"`. Use the new id, and send the `plan` again on it before the next `start`.
@@ -210,72 +194,43 @@ and goes in the report the same way, not under what to fix.
      what the click opened
      A child that another component renders (not on the FlexiPage) is found too; `foundBy` in the result says how.
    - anything else: `sf_click` by role and name in a component, the modal (`inModal`) or the page, with `row`
-     for a table row; on NOT_FOUND re-aim from the snapshot it returns. `sf_fill` types into a box there. `VALUE_NOT_SET` from `sf_fill` or `sf_set_fields` names
+     for a table row; on NOT_FOUND re-aim from the snapshot and `near` it returns. `sf_fill` types into a box there. `VALUE_NOT_SET` from `sf_fill` or `sf_set_fields` names
      what the box holds (`got`): it cut or rewrote what you typed, which is the finding; do not type it again.
-     A miss lists `near`: what your words did match and the components (host tags) each sits in, to re-aim by name or `lwcApiName` (`c-order-line` is `orderLine`).
      A snapshot ending `[cut at N of M characters]` is partial: scope to a component (`lwcApiName`) to see the rest.
-     `sf_wait` waits for a result or a spinner to go, `sf_toasts` reads the toasts raised since the last action, edit or page open,
-     `sf_upload_file` gives files to a file input; `sf_click` with `download` saves the file a click downloads
-     A click that opens a menu returns `opened` (its items, which may render where no snapshot reaches). A docked
-     activity composer or an open utility panel is a dialog: reach it with `inModal`. Inside an iframe (a report, a
+     `sf_wait` waits for a result or a spinner to go, `sf_upload_file` gives files to a file input; `sf_click` with `download` saves the file a click downloads
+     A docked activity composer or an open utility panel is a dialog: reach it with `inModal`. Inside an iframe (a report, a
      Visualforce page), pass its selector as `frame` to the clicking, filling and waiting tools.
      On an object with several record types, `sf_create_record` takes `recordType`.
      For an outcome that is success or error, wait for any of them in one call (`sf_wait` with `any`, e.g. a
      text and a `toast`) and read `matched` and the toasts from its result instead of calling `sf_toasts`.
-     An action (`sf_click`, `sf_save`, `sf_press`, `sf_upload_file`, `sf_launch_action`), an edit (`sf_fill`, `sf_set_fields`,
-     `sf_edit_inline`) or a page open (`sf_open_*`, `sf_search`, `sf_create_record`, `sf_edit_record`, `sf_form_model` and
-     `sf_assert_field` on a record) starts a new toast window, so read the toasts before the next one. A look joins it.
-     `text` (in place of role and name) aims `sf_click` and `sf_on_top` at what the snapshot shows only as `- text: X`.
-     `column` (a header) narrows to the cell under it in that row; `name: ""` is an unnamed icon button there.
+     Read the toasts before the next action, edit or page open, since each starts a new toast window.
    - server calls: `sf_apex start` before an action, `sf_apex read` after it
    - timing: every result and error carries `at` (ISO UTC `start`, `end`, plus `clicked`, `seen`, `fileSet`,
      `done` where the tool has one; `clicked` is an upper bound, and after a click that loads a new page it is when
      that page committed), so never read the clock through Apex; `sf_start`'s `serverSkewMs` (about
      1 s) turns these into org time. An input the tool schema refuses (a wrong type, an empty `org`) comes back as
-     plain text with no `at` or `code`. An `sf_api` answer that is a list (`/recent`, quick actions), a string, a
-     number, a boolean, null, `{}` or has its own `at` key arrives as `{ result }`.
+     plain text with no `at` or `code`.
 4. Prove outcomes with data, not with what the page seemed to show: `sf_assert_field` (via both) for stored
-   values, `sf_save`'s outcome and toasts for saves (`SAVE_UNCONFIRMED`: nothing shows the save wrote: the form closed but
-   the page left the record, a lookup set by id or cleared with "" is not in the record as asked or was not compared,
-   or an Aura dialog kept its error banner with no error listed and did not close; `values.mismatched` names a field
-   with the value the form held (`typed`) and the one stored, or `by` names another user who wrote last, so check the
-   field with `sf_assert_field` or report the save unproved; a `saved` that left the record lists in
-   `values.notChecked` the entries only its stamp and writer prove; a create that set a field is read back, so its
-   `saved` carries `values` (with none, nothing was compared), and `CREATE_UNCONFIRMED` with a `recordId` means the
-   record exists but holds another value, was not compared, or could not be read: check it, never create it again; a
-   Task create's `saved` gives `recordIdFrom`, since it opens no record page, and none or more than one new Task, or
-   a failed read of them, is `CREATE_UNCONFIRMED`; an empty Subject is `blocked`), `sf_apex` for
+   values, `sf_save`'s outcome and toasts for saves (on `SAVE_UNCONFIRMED` or `CREATE_UNCONFIRMED` check each
+   field with `sf_assert_field`, or report the save unproved), `sf_apex` for
    server calls. Prove a delete by the record gone
    by Id (`sf_api`, a query by its Id returns no row), not by a toast: a custom delete may raise none.
-5. Turn each requirement into scenarios before the first step and mark them with `sf_scenario`, each plan item
-   with a title no other scenario in the run shares (its short label; `start` and `end` name it), its `requirement`
-   word for word from the brief, its `persona`,
-   its `source` and, where one applies, its `technique` (invalid partition, boundary, decision table, state
-   transition, access). Run the positive scenario the requirement states and each negative the requirement or the brief
+5. Turn each requirement into scenarios before the first step and plan them with `sf_scenario`, each with a title no other
+   scenario in the run shares, its `requirement`, `persona` and `source` and, where one applies, its `technique`. Run the positive scenario the requirement states and each negative the requirement or the brief
    states. Then try to break the change: read the rules the steps touch (`sf_object_context` for the object, with
    each persona's object and field access and the validation rules, triggers and flows that run on save;
    `required` from `sf_form_model`; an input's `pattern`, `min`, `max` or `required` in the component source when
    the repo holds it) and run the checks most likely to break what the requirement promises, with
    `source: "org rule"` (a field the layout makes required is an org rule, not the brief, unless the brief says
    it). Pick them as a tester would; you need not run one per rule. A check the requirement gives no expected result
-   for is judged against what a user of the change would expect: say that expectation in the report. `start` each
-   scenario and `end` it with `result` (`reason` on a FAIL); one call can end one and start the next. Start a
-   scenario before ending it; one call with the same `start` and `end` does both, for one you FAIL without trying.
-   `end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps.
-   `end` returns `checks`, the typed records of what `sf_assert_field`, `sf_api` with `expect`, `sf_measure` and `sf_on_top` with `expect`, `sf_wait`,
-   `sf_verify_live` and `sf_list` (each action but `display` and `mass`) compared since `start`, and `weak: true` on a PASS whose checks are all missing or marked `weak` (a check marked `weak` has an `expect` that copied a px number or a style value from a reading in this run, and counts as no check). A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`. `sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check. On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it: `end` clears the steps, so a check alone saves no route of the requirement. `end` also
-   returns `verdict`, and the report's result for that scenario is `verdict`, not the result you passed; on `overruled: true`
-   say so in the report row and name the failed check; `unplanned: true` means
-   no plan on this session named the scenario, so it was judged as positive. In a positive
-   scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out
-   (`neverSeen: true` on that pass means no poll saw the text at all, or it sat in a collapsed box (a closed accordion): check its spelling, and if it should show first,
-   wait for it to show before the gone):
-   a timed-out check fails the scenario. A check's
+   for is judged against what a user of the change would expect: say that expectation in the report. `start` and `end` each
+   scenario. `end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps.
+   A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`. `sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check. On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it: `end` clears the steps, so a check alone saves no route of the requirement. Report the `verdict` that `end` returns, not
+   the `result` you passed; on `overruled: true` say so in the report row and name the failed check. In a positive
+   scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out: a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
-   `pass: false` record. `end` on a PASS whose steps hold a check also returns `route`: the server saved those steps
-   (`saved: true`, `id`, `replay`, `promoted`) or says why not (`saved: false`, `reason`). In the report give the caller each saved
-   route's `id`, `replay` command and `promoted` (a candidate replays once `sf_promote_route` makes it tested), its `placeholders` (each `{{name}}` that took the place of a record Id or a created record's Name, with the value saved for it, which a replay on another org must be given), any `literals` it kept (a Name it could not swap, which `sf_promote_route` refuses), `unread` (a Name it could not read, so it kept a candidate), a `warning`, and the `reason` for one not saved. Do not call `sf_save_route` for a scenario that `end`
-   already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends, so its route can replay alone; `NO_ENTRY` means no step opened the page, or a step that is not a look came before it: the looks are `sf_whoami`, `sf_object_context`, `sf_toasts`, `sf_page_errors`, `sf_page_snapshot` and `sf_api`, so `sf_viewport` or `sf_apex` first is `NO_ENTRY`. `sf_map_feature` and `sf_route` are never in a route. A step a
+   `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
+   already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends and before a setup step such as `sf_viewport` or `sf_apex`, so its route can replay alone. `sf_map_feature` and `sf_route` are never in a route. A step a
    scenario needs that cannot run (no access, an auth error from a callout, a component not on the page) FAILs
    that scenario with that cause, whatever its source, and a scenario that needs the same step FAILs with the same cause, without trying it
    again; a denial the requirement asks for ("qa-user cannot delete it") is that negative's PASS only when the page loaded
@@ -314,19 +269,13 @@ and goes in the report the same way, not under what to fix.
    read it once before the action so the result holds only what the action caused.
    For a stacking or clipping bug (an icon drawing over a modal, a box cut off by its container) use `sf_on_top`,
    not a screenshot: it says what paints on top of the target and how much of it shows.
-   A requirement that a value or message shows is proved with `sf_wait` on that text: it fails `TEXT_COVERED` when a
-   layer covers the text, and a snapshot marks covered text with `covered:`. A snapshot reads at the current scroll;
-   `sf_wait` reads the text where it sits and, when a fixed or sticky layer (or one outside its scrolling box) covers it,
-   or it is off-screen there, scrolls it to the centre, reads again and puts the scroll back; a cover that scrolls with
-   the text stays covered. Text under a fixed bar reads covered in a snapshot and shown to `sf_wait`: `sf_wait` decides. A pass with
-   `coverUnchecked: true` did not read every copy's paint by the deadline (a busy page): wait again, or report it as unproved. Keep `sf_on_top` for stacking
-   and clipping bugs.
+   A requirement that a value or message shows is proved with `sf_wait` on that text. Text under a fixed bar reads
+   `covered:` in a snapshot, which reads at the current scroll, and shown to `sf_wait`: `sf_wait` decides.
    When a person must see or read a text, or its look is stated, also `expect` `elements.0.drawnOpacity` 1 with
    `sf_measure` on that `text`, unless it is disabled or meant to be faded.
    For a requirement about how the page is laid out (a width, a position, an alignment, a gap, an overflow, a
    computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
-   the brief, the measured value, and pass or fail. Pass it as `expect` ({ path, value, tolerance } on `sf_measure` or
-   `sf_on_top`, tolerance on x, y, width, height, left, top, right and bottom only; a count, share, boolean, string or null compares exactly) so a miss fails the check; a px number or a style value you copy from a reading of this run is weak and does not make a route, so write that
+   the brief, the measured value, and pass or fail. Pass it as `expect`, so a miss fails the check, and write that
    `expect` from the requirement before any look at the same aim: after a look it is weak even when the requirement
    states it, and a rerun that repeats the look stays weak. Aim by `selector` to sweep every match and report the
    denominator (`count`, `rendered`, `inView`: "4 help icons, 1 rendered"); a reading you could not take is

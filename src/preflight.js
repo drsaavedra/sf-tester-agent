@@ -21,7 +21,7 @@ const ID = z.string().regex(/^[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$/, 'a 15 or 18 
 const ARGS = {
   org: z.string().min(1).describe('sf CLI alias or username'),
   users: z.array(z.string().min(1)).min(1).describe('the usernames the brief names'),
-  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label; a label two Lightning apps share is refused unless only one of them is given to any named user'),
+  app: z.string().min(1).describe('the Lightning app the brief names: its developer name (ns__Name for a packaged one), else its label'),
   objects: z.array(NAME).optional().describe('objects each user must read'),
   records: z.array(ID).optional().describe('ids of records each user must read'),
   components: z.array(z.object({
