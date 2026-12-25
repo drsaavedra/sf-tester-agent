@@ -263,7 +263,10 @@ async function click(scope, { name, role = 'button', text, row, column, nth, dow
     const r = e.getBoundingClientRect();
     // What sits on its centre now, if not itself: the layer to blame for a miss (through shadow hosts).
     let over = e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
-    for (let n = over; n; n = n.parentNode || n.host) if (n === e) over = null;
+    // The composed parent, as in layer.js: parentNode jumps from an Aura component.
+    const tree = document.createTreeWalker(document);
+    const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+    for (let n = over; n; n = up(n)) if (n === e) over = null;
     return { clicked: e.__sfUiClicked, released: e.__sfUiReleased, disabled: e.disabled === true || e.getAttribute('aria-disabled') === 'true',
       over: over && { tag: over.localName, ...(over.id && { id: over.id }) }, box: { x: r.x, y: r.y, width: r.width, height: r.height } };
   }).catch(() => null);

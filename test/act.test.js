@@ -570,6 +570,31 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
   assert.match((await modal.read(plain, (l) => l.ariaSnapshot())).snapshot, /textbox "Name"/);
 });
 
+// Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
+const jump = (page) => page.evaluate(() => {
+  for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
+});
+
+test('modal.find sees the hidden box over a dialog that a patched parentElement skips, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const cls of ['', 'aura']) await t.test(cls || 'control: no patch', async () => {
+    await page.setContent(`<div class="viewport" aria-hidden="true"><div class="${cls}"><div role="dialog" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div></div></div>`);
+    await jump(page);
+    assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, '<div class="viewport">');
+  });
+});
+
+test('a missed click does not blame the button\'s own content that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const cls of ['', 'aura']) await t.test(cls || 'control: no patch', async () => {
+    await page.setContent(`<input id=a onblur="document.getElementById('b').disabled = true"><button id=b><span class="${cls}">Go</span></button>`);
+    await jump(page);
+    await page.focus('#a');
+    const e = await act.click(page, { name: 'Go', timeout: 2_000 }).then(() => null, (x) => x);
+    assert.deepEqual([e?.code, e?.evidence.disabled, e?.evidence.over], ['CLICK_MISSED', true, undefined]);
+  });
+});
+
 // The repro on the component fixture: the second force:editRecord or force:createRecord panel on the Aura template
 // record page draws under an aria-hidden div.viewport, so getByRole('dialog') finds none (F-fixtures-26).
 test('modal.find reads and clicks in the Edit dialog an Aura template record page hides', { skip, timeout: 300_000 }, async (t) => {
