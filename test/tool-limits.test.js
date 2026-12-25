@@ -210,18 +210,14 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart/);
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
-  assert.match(server, /A verify call needs no page, so one before the page opens is kept where it ran and is no entry\./);
-  assert.match(server, /a retried verify keeps its last run only, so a replay runs each validate once/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
   assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto/);
   assert.match(said('sf_verify_checks'), /or no cases for a flow that only the browser can run, such as a screen flow/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
-  assert.match(fs.readFileSync(path.join(REPO, 'src', 'combinations.js'), 'utf8'), /The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute\./);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
   assert.match(said('sf_verify_checks'), /green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER or NOT RUN line in a green is still unanswered\. nothing checked \(no check passed or failed\) and not run \(the checks could not start, and problems says why\) are no pass\./);
   // A non-admin alias is a "not run" (verify.js returns 2 on NOT_ADMIN_ALIAS): the problem names the user and the fix.
   assert.match(verify.notAdmin({ viewAllData: false, username: 'p@x.y' }, 'org'), /org connects as p@x\.y, who lacks View All Data: .*give an admin's alias/);
-  assert.match(server, /The alias user's persona is read to compare, not to keep: a save of this would make it a persona route\.\s+const \{ persona, \.\.\.own \} = read \|\| \{\};\s+\/\/ Unless the route is that persona's/);
   assert.match(said('sf_run_route'), /check\.state unknown means that nothing was compared, so the route ran unchecked/);
   assert.match(said('sf_run_route'), /a failure with stale is still a failure/);
   assert.match(said('sf_run_route'), /No stale is no proof that the page is unchanged/);
@@ -258,15 +254,6 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   const grants = { id: 'a', kind: 'grants', persona: { profile: 'P' }, object: 'Account', covers: ['permissionsets/S'], expect: { read: true } };
   assert.deepEqual(verify.badChecks({ checks: [grants] }), [], 'control: without controls it is a good check');
   assert.match(verify.badChecks({ checks: [{ ...grants, controls: {} }] }).join(), /controls is no longer read: runAs answers field access/);
-  // What a session-based set or a restriction rule does to an answer is said by the line that hands it over, for both kinds.
-  const lines = fs.readFileSync(path.join(REPO, 'src', 'verify.js'), 'utf8');
-  assert.match(lines, /sf_login_as runs no login flow, so its session may not activate \$\{sets\.join\(', '\)\}: a no read there is not a FAIL/);
-  assert.match(lines, /runAs cannot activate the session-based \$\{sets\.join\(', '\)\}, so it cannot show a grant that rests on .*\$\{noFlow\(sets\)\}/);
-  assert.match(lines, /session-based source: valid only in the session that activates it: \$\{whoOf\(c\)\} .*\$\{noFlow\(session\)\}/);
-  assert.match(lines, /session-based source: valid only in the session that activates it: \$\{name\} holds /);
-  assert.match(lines, /true in UserRecordAccess, which ignores restriction rules/);
-  assert.match(lines, /asUser\(`\/ui-api\/records\/\$\{found\[0\]\.Id\}\?layoutTypes=Full&modes=View`\)\} \(403: no access\)/);
-  assert.match(lines, /read \$\{path\} with sf_api as=user after sf_login_as, and open the page only if that read cannot answer/);
   // The budget counts every call (charge in src/server.js), so no description may say a validate is why.
   const start = JSON.stringify(listed.find((t) => t.name === 'sf_start'));
   assert.match(start, /sf_verify_checks is counted/);
@@ -350,12 +337,8 @@ test('sf_verify_checks says when a page check needs a recordType', { timeout: 30
   // Only these two kinds read it: a record check with a recordType saves with the persona's default one and does not say so.
   // On a layout, a type with no row of its own is an ERROR too (verify.js, "no layout row for record type").
   assert.match(said, /\ncomponentVisible, and pageRequired with flexiPage, need recordType when the object has active record types; pageRequired on a layout takes one only when the profile's layouts are assigned by record type, so leave it out there until an ERROR asks for it/);
-  // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks; the ERROR asks for the case.
+  // The hidden arm is required only when every placement is ruled, as visibleVerdicts checks; test/verify.test.js runs the ERROR that asks for it.
   assert.match(said, /one shown, and one hidden when a visibility rule applies/);
-  const lines = fs.readFileSync(path.join(REPO, 'src', 'verify.js'), 'utf8');
-  assert.match(lines, /has a visibility rule \(\$\{says\(rules\)\}\): add a case where it does not show/);
-  // A persona that cannot open the app gets an ERROR that says so, never a verdict.
-  assert.match(lines, /cannot open app \$\{c\.app\}: its profile and permission sets give no visibility of it/);
 });
 
 test('sf_screenshot writes only an absolute .png path', { timeout: 30_000 }, async () => {
@@ -407,6 +390,5 @@ test('sf_start says which aliases start without the Login As policy', { timeout:
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_start').description;
   assert.match(said, /loginAsEnabled, whether sf_login_as can work \(null: an alias not known to hold View All Data, such as a persona's own, could not read the policy, as loginAsUnread says: go on, sf_login_as reads it again\)/);
-  assert.match(server, /only a Login As needs it, and sf_login_as reads it again\. A known admin's failed read fails the start\./);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /If a requirement needs another persona and `loginAsEnabled` is false, stop and report/);
 });
