@@ -12,7 +12,7 @@ The 93 findings have these classes: 13 false pass, 39 false failure, 19 unclear 
 - 38 findings are in 29 limits.
 - 13 fix-list entries came after the break run: 4 from a time zone test, 1 about `sf_api` queries and 8 from the access checks.
 
-The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 3 entries in part: F37, F38 and F39.
+The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 3 entries in part: F37, F38 and F39. F56 and F57 came later, and these numbers do not include them. This preview does not correct F57.
 
 How to read the classes and the ids:
 
@@ -22,7 +22,7 @@ How to read the classes and the ids:
 
 ## Open: a verdict can be wrong
 
-Each row is the open case of a fix-list entry that this preview corrects in part. The section "Fixed in this preview" gives the cases that are corrected.
+Each row is the open case of a fix-list entry that this preview corrects in part, or F57, which it does not correct. The section "Fixed in this preview" gives the cases that are corrected.
 
 ### False pass (1 entry)
 
@@ -30,12 +30,13 @@ Each row is the open case of a fix-list entry that this preview corrects in part
 |---|---|---|---|
 | F37 | `sf_on_top`, `sf_launch_action` | A `LightningAlert` or a `LightningConfirm` covers the page. | `sf_on_top` answers `modalOpen: false`, thus a check that expects no dialog gives a PASS. `sf_launch_action` does not return a dialog of this type. Both effects come from the code: no test did them. |
 
-### False failure (2 entries)
+### False failure (3 entries)
 
 | Id | Tool | Case | Effect |
 |---|---|---|---|
 | F38 | `sf_edit_record`, `sf_create_record` | The standard New or Edit dialog opens on a record page that has a custom Aura template (`lightning:recordHomeTemplate`). | The two tools do not find the dialog. This effect comes from the code review: no test did it. `sf_modal`, and `sf_click` and `sf_fill` with `inModal`, find the dialog. |
 | F39 | `sf_assert_field` | You assert a Rich Text Area with its plain text, with `via: "api"` or `via: "both"`. | `FIELD_VALUE_MISMATCH`. The API value is the stored markup, for example `<p>`. |
+| F57 | `sf_on_top`, `sf_wait` | You use `frame` for an iframe from a different domain, for example a Visualforce page, and the tool scrolls to its target. | The page around the iframe stays scrolled, because the tools put back only the scroll position in the iframe. Thus a later check can fail: in a test on a local page, `visible` of a button at the top of the page went from 1 to 0. No test did this on a Visualforce page. To put the page back, open it again. |
 
 ### Unclear error, crash or hang, component with no tool
 
