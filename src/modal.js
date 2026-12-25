@@ -43,8 +43,11 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
 
 // In the page: the nearest ancestor, across shadow roots, that hides d from assistive tech, as an opening tag.
 function hider(d) {
-  for (let e = d; e; e = e.parentElement || (e.getRootNode().host ?? null)) {
-    if (e.getAttribute('aria-hidden') === 'true') return `<${e.tagName.toLowerCase()}${e.className ? ` class="${String(e.className).slice(0, 60)}"` : ''}>`;
+  // The composed parent, as in layer.js: parentElement jumps from an Aura component.
+  const tree = document.createTreeWalker(document);
+  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+  for (let e = d; e; e = up(e)) {
+    if (e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') return `<${e.tagName.toLowerCase()}${e.className ? ` class="${String(e.className).slice(0, 60)}"` : ''}>`;
   }
   return null;
 }

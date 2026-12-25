@@ -451,6 +451,40 @@ test('covered read: a blind text is not covered by its own ancestor that a patch
   assert.deepEqual(await read('aura'), []);
 });
 
+// A host's own text draws in its slot, inside the shadow root: the boxes there cut it and hide it, as they do any text.
+test('a component\'s own text is cut and hidden by the boxes around its slot, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const read = async (inside, textBox) => {
+    await pg.setContent('<x-f>Slotted words that run past the box</x-f>');
+    await pg.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, inside);
+    if (textBox) return (await layer.measure(pg.locator('body'), { selector: 'x-f', textBox: true })).elements[0].textLines.map((l) => [l.width, l.clipped]);
+    const r = await pg.locator('x-f').evaluate(layer.read, { covered: true, want: 'slotted  Words' });
+    return [r.drawn, r.checked, r.clipped, r.covered.length, r.hidden];
+  };
+  const box = (style, slot = '') => `<div style="white-space:nowrap;${style}"><slot style="${slot}"></slot></div>`;
+  const shown = [true, 1, false, 0, undefined];
+  assert.deepEqual(await read(box('')), shown, 'control: a box that cuts nothing');
+  assert.deepEqual(await read(box('height:0;overflow:hidden')), [true, 0, true, 0, undefined], 'a closed box');
+  assert.deepEqual(await read(box('width:50px;overflow:hidden'), true), [[50, true]], 'a box that cuts the line');
+  assert.deepEqual(await read(box('visibility:hidden')), [false, 0, false, 0, true], 'a hidden box');
+  assert.deepEqual(await read(box('display:none')), [false, 0, false, 0, true], 'a box that is not drawn');
+  assert.deepEqual(await read(box('opacity:0')), [false, 0, false, 0, undefined], 'a transparent box: sf_wait does not read opacity');
+  assert.deepEqual(await read(box('visibility:hidden', 'visibility:visible')), shown, 'a slot that shows its text in a hidden box');
+  assert.deepEqual(await read(`<p style="margin-top:3000px">Shown</p>${box('visibility:hidden')}`), [true, 0, false, 0, true], 'a hidden box beside another text');
+  assert.equal((await pg.locator('x-f').evaluate(layer.read, { covered: true, want: 'more' })).hidden, undefined, 'another text is asked for');
+  assert.deepEqual(await read(`<p>Slotted words</p>${box('visibility:hidden')}`), shown, 'a hidden box beside the same text');
+  assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
+});
+
+test('a closed box cuts a text whose own element has no box, whatever its position, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  for (const position of ['static', 'absolute']) {
+    await pg.setContent(`<div id="shut" style="height:0;overflow:hidden"><span style="display:contents;position:${position}">Hidden words</span></div>`);
+    const r = await pg.locator('#shut').evaluate(layer.read, { covered: true });
+    assert.deepEqual([r.drawn, r.checked, r.clipped], [true, 0, true], position);
+  }
+});
+
 // A link removed from the page is its own root, and an <a> has a host of its own: its URL's, a string and not a node.
 test('covered read of a removed link says detached, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
@@ -933,6 +967,151 @@ test('onTop puts back a scrolled box that parentNode does not climb through, no 
     assert.deepEqual([r.onTop, r.scrolled.y > 500], [true, true], 'control: it was scrolled to and read');
     assert.deepEqual(await at(), before);
   });
+});
+
+// A script can scroll an overflow:hidden stage and a user cannot, so its off-stage slide is not on top. The stage sits
+// below the fold, so the target is scrolled to first.
+test('onTop does not count a button on a hidden carousel slide as on top, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (overflow, name) => {
+    await page.setContent(`<div style="height:2000px"></div><div id="stage" style="width:300px;overflow:${overflow}"><div style="display:flex">
+      ${['One', 'Two', 'Three'].map((n) => `<div style="flex:0 0 300px"><button>${n}</button></div>`).join('')}</div></div><div style="height:2000px"></div>`);
+    const r = await layer.onTop(page.locator('body'), { name });
+    return [r.onTop, r.scrolled.y > 500, await page.evaluate(() => [scrollY, document.getElementById('stage').scrollLeft])];
+  };
+  assert.deepEqual(await read('hidden', 'One'), [true, true, [0, 0]], 'control: the slide on the stage');
+  assert.deepEqual(await read('auto', 'Two'), [true, true, [0, 0]], 'control: a stage the user can scroll');
+  assert.deepEqual(await read('hidden', 'Two'), [false, true, [0, 0]]);
+});
+
+// What a user can scroll is decided for each axis: overflow-x: hidden alone computes overflow-y to auto.
+test('onTop puts back only the axis a user cannot scroll, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (style, inner) => {
+    await page.setContent(`<div style="height:2000px"></div><div style="width:300px;${style}">${inner}</div><div style="height:2000px"></div>`);
+    return (await layer.onTop(page.locator('body'), { name: 'Go' })).onTop;
+  };
+  const right = '<div style="width:900px;height:40px"><button style="margin-left:600px">Go</button></div>';
+  const down = '<div style="height:900px"><button style="margin-top:600px">Go</button></div>';
+  assert.equal(await read('overflow-x:hidden', right), false, 'sideways, cut');
+  assert.equal(await read('overflow-x:auto;overflow-y:hidden', right), true, 'sideways, scrolls');
+  assert.equal(await read('height:100px;overflow-y:hidden', down), false, 'down, cut');
+  assert.equal(await read('height:100px;overflow-y:auto;overflow-x:hidden', down), true, 'down, scrolls');
+});
+
+// The card holds more than it shows, so centring its button scrolls the card and the page. With the card put back the
+// button is off-centre, past the viewport for the taller card, and a user still scrolls the page to it.
+test('a target that a hidden box moves as it goes back is centred again, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const [what, open, close] of [['the page', '', ''], ['a panel', '<div id="panel" style="height:600px;overflow:auto">', '</div>']]) for (const [height, top] of [[1200, 900], [2000, 1500]]) await t.test(`${what} scrolls, ${height} px`, async () => {
+    await page.setContent(`${open}<div style="height:2000px"></div><div id="card" style="position:relative;height:${height}px;overflow:hidden">
+      <p style="position:absolute;top:${top}px;margin:0"><button>Go</button> Shown words</p><i style="position:absolute;top:${height * 2}px">x</i></div><div style="height:2000px"></div>${close}
+      <div style="position:fixed;bottom:0;left:0;right:0;height:60px;background:#fff">Bar</div>`);
+    const at = () => page.evaluate(() => [scrollY, document.getElementById('card').scrollTop, document.getElementById('panel')?.scrollTop ?? 0]);
+    const r = await layer.onTop(page.locator('body'), { name: 'Go' });
+    assert.equal(r.onTop, true, JSON.stringify(r.points[0]));
+    assert.deepEqual(await at(), [0, 0, 0], 'the page is put back');
+    const text = await page.locator('p').evaluate(layer.read, { covered: true, scroll: true });
+    assert.deepEqual([text.checked > 0, text.covered.length], [true, 0], 'the covered read, as sf_wait does it');
+    assert.deepEqual(await at(), [0, 0, 0], 'the page is put back');
+  });
+});
+
+// Each card holds more than it shows, to the side, and its button lies past the right edge of the panel or the page.
+test('a target that a hidden box moves sideways is centred again, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const [what, open, close] of [['the page', '', ''], ['a panel', '<div style="width:600px;overflow:auto">', '</div>']]) await t.test(`${what} scrolls`, async () => {
+    await page.setContent(`${open}<div style="width:8000px"><div style="position:relative;margin-left:3000px;width:3000px;height:60px;overflow:hidden">
+      <button style="position:absolute;left:2500px">Go</button><i style="position:absolute;left:6000px">x</i></div></div>${close}`);
+    const r = await layer.onTop(page.locator('body'), { name: 'Go' });
+    assert.equal(r.onTop, true, JSON.stringify(r.points[0]));
+  });
+});
+
+// The text is longer than the box that cuts it, so its middle is a part no user sees: the part that shows is centred.
+test('covered read with scroll keeps the part of a long text that shows in view, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (cover) => {
+    await page.setContent(`<div style="height:2000px"></div><div style="position:relative;height:200px;overflow:hidden"><p style="margin:0;height:3000px">Long words</p>${cover}</div><div style="height:4000px"></div>`);
+    const r = await page.locator('p').evaluate(layer.read, { covered: true, scroll: true });
+    return [r.checked, r.covered.length, r.clipped];
+  };
+  assert.deepEqual(await read(''), [1, 0, false]);
+  assert.deepEqual(await read('<i style="position:absolute;inset:0;background:#fff"></i>'), [1, 1, false], 'its cover is seen');
+});
+
+// The card holds more than it shows and its button lies past the viewport once the card is back.
+test('a target is centred again only by what a user can scroll, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const card = '<div style="height:2000px"></div><div style="position:relative;height:2000px;overflow:hidden"><button style="position:absolute;top:1500px">Go</button><i style="position:absolute;top:4000px">x</i></div><div style="height:2000px"></div>';
+  const top = async (css) => { await page.setContent(`<!DOCTYPE html><style>${css}</style><body>${card}</body>`); return (await layer.onTop(page.locator('body'), { name: 'Go' })).onTop; };
+  assert.equal(await top(''), true, 'control: the page scrolls');
+  assert.equal(await top('body { overflow: hidden }'), false, 'a page locked on body');
+  assert.equal(await top('html { overflow: hidden }'), false, 'a page locked on html');
+  const wide = '<div style="width:8000px"><div style="position:relative;margin-left:3000px;width:3000px;height:60px;overflow:hidden"><button style="position:absolute;left:2500px">Go</button><i style="position:absolute;left:6000px">x</i></div></div>';
+  await page.setContent(`<!DOCTYPE html><body style="overflow-x:hidden">${wide}</body>`);
+  assert.equal((await layer.onTop(page.locator('body'), { name: 'Go' })).onTop, false, 'a page locked sideways');
+  assert.equal(await top('html { overflow: hidden; height: 100% } body { overflow: auto; height: 100%; margin: 0 }'), true, 'a body that scrolls in a locked page');
+});
+
+// One layout for each rule of the centring; the expected answer is whether a user can scroll the whole button into view.
+test('onTop answers what a user can scroll to, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t); // 1280 x 720
+  const gap = (n) => `<div style="height:${n}px"></div>`;
+  const box = (style, inner) => `<div style="${style}">${inner}</div>`;
+  const go = '<button style="height:20px">Go</button>';
+  const card = box('height:900px;overflow:hidden', `${gap(700)}${go}${gap(1500)}`);
+  for (const [what, want, html] of [
+    ['a page locked on body', false, `<body style="overflow:hidden">${gap(3000)}${go}</body>`],
+    ['a page locked on html', false, `<html style="overflow:hidden"><body>${gap(3000)}${go}</body>`],
+    ['a body that html does not take its overflow from', true, `<html style="contain:layout"><body style="overflow:hidden">${gap(2000)}${card}${gap(2000)}</body>`],
+    ['a sticky header the page scrolls clear of', true, `<html style="scroll-padding-top:400px"><body style="margin:0">${box('position:sticky;top:0;height:400px;background:#fff', 'Bar')}${gap(3000)}${go}${gap(3000)}</body>`],
+    ['a panel whose wrapper is as tall as it is', true, `${gap(2000)}${box('height:600px;overflow:hidden', box('height:600px;overflow:auto', `${gap(2000)}${card}${gap(2000)}`))}${gap(2000)}`],
+    ['a panel that a hidden box cuts short', true, `${gap(2000)}${box('height:120px;overflow:hidden', box('height:900px;overflow:auto', `${gap(700)}${go}${gap(1300)}`))}${gap(2000)}`],
+    ['a panel that a locked page cuts short', true, `<body style="overflow:hidden;margin:0">${box('height:1100px;overflow:hidden', box('height:1400px;overflow:auto', `${gap(900)}${go}${gap(1500)}`))}</body>`],
+    ['a fixed layer that a transformed box holds', true, `${gap(2000)}${box('transform:translateZ(0);height:2000px', box('position:fixed;top:0;height:2000px;overflow:hidden', `${gap(1500)}${go}${gap(3000)}`))}${gap(2000)}`],
+    ['an absolute button that a hidden box round it does not hold', true, `${gap(2000)}${box('position:relative;height:2000px;overflow:hidden', `${box('height:50px;overflow:hidden', '<button style="position:absolute;top:1500px">Go</button>')}${gap(4000)}`)}${gap(2000)}`],
+    ['a panel past the edge of a locked page', true, `<body style="overflow:hidden;margin:0">${gap(600)}${box('height:900px;overflow:auto', `${gap(1300)}${go}${gap(1500)}`)}</body>`],
+  ]) await t.test(what, async () => {
+    await page.setContent(`<!DOCTYPE html>${html}`);
+    const r = await layer.onTop(page.locator('body'), { name: 'Go' });
+    assert.equal(r.onTop, want, JSON.stringify(r.points[0]));
+    assert.deepEqual(await page.evaluate(() => [scrollY, [...document.querySelectorAll('div')].filter((d) => d.scrollTop).length]), [0, 0], 'the page is put back');
+  });
+});
+
+// The panel is not what holds the button, so scrolling it does nothing for the read and can close what listens to it.
+test('onTop does not scroll a panel its target is not held by, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div style="position:relative;height:6000px"><div id="panel" style="height:300px;overflow:auto"><div style="height:3000px"></div>
+    <div style="position:absolute;top:2000px;height:900px;overflow:hidden"><div style="height:700px"></div><button>Go</button><div style="height:1500px"></div></div></div></div>`);
+  await page.evaluate(() => { window.scrolls = 0; document.getElementById('panel').addEventListener('scroll', () => { window.scrolls++; }); });
+  assert.equal((await layer.onTop(page.locator('body'), { name: 'Go' })).onTop, true);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.scrolls), 0);
+});
+
+test('covered read with scroll leaves the target\'s own scroll, and one with no box where it is, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<div style="height:2000px"></div><div style="height:200px;overflow:hidden"><div id="log" style="height:500px;overflow:auto"><div style="height:950px"></div><p style="margin:0">Last line</p><div style="height:900px"></div></div></div><div style="height:2000px"></div>');
+  await page.evaluate(() => { document.getElementById('log').scrollTop = 900; });
+  const log = await page.locator('#log').evaluate(layer.read, { covered: true, scroll: true });
+  assert.deepEqual([log.checked, log.clipped, await page.evaluate(() => document.getElementById('log').scrollTop)], [1, false, 900]);
+  await page.setContent('<div style="height:1500px"></div><span style="display:contents">Saved words</span><div style="height:3000px"></div><div style="position:fixed;inset:0;background:#fff"></div>');
+  await page.evaluate(() => scrollTo(0, 1200));
+  assert.equal((await page.locator('span').evaluate(layer.read, { covered: true, scroll: true })).covered.length, 1, 'still seen as covered');
+});
+
+// Scrolling the page cannot move a fixed layer, and a popover that closes on scroll would be gone.
+test('onTop does not scroll the page behind a fixed layer, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div style="height:4000px"></div><div id="pop" style="position:fixed;top:20px;left:20px;width:200px;height:100px;overflow:hidden"><button style="margin-top:900px">Below</button></div>`);
+  await page.evaluate(() => { scrollTo(0, 500); window.scrolls = 0; });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { window.scrolls = 0; addEventListener('scroll', () => { window.scrolls++; }); });
+  assert.equal((await layer.onTop(page.locator('body'), { name: 'Below' })).onTop, false);
+  await page.waitForTimeout(100);
+  assert.deepEqual(await page.evaluate(() => [scrollY, window.scrolls]), [500, 0]);
 });
 
 // Centring a target in an iframe scrolls the page around the iframe too, a box and the window; the second page scrolls its

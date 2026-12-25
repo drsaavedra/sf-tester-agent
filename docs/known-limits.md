@@ -151,7 +151,7 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F30** `sf_search` returns the results page after it becomes stable, with the result row or with the no-results page.
 - **F31** A second `sf_search` from the search results page returns the new results.
 - **F32** `sf_open_record` opens a record page that has no Highlights Panel and answers `highlights: false`. Each time it opens such a page, it waits 5 s for the panel.
-- **F33** `sf_wait` does not count a text on an off-stage carousel slide as shown. `sf_on_top` did not change.
+- **F33** `sf_wait` does not count a text on an off-stage carousel slide as shown, and `sf_on_top` answers `onTop: false` for a button on one.
 - **F34** `sf_on_top` and `sf_measure` give the correct `visible` value for a `position: fixed` dropdown in a modal that scrolls.
 - **F35** `sf_launch_action` returns the Change Owner dialog and the Change Record Type dialog with their forms.
 - **F36** A `recordId` with no `lwcApiName` opens that record before the tool acts. A value that is not a record id gives `BAD_ARGS`. A `recordId` with `inModal` continues to act in the modal.

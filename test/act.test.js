@@ -5,6 +5,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 
@@ -356,6 +358,16 @@ test('fill on a held box in a namespaced or lightning- host is not SELECTION_HEL
   }
 });
 
+// Both sit in the slot of a card inside the wrapper: the composed parent meets the card first and would stop there.
+test('fill finds the clear button of a held box that a wrapper component slots into another one, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<c-wrap><input readonly role="combobox" aria-label="Lead" value="Cy Dor"><button aria-label="Clear Lead Selection">x</button></c-wrap>');
+  await page.evaluate(() => {
+    document.querySelector('c-wrap').attachShadow({ mode: 'open' }).innerHTML = '<x-card><slot></slot></x-card>';
+  });
+  await assert.rejects(act.fill(page, { role: 'combobox', name: 'Lead', value: 'Di Eng', timeout: 2_000 }), (e) => e.code === 'SELECTION_HELD' && e.evidence.clear === 'Clear Lead Selection');
+});
+
 test('fill finds a clear button in the same wrapper as a sibling combobox', { timeout: 30_000 }, async (t) => {
   const page = await heldPage(t, `<div><input readonly role="combobox" aria-label="Lead" aria-controls="lb" aria-expanded="false" value="Cy Dor"><input role="combobox" aria-label="Contact"><button aria-label="Clear Lead Selection">x</button></div>
     <div role="listbox" id="lb" hidden><div role="option">Di Eng</div></div>`);
@@ -568,6 +580,50 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
   const plain = await modal.find({ page }, { timeout: 2_000 });
   assert.equal(plain.hiddenBy, undefined);
   assert.match((await modal.read(plain, (l) => l.ariaSnapshot())).snapshot, /textbox "Name"/);
+});
+
+// Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
+const jump = (page) => page.evaluate(() => {
+  for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
+});
+
+test('modal.find sees the hidden box over a dialog that a patched parentElement skips, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const cls of ['', 'aura']) await t.test(cls || 'control: no patch', async () => {
+    await page.setContent(`<div class="viewport" aria-hidden="true"><div class="${cls}"><div role="dialog" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div></div></div>`);
+    await jump(page);
+    assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, '<div class="viewport">');
+  });
+});
+
+test('modal.find sees a hidden box in the shadow root a dialog is slotted into, or around the root it is in, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const dialog = '<div role="dialog" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div>';
+  const hide = (inner) => `<div class="viewport" aria-hidden="true">${inner}</div>`;
+  for (const [how, light, shadow] of [['slotted', `<x-f>${dialog}</x-f>`, hide('<slot></slot>')], ['inside', hide('<x-f></x-f>'), dialog], ['control: not hidden', '<x-f></x-f>', dialog]]) await t.test(how, async () => {
+    await page.setContent(light);
+    await page.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, shadow);
+    assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, how.startsWith('control') ? undefined : '<div class="viewport">');
+  });
+});
+
+// Page functions cannot share a helper, so the climb is written out in each file: one fixed alone leaves the others wrong.
+test('the composed-parent climb is the same line in every file, no org', () => {
+  const src = path.join(__dirname, '../src');
+  const lines = fs.readdirSync(src).filter((f) => f.endsWith('.js')).flatMap((f) => fs.readFileSync(path.join(src, f), 'utf8').split('\n').filter((l) => /const up = \(n\)/.test(l)).map((l) => l.trim()));
+  assert.ok(lines.length >= 3, `${lines.length} found`);
+  assert.equal(new Set(lines).size, 1, lines.join('\n'));
+});
+
+test('a missed click does not blame the button\'s own content that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const cls of ['', 'aura']) await t.test(cls || 'control: no patch', async () => {
+    await page.setContent(`<input id=a onblur="document.getElementById('b').disabled = true"><button id=b><span class="${cls}">Go</span></button>`);
+    await jump(page);
+    await page.focus('#a');
+    const e = await act.click(page, { name: 'Go', timeout: 2_000 }).then(() => null, (x) => x);
+    assert.deepEqual([e?.code, e?.evidence.disabled, e?.evidence.over], ['CLICK_MISSED', true, undefined]);
+  });
 });
 
 // The repro on the component fixture: the second force:editRecord or force:createRecord panel on the Aura template
@@ -1880,6 +1936,42 @@ test('waitFor still takes an assistive label at the edge of an overflow:hidden b
     <label for="q" style="position:absolute;margin:-1px;border:0;padding:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;font:12px/18px sans-serif">Search apps and items...</label>
     <input id="q"></div></div></main>`);
   await act.waitFor(page.locator('body'), { text: 'Search apps and items...', timeout: 500 });
+});
+
+// No org: the host is visible and the box around its slot is not, so its own text is not shown, covered or not.
+test('waitFor does not take a component\'s own text in a hidden slot box as shown, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const show = async (style, over = '', other = '', top = 0) => {
+    await page.setContent(`<div style="position:relative;margin-top:${top}px"><x-f style="display:block;min-height:20px">Saved words here</x-f>${over}</div>`);
+    await page.evaluate(([s, o]) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `${o}<div style="${s}"><slot></slot></div>`; }, [style, other]);
+  };
+  const code = (p) => p.then(() => null, (x) => x?.code ?? String(x));
+  await show('');
+  await act.waitFor(body, { text: 'Saved words here', timeout: 500 }); // control
+  // Other text of the component, in view or below the fold, says nothing about the text that is waited for.
+  for (const [style, over, other, top] of [['visibility:hidden', ''], ['visibility:hidden', '<i style="position:absolute;inset:0;background:#fff"></i>'], ['display:none', ''], ['visibility:hidden', '', '<h2>Head</h2>'], ['visibility:hidden', '', '<h2>Head</h2>', 3000]]) {
+    await show(style, over, other, top);
+    assert.equal(await code(act.waitFor(body, { text: 'Saved words here', timeout: 500 })), 'TIMEOUT', over);
+    assert.equal((await act.waitFor(body, { text: 'Saved words here', gone: true, timeout: 500 })).neverSeen, true, over);
+  }
+});
+
+// No org: opacity is not read, in a slot or out of it, and hidden text beside a shown one does not hide it.
+test('waitFor takes text at opacity 0, or beside hidden text, as shown, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const slot = (style) => `<div style="${style}"><slot></slot></div>`;
+  for (const [what, html, shadow] of [
+    ['plain', '<p style="opacity:0">Saved words</p>'],
+    ['slotted', '<x-f>Saved words</x-f>', slot('opacity:0')],
+    ['hidden from assistive tech, beside hidden text', '<p><i aria-hidden="true">Saved</i> <i aria-hidden="true">words</i><b style="visibility:hidden">more</b></p>'],
+  ]) await t.test(what, async () => {
+    await page.setContent(html);
+    if (shadow) await page.evaluate((s) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = s; }, shadow);
+    await act.waitFor(body, { text: 'Saved words', timeout: 500 });
+    await assert.rejects(act.waitFor(body, { text: 'Saved words', gone: true, timeout: 500 }), { code: 'TIMEOUT' });
+  });
 });
 
 // No org: a gone wait's lost read is no sighting, so text collapsed on every read that returned is still neverSeen.
