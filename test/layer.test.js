@@ -901,6 +901,80 @@ test('onTop scrolls to an element past the viewport edge before it reads, no org
   assert.equal((await layer.onTop(page.locator('body'), { name: 'High' })).scrolled, undefined, 'control: one in view is not scrolled');
 });
 
+// Each button sits far down its own box, or to its side, so centring it scrolls that box. Late's box overflows only once
+// the scroll has laid its section out.
+test('onTop puts back a scrolled box that parentNode does not climb through, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const box = (inner) => `<div class="box" style="height:300px;overflow:auto"><div style="height:1000px"></div>${inner}<div style="height:1000px"></div></div>`;
+  await page.setContent(`${box('<button>Control</button>')}${box('<button class="aura">Aura</button>')}<x-tab><button>Slotted</button></x-tab>${box('<x-in></x-in>')}<div style="height:2000px"></div>
+    <div class="box" style="height:300px;overflow:auto"><section style="content-visibility:auto"><div style="height:1000px"></div><button>Late</button><div style="height:1000px"></div></section></div>
+    <div class="box" style="width:300px;overflow:auto"><div style="width:3000px"><button style="margin-left:1500px">Sideways</button></div></div><div style="height:2000px"></div>`);
+  await page.evaluate((html) => { document.querySelector('x-tab').attachShadow({ mode: 'open' }).innerHTML = html; document.querySelector('x-in').attachShadow({ mode: 'open' }).innerHTML = '<button>Shadowed</button>'; }, box('<slot></slot>'));
+  await jump(page);
+  const boxes = page.locator('.box');
+  for (const name of ['Control', 'Aura', 'Slotted', 'Shadowed', 'Late', 'Sideways']) await t.test(name, async () => {
+    await boxes.evaluateAll((all) => all.forEach((b) => { b.scrollTop = 5; b.scrollLeft = 5; }));
+    const at = () => boxes.evaluateAll((all) => all.map((b) => [b.scrollLeft, b.scrollTop]));
+    const before = await at();
+    const r = await layer.onTop(page.locator('body'), { name });
+    assert.deepEqual([r.onTop, r.scrolled.y > 500], [true, true], 'control: it was scrolled to and read');
+    assert.deepEqual(await at(), before);
+  });
+});
+
+// Centring a target in an iframe scrolls the page around the iframe too, a box and the window; the second page scrolls its
+// window alone (quirks mode, a body that scrolls), so no element holds the scroll.
+test('onTop puts back the page around an iframe, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const frame = '<iframe style="width:300px;height:200px;border:0" srcdoc="<body style=margin:0><div style=height:1000px></div><button>Deep</button><div style=height:1000px></div>"></iframe>';
+  const read = async (html) => {
+    await page.setContent(html);
+    await page.evaluate(() => { document.getElementById('box').scrollTop = 5; scrollTo(0, 7); });
+    const r = await layer.onTop(page.frameLocator('iframe').locator('body'), { name: 'Deep' });
+    assert.deepEqual([r.onTop, r.scrolled.y > 500], [true, true], 'control: it was scrolled to and read');
+    return page.evaluate(() => [document.getElementById('box').scrollTop, scrollY, document.querySelector('iframe').contentWindow.scrollY]);
+  };
+  const box = `<div style="height:1500px"></div><div id="box" style="height:300px;overflow:auto"><div style="height:900px"></div>${frame}<div style="height:900px"></div></div><button>Low</button><div style="height:2000px"></div>`;
+  await t.test('its box and window', async () => assert.deepEqual(await read(box), [5, 7, 0]));
+  await t.test('a window that no element scrolls', async () => {
+    assert.deepEqual(await read(`<style>html { overflow: scroll } body { overflow: auto }</style>${box}`), [5, 7, 0]);
+    assert.equal(await page.evaluate(() => document.scrollingElement), null, 'control: no element scrolls the window');
+    assert.ok((await layer.onTop(page.locator('body'), { name: 'Low' })).scrolled.y > 500, 'control: it was scrolled to');
+    assert.equal(await page.evaluate(() => scrollY), 7, 'the target\'s own window');
+  });
+});
+
+// A component can have a scrollTo of its own (a public method), which is not the browser's.
+test('a component\'s own scrollTo is not called to put the page back, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setContent('<div style="height:3000px"></div><x-own style="display:block"><button>Low</button></x-own><div style="height:3000px"></div>');
+  await page.evaluate(() => { document.querySelector('x-own').scrollTo = () => { throw new Error('its own scrollTo'); }; scrollTo(0, 7); });
+  const at = async () => [await page.evaluate(() => scrollY), errors];
+  await t.test('onTop', async () => {
+    const r = await layer.onTop(page.locator('body'), { name: 'Low' }).catch((e) => e);
+    assert.deepEqual([r.onTop, ...await at()], [true, 7, []], String(r));
+  });
+  await t.test('covered read', async () => {
+    await page.evaluate(() => scrollTo(0, 7));
+    const r = await page.locator('button').evaluate(layer.read, { covered: true, scroll: true });
+    assert.deepEqual([r.checked, ...await at()], [1, 7, []]);
+  });
+});
+
+// The parent of a frame on another origin cannot be read: its frameElement is null, and any other look at it throws.
+test('onTop answers for a target in a cross-origin iframe, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const deep = '<div style="height:3000px"></div><button>Deep</button>';
+  await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: route.request().url().includes('inner') ? deep : '<iframe src="https://inner.example/"></iframe>' }));
+  await page.goto('https://outer.example/');
+  const body = page.frameLocator('iframe').locator('body');
+  assert.equal(await body.evaluate(() => { try { return parent.scrollX; } catch (e) { return e.name; } }), 'SecurityError', 'control: another origin');
+  const r = await layer.onTop(body, { name: 'Deep' });
+  assert.deepEqual([r.onTop, r.scrolled.y > 1000, await body.evaluate(() => scrollY)], [true, true, 0]);
+});
+
 // No org (F-flow-16): a fixed or absolute dropdown escapes an overflow box that is not its containing block, as the date
 // picker's calendar draws past a scrolling modal; the controls are clipped by the box that is their containing block.
 test('a fixed or absolute dropdown is not clipped by an overflow box it escapes, no org', { timeout: 30_000 }, async (t) => {
