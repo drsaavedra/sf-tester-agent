@@ -213,8 +213,19 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     // ponytail: frameElement is null for a cross-origin parent, so what the scroll moved there stays moved.
     for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
-    // Only boxes a user can scroll stay scrolled: an overflow:hidden one (a carousel stage) goes back before the read.
-    saved.filter(([n]) => n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)).forEach(put);
+    // Only what a user can scroll stays scrolled: an overflow:hidden box (a carousel stage) goes back before the read, on
+    // the axis it cuts. That moves el, so the boxes a user can scroll, then the window, centre it again.
+    const boxes = saved.filter(([n]) => n !== n.ownerDocument.documentElement && n !== n.ownerDocument.body)
+      .map(([n, left, top]) => { const c = getComputedStyle(n); const [x, y] = [c.overflowX, c.overflowY].map((o) => ['auto', 'scroll'].includes(o)); return { n, left, top, x, y }; });
+    const was = el.getBoundingClientRect();
+    for (const b of boxes) put([b.n, b.x ? b.n.scrollLeft : b.left, b.y ? b.n.scrollTop : b.top]);
+    const now = el.getBoundingClientRect();
+    if (now.left !== was.left || now.top !== was.top) {
+      const off = (to) => { const r = el.getBoundingClientRect(); return [(r.left + r.right - to.left - to.right) / 2, (r.top + r.bottom - to.top - to.bottom) / 2]; };
+      for (const b of boxes) if ((b.x || b.y) && b.n.ownerDocument === document) { const [x, y] = off(b.n.getBoundingClientRect()); put([b.n, b.n.scrollLeft + (b.x ? x : 0), b.n.scrollTop + (b.y ? y : 0)]); }
+      const [x, y] = off({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+      put([window, scrollX + x, scrollY + y]);
+    }
     return { back: () => [...saved, ...windows].forEach(put) };
   };
   if (centre) {

@@ -980,6 +980,39 @@ test('onTop does not count a button on a hidden carousel slide as on top, no org
   assert.deepEqual(await read('hidden', 'Two'), [false, true, [0, 0]]);
 });
 
+// What a user can scroll is decided for each axis: overflow-x: hidden alone computes overflow-y to auto.
+test('onTop puts back only the axis a user cannot scroll, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (style, inner) => {
+    await page.setContent(`<div style="height:2000px"></div><div style="width:300px;${style}">${inner}</div><div style="height:2000px"></div>`);
+    return (await layer.onTop(page.locator('body'), { name: 'Go' })).onTop;
+  };
+  const right = '<div style="width:900px;height:40px"><button style="margin-left:600px">Go</button></div>';
+  const down = '<div style="height:900px"><button style="margin-top:600px">Go</button></div>';
+  assert.equal(await read('overflow-x:hidden', right), false, 'sideways, cut');
+  assert.equal(await read('overflow-x:auto;overflow-y:hidden', right), true, 'sideways, scrolls');
+  assert.equal(await read('height:100px;overflow-y:hidden', down), false, 'down, cut');
+  assert.equal(await read('height:100px;overflow-y:auto;overflow-x:hidden', down), true, 'down, scrolls');
+});
+
+// The card holds more than it shows, so centring its button scrolls the card and the page. With the card put back the
+// button is off-centre, past the viewport for the taller card, and a user still scrolls the page to it.
+test('a target that a hidden box moves as it goes back is centred again, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const [what, open, close] of [['the page', '', ''], ['a panel', '<div id="panel" style="height:600px;overflow:auto">', '</div>']]) for (const [height, top] of [[1200, 900], [2000, 1500]]) await t.test(`${what} scrolls, ${height} px`, async () => {
+    await page.setContent(`${open}<div style="height:2000px"></div><div id="card" style="position:relative;height:${height}px;overflow:hidden">
+      <p style="position:absolute;top:${top}px;margin:0"><button>Go</button> Shown words</p><i style="position:absolute;top:${height * 2}px">x</i></div><div style="height:2000px"></div>${close}
+      <div style="position:fixed;bottom:0;left:0;right:0;height:60px;background:#fff">Bar</div>`);
+    const at = () => page.evaluate(() => [scrollY, document.getElementById('card').scrollTop, document.getElementById('panel')?.scrollTop ?? 0]);
+    const r = await layer.onTop(page.locator('body'), { name: 'Go' });
+    assert.equal(r.onTop, true, JSON.stringify(r.points[0]));
+    assert.deepEqual(await at(), [0, 0, 0], 'the page is put back');
+    const text = await page.locator('p').evaluate(layer.read, { covered: true, scroll: true });
+    assert.deepEqual([text.checked > 0, text.covered.length], [true, 0], 'the covered read, as sf_wait does it');
+    assert.deepEqual(await at(), [0, 0, 0], 'the page is put back');
+  });
+});
+
 // Centring a target in an iframe scrolls the page around the iframe too, a box and the window; the second page scrolls its
 // window alone (quirks mode, a body that scrolls), so no element holds the scroll.
 test('onTop puts back the page around an iframe, no org', { timeout: 30_000 }, async (t) => {
