@@ -1942,15 +1942,16 @@ test('waitFor still takes an assistive label at the edge of an overflow:hidden b
 test('waitFor does not take a component\'s own text in a hidden slot box as shown, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const body = page.locator('body');
-  const show = async (style, over = '') => {
-    await page.setContent(`<div style="position:relative"><x-f>Saved words here</x-f>${over}</div>`);
-    await page.evaluate((s) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `<div style="${s}"><slot></slot></div>`; }, style);
+  const show = async (style, over = '', other = '', top = 0) => {
+    await page.setContent(`<div style="position:relative;margin-top:${top}px"><x-f style="display:block;min-height:20px">Saved words here</x-f>${over}</div>`);
+    await page.evaluate(([s, o]) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `${o}<div style="${s}"><slot></slot></div>`; }, [style, other]);
   };
   const code = (p) => p.then(() => null, (x) => x?.code ?? String(x));
   await show('');
   await act.waitFor(body, { text: 'Saved words here', timeout: 500 }); // control
-  for (const over of ['', '<i style="position:absolute;inset:0;background:#fff"></i>']) {
-    await show('visibility:hidden', over);
+  // Other text of the component, in view or below the fold, says nothing about the text that is waited for.
+  for (const [style, over, other, top] of [['visibility:hidden', ''], ['visibility:hidden', '<i style="position:absolute;inset:0;background:#fff"></i>'], ['display:none', ''], ['visibility:hidden', '', '<h2>Head</h2>'], ['visibility:hidden', '', '<h2>Head</h2>', 3000]]) {
+    await show(style, over, other, top);
     assert.equal(await code(act.waitFor(body, { text: 'Saved words here', timeout: 500 })), 'TIMEOUT', over);
     assert.equal((await act.waitFor(body, { text: 'Saved words here', gone: true, timeout: 500 })).neverSeen, true, over);
   }

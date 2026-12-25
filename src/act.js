@@ -501,16 +501,16 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
   const unread = new Set(); // text conditions in the DOM whose cover no read reached on the last poll, none seen before
   const end = Date.now() + timeout; // before holds, which reads it for the time left
   // One copy's cover read within the time left; null when it lost the race or a navigation took it.
-  const readCopy = async (shown, i, scroll) => {
+  const readCopy = async (shown, i, scroll, want) => {
     const left = Math.max(250, end - Date.now());
     let timer;
     // The in-page wait for an earlier read is half the race, so the read itself still runs inside it.
-    const reading = shown.nth(i).evaluate(layerRead(), { covered: true, scroll, budget: Math.min(1_000, left) / 2 }, { timeout: Math.min(1_000, left) });
+    const reading = shown.nth(i).evaluate(layerRead(), { covered: true, scroll, want, budget: Math.min(1_000, left) / 2 }, { timeout: Math.min(1_000, left) });
     reading.catch(() => {}); // a read that loses the race settles unobserved
     return Promise.race([reading, new Promise((ok) => { timer = setTimeout(ok, left, null); })])
       .catch((e) => { if (e?.name !== 'TimeoutError' && !lost(e)) throw e; return null; }).finally(() => clearTimeout(timer));
   };
-  const collapsed = (r) => !!r && !r.checked && r.clipped; // cut to nothing by a collapsed box (height or width 0), or hidden by the box around its slot
+  const collapsed = (r) => !!r && (!!r.hidden || (!r.checked && r.clipped)); // hidden by the box around its slot, or cut to nothing by a collapsed one
   // The document a count ran in, read before and after it: a 0 read while a navigation swapped it is not a 0.
   const docOf = () => page.evaluate(() => (window.__sfUiDoc ??= Math.random())).catch(() => null);
   // A text across block elements (a label and its value) is missed by getByText, which reads them run together, but
@@ -543,7 +543,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
     if (c.gone) { // gone once every copy is collapsed, as shown reads them; a lost read or an 11th copy is still there
       covers.delete(index);
       let [i, r] = [0, null];
-      while (i < Math.min(n, 10) && collapsed((r = await readCopy(shown, i, false)))) i++;
+      while (i < Math.min(n, 10) && collapsed((r = await readCopy(shown, i, false, c.text)))) i++;
       if (i < Math.min(n, 10) && r && !r.detached) seenOnce.add(index); // a stop at an uncollapsed copy; a lost read, a copy removed mid-read or an unread 11th is none
       return i >= n;
     }
@@ -554,7 +554,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
     let clipped = false;
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && Date.now() >= end) { cut = true; break; } // the first copy is always read; no later one past the deadline
-      const r = await readCopy(shown, i, true);
+      const r = await readCopy(shown, i, true, c.text);
       if (!r || r.detached) { cut = true; continue; } // lost, timed out or removed before the read: unread, as past the deadline
       if (collapsed(r)) { clipped = true; continue; } // not shown
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); return true; }

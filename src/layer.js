@@ -10,7 +10,7 @@ const { resolve } = require('./act');
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
 // settle waits for a fade that is running, so the reading is of the page at rest.
 // centre reads nothing: it scrolls el to the centre when it is past the viewport edge, for onTop, and answers the way back.
-function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000 } = {}) {
+function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null } = {}) {
   // The composed parent. Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and
   // region; a TreeWalker's does not. Only a shadow root's host is a node: a link's is a string.
   const tree = document.createTreeWalker(document);
@@ -93,22 +93,19 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   const kids = (e) => [...e.childNodes, ...(e.shadowRoot ? e.shadowRoot.childNodes : [])].values();
   // The element a text's cover is weighed from: a <slot> has no box of its own, and one directly in a shadow root climbs
   // to the root, whose box is its host. A host's own text stays with the host, so a label under its own transparent input
-  // is not covered; what cuts or hides it is read from its slot (unhidden, opaque, clipFrom).
+  // is not covered; what cuts or hides it is read from its slot (unhidden, clipFrom).
   const boxOf = (t) => {
     let n = t.parentElement || t.parentNode?.host;
     while (n && getComputedStyle(n).display === 'contents') { n = up(n); if (n?.nodeType === 11) n = n.host; }
     return n;
   };
+  // The nearest element with a box that a text draws in.
+  const boxAt = (t) => { let n = up(t); while (n && (n.nodeType !== 1 || getComputedStyle(n).display === 'contents')) n = up(n); return n; };
   // A host's own text draws in its slot, so the boxes in the shadow root hide it too; the slot, which has no box, can show it again.
   const unhidden = (t) => {
     let n = up(t);
     if (n?.nodeType === 11) n = n.host;
-    return !!n && getComputedStyle(n).visibility === 'visible';
-  };
-  const opaque = (t) => {
-    let n = up(t);
-    while (n && (n.nodeType !== 1 || getComputedStyle(n).display === 'contents')) n = up(n);
-    return !!n && n.checkVisibility({ opacityProperty: true });
+    return !!n && getComputedStyle(n).visibility === 'visible' && !!boxAt(t)?.checkVisibility();
   };
   // The hit and every ancestor up to the target are weighed: an overlay wrapping the hit covers the target too. An
   // ancestor with drawn text anywhere inside (shadow roots too, hidden text not) is a styled control (a badge in a wrapper), not an overlay.
@@ -182,8 +179,8 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
       if (start < 0) continue;
       const parent = boxOf(c);
       if (!parent) continue;
-      if (!unhidden(c)) { if (parent.checkVisibility({ visibilityProperty: true })) unshown(); continue; }
-      if (!opaque(c)) continue;
+      if (!unhidden(c)) { if (parent.checkVisibility({ visibilityProperty: true })) unshown(v); continue; }
+      if (!boxAt(c).checkVisibility({ opacityProperty: true })) continue;
       yield { c, v, start, parent };
     }
   }
@@ -273,8 +270,9 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     const scroller = scrollerOf(el);
     const pass = () => {
       const out = [];
-      let [checked, drawn, stopped, clipped, hidden] = [0, false, false, false, false]; // clipped: text a collapsed box cut to nothing, or with none drawn, one around its slot hides
-      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: () => { hidden = true; } })) {
+      let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: drawn text a collapsed box cut to nothing
+      const hiddenTexts = [];
+      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: (x) => hiddenTexts.push(x) })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
@@ -293,7 +291,10 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
-      return { covered: out, checked, drawn, stopped, clipped: clipped || (hidden && !drawn), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
+      // hidden: the text asked for is one that a box around its slot hides, and no other text of el holds it.
+      const holds = (all) => all.join('').replace(/\s+/g, '').toLowerCase().includes(want.replace(/\s+/g, '').toLowerCase());
+      const hidden = want != null && hiddenTexts.length > 0 && holds(hiddenTexts) && !holds([...drawnTexts(el)].map((x) => x.v));
+      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
