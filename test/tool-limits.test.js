@@ -192,7 +192,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /VERIFY_NOT_RUN for not run or nothing checked/);
   assert.match(listed.find((t) => t.name === 'sf_start').inputSchema.properties.budget.description, /sf_verify_checks is counted, and a route is one call, plus one for each sf_verify_checks step/);
-  assert.match(said('sf_start'), /A restart on the same org keeps the open scenario and each setting it leaves out; only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
+  assert.match(said('sf_start'), /A restart on the same org keeps the open scenario, and the headed, budget, saveRoutes, explain and catalogue it leaves out, but not app: give that again\. Only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again, without `since`, before the next scenario/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
   assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so leave since out for a persona with no permission set/);
