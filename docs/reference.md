@@ -394,9 +394,13 @@ keep such a check in a check file.
   A `grants` check covers `permissionsets`, `fields` and
   `customPermissions` keys. A `permissionsets` key must be one of the persona's own sets, a `fields` key must name the
   check's object and field, and a `customPermissions` key must name the check's `permission`. A `fields` key thus
-  never selects an object check. With `--since`, a check for a persona with a profile and no permission sets runs
-  only when the field or the custom permission that it names and covers changed. A changed profile selects no check,
-  because `profiles` is not a cover type, so run an object check of that persona without `--since`. A field change
+  never selects an object check. A changed profile selects no check, for a persona with permission sets too, because
+  `profiles` is not a cover type: with `--since`, the run prints `not checkable yet: profiles/<name>`. Thus run the
+  checks of a persona whose profile changed again without `--since`. A failure there is part of the change. An object
+  check of a persona with no permission sets has no key to cover. Thus it is a `BAD_CHECK` (`no covers`) with `since`
+  and in a check file, and one `BAD_CHECK` stops the whole run: give it in the `checks` of `sf_verify_checks`, in a call
+  with no `since`. A field check or a permission check of that persona runs with `--since` when the field or the custom
+  permission that it names and covers changed. A field change
   reads as covered by the grant read alone, but the grant read proves only field-level security. A change to a formula,
   a picklist value or a required setting on that field needs a `record` check.
 

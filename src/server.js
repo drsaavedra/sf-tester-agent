@@ -374,7 +374,7 @@ const verifyShape = {
   checksFile: z.string().min(1).optional().describe('absolute path to a check file; or give checks'),
   checks: z.array(z.object({}).passthrough()).min(1).optional().describe('the checks themselves; needs project'),
   project: z.string().min(1).optional().describe('with checks: absolute path of the folder that holds sfdx-project.json'),
-  since: z.string().min(1).optional().describe('a git ref: run only the checks that cover what changed since it, and validate the changed rules, fields and classes. A changed profile selects no check, so a persona with no permission set needs a second call without since'),
+  since: z.string().min(1).optional().describe('a git ref: run only the checks that cover what changed since it, and validate the changed rules, fields and classes. It cannot select a changed profile, nor an object grants check of a persona with no permission set, which has no covers key to give: call again without since for those'),
   only: z.array(z.string().min(1)).min(1).optional().describe('ids of the checks to run'),
   items: z.array(z.string().min(1)).min(1).optional().describe('sf_map_feature\'s items, with no since: one no check covers comes back UNCOVERED'),
 };

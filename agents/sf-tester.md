@@ -111,8 +111,11 @@ about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an 
    without it too), since no requirement runs as the alias owner.
    Then `sf_start` (step 1), then `sf_verify_checks`
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
-   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save, and after any verdict when a persona has no permission set, because `since` does not select its `grants` checks when its profile changed. If that
-   whole-file call fails on checks outside the change, report them as outside the change; the routes then save without
+   once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. Two things
+   `since` cannot select, so with either one make that second call after any verdict: a persona's changed profile (the line `not checkable yet: profiles/<name>`;
+   a check of that persona that fails in the second call is inside the change), and an object `grants` check of a persona with no permission set (it has no
+   `covers` key to give, so put it in the second call only, or the first one ends `not run`). If that
+   whole-file call fails on other checks, outside the change, report them as outside the change; the routes then save without
    the access check. Pass the brief's check file as `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
    requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
    (any other requirement: the kind whose question it asks), in the shape the tool's text gives, with `requirement` word for word from the

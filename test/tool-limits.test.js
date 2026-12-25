@@ -203,9 +203,9 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_start'), /A restart on the same org keeps the open scenario, and the headed, budget, saveRoutes, explain and catalogue it leaves out, but not app: give that again\. Only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again, without `since`, before the next scenario/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
-  assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so a persona with no permission set needs a second call without since/);
-  // The agent makes that call after a red too: the check since left out is in no line.
-  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /call it once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save, and after any verdict when a persona has no permission set/);
+  assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /It cannot select a changed profile, nor an object grants check of a persona with no permission set, which has no covers key to give: call again without since for those/);
+  // The agent makes that call after any verdict: a check that since did not select is in no line, and one with no covers ends the call.
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /Two things `since` cannot select, so with either one make that second call after any verdict: a persona's changed profile \(the line `not checkable yet: profiles\/<name>`; a check of that persona that fails in the second call is inside the change\), and an object `grants` check of a persona with no permission set \(it has no `covers` key to give, so put it in the second call only, or the first one ends `not run`\)/);
   assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
   assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart/);
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
@@ -250,6 +250,11 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.doesNotMatch(said, /UserFieldAccess|declared and computed split/);
   // A record check with no covers is refused with "no covers" alone, so the text says which items each kind takes.
   assert.match(said, /record needs one, the field or rule it tests \(objects\/Account\/fields\/X__c, objects\/Account\/validationRules\/R\), and so do apex \(classes\/C\) and a classAccess with no class \(lwc\/b\)\. With since, items or a check file every kind does: /);
+  // With since (or in a check file) covers is asked of every kind, and a persona with no set has no key for an object check.
+  const bare = { id: 'b', kind: 'grants', persona: { profile: 'P' }, object: 'Account', covers: [], expect: { read: true } };
+  assert.deepEqual(verify.badChecks({ checks: [bare] }, null, true), ['b: no covers']);
+  assert.match(verify.badChecks({ checks: [{ ...bare, covers: ['profiles/P'] }] }, null, true).join(), /a grants check cannot cover profiles\/P/);
+  assert.deepEqual(verify.badChecks({ checks: [bare] }, null, false), [], 'control: a call with no since takes it');
   // Object and field grants run under runAs: controls is refused, and the problem says why.
   const grants = { id: 'a', kind: 'grants', persona: { profile: 'P' }, object: 'Account', covers: ['permissionsets/S'], expect: { read: true } };
   assert.deepEqual(verify.badChecks({ checks: [grants] }), [], 'control: without controls it is a good check');
