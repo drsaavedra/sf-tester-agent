@@ -156,6 +156,11 @@ start: about 17k fewer tokens of starting context, and 17% to 37% fewer cache-re
 relies on Claude Code's tool search, measured with CLI 2.1.319 and its default settings; a setting that turns tool
 search off loads every schema at the start again.
 
+The agent file sets `omitClaudeMd: true`, which needs Claude Code 2.1.271 or later. The tester then starts without the
+`CLAUDE.md` files and the rules of the user and the project. Thus the brief must hold all the data that a test needs.
+On one machine in December 2026, the context of the first turn went from 33.3k to 25.9k tokens. Longer files save more.
+A rule with a `paths:` list still loads when the tester reads a file that matches it.
+
 Link the agent rather than copy it: it finds `agents/guard.js`, which keeps a tester off the benchmark's answer key,
 through that link.
 
