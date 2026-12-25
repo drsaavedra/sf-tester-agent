@@ -1161,7 +1161,8 @@ check refuses) has no `timings`.
 - `explain` (boolean, optional): false: sf_scenario end does not explain a FAIL, for a comparison without it
 
 A restart of the session on the same org keeps the `headed`, `budget`, `saveRoutes`, `explain` and `catalogue` that it
-leaves out, but not `app`. A restart on another org keeps only `headed` and `budget`.
+leaves out, but not `app`. A restart on another org keeps only `headed` and `budget`. Only a restart of a live browser
+on the same org keeps the access check that leads saved routes, so run `sf_verify_checks` again after any other start.
 
 ## Error codes
 

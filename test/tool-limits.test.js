@@ -187,7 +187,23 @@ test('sf_scenario names every step that may come before the page, and the agent 
   const { tools: listed } = await client.listTools();
   const may = listed.find((t) => t.name === 'sf_scenario').description.match(/NO_ENTRY, no step opened the page, or another step came before the one that did \(only (.*?) may\)/)[1].match(/sf_\w+/g);
   assert.deepEqual([...may].sort(), [...LOOKS, 'sf_verify_checks'].sort());
-  assert.doesNotMatch(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8'), /NO_ENTRY/);
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').match(/^---\n[\s\S]*?\n---\n([\s\S]*)$/)[1].replace(/\s+/g, ' ');
+  assert.doesNotMatch(agent, /NO_ENTRY/);
+  // The tools to load first hold three of them; a sentence that names more is the list again.
+  const named = agent.split(/[.;:] /).map((x) => LOOKS.filter((l) => x.includes(l)).length);
+  assert.ok(named.length > 100, `read ${named.length} sentences`); // control: the prose was found
+  assert.ok(Math.max(...named) <= 3, `one sentence names ${Math.max(...named)} of the looks`);
+});
+
+// The docs say that each row is the start of the tool's own description, so a changed text leaves no row stale.
+test('each row of the tool table in docs/reference.md is the start of that tool\'s description', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const rows = [...fs.readFileSync(path.join(REPO, 'docs', 'reference.md'), 'utf8').matchAll(/^\| `(sf_\w+)` \| `\w+` \| (.*) \|$/gm)];
+  assert.deepEqual(rows.map((m) => m[1]).sort(), [...tools].sort());
+  const flat = (x) => x.replace(/\s+/g, ' ').trim();
+  // A row ends in " ..." where it cuts the text, else at the end of a sentence.
+  const agrees = ([, name, row]) => { const said = flat(listed.find((t) => t.name === name).description); return row.endsWith(' ...') ? said.startsWith(row.slice(0, -4)) : /[.!?]$/.test(row) && `${said} `.startsWith(`${row} `); };
+  assert.deepEqual(rows.filter((m) => !agrees(m)).map((m) => m[1]), []);
 });
 
 test('the route tools\' descriptions carry the validity and persona rules', { timeout: 30_000 }, async () => {
