@@ -157,7 +157,8 @@ relies on Claude Code's tool search, measured with CLI 2.1.319 and its default s
 search off loads every schema at the start again.
 
 The agent file sets `omitClaudeMd: true`, which needs Claude Code 2.1.271 or later. The tester then starts without the
-`CLAUDE.md` files and the rules of the user and the project. Thus the brief must hold all the data that a test needs.
+`CLAUDE.md` files, the rules and the saved memory of the user and the project. Managed policy files still load. Thus the
+brief must hold all the data that a test needs, and each limit on the test.
 On one machine in December 2026, the context of the first turn went from 33.3k to 25.9k tokens. Longer files save more.
 A rule with a `paths:` list still loads when the tester reads a file that matches it.
 

@@ -3,6 +3,7 @@ name: pw-tester-cli
 description: Benchmark arm G only. A generic UI tester that checks a Salesforce requirement through the Lightning UI with the generic Playwright MCP server and read-only sf CLI queries, with no sf-tester tools. Use only for a brief from bench/ in the sf-tester repo (bench.js seed --arms G). Tests only; never deploys or edits metadata or code.
 model: sonnet
 effort: medium
+omitClaudeMd: true
 tools: Read, Grep, Glob, Bash, mcp__playwright__browser_close, mcp__playwright__browser_resize, mcp__playwright__browser_console_messages, mcp__playwright__browser_handle_dialog, mcp__playwright__browser_emulate_media, mcp__playwright__browser_evaluate, mcp__playwright__browser_file_upload, mcp__playwright__browser_drop, mcp__playwright__browser_find, mcp__playwright__browser_fill_form, mcp__playwright__browser_press_key, mcp__playwright__browser_type, mcp__playwright__browser_navigate, mcp__playwright__browser_navigate_back, mcp__playwright__browser_network_requests, mcp__playwright__browser_network_request, mcp__playwright__browser_take_screenshot, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_drag, mcp__playwright__browser_hover, mcp__playwright__browser_select_option, mcp__playwright__browser_tabs, mcp__playwright__browser_wait_for, ToolSearch
 hooks:
   PreToolUse:

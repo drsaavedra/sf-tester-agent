@@ -278,7 +278,7 @@ Link the agent, don't copy it: its hook finds `agents/guard.js` through the link
 
 ## Use
 
-Name the org, the Lightning app, the users by username, and the requirements. The users matter most: an admin never hits a missing permission. Run it from your Salesforce project, or give the repo path in the brief.
+Name the org, the Lightning app, the users by username, and the requirements. The users matter most: an admin never hits a missing permission. Run it from your Salesforce project, or give the repo path in the brief. The tester doesn't read your `CLAUDE.md` files, rules or saved memory, so put any limit on testing in the brief too.
 
 ```
 Org alias: my-scratch. App: Sales. Repo path: /path/to/my-project.
