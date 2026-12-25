@@ -99,6 +99,14 @@ test('a route step cannot reach a tool outside the tester\'s tools line, nor a t
   assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_improvements', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
+// A name the tester does not have loads nothing, and the two route tools are long and seldom needed at the start.
+test('the agent loads first only tools it has, without the ones that run or save a route', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  const first = [...agent.match(/Your tools are deferred\.(.*?)Load any other tool when a step needs it\./)[1].matchAll(/`(sf_\w+)`/g)].map((m) => m[1]);
+  assert.ok(first.length >= 18, `read ${first.length} names`); // control: the paragraph was found
+  assert.deepEqual(first.filter((t) => !testerTools.includes(t) || ['sf_run_route', 'sf_save_route'].includes(t)), []);
+});
+
 test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', { timeout: 30_000 }, async () => {
   for (const tool of ['sf_promote_route', 'sf_fix_improvement', 'sf_record_improvement', 'sf_save_route', 'sf_preflight']) {
     const r = await answer('sf_run_route', { steps: [{ tool, args: {} }] });
