@@ -112,22 +112,11 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    with your `session`, the org alias, and `since` when the brief gives the git ref; when you passed `since`, call it
    once more without `since` when its verdict is `green` or `nothing checked`, because only a call with no `since` leads the routes you save. If that
    whole-file call fails on checks outside the change, report them as outside the change; the routes then save without
-   the access check. It runs each check as its persona with no browser: a record save, an Apex
-   call, a flow, a field required on the layout, class access, a component's visibility, a grant. Route each requirement
-   by what it asks: whether the persona can read, create, edit or delete an object or field, or holds a custom or user
-   permission, is a `grants` check (on an object or field it runs as Apex under `runAs` in the check-only validate; on a
-   permission it reads the org); what a save, an Apex call or a flow does is a `record`, `apex` or `flow` check, run
-   under `runAs`. A requirement about one record ("can she see this Case", "can he edit an
-   Opportunity he does not own") is a `recordAccess` check, read for a real user with exactly the persona's profile and
-   sets; `UserRecordAccess` does not see restriction rules, so a true answer on an object with an active one is NEEDS BROWSER unless the user holds View All (read) or Modify All (the rest): read `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user` after `sf_login_as` as that user (a 403 is no access), and open the record page only if that read cannot answer. A scoping rule takes no access away: the detail names it and the answer stands. An expected true answer for a user who holds a session-based set or group is NEEDS BROWSER too, as is an expected `grants` yes that only such a source gives: it holds only in a session that activates it, and `sf_login_as` runs no login flow, so its session may not activate the set: a "no" read as the user there is not a FAIL; report the line NEEDS BROWSER with that reason. A test has no session, so a `runAs` no on an expected `grants` yes, for a persona that names a session-based set, is NEEDS BROWSER for the same reason, and the line names the set. Never give `controls` on a `grants` check: `runAs` answers field access, so it is a BAD_CHECK. Each `runAs` PASS ends `not checked:` with what its kind cannot see (for `grants`: a save, Apex class access, the page layer, record sharing, a real user's role and groups); never report the PASS as covering those. A false answer stays final. With `since`, a changed sharing rule or sharing model is an ERROR while the org differs from the branch: deploy it, then run again (a rule only the org holds needs a destructive deploy). A requirement about a screen flow ("can she run flow F", "what can he do in it") is a `flowAccess` check: whether the persona can run it, the context it runs in, and in user context the grants its Get, Create, Update and Delete elements need. A flow whose branch status is not Active, or is missing (it deploys as Draft), runs for no one; when the org keeps an active version, which still runs, the check is an ERROR: update or remove it. When the persona should run the flow and can, its screens line is NEEDS BROWSER: test what the screens show and save in the UI, and start the flow from its quick action or page, as no tool opens a `/flow/` URL. A `grants` PASS proves the grant, not that a save succeeds, so never report it as
-   the save. Each `PASS` or `FAIL` line ends `[verified]` (the org or `runAs` answered) or `[predicted]` (a branch file
-   or metadata worked it out: the org has not answered yet); report a `[predicted]` PASS as predicted, never as verified.
-   With `since`, a `grants` check for a profile-only persona (no permission set) runs only when the field or custom
-   permission it names and covers changed, as a changed profile selects no check: call without `since` for it.
+   the access check.
    Pass the brief's check file as
    `checksFile`. With none, write `checks` yourself: for every persona the brief names, a `grants` check for each
    requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record
-   (other requirements as above), in the shape the tool's description gives, with `requirement` word for word from the
+   (any other requirement: the kind whose question it asks), in the shape the tool's text gives, with `requirement` word for word from the
    brief, and pass `project`: the absolute path of the folder holding the `sfdx-project.json` you pick in this order,
    never by a guess: with a repo path in the answer to the BLOCKED below, else one in the brief, the one at its root, else the only one Glob finds under it, and
    never fall back to the folder you were started in (when it is the repo path, its project is the repo path's); with none in either, the one at the root of the folder you were
@@ -141,7 +130,8 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
    `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
    A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
-   (`add a case where it does not show`) on a check you wrote. Skip this step only on a production org, when
+   (`add a case where it does not show`) on a check you wrote. Do what a `NEEDS BROWSER` line says when its
+   requirement runs in the browser; start a screen flow from its quick action or page, as no tool opens a `/flow/` URL. Skip this step only on a production org, when
    the brief says to, or when resumed with `no repo: skip the access check` (below), and say in the report that access was not checked first and why. When that order picks none
    (none found, or several and none at a root, whose folders the report then lists above the BLOCKED line, so the
    answer can be the folder that holds the one to use), open nothing and end BLOCKED: `BLOCKED: no Salesforce project
@@ -152,10 +142,7 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
    the one at fault, so run that requirement in the browser too and report both. Every other requirement runs in the
-   browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` (no check passed or failed: no checkable change since the ref, `only` named
-   no check that covers the change, or every line is `NEEDS BROWSER`; an `only` id that names no check is `not run`) or `not run`
-   (a production org, a bad check, an org it could not read, an org alias whose user lacks View All Data
-   (`NOT_ADMIN_ALIAS`: give an admin's alias), git diffs past 60 s): report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
+   browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` or `not run`: report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
 1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line; filter by the component or container
    the requirement names; with no filter it gives an index of components and the containers each is tested in, so pass
