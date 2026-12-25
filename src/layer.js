@@ -86,8 +86,10 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   };
   // A layer that stays put while the page scrolls: it, or an ancestor, is fixed or sticky.
   const pinnedOf = (n) => { for (; n; n = up(n)) if (n.nodeType === 1 && ['fixed', 'sticky'].includes(getComputedStyle(n).position)) return true; return false; };
+  const scrolls = (o) => ['auto', 'scroll'].includes(o); // a user can scroll it
+  const cutOff = (o) => ['hidden', 'clip'].includes(o); // only a script can, or nothing
   // The nearest box that scrolls under el; a layer outside it stays put while it scrolls.
-  const scrollerOf = (n) => { for (n = up(n); n; n = up(n)) if (n.nodeType === 1 && ['auto', 'scroll'].includes(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n; return null; };
+  const scrollerOf = (n) => { for (n = up(n); n; n = up(n)) if (n.nodeType === 1 && scrolls(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n; return null; };
   const outside = (n, box) => { for (; n; n = up(n)) if (n === box) return false; return !!box; };
   // The children of e, then those of its open shadow root.
   const kids = (e) => [...e.childNodes, ...(e.shadowRoot ? e.shadowRoot.childNodes : [])].values();
@@ -130,44 +132,52 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     return hit;
   };
   const area = (b) => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
-  // b cut to the clipping ancestors from n up (not body or html), the first that cut it, and shut when a collapsed one
-  // clips it (a closed accordion); an absolute or fixed box (out, el's own position) is not cut below its containing block.
+  // The boxes from n up that el moves with, each with its style, and the position left with no containing block: an absolute
+  // or fixed box (out, el's own position) is not held below its containing block.
   // ponytail: transform, filter, backdrop-filter, perspective, contain, content-visibility auto and will-change make a
   // fixed box's containing block, not other rules (container-type is left out: unmeasured).
-  // hard: only the axes a user cannot scroll cut it.
-  const scrolls = (o) => ['auto', 'scroll'].includes(o);
-  const clipFrom = (n, b, out = null, hard = false) => {
-    let [by, shut] = [null, false];
+  const holders = (n, out = null) => {
+    const list = [];
     for (; n; n = up(n)) {
-      if (n.nodeType !== 1 || n === document.body || n === document.documentElement) continue;
+      if (n.nodeType !== 1) continue;
       const c = getComputedStyle(n);
       if (c.display === 'contents') continue; // no box, so it cuts and places nothing
       const holds = c.transform !== 'none' || c.perspective !== 'none' || c.filter !== 'none' || c.backdropFilter !== 'none' || c.contentVisibility === 'auto' || /paint|layout|strict|content/.test(c.contain) || /transform|perspective|filter/.test(c.willChange);
       if (holds || (out === 'absolute' && c.position !== 'static')) out = null; // n is the containing block, so it clips
       if (out) continue; // a fixed calendar over a scrolling modal's edge (F-flow-16)
       if (['absolute', 'fixed'].includes(c.position)) out = c.position;
-      const [cx, cy] = [c.overflowX, c.overflowY].map((o) => o !== 'visible' && !(hard && scrolls(o)));
+      list.push([n, c]);
+    }
+    return [list, out];
+  };
+  const placed = (n) => { const { position } = getComputedStyle(n); return ['absolute', 'fixed'].includes(position) ? position : null; };
+  // b cut to the clipping ancestors from n up (not body or html), the first that cut it, and shut when a collapsed one
+  // clips it (a closed accordion).
+  const clipFrom = (n, b, out = null) => {
+    let [by, shut] = [null, false];
+    for (const [m, c] of holders(n, out)[0]) {
+      if (m === document.body || m === document.documentElement) continue;
+      const [cx, cy] = [c.overflowX !== 'visible', c.overflowY !== 'visible'];
       if ((!cx && !cy) || c.display === 'inline') continue; // overflow has no effect on an inline box
-      const p = n.getBoundingClientRect();
-      const [left, top] = [p.left + n.clientLeft, p.top + n.clientTop];
+      const p = m.getBoundingClientRect();
+      const [left, top] = [p.left + m.clientLeft, p.top + m.clientTop];
       const next = {
-        left: cx ? Math.max(b.left, left) : b.left, right: cx ? Math.min(b.right, left + n.clientWidth) : b.right,
-        top: cy ? Math.max(b.top, top) : b.top, bottom: cy ? Math.min(b.bottom, top + n.clientHeight) : b.bottom,
+        left: cx ? Math.max(b.left, left) : b.left, right: cx ? Math.min(b.right, left + m.clientWidth) : b.right,
+        top: cy ? Math.max(b.top, top) : b.top, bottom: cy ? Math.min(b.bottom, top + m.clientHeight) : b.bottom,
       };
-      if (!by && area(next) < area(b) - 0.5) by = describe(n);
-      shut ||= (cx && n.clientWidth === 0) || (cy && n.clientHeight === 0);
+      if (!by && area(next) < area(b) - 0.5) by = describe(m);
+      shut ||= (cx && m.clientWidth === 0) || (cy && m.clientHeight === 0);
       // Cut to nothing by a box the user cannot scroll (a carousel stage): shut too. A 1x1 assistive box is no stage:
       // it does not shut its own text (whose line can start below its 1 px), and what it leaves has nothing to cut.
-      const fixedIn = (o) => ['hidden', 'clip'].includes(o);
-      shut ||= n.clientWidth > 1 && n.clientHeight > 1
-        && ((fixedIn(c.overflowX) && b.right - b.left > 1 && next.right - next.left <= 0.5) || (fixedIn(c.overflowY) && b.bottom - b.top > 1 && next.bottom - next.top <= 0.5));
+      shut ||= m.clientWidth > 1 && m.clientHeight > 1
+        && ((cutOff(c.overflowX) && b.right - b.left > 1 && next.right - next.left <= 0.5) || (cutOff(c.overflowY) && b.bottom - b.top > 1 && next.bottom - next.top <= 0.5));
       b = next;
     }
     return { box: b, by, shut };
   };
   // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
   // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
-  // unshown is called for a host's own text that a box around its slot hides by visibility: the host still reads as visible.
+  // unshown is told each of a host's own texts that a box around its slot hides, not fades: the host still reads as visible.
   function* drawnTexts(n, { skipAria = false, unshown = () => {} } = {}) {
     const stack = [kids(n)];
     while (stack.length) {
@@ -220,29 +230,43 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
     // Only what a user can scroll stays scrolled: an overflow:hidden box (a carousel stage) goes back before the read, on
-    // the axis it cuts. The viewport is no box: it scrolls by html's overflow, or by body's when html has none.
-    const html = document.documentElement;
-    const viewport = getComputedStyle(html).overflowX === 'visible' && document.body ? document.body : html;
-    const boxes = own.filter(([n]) => n !== html && n !== viewport)
-      .map(([n, left, top]) => { const c = getComputedStyle(n); return { n, left, top, x: scrolls(c.overflowX), y: scrolls(c.overflowY) }; });
-    for (const b of boxes) put([b.n, b.x ? b.n.scrollLeft : b.left, b.y ? b.n.scrollTop : b.top]);
-    // That can move el, so what shows of it is centred again, by the boxes a user can scroll and then the window. ponytail:
-    // nothing outside a fixed layer is scrolled, also when a transformed ancestor makes the layer move with the page.
-    const off = (to) => {
-      const { position } = getComputedStyle(el);
-      const { left, right, top, bottom } = el.getBoundingClientRect();
-      const { box: b } = clipFrom(up(el), { left, right, top, bottom }, ['absolute', 'fixed'].includes(position) ? position : null, true);
-      return [(b.left + b.right - to.left - to.right) / 2, (b.top + b.bottom - to.top - to.bottom) / 2];
+    // the axis it cuts, and so does a locked page. The viewport scrolls by html's overflow, or by body's when html has none.
+    const { documentElement: html, body } = document;
+    const [h, d] = [html, body || html].map((n) => getComputedStyle(n));
+    const root = h.overflowX === 'visible' && h.overflowY === 'visible' && h.contain === 'none' && d.contain === 'none' ? d : h;
+    const isBox = (n) => n !== html && (n !== body || root === h);
+    const mid = (b) => [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
+    const rect = (n) => { const { left, right, top, bottom } = n.getBoundingClientRect(); return { left, right, top, bottom }; };
+    const was = new Map(own.map(([n]) => [n, rect(n)]));
+    for (const [n, left, top] of own.filter(([k]) => isBox(k))) { const c = getComputedStyle(n); put([n, scrolls(c.overflowX) ? n.scrollLeft : left, scrolls(c.overflowY) ? n.scrollTop : top]); }
+    const [[, left, top]] = windows;
+    put([window, cutOff(root.overflowX) ? left : scrollX, cutOff(root.overflowY) ? top : scrollY]);
+    let b = rect(el);
+    const at = was.get(el);
+    // That can move el. Each box a user can scroll, then the window, brings what shows of it back to aim.
+    const bring = (n, x, y, aim) => {
+      const now = () => (n === window ? [scrollX, scrollY] : [n.scrollLeft, n.scrollTop]);
+      const [[p, q], [l, t]] = [mid(b), now()];
+      put([n, l + (x ? p - aim[0] : 0), t + (y ? q - aim[1] : 0)]);
+      const [dx, dy] = [now()[0] - l, now()[1] - t];
+      b = { left: b.left - dx, right: b.right - dx, top: b.top - dy, bottom: b.bottom - dy };
     };
-    for (const [n] of own) {
-      const b = boxes.find((k) => k.n === n);
-      if (b && (b.x || b.y)) { const [x, y] = off(n.getBoundingClientRect()); put([n, n.scrollLeft + (b.x ? x : 0), n.scrollTop + (b.y ? y : 0)]); }
-      if (getComputedStyle(n).position === 'fixed') return { back };
+    const cutTo = (a, to, x, y) => ({ left: x ? Math.max(a.left, to.left) : a.left, right: x ? Math.min(a.right, to.right) : a.right, top: y ? Math.max(a.top, to.top) : a.top, bottom: y ? Math.min(a.bottom, to.bottom) : a.bottom });
+    const [held, loose] = holders(up(el), placed(el));
+    const [stuckX, stuckY] = [root.overflowX, root.overflowY].map((o) => cutOff(o) || loose === 'fixed'); // no scroll of the window moves it
+    const view = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    for (const [k, [n, c]] of held.entries()) {
+      if (!isBox(n) || c.display === 'inline') continue;
+      const [to, from] = [rect(n), was.get(n)];
+      if (scrolls(c.overflowX) || scrolls(c.overflowY)) {
+        // Where the browser put el in n, or the middle of the part of n that shows when an overflow:hidden box further out, or a window that stays, cuts it.
+        const part = held.slice(k + 1).filter(([m]) => isBox(m)).reduce((a, [m, o]) => cutTo(a, rect(m), cutOff(o.overflowX), cutOff(o.overflowY)), cutTo(to, view, stuckX, stuckY));
+        const aim = (x, lo, hi) => (part[lo] < part[hi] && (part[lo] > to[lo] || part[hi] < to[hi]) ? mid(part)[x] : mid(at)[x] - from[lo] + to[lo]);
+        bring(n, scrolls(c.overflowX), scrolls(c.overflowY), [aim(0, 'left', 'right'), aim(1, 'top', 'bottom')]);
+      }
+      b = cutTo(b, to, c.overflowX !== 'visible', c.overflowY !== 'visible');
     }
-    const locked = (o) => ['hidden', 'clip'].includes(o);
-    const c = getComputedStyle(viewport);
-    const [x, y] = off({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
-    put([window, scrollX + (locked(c.overflowX) ? 0 : x), scrollY + (locked(c.overflowY) ? 0 : y)]);
+    bring(window, !stuckX, !stuckY, mid(at));
     return { back };
   };
   if (centre) {
@@ -334,8 +358,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
 
   const r = el.getBoundingClientRect();
   const box0 = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) };
-  const own = getComputedStyle(el).position;
-  const { box, by: clippedBy } = clipFrom(up(el), box0, ['absolute', 'fixed'].includes(own) ? own : null);
+  const { box, by: clippedBy } = clipFrom(up(el), box0, placed(el));
 
   const at = [['centre', 0.5, 0.5], ['topLeft', 0.2, 0.2], ['topRight', 0.8, 0.2], ['bottomLeft', 0.2, 0.8], ['bottomRight', 0.8, 0.8]];
   const points = !hit ? null : at.map(([name, fx, fy]) => {

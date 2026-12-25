@@ -1054,6 +1054,54 @@ test('a target is centred again only by what a user can scroll, no org', { timeo
   assert.equal(await top('html { overflow: hidden; height: 100% } body { overflow: auto; height: 100%; margin: 0 }'), true, 'a body that scrolls in a locked page');
 });
 
+// One layout for each rule of the centring; the expected answer is whether a user can scroll the whole button into view.
+test('onTop answers what a user can scroll to, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t); // 1280 x 720
+  const gap = (n) => `<div style="height:${n}px"></div>`;
+  const box = (style, inner) => `<div style="${style}">${inner}</div>`;
+  const go = '<button style="height:20px">Go</button>';
+  const card = box('height:900px;overflow:hidden', `${gap(700)}${go}${gap(1500)}`);
+  for (const [what, want, html] of [
+    ['a page locked on body', false, `<body style="overflow:hidden">${gap(3000)}${go}</body>`],
+    ['a page locked on html', false, `<html style="overflow:hidden"><body>${gap(3000)}${go}</body>`],
+    ['a body that html does not take its overflow from', true, `<html style="contain:layout"><body style="overflow:hidden">${gap(2000)}${card}${gap(2000)}</body>`],
+    ['a sticky header the page scrolls clear of', true, `<html style="scroll-padding-top:400px"><body style="margin:0">${box('position:sticky;top:0;height:400px;background:#fff', 'Bar')}${gap(3000)}${go}${gap(3000)}</body>`],
+    ['a panel whose wrapper is as tall as it is', true, `${gap(2000)}${box('height:600px;overflow:hidden', box('height:600px;overflow:auto', `${gap(2000)}${card}${gap(2000)}`))}${gap(2000)}`],
+    ['a panel that a hidden box cuts short', true, `${gap(2000)}${box('height:120px;overflow:hidden', box('height:900px;overflow:auto', `${gap(700)}${go}${gap(1300)}`))}${gap(2000)}`],
+    ['a panel that a locked page cuts short', true, `<body style="overflow:hidden;margin:0">${box('height:1100px;overflow:hidden', box('height:1400px;overflow:auto', `${gap(900)}${go}${gap(1500)}`))}</body>`],
+    ['a fixed layer that a transformed box holds', true, `${gap(2000)}${box('transform:translateZ(0);height:2000px', box('position:fixed;top:0;height:2000px;overflow:hidden', `${gap(1500)}${go}${gap(3000)}`))}${gap(2000)}`],
+    ['an absolute button that a hidden box round it does not hold', true, `${gap(2000)}${box('position:relative;height:2000px;overflow:hidden', `${box('height:50px;overflow:hidden', '<button style="position:absolute;top:1500px">Go</button>')}${gap(4000)}`)}${gap(2000)}`],
+    ['a panel past the edge of a locked page', true, `<body style="overflow:hidden;margin:0">${gap(600)}${box('height:900px;overflow:auto', `${gap(1300)}${go}${gap(1500)}`)}</body>`],
+  ]) await t.test(what, async () => {
+    await page.setContent(`<!DOCTYPE html>${html}`);
+    const r = await layer.onTop(page.locator('body'), { name: 'Go' });
+    assert.equal(r.onTop, want, JSON.stringify(r.points[0]));
+    assert.deepEqual(await page.evaluate(() => [scrollY, [...document.querySelectorAll('div')].filter((d) => d.scrollTop).length]), [0, 0], 'the page is put back');
+  });
+});
+
+// The panel is not what holds the button, so scrolling it does nothing for the read and can close what listens to it.
+test('onTop does not scroll a panel its target is not held by, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div style="position:relative;height:6000px"><div id="panel" style="height:300px;overflow:auto"><div style="height:3000px"></div>
+    <div style="position:absolute;top:2000px;height:900px;overflow:hidden"><div style="height:700px"></div><button>Go</button><div style="height:1500px"></div></div></div></div>`);
+  await page.evaluate(() => { window.scrolls = 0; document.getElementById('panel').addEventListener('scroll', () => { window.scrolls++; }); });
+  assert.equal((await layer.onTop(page.locator('body'), { name: 'Go' })).onTop, true);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.scrolls), 0);
+});
+
+test('covered read with scroll leaves the target\'s own scroll, and one with no box where it is, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<div style="height:2000px"></div><div style="height:200px;overflow:hidden"><div id="log" style="height:500px;overflow:auto"><div style="height:950px"></div><p style="margin:0">Last line</p><div style="height:900px"></div></div></div><div style="height:2000px"></div>');
+  await page.evaluate(() => { document.getElementById('log').scrollTop = 900; });
+  const log = await page.locator('#log').evaluate(layer.read, { covered: true, scroll: true });
+  assert.deepEqual([log.checked, log.clipped, await page.evaluate(() => document.getElementById('log').scrollTop)], [1, false, 900]);
+  await page.setContent('<div style="height:1500px"></div><span style="display:contents">Saved words</span><div style="height:3000px"></div><div style="position:fixed;inset:0;background:#fff"></div>');
+  await page.evaluate(() => scrollTo(0, 1200));
+  assert.equal((await page.locator('span').evaluate(layer.read, { covered: true, scroll: true })).covered.length, 1, 'still seen as covered');
+});
+
 // Scrolling the page cannot move a fixed layer, and a popover that closes on scroll would be gone.
 test('onTop does not scroll the page behind a fixed layer, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
