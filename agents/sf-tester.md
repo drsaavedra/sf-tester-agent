@@ -215,16 +215,8 @@ for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `s
      1 s) turns these into org time. An input the tool schema refuses (a wrong type, an empty `org`) comes back as
      plain text with no `at` or `code`.
 4. Prove outcomes with data, not with what the page seemed to show: `sf_assert_field` (via both) for stored
-   values, `sf_save`'s outcome and toasts for saves (`SAVE_UNCONFIRMED`: nothing shows the save wrote: the form closed but
-   the page left the record, a lookup set by id or cleared with "" is not in the record as asked or was not compared,
-   or an Aura dialog kept its error banner with no error listed and did not close; `values.mismatched` names a field
-   with the value the form held (`typed`) and the one stored, or `by` names another user who wrote last, so check the
-   field with `sf_assert_field` or report the save unproved; a `saved` that left the record lists in
-   `values.notChecked` the entries only its stamp and writer prove; a create that set a field is read back, so its
-   `saved` carries `values` (with none, nothing was compared), and `CREATE_UNCONFIRMED` with a `recordId` means the
-   record exists but holds another value, was not compared, or could not be read: check it, never create it again; a
-   Task create's `saved` gives `recordIdFrom`, since it opens no record page, and none or more than one new Task, or
-   a failed read of them, is `CREATE_UNCONFIRMED`; an empty Subject is `blocked`), `sf_apex` for
+   values, `sf_save`'s outcome and toasts for saves (on `SAVE_UNCONFIRMED` or `CREATE_UNCONFIRMED` check each
+   field with `sf_assert_field`, or report the save unproved), `sf_apex` for
    server calls. Prove a delete by the record gone
    by Id (`sf_api`, a query by its Id returns no row), not by a toast: a custom delete may raise none.
 5. Turn each requirement into scenarios before the first step and plan them with `sf_scenario`, each with a title no other
