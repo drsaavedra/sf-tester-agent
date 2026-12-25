@@ -10,7 +10,10 @@ const { resolve } = require('./act');
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
 // settle waits for a fade that is running, so the reading is of the page at rest.
 function read(el, { hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000 } = {}) {
-  const up = (n) => n.assignedSlot || n.parentNode || n.host; // composed parent; synthetic shadow patches contains()
+  // The composed parent. Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and
+  // region; a TreeWalker's does not. Only a shadow root's host is a node: a link's is a string.
+  const tree = document.createTreeWalker(document);
+  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   // Alpha from rgba(r, g, b, a) or a CSS Color 4 form (oklch(l c h / a), where "/ none" is 0); none given is opaque.
   const fill = (c) => {
     const a = c.backgroundColor.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$|\/\s*([\d.]+|none)%?\s*\)$/);
@@ -264,10 +267,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
   let fades = [];
   if (!hit) {
     if (!el.isConnected) return { detached: true }; // removed before the read or during the wait below: no reading
-    // Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and region; a TreeWalker does not.
-    const tree = document.createTreeWalker(document);
-    const above = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || n.host; };
-    for (let n = [...el.childNodes].find((k) => k.nodeType === 3 && /\S/.test(k.nodeValue)) || el; n; n = above(n)) {
+    for (let n = [...el.childNodes].find((k) => k.nodeType === 3 && /\S/.test(k.nodeValue)) || el; n; n = up(n)) {
       if (n.nodeType !== 1 || getComputedStyle(n).display === 'contents') continue;
       faders.push(n);
       if (n.matches(':modal, :popover-open')) break;

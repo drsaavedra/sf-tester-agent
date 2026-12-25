@@ -406,6 +406,61 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
   });
 });
 
+// Synthetic shadow answers parentNode for an Aura component on a record page with a node far above the real parent: here
+// .aura elements answer body. The control beside each is the same markup with no patch.
+const jump = (page) => page.evaluate(() => {
+  for (const n of document.querySelectorAll('.aura')) Object.defineProperty(n, 'parentNode', { get: () => document.body });
+});
+
+test('a box that a patched parentNode skips still cuts what it holds, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const half = (name, cls) => `<div id="${name}-box" title="${name} box" style="width:50px;height:20px;overflow:hidden"><button class="${cls}" style="width:100px;height:20px;padding:0;border:0">${name}</button></div>`;
+  await page.setContent(`${half('Control', '')}${half('Aura', 'aura')}<button class="aura">Whole</button>`);
+  await jump(page);
+  const body = page.locator('body');
+  for (const [how, read] of [
+    ['measure', async (name) => (await layer.measure(body, { name })).elements[0]],
+    ['onTop', (name) => layer.onTop(body, { name })],
+  ]) await t.test(how, async () => {
+    const [control, aura, whole] = [await read('Control'), await read('Aura'), await read('Whole')];
+    assert.deepEqual([control.visible, control.clippedBy?.label], [0.5, 'Control box'], 'control: no patch');
+    assert.deepEqual([whole.visible, whole.clippedBy], [1, null], 'control: nothing cuts it');
+    assert.deepEqual([aura.visible, aura.clippedBy?.label], [0.5, 'Aura box']);
+  });
+});
+
+test('covered read: text in a collapsed box that a patched parentNode skips is clipped, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const shut = (id, cls) => `<div id="${id}" style="height:0;overflow:hidden"><p class="${cls}" style="margin:0">${id} words</p></div>`;
+  await pg.setContent(`${shut('control', '')}${shut('aura', 'aura')}<div id="open"><p class="aura">Open words</p></div>`);
+  await jump(pg);
+  const read = async (id) => { const r = await pg.locator(`#${id} p`).evaluate(layer.read, { covered: true }); return [r.drawn, r.checked, r.clipped]; };
+  assert.deepEqual(await read('control'), [true, 0, true], 'control: no patch');
+  assert.deepEqual(await read('open'), [true, 1, false], 'control: a box that cuts nothing');
+  assert.deepEqual(await read('aura'), [true, 0, true]);
+});
+
+test('covered read: a blind text is not covered by its own ancestor that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const blind = (id, cls, top, over = '') => `<div id="${id}" style="position:absolute;top:${top}px;background:#eee;width:300px;height:40px"><p class="${cls}" style="margin:0;pointer-events:none">${id} words</p>${over}</div>`;
+  await pg.setContent(`${blind('control', '', 0)}${blind('aura', 'aura', 50)}${blind('under', 'aura', 100, '<i style="position:absolute;inset:0;background:#fff"></i>')}`);
+  await jump(pg);
+  const read = async (id) => (await pg.locator(`#${id} p`).evaluate(layer.read, { covered: true })).covered.map((c) => c.top.tag);
+  assert.deepEqual(await read('control'), [], 'control: no patch');
+  assert.deepEqual(await read('under'), ['i'], 'control: a real overlay still covers it');
+  assert.deepEqual(await read('aura'), []);
+});
+
+// A link removed from the page is its own root, and an <a> has a host of its own: its URL's, a string and not a node.
+test('covered read of a removed link says detached, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  await pg.setContent('<a href="https://example.com/x">Link</a>');
+  const link = await pg.locator('a').elementHandle();
+  assert.equal((await link.evaluate(layer.read, { covered: true })).detached, undefined, 'control: still on the page');
+  await link.evaluate((a) => a.remove());
+  assert.equal((await link.evaluate(layer.read, { covered: true })).detached, true);
+});
+
 // An element whose read finds a fade, started by that read, and whose node goes on the fade's first frame: always inside
 // the wait, however slow the machine.
 test('layer measure of an element that goes mid-read, no org', { timeout: 30_000 }, async (t) => {
