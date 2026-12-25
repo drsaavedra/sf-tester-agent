@@ -191,26 +191,29 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /unread/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /VERIFY_NOT_RUN for not run or nothing checked/);
-  assert.match(said('sf_run_route'), /counts against the session's budget as a direct call does/);
-  assert.match(listed.find((t) => t.name === 'sf_start').inputSchema.properties.budget.description, /a route is one call, plus one for each sf_verify_checks step/);
+  assert.match(listed.find((t) => t.name === 'sf_start').inputSchema.properties.budget.description, /sf_verify_checks is counted, and a route is one call, plus one for each sf_verify_checks step/);
   assert.match(said('sf_start'), /A restart on the same org keeps the open scenario and each setting it leaves out; only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again, without `since`, before the next scenario/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
   assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /A changed profile selects no check, so leave since out for a persona with no permission set/);
   assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
   assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart/);
-  assert.match(said('sf_run_route'), /takes an absolute checksFile or project and meets the call's own argument rules \(BAD_ARGS before any step otherwise/);
+  assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(server, /A verify call needs no page, so one before the page opens is kept where it ran and is no entry\./);
   assert.match(server, /a retried verify keeps its last run only, so a replay runs each validate once/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
-  assert.match(said('sf_save_route'), /its checksFile or project, an absolute path, is stored relative to the catalogue's folder/);
+  assert.match(fs.readFileSync(path.join(REPO, 'src', 'combinations.js'), 'utf8'), /The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute\./);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
   assert.match(said('sf_verify_checks'), /Only green is a pass: nothing checked means no check passed or failed, and not run that the checks could not start \(problems says why\)/);
   // A non-admin alias is a "not run" (verify.js returns 2 on NOT_ADMIN_ALIAS): the problem names the user and the fix.
   assert.match(verify.notAdmin({ viewAllData: false, username: 'p@x.y' }, 'org'), /org connects as p@x\.y, who lacks View All Data: .*give an admin's alias/);
-  assert.match(said('sf_run_route'), /only when a login names one, or the persona read is the one the route's own validity names/);
+  assert.match(server, /The alias user's persona is read to compare, not to keep: a save of this would make it a persona route\.\s+const \{ persona, \.\.\.own \} = read \|\| \{\};\s+\/\/ Unless the route is that persona's/);
+  assert.match(said('sf_run_route'), /check: unknown means that nothing was compared, so the route ran unchecked/);
+  assert.match(said('sf_run_route'), /a failure with stale is still a failure/);
+  assert.match(said('sf_run_route'), /No stale is no proof that the page is unchanged/);
+  assert.match(listed.find((t) => t.name === 'sf_run_route').inputSchema.properties.onStale.description, /for the CLI replay only: a tester finds a stale route again instead/);
 });
 
 // The tool lists each check kind by the question it answers and says what a PASS proves; the agent picks the kind from that list.
