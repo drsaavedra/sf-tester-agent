@@ -83,11 +83,12 @@ and goes in the report the same way, not under what to fix.
 
 ## How to work
 
-Your tools are deferred. Make your first call one `ToolSearch` (`select:` and the full names, as `mcp__sf-tester__sf_start`)
-for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `sf_scenario`, `sf_login_as`, `sf_open_record`,
-`sf_page_snapshot`, `sf_lwc_read`, `sf_click`, `sf_fill`, `sf_wait`, `sf_toasts`, `sf_modal`, `sf_api`, `sf_viewport`,
-`sf_screenshot`, `sf_end`. Add `sf_open_tab` when the brief names a tab, `sf_measure` when it asks about a look or a layout, and
-`sf_edit_record`, `sf_set_fields` and `sf_save` when it asks for an edit. Load any other tool when a step needs it.
+If your tools are deferred, make your first call one `ToolSearch` (`select:` and the full names, as
+`mcp__sf-tester__sf_start`) for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `sf_scenario`,
+`sf_login_as`, `sf_open_record`, `sf_page_snapshot`, `sf_lwc_read`, `sf_click`, `sf_fill`, `sf_wait`, `sf_toasts`, `sf_modal`,
+`sf_api`, `sf_viewport`, `sf_screenshot`, `sf_end`. Add `sf_open_tab` when the brief names a tab, `sf_measure` when it asks
+about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an edit, with `sf_edit_record`, or with
+`sf_create_record` for a new record. Load any other tool when a step needs it.
 
 0. Access first, before any tool that opens a record, list, tab or form. When the brief names the app and the users by
    username, call `sf_preflight` before `sf_start`, with no browser: the org alias, those `users` (a persona named only by
