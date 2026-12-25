@@ -9,8 +9,12 @@ const { resolve } = require('./act');
 // hit: false skips the hit tests and adds the rect at 0.1 px, overflow and the named computed styles; textBox adds
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
 // settle waits for a fade that is running, so the reading is of the page at rest.
-function read(el, { hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000 } = {}) {
-  const up = (n) => n.assignedSlot || n.parentNode || n.host; // composed parent; synthetic shadow patches contains()
+// centre reads nothing: it scrolls el to the centre when it is past the viewport edge, for onTop, and answers the way back.
+function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000 } = {}) {
+  // The composed parent. Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and
+  // region; a TreeWalker's does not. Only a shadow root's host is a node: a link's is a string.
+  const tree = document.createTreeWalker(document);
+  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   // Alpha from rgba(r, g, b, a) or a CSS Color 4 form (oklch(l c h / a), where "/ none" is 0); none given is opaque.
   const fill = (c) => {
     const a = c.backgroundColor.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$|\/\s*([\d.]+|none)%?\s*\)$/);
@@ -187,6 +191,27 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
     return lines.sort((a, b) => a.top - b.top || a.left - b.left);
   };
 
+  // Moved at once, whatever its CSS scroll-behavior, by the browser's scrollTo: a component can have one of its own.
+  const put = ([n, left, top]) => (n.nodeType ? Element.prototype.scrollTo : n.scrollTo).call(n, { left, top, behavior: 'instant' });
+  // Scrolls el to the centre, as a user scrolls to it. back() leaves the page where it was: every ancestor (one can start
+  // to overflow only as the scroll lays it out) and the window go back, and so does the page around an iframe el sits in.
+  const centred = () => {
+    const [saved, windows] = [[], [[window, scrollX, scrollY]]];
+    const keep = (from) => { for (let n = from; n; n = up(n)) if (n.nodeType === 1) saved.push([n, n.scrollLeft, n.scrollTop]); };
+    keep(el);
+    // ponytail: frameElement is null for a cross-origin parent, so what the scroll moved there stays moved.
+    for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
+    return { saved, back: () => [...saved, ...windows].forEach(put) };
+  };
+  if (centre) {
+    const r = el.getBoundingClientRect();
+    if (r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth) return null;
+    const { back } = centred();
+    const n = el.getBoundingClientRect();
+    return { scrolled: { x: Math.round(r.left - n.left), y: Math.round(r.top - n.top) }, back };
+  }
+
   // covered: every drawn text under el (open shadow roots, aria-hidden subtrees skipped), hit-tested at the centre of its
   // first drawn rect; covered by the first painting layer covering() finds. ponytail: centre point only, and 100 texts.
   // Reads on one page take turns: one that lost its race in Node still scrolls and restores here, and must finish
@@ -230,28 +255,16 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
     // user scrolls to read it, so a fixed bar it sits under is not its cover; shown text keeps the first read and the page where it is.
     if (late || !scroll || !r.drawn || r.covered.length < r.checked || (r.covered.length && !pinned && !unseen)) return r; // a cover that scrolls with the text is not cleared by scrolling
-    // The read leaves the page where it found it: every scrolled ancestor and the window go back after the pass, and
-    // so does each parent document the scroll reached when el sits in an iframe.
-    const saved = [];
-    const keep = (from) => { for (let n = from; n; n = up(n)) if (n.nodeType === 1 && (n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth)) saved.push([n, n.scrollLeft, n.scrollTop]); };
-    keep(el);
-    const parents = [];
-    try { for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); parents.push([w.parent, w.parent.scrollX, w.parent.scrollY]); } } catch { /* a cross-origin parent is not reached by el's scroll either */ }
-    const [sx, sy] = [scrollX, scrollY];
-    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const { saved, back } = centred();
     // Only boxes a user can scroll stay scrolled: an overflow:hidden one (a carousel stage) goes back before the pass.
-    for (const [n, left, top] of saved) if (n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)) { n.scrollLeft = left; n.scrollTop = top; }
+    saved.filter(([n]) => n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)).forEach(put);
     // One frame on, so a script that docks or undocks a header on scroll has run; the timer is for a hidden page.
     return new Promise((done, fail) => {
       let ran = false;
       const go = () => {
         if (ran) return;
         ran = true;
-        try { done(pass()); } catch (e) { fail(e); } finally { // a throw rejects now, and the page goes back either way
-          for (const [n, left, top] of saved) { n.scrollLeft = left; n.scrollTop = top; }
-          scrollTo({ left: sx, top: sy, behavior: 'instant' });
-          for (const [w, x, y] of parents) w.scrollTo({ left: x, top: y, behavior: 'instant' });
-        }
+        try { done(pass()); } catch (e) { fail(e); } finally { back(); } // a throw rejects now, and the page goes back either way
       };
       requestAnimationFrame(go);
       setTimeout(go, 100);
@@ -264,10 +277,7 @@ function read(el, { hit = true, styles = [], textBox = false, withBox = false, s
   let fades = [];
   if (!hit) {
     if (!el.isConnected) return { detached: true }; // removed before the read or during the wait below: no reading
-    // Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and region; a TreeWalker does not.
-    const tree = document.createTreeWalker(document);
-    const above = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || n.host; };
-    for (let n = [...el.childNodes].find((k) => k.nodeType === 3 && /\S/.test(k.nodeValue)) || el; n; n = above(n)) {
+    for (let n = [...el.childNodes].find((k) => k.nodeType === 3 && /\S/.test(k.nodeValue)) || el; n; n = up(n)) {
       if (n.nodeType !== 1 || getComputedStyle(n).display === 'contents') continue;
       faders.push(n);
       if (n.matches(':modal, :popover-open')) break;
@@ -325,17 +335,7 @@ async function onTop(scope, { name, role = 'button', text, row, column, nth, tim
   // visible and box are the page as the user sees it now; only the hit test runs at the scrolled position.
   const now = await target.evaluate(read);
   // An element past the viewport edge is scrolled to the centre for the hit test, as a user scrolls to it, then put back.
-  const moved = await target.evaluateHandle((el) => {
-    const r = el.getBoundingClientRect();
-    if (r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth) return null;
-    const saved = [];
-    for (let n = el.parentNode || el.host; n; n = n.parentNode || n.host) if (n.nodeType === 1) saved.push([n, n.scrollLeft, n.scrollTop]);
-    const [sx, sy] = [scrollX, scrollY];
-    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
-    const n = el.getBoundingClientRect();
-    return { scrolled: { x: Math.round(r.left - n.left), y: Math.round(r.top - n.top) },
-      back: () => { for (const [e, left, top] of saved) e.scrollTo({ left, top, behavior: 'instant' }); scrollTo({ left: sx, top: sy, behavior: 'instant' }); } };
-  });
+  const moved = await target.evaluateHandle(read, { centre: true });
   let scrolled;
   let out = now;
   try {

@@ -406,6 +406,61 @@ test('layer measure drawnOpacity, no org', { timeout: 30_000 }, async (t) => {
   });
 });
 
+// Synthetic shadow answers parentNode for an Aura component on a record page with a node far above the real parent: here
+// .aura elements answer body. The control beside each is the same markup with no patch.
+const jump = (page) => page.evaluate(() => {
+  for (const n of document.querySelectorAll('.aura')) Object.defineProperty(n, 'parentNode', { get: () => document.body });
+});
+
+test('a box that a patched parentNode skips still cuts what it holds, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const half = (name, cls) => `<div id="${name}-box" title="${name} box" style="width:50px;height:20px;overflow:hidden"><button class="${cls}" style="width:100px;height:20px;padding:0;border:0">${name}</button></div>`;
+  await page.setContent(`${half('Control', '')}${half('Aura', 'aura')}<button class="aura">Whole</button>`);
+  await jump(page);
+  const body = page.locator('body');
+  for (const [how, read] of [
+    ['measure', async (name) => (await layer.measure(body, { name })).elements[0]],
+    ['onTop', (name) => layer.onTop(body, { name })],
+  ]) await t.test(how, async () => {
+    const [control, aura, whole] = [await read('Control'), await read('Aura'), await read('Whole')];
+    assert.deepEqual([control.visible, control.clippedBy?.label], [0.5, 'Control box'], 'control: no patch');
+    assert.deepEqual([whole.visible, whole.clippedBy], [1, null], 'control: nothing cuts it');
+    assert.deepEqual([aura.visible, aura.clippedBy?.label], [0.5, 'Aura box']);
+  });
+});
+
+test('covered read: text in a collapsed box that a patched parentNode skips is clipped, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const shut = (id, cls) => `<div id="${id}" style="height:0;overflow:hidden"><p class="${cls}" style="margin:0">${id} words</p></div>`;
+  await pg.setContent(`${shut('control', '')}${shut('aura', 'aura')}<div id="open"><p class="aura">Open words</p></div>`);
+  await jump(pg);
+  const read = async (id) => { const r = await pg.locator(`#${id} p`).evaluate(layer.read, { covered: true }); return [r.drawn, r.checked, r.clipped]; };
+  assert.deepEqual(await read('control'), [true, 0, true], 'control: no patch');
+  assert.deepEqual(await read('open'), [true, 1, false], 'control: a box that cuts nothing');
+  assert.deepEqual(await read('aura'), [true, 0, true]);
+});
+
+test('covered read: a blind text is not covered by its own ancestor that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const blind = (id, cls, top, over = '') => `<div id="${id}" style="position:absolute;top:${top}px;background:#eee;width:300px;height:40px"><p class="${cls}" style="margin:0;pointer-events:none">${id} words</p>${over}</div>`;
+  await pg.setContent(`${blind('control', '', 0)}${blind('aura', 'aura', 50)}${blind('under', 'aura', 100, '<i style="position:absolute;inset:0;background:#fff"></i>')}`);
+  await jump(pg);
+  const read = async (id) => (await pg.locator(`#${id} p`).evaluate(layer.read, { covered: true })).covered.map((c) => c.top.tag);
+  assert.deepEqual(await read('control'), [], 'control: no patch');
+  assert.deepEqual(await read('under'), ['i'], 'control: a real overlay still covers it');
+  assert.deepEqual(await read('aura'), []);
+});
+
+// A link removed from the page is its own root, and an <a> has a host of its own: its URL's, a string and not a node.
+test('covered read of a removed link says detached, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  await pg.setContent('<a href="https://example.com/x">Link</a>');
+  const link = await pg.locator('a').elementHandle();
+  assert.equal((await link.evaluate(layer.read, { covered: true })).detached, undefined, 'control: still on the page');
+  await link.evaluate((a) => a.remove());
+  assert.equal((await link.evaluate(layer.read, { covered: true })).detached, true);
+});
+
 // An element whose read finds a fade, started by that read, and whose node goes on the fade's first frame: always inside
 // the wait, however slow the machine.
 test('layer measure of an element that goes mid-read, no org', { timeout: 30_000 }, async (t) => {
@@ -751,6 +806,19 @@ test('covered read with scroll does not scroll an overflow-hidden box to clear a
   assert.equal(await read('auto'), 0, 'control: an auto panel is scrolled and clears it');
 });
 
+// The read scrolls the stage and puts it back before it looks; a smooth stage must be back at that look, not on its way.
+test('covered read with scroll does not see an off-stage slide of a smooth carousel, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const read = async (style, slide) => {
+    await pg.setContent(`<div id="stage" style="width:300px;overflow:hidden;white-space:nowrap;${style}"><p style="display:inline-block;width:300px;margin:0">One</p><p style="display:inline-block;width:300px;margin:0">Two</p></div>`);
+    const r = await pg.locator('p').nth(slide).evaluate(layer.read, { covered: true, scroll: true });
+    return [r.checked, r.clipped];
+  };
+  assert.deepEqual(await read('', 1), [0, true], 'control: a stage that jumps');
+  assert.deepEqual(await read('scroll-behavior:smooth', 0), [1, false], 'control: the slide on the stage');
+  assert.deepEqual(await read('scroll-behavior:smooth', 1), [0, true]);
+});
+
 // No org: one copy of the text is on screen under an absolute overlay, another is below the fold; scrolling reads the other.
 test('covered read with scroll still looks at text that is only off-screen, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
@@ -844,6 +912,80 @@ test('onTop scrolls to an element past the viewport edge before it reads, no org
   assert.equal(await page.evaluate(() => scrollY), 0, 'smooth scrolling: the page is put back');
   await page.setContent('<button>High</button>');
   assert.equal((await layer.onTop(page.locator('body'), { name: 'High' })).scrolled, undefined, 'control: one in view is not scrolled');
+});
+
+// Each button sits far down its own box, or to its side, so centring it scrolls that box. Late's box overflows only once
+// the scroll has laid its section out.
+test('onTop puts back a scrolled box that parentNode does not climb through, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const box = (inner) => `<div class="box" style="height:300px;overflow:auto"><div style="height:1000px"></div>${inner}<div style="height:1000px"></div></div>`;
+  await page.setContent(`${box('<button>Control</button>')}${box('<button class="aura">Aura</button>')}<x-tab><button>Slotted</button></x-tab>${box('<x-in></x-in>')}<div style="height:2000px"></div>
+    <div class="box" style="height:300px;overflow:auto"><section style="content-visibility:auto"><div style="height:1000px"></div><button>Late</button><div style="height:1000px"></div></section></div>
+    <div class="box" style="width:300px;overflow:auto"><div style="width:3000px"><button style="margin-left:1500px">Sideways</button></div></div><div style="height:2000px"></div>`);
+  await page.evaluate((html) => { document.querySelector('x-tab').attachShadow({ mode: 'open' }).innerHTML = html; document.querySelector('x-in').attachShadow({ mode: 'open' }).innerHTML = '<button>Shadowed</button>'; }, box('<slot></slot>'));
+  await jump(page);
+  const boxes = page.locator('.box');
+  for (const name of ['Control', 'Aura', 'Slotted', 'Shadowed', 'Late', 'Sideways']) await t.test(name, async () => {
+    await boxes.evaluateAll((all) => all.forEach((b) => { b.scrollTop = 5; b.scrollLeft = 5; }));
+    const at = () => boxes.evaluateAll((all) => all.map((b) => [b.scrollLeft, b.scrollTop]));
+    const before = await at();
+    const r = await layer.onTop(page.locator('body'), { name });
+    assert.deepEqual([r.onTop, r.scrolled.y > 500], [true, true], 'control: it was scrolled to and read');
+    assert.deepEqual(await at(), before);
+  });
+});
+
+// Centring a target in an iframe scrolls the page around the iframe too, a box and the window; the second page scrolls its
+// window alone (quirks mode, a body that scrolls), so no element holds the scroll.
+test('onTop puts back the page around an iframe, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const frame = '<iframe style="width:300px;height:200px;border:0" srcdoc="<body style=margin:0><div style=height:1000px></div><button>Deep</button><div style=height:1000px></div>"></iframe>';
+  const read = async (html) => {
+    await page.setContent(html);
+    await page.evaluate(() => { document.getElementById('box').scrollTop = 5; scrollTo(0, 7); });
+    const r = await layer.onTop(page.frameLocator('iframe').locator('body'), { name: 'Deep' });
+    assert.deepEqual([r.onTop, r.scrolled.y > 500], [true, true], 'control: it was scrolled to and read');
+    return page.evaluate(() => [document.getElementById('box').scrollTop, scrollY, document.querySelector('iframe').contentWindow.scrollY]);
+  };
+  const box = `<div style="height:1500px"></div><div id="box" style="height:300px;overflow:auto"><div style="height:900px"></div>${frame}<div style="height:900px"></div></div><button>Low</button><div style="height:2000px"></div>`;
+  await t.test('its box and window', async () => assert.deepEqual(await read(box), [5, 7, 0]));
+  await t.test('a window that no element scrolls', async () => {
+    assert.deepEqual(await read(`<style>html { overflow: scroll } body { overflow: auto }</style>${box}`), [5, 7, 0]);
+    assert.equal(await page.evaluate(() => document.scrollingElement), null, 'control: no element scrolls the window');
+    assert.ok((await layer.onTop(page.locator('body'), { name: 'Low' })).scrolled.y > 500, 'control: it was scrolled to');
+    assert.equal(await page.evaluate(() => scrollY), 7, 'the target\'s own window');
+  });
+});
+
+// A component can have a scrollTo of its own (a public method), which is not the browser's.
+test('a component\'s own scrollTo is not called to put the page back, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setContent('<div style="height:3000px"></div><x-own style="display:block"><button>Low</button></x-own><div style="height:3000px"></div>');
+  await page.evaluate(() => { document.querySelector('x-own').scrollTo = () => { throw new Error('its own scrollTo'); }; scrollTo(0, 7); });
+  const at = async () => [await page.evaluate(() => scrollY), errors];
+  await t.test('onTop', async () => {
+    const r = await layer.onTop(page.locator('body'), { name: 'Low' }).catch((e) => e);
+    assert.deepEqual([r.onTop, ...await at()], [true, 7, []], String(r));
+  });
+  await t.test('covered read', async () => {
+    await page.evaluate(() => scrollTo(0, 7));
+    const r = await page.locator('button').evaluate(layer.read, { covered: true, scroll: true });
+    assert.deepEqual([r.checked, ...await at()], [1, 7, []]);
+  });
+});
+
+// The parent of a frame on another origin cannot be read: its frameElement is null, and any other look at it throws.
+test('onTop answers for a target in a cross-origin iframe, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const deep = '<div style="height:3000px"></div><button>Deep</button>';
+  await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: route.request().url().includes('inner') ? deep : '<iframe src="https://inner.example/"></iframe>' }));
+  await page.goto('https://outer.example/');
+  const body = page.frameLocator('iframe').locator('body');
+  assert.equal(await body.evaluate(() => { try { return parent.scrollX; } catch (e) { return e.name; } }), 'SecurityError', 'control: another origin');
+  const r = await layer.onTop(body, { name: 'Deep' });
+  assert.deepEqual([r.onTop, r.scrolled.y > 1000, await body.evaluate(() => scrollY)], [true, true, 0]);
 });
 
 // No org (F-flow-16): a fixed or absolute dropdown escapes an overflow box that is not its containing block, as the date
