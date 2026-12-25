@@ -472,6 +472,15 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
   assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
 });
 
+test('a closed box cuts a text whose own element has no box, whatever its position, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  for (const position of ['static', 'absolute']) {
+    await pg.setContent(`<div id="shut" style="height:0;overflow:hidden"><span style="display:contents;position:${position}">Hidden words</span></div>`);
+    const r = await pg.locator('#shut').evaluate(layer.read, { covered: true });
+    assert.deepEqual([r.drawn, r.checked, r.clipped], [true, 0, true], position);
+  }
+});
+
 // A link removed from the page is its own root, and an <a> has a host of its own: its URL's, a string and not a node.
 test('covered read of a removed link says detached, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);

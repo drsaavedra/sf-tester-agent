@@ -138,12 +138,13 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     for (; n; n = up(n)) {
       if (n.nodeType !== 1 || n === document.body || n === document.documentElement) continue;
       const c = getComputedStyle(n);
+      if (c.display === 'contents') continue; // no box, so it cuts and places nothing
       const holds = c.transform !== 'none' || c.perspective !== 'none' || c.filter !== 'none' || c.backdropFilter !== 'none' || c.contentVisibility === 'auto' || /paint|layout|strict|content/.test(c.contain) || /transform|perspective|filter/.test(c.willChange);
       if (holds || (out === 'absolute' && c.position !== 'static')) out = null; // n is the containing block, so it clips
       if (out) continue; // a fixed calendar over a scrolling modal's edge (F-flow-16)
       if (['absolute', 'fixed'].includes(c.position)) out = c.position;
       const [cx, cy] = [c.overflowX !== 'visible', c.overflowY !== 'visible'];
-      if ((!cx && !cy) || ['inline', 'contents'].includes(c.display)) continue; // overflow has no effect on an inline box
+      if ((!cx && !cy) || c.display === 'inline') continue; // overflow has no effect on an inline box
       const p = n.getBoundingClientRect();
       const [left, top] = [p.left + n.clientLeft, p.top + n.clientTop];
       const next = {
