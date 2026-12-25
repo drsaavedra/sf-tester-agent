@@ -467,8 +467,9 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
   assert.deepEqual(await read(box('height:0;overflow:hidden')), [true, 0, true, 0], 'a closed box');
   assert.deepEqual(await read(box('width:50px;overflow:hidden'), true), [[50, true]], 'a box that cuts the line');
   assert.deepEqual(await read(box('visibility:hidden')), [false, 0, true, 0], 'a hidden box');
-  assert.deepEqual(await read(box('opacity:0')), [false, 0, true, 0], 'a transparent box');
+  assert.deepEqual(await read(box('opacity:0')), [false, 0, false, 0], 'a transparent box: sf_wait does not read opacity');
   assert.deepEqual(await read(box('visibility:hidden', 'visibility:visible')), shown, 'a slot that shows its text in a hidden box');
+  assert.deepEqual(await read(`<p style="margin-top:3000px">Shown</p>${box('visibility:hidden')}`), [true, 0, false, 0], 'a hidden box beside a text below the fold');
   assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
 });
 

@@ -1955,6 +1955,23 @@ test('waitFor does not take a component\'s own text in a hidden slot box as show
   }
 });
 
+// No org: opacity is not read, in a slot or out of it, and hidden text beside a shown one does not hide it.
+test('waitFor takes text at opacity 0, or beside hidden text, as shown, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const slot = (style) => `<div style="${style}"><slot></slot></div>`;
+  for (const [what, html, shadow] of [
+    ['plain', '<p style="opacity:0">Saved words</p>'],
+    ['slotted', '<x-f>Saved words</x-f>', slot('opacity:0')],
+    ['hidden from assistive tech, beside hidden text', '<p><i aria-hidden="true">Saved</i> <i aria-hidden="true">words</i><b style="visibility:hidden">more</b></p>'],
+  ]) await t.test(what, async () => {
+    await page.setContent(html);
+    if (shadow) await page.evaluate((s) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = s; }, shadow);
+    await act.waitFor(body, { text: 'Saved words', timeout: 500 });
+    await assert.rejects(act.waitFor(body, { text: 'Saved words', gone: true, timeout: 500 }), { code: 'TIMEOUT' });
+  });
+});
+
 // No org: a gone wait's lost read is no sighting, so text collapsed on every read that returned is still neverSeen.
 test('a gone wait does not count a lost read as seeing the text, no org', { timeout: 30_000 }, async () => {
   let reads = 0;

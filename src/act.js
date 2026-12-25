@@ -510,7 +510,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = 30_000 } = {}
     return Promise.race([reading, new Promise((ok) => { timer = setTimeout(ok, left, null); })])
       .catch((e) => { if (e?.name !== 'TimeoutError' && !lost(e)) throw e; return null; }).finally(() => clearTimeout(timer));
   };
-  const collapsed = (r) => !!r && !r.checked && r.clipped; // cut to nothing by a collapsed box (height or width 0)
+  const collapsed = (r) => !!r && !r.checked && r.clipped; // cut to nothing by a collapsed box (height or width 0), or hidden by the box around its slot
   // The document a count ran in, read before and after it: a 0 read while a navigation swapped it is not a 0.
   const docOf = () => page.evaluate(() => (window.__sfUiDoc ??= Math.random())).catch(() => null);
   // A text across block elements (a label and its value) is missed by getByText, which reads them run together, but

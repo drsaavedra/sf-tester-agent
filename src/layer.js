@@ -93,17 +93,20 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   const kids = (e) => [...e.childNodes, ...(e.shadowRoot ? e.shadowRoot.childNodes : [])].values();
   // The element a text's cover is weighed from: a <slot> has no box of its own, and one directly in a shadow root climbs
   // to the root, whose box is its host. A host's own text stays with the host, so a label under its own transparent input
-  // is not covered; what cuts or hides it is read from its slot (shows, clipFrom).
+  // is not covered; what cuts or hides it is read from its slot (unhidden, opaque, clipFrom).
   const boxOf = (t) => {
     let n = t.parentElement || t.parentNode?.host;
     while (n && getComputedStyle(n).display === 'contents') { n = up(n); if (n?.nodeType === 11) n = n.host; }
     return n;
   };
   // A host's own text draws in its slot, so the boxes in the shadow root hide it too; the slot, which has no box, can show it again.
-  const shows = (t) => {
+  const unhidden = (t) => {
     let n = up(t);
     if (n?.nodeType === 11) n = n.host;
-    if (!n || getComputedStyle(n).visibility !== 'visible') return false;
+    return !!n && getComputedStyle(n).visibility === 'visible';
+  };
+  const opaque = (t) => {
+    let n = up(t);
     while (n && (n.nodeType !== 1 || getComputedStyle(n).display === 'contents')) n = up(n);
     return !!n && n.checkVisibility({ opacityProperty: true });
   };
@@ -165,7 +168,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   };
   // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
   // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
-  // unshown is called for a host's own text that a box around its slot hides: the host itself still reads as visible.
+  // unshown is called for a host's own text that a box around its slot hides by visibility: the host still reads as visible.
   function* drawnTexts(n, { skipAria = false, unshown = () => {} } = {}) {
     const stack = [kids(n)];
     while (stack.length) {
@@ -176,7 +179,9 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
       const start = v.search(/\S/);
       if (start < 0) continue;
       const parent = boxOf(c);
-      if (!parent || !shows(c)) { if (parent?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) unshown(); continue; }
+      if (!parent) continue;
+      if (!unhidden(c)) { if (parent.checkVisibility({ visibilityProperty: true })) unshown(); continue; }
+      if (!opaque(c)) continue;
       yield { c, v, start, parent };
     }
   }
@@ -253,8 +258,8 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     const scroller = scrollerOf(el);
     const pass = () => {
       const out = [];
-      let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: text a collapsed box cut to nothing, or one around its slot hides
-      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: () => { clipped = true; } })) {
+      let [checked, drawn, stopped, clipped, hidden] = [0, false, false, false, false]; // clipped: text a collapsed box cut to nothing, or with none drawn, one around its slot hides
+      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: () => { hidden = true; } })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
@@ -273,7 +278,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
-      return { covered: out, checked, drawn, stopped, clipped, ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
+      return { covered: out, checked, drawn, stopped, clipped: clipped || (hidden && !drawn), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
