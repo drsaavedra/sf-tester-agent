@@ -451,6 +451,27 @@ test('covered read: a blind text is not covered by its own ancestor that a patch
   assert.deepEqual(await read('aura'), []);
 });
 
+// A host's own text draws in its slot, inside the shadow root: the boxes there cut it and hide it, as they do any text.
+test('a component\'s own text is cut and hidden by the boxes around its slot, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const read = async (inside, textBox) => {
+    await pg.setContent('<x-f>Slotted words that run past the box</x-f>');
+    await pg.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, inside);
+    if (textBox) return (await layer.measure(pg.locator('body'), { selector: 'x-f', textBox: true })).elements[0].textLines.map((l) => [l.width, l.clipped]);
+    const r = await pg.locator('x-f').evaluate(layer.read, { covered: true });
+    return [r.drawn, r.checked, r.clipped, r.covered.length];
+  };
+  const box = (style, slot = '') => `<div style="white-space:nowrap;${style}"><slot style="${slot}"></slot></div>`;
+  const shown = [true, 1, false, 0];
+  assert.deepEqual(await read(box('')), shown, 'control: a box that cuts nothing');
+  assert.deepEqual(await read(box('height:0;overflow:hidden')), [true, 0, true, 0], 'a closed box');
+  assert.deepEqual(await read(box('width:50px;overflow:hidden'), true), [[50, true]], 'a box that cuts the line');
+  assert.deepEqual(await read(box('visibility:hidden')), [false, 0, false, 0], 'a hidden box');
+  assert.deepEqual(await read(box('opacity:0')), [false, 0, false, 0], 'a transparent box');
+  assert.deepEqual(await read(box('visibility:hidden', 'visibility:visible')), shown, 'a slot that shows its text in a hidden box');
+  assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
+});
+
 // A link removed from the page is its own root, and an <a> has a host of its own: its URL's, a string and not a node.
 test('covered read of a removed link says detached, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);

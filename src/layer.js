@@ -98,6 +98,14 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     while (n && getComputedStyle(n).display === 'contents') { n = up(n); if (n?.nodeType === 11) n = n.host; }
     return n;
   };
+  // A host's own text draws in its slot, so the boxes in the shadow root hide it too; the slot, which has no box, can show it again.
+  const shows = (t) => {
+    let n = up(t);
+    if (n?.nodeType === 11) n = n.host;
+    if (!n || getComputedStyle(n).visibility !== 'visible') return false;
+    while (n && (n.nodeType !== 1 || getComputedStyle(n).display === 'contents')) n = up(n);
+    return !!n && n.checkVisibility({ opacityProperty: true });
+  };
   // The hit and every ancestor up to the target are weighed: an overlay wrapping the hit covers the target too. An
   // ancestor with drawn text anywhere inside (shadow roots too, hidden text not) is a styled control (a badge in a wrapper), not an overlay.
   const isTarget = (n, target = el) => {
@@ -165,7 +173,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
       const start = v.search(/\S/);
       if (start < 0) continue;
       const parent = boxOf(c);
-      if (!parent || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      if (!parent || !shows(c)) continue;
       yield { c, v, start, parent };
     }
   }
@@ -179,7 +187,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
       range.setStart(c, start);
       range.setEnd(c, v.trimEnd().length);
       for (const rect of range.getClientRects()) {
-        const { box: b } = clipFrom(parent, { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+        const { box: b } = clipFrom(c, { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
         const by = b.left - rect.left > 0.5 || rect.right - b.right > 0.5; // cut sideways; a line box is taller than its glyphs
         if (b.right - b.left <= 1 || b.bottom - b.top <= 1) continue; // cut away, or a 1px assistive box
         const cy = (b.top + b.bottom) / 2;
@@ -238,7 +246,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
         range.setEnd(c, v.trimEnd().length);
         const rects = [...range.getClientRects()].filter((q) => q.width > 1 && q.height > 1);
         if (rects.length) drawn = true;
-        const cuts = rects.map((q) => clipFrom(parent, { left: q.left, right: q.right, top: q.top, bottom: q.bottom }));
+        const cuts = rects.map((q) => clipFrom(c, { left: q.left, right: q.right, top: q.top, bottom: q.bottom }));
         const b = cuts.map((k) => k.box).find((k) => k.right - k.left > 1 && k.bottom - k.top > 1);
         // A 1x1 assistive box (slds-assistive-text) or a scroller's hidden part is not collapsed, so not clipped.
         if (!b) { clipped ||= cuts.some((k) => k.shut); continue; }
