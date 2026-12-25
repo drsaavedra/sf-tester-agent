@@ -257,7 +257,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     if (late || !scroll || !r.drawn || r.covered.length < r.checked || (r.covered.length && !pinned && !unseen)) return r; // a cover that scrolls with the text is not cleared by scrolling
     const { saved, back } = centred();
     // Only boxes a user can scroll stay scrolled: an overflow:hidden one (a carousel stage) goes back before the pass.
-    for (const [n, left, top] of saved) if (n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)) { n.scrollLeft = left; n.scrollTop = top; }
+    saved.filter(([n]) => n !== document.documentElement && n !== document.body && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX) && !['auto', 'scroll'].includes(getComputedStyle(n).overflowY)).forEach(put);
     // One frame on, so a script that docks or undocks a header on scroll has run; the timer is for a hidden page.
     return new Promise((done, fail) => {
       let ran = false;

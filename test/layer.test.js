@@ -806,6 +806,19 @@ test('covered read with scroll does not scroll an overflow-hidden box to clear a
   assert.equal(await read('auto'), 0, 'control: an auto panel is scrolled and clears it');
 });
 
+// The read scrolls the stage and puts it back before it looks; a smooth stage must be back at that look, not on its way.
+test('covered read with scroll does not see an off-stage slide of a smooth carousel, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  const read = async (style, slide) => {
+    await pg.setContent(`<div id="stage" style="width:300px;overflow:hidden;white-space:nowrap;${style}"><p style="display:inline-block;width:300px;margin:0">One</p><p style="display:inline-block;width:300px;margin:0">Two</p></div>`);
+    const r = await pg.locator('p').nth(slide).evaluate(layer.read, { covered: true, scroll: true });
+    return [r.checked, r.clipped];
+  };
+  assert.deepEqual(await read('', 1), [0, true], 'control: a stage that jumps');
+  assert.deepEqual(await read('scroll-behavior:smooth', 0), [1, false], 'control: the slide on the stage');
+  assert.deepEqual(await read('scroll-behavior:smooth', 1), [0, true]);
+});
+
 // No org: one copy of the text is on screen under an absolute overlay, another is below the fold; scrolling reads the other.
 test('covered read with scroll still looks at text that is only off-screen, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
