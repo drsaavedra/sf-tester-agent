@@ -2066,3 +2066,13 @@ test('a browser that does not close keeps the verdict, and close closes the name
   assert.equal((await two.call('sf_whoami', { session: id })).body.code, 'NO_SESSION');
   assert.notEqual((await two.call('sf_whoami')).body.code, 'NO_SESSION', 'the default session is still open');
 });
+
+test('the read of the run\'s records before the last scenario ends is no step of its route', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const records = (as) => ['sf_api', { path: "/queryAll?q=SELECT Id, IsDeleted FROM Case WHERE Id IN ('500000000000001AAA')", ...(as && { as }) }];
+  await run(call, 'Records', 'PASS', [open, ['sf_api', check], records('admin')]);
+  assert.deepEqual([saved()[0].route.map((x) => x.tool), saved()[0].needs], [[open[0], 'sf_api'], []], JSON.stringify(saved()[0]));
+  assert.equal(JSON.stringify(saved()[0].route).includes('queryAll'), false);
+  await run(call, 'As the user', 'PASS', [open, ['sf_api', check], records()]);
+  assert.equal(JSON.stringify(saved()[1].route).includes('queryAll'), true, 'control: a read as the user is a step');
+});
