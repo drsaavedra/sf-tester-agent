@@ -16,6 +16,7 @@ module.exports = {
   modal: require('./modal'),
   layer: require('./layer'),
   apex: require('./apex'),
+  fit: require('./fit'),
   assert: require('./assert'),
   deploy: require('./deploy'),
   wait: require('./wait'),

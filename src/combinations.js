@@ -8,6 +8,7 @@ const path = require('node:path');
 const { SfUiError } = require('./errors');
 const validity = require('./validity');
 const { idsIn } = require('./nav');
+const { size, READ_CHARS } = require('./fit');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
 // A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
@@ -51,6 +52,17 @@ function index(entries) {
   }
   const candidates = entries.filter((e) => e.status !== 'tested').map(({ id, interaction }) => ({ id, interaction }));
   return { components, containers, candidates };
+}
+
+// What a filter found, in a read a tester can afford: whole while it fits; past that, the entry whose id was given stays
+// whole and any other keeps what a tester picks it by, or, when even that is too much, the index.
+function afford(entries, id) {
+  if (entries.length < 2 || size(entries) <= READ_CHARS) return { combinations: entries };
+  const exact = entries.filter((e) => e.id === id);
+  const others = entries.filter((e) => e.id !== id);
+  const cut = `${entries.length} routes match, too many to give whole${exact.length ? `; ${id} is whole` : ''}: the others have no route here. Pass the id of the one you need as component for its route.`;
+  const brief = others.map((e) => ({ id: e.id, task: e.task, ...(e.requirement && { requirement: e.requirement }), needs: e.needs, status: e.status }));
+  return size(brief) <= READ_CHARS ? { cut, combinations: [...exact, ...brief] } : { cut, combinations: exact, ...index(others) };
 }
 
 // Each placeholder's description, as an agent reads it: the object form (how a replay makes it) shows its about.
@@ -190,4 +202,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };
+module.exports = { list, index, afford, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };

@@ -55,13 +55,15 @@ test('fill puts the run\'s values into a route and refuses a missing one', () =>
   assert.throws(() => combinations.fill(entry.route, { dynId: 'a01X' }), { code: 'BAD_ARGS' });
 });
 
+// A container whose routes all fit in one read; a bigger one comes without routes (fit.test.js).
+const UNSELECTED = 'record page tab not selected by default';
 test('sf_combinations serves the catalogue with its placeholders and needs no session', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-combinations-tool', version: '0' });
   await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')] }));
-  const r = await client.callTool({ name: 'sf_combinations', arguments: { container: 'sidebar' } });
+  const r = await client.callTool({ name: 'sf_combinations', arguments: { container: UNSELECTED } });
   const body = JSON.parse(r.content[0].text);
   assert.equal(r.isError, undefined, r.content[0].text);
-  assert.deepEqual(body.combinations.map((c) => c.id), combinations.list({ container: 'sidebar' }).map((c) => c.id));
+  assert.deepEqual(body.combinations.map((c) => c.id), combinations.list({ container: UNSELECTED }).map((c) => c.id));
   assert.ok(body.combinations.length >= 3 && body.combinations[0].route.length, JSON.stringify(body).slice(0, 300));
   assert.equal(typeof body.placeholders.probeId, 'string');
 });
@@ -95,8 +97,8 @@ test('sf_combinations with no filter lists every tested id by component, and can
 test('an empty SF_TESTER_COMBINATIONS reads the bundled catalogue', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-empty-combinations', version: '0' });
   await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: { ...process.env, SF_TESTER_COMBINATIONS: '' } }));
-  const r = await client.callTool({ name: 'sf_combinations', arguments: { container: 'sidebar' } });
-  assert.deepEqual(JSON.parse(r.content[0].text).combinations.map((c) => c.id), combinations.list({ container: 'sidebar', file: combinations.BUNDLED }).map((c) => c.id));
+  const r = await client.callTool({ name: 'sf_combinations', arguments: { container: UNSELECTED } });
+  assert.deepEqual(JSON.parse(r.content[0].text).combinations.map((c) => c.id), combinations.list({ container: UNSELECTED, file: combinations.BUNDLED }).map((c) => c.id));
 });
 
 test('SF_TESTER_COMBINATIONS names a catalogue of your own that sf_combinations reads instead', { timeout: 30_000 }, async (t) => {

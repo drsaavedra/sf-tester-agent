@@ -306,6 +306,15 @@ function readsRecords(name, args) {
 // from before it is left to match (2026-11-11). Looks never do. The library arms again once a target is found.
 const ARMS = [...CLASSES.uiWrite, 'sf_set_fields', 'sf_edit_inline'];
 const arms = (name, args) => ARMS.includes(name) || isEntry({ tool: name, args });
+// The reads whose size the org, the page or the catalogue decides, cut as the model is shown them. A route's last result is its last step's.
+const SHOWN = {
+  sf_api: lib.fit.answer,
+  sf_apex: lib.fit.calls,
+  sf_combinations: ({ combinations, ...rest }, { component } = {}) => (combinations ? { ...lib.combinations.afford(combinations, component), ...rest } : rest),
+};
+const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: shown(args.steps.at(-1).tool, args.steps.at(-1).args, out.last) } : SHOWN[name]?.(out, args) ?? out);
+// A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
+const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.answer(ev) : ev);
 function tool(name, description, shape, handler) {
   const run = async (args, extra) => { if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page); return handler(args, extra); };
   // The checking tools (checks.FAIL) are recorded here, once, so the MCP call and a route step both leave their check.
@@ -327,7 +336,7 @@ function tool(name, description, shape, handler) {
         charge(led, name, args);
         const out = wrap(await recording(args, extra));
         // A tool that reached a component says how: from the FlexiPage, or inside another component.
-        const text = { type: 'text', text: redact(JSON.stringify({ ...out, ...(state.foundBy && { foundBy: state.foundBy }), at: at(out[lib.AT]) })) };
+        const text = { type: 'text', text: redact(JSON.stringify({ ...shown(name, args, out), ...(state.foundBy && { foundBy: state.foundBy }), at: at(out[lib.AT]) })) };
         return { content: out[IMAGE] ? [text, { type: 'image', data: out[IMAGE], mimeType: 'image/png' }] : [text] };
       } catch (e) {
         // A Playwright wait that ran out is still a LOCATOR_TIMEOUT the agent can act on, so it gets the code and the page.
@@ -336,7 +345,7 @@ function tool(name, description, shape, handler) {
         const failed = e.code === 'ROUTE_STEP_FAILED' ? e.evidence : e;
         if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
         if (led && !extra.signal?.aborted && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
-        const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: e.evidence }
+        const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: shownEvidence(name, e.evidence) }
           : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined } }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
       } finally {
@@ -1112,7 +1121,7 @@ tool('sf_apex', 'Record the Apex calls the page makes: start, read what was logg
     const s = need();
     if (action === 'start') { if (state.rec) state.rec.stop(); state.rec = lib.apex.record(s); return; }
     if (!state.rec) throw new lib.SfUiError('NOT_RECORDING', 'call sf_apex start first');
-    const calls = state.rec.calls.map(({ returnValue, ...c }) => ({ ...c, returnValue: JSON.stringify(returnValue ?? null).slice(0, 300) }));
+    const calls = state.rec.calls.map(({ returnValue, ...c }) => ({ ...c, returnValue: lib.act.cut(JSON.stringify(returnValue ?? null), 300) }));
     if (action === 'stop') { state.rec.stop(); state.rec = null; }
     return { calls };
   });
@@ -1160,7 +1169,7 @@ tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/$
       const r = await lib.api.call(s, path, { as }).catch(async (e) => { await nameHint(s, path, e, signal); if (readAs && e instanceof lib.SfUiError) e.evidence = { ...e.evidence, readAs }; throw e; });
       const actual = expect && checks.at(wrap(r), expect.path);
       if (!expect || actual === expect.equals) return readAs ? { ...wrap(r), readAs } : r;
-      if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${JSON.stringify(actual)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual, ...(readAs && { readAs }) });
+      if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${lib.act.cut(JSON.stringify(actual) ?? 'undefined', 300)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual, ...(readAs && { readAs }) });
     }
   });
 
