@@ -85,15 +85,16 @@ const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|proce
 // The flow types a save can start, so its test log can name them; a screen, survey or other UI flow cannot.
 const RUNS_IN_SAVE = new Set(['AutoLaunchedFlow', 'Workflow', 'InvocableProcess', 'CustomEvent']);
 function onSaveScan(proj) {
+  const key = keyList();
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
-    const obj = (stripCode(readIn(f, 'utf8')).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
+    const obj = (stripCode(readIn(f, 'utf8', key)).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
     const meta = `${f}-meta.xml`;
-    if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(readIn(meta, 'utf8')))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
+    if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(readIn(meta, 'utf8', key)))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
   }
   const [flows, labels] = [[], []];
   for (const f of files(proj, 'flows', '.flow-meta.xml')) {
-    const xml = readIn(f, 'utf8');
+    const xml = readIn(f, 'utf8', key);
     const start = (xml.match(/<start>[\s\S]*?<\/start>/) || [''])[0];
     const obj = (start.match(/<object>([^<]*)<\/object>/) || [])[1];
     const name = path.basename(f, '.flow-meta.xml');

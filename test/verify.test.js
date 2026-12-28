@@ -1945,7 +1945,7 @@ test('a classAccess check whose branch class meta file resolves into the bench k
   refused(await goc(p, org({})), meta);
 });
 
-test('classAccess walks the classes folder once per file kind for a class with no own prefix', { timeout: 30_000 }, async (t) => {
+test('classAccess walks the classes folder once for its class file and its meta file', { timeout: 30_000 }, async (t) => {
   const p = project(t, [klass('c')]);
   put(p, 'classes/Other.cls', 'public class Other {}');
   const walks = [];
@@ -1953,7 +1953,7 @@ test('classAccess walks the classes folder once per file kind for a class with n
   t.mock.method(fs, 'readdirSync', (dir, ...rest) => { if (String(dir).endsWith('/classes')) walks.push(dir); return real(dir, ...rest); });
   const r = await goc(p, org({}));
   assert.match(r.out[0], /^ERROR c SfUiProbeController no Apex class/, r.out.join('\n'));
-  assert.equal(walks.length, 2, walks.join('\n'));
+  assert.equal(walks.length, 1, walks.join('\n'));
 });
 
 test('classAccess finds a nested class and its API version on the branch', { timeout: 30_000 }, async (t) => {
@@ -3612,17 +3612,48 @@ test('the scan for tests that name a changed class walks the classes folder once
   put(p, 'classes/ProseTest.cls', '@IsTest private class ProseTest { /* SfUiProbeController */ }');
   for (let i = 0; i < 20; i++) put(p, `classes/Other${i}.cls`, `public class Other${i} {}`);
   const real = { readdirSync: fs.readdirSync, readFileSync: fs.readFileSync };
-  let walks, reads;
-  t.mock.method(fs, 'readdirSync', (d, ...o) => { if (String(d).endsWith('/classes') && o.length) walks += 1; return real.readdirSync(d, ...o); });
+  let walks, reads, homes;
+  t.mock.method(fs, 'readdirSync', (d, ...o) => { if (String(d).endsWith('/classes') && o.length) walks += 1; if (d === os.homedir()) homes += 1; return real.readdirSync(d, ...o); });
   t.mock.method(fs, 'readFileSync', (f, ...o) => { if (/\/Other\d+\.cls$/.test(String(f))) reads += 1; return real.readFileSync(f, ...o); });
-  const plan = async (files) => { walks = reads = 0; return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(files) })).out; };
-  const changed = await plan([`${D}classes/SfUiProbeController.cls`]);
-  assert.ok(changed.includes('would carry: SfUiProbeController, PingTest'), changed.join('\n'));
+  const plan = async (files) => { walks = reads = homes = 0; return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(files) })).out; };
+  const none = await plan([`${D}${RULE}.validationRule-meta.xml`]);
+  assert.ok(none.some((l) => l.startsWith('would run: count-rule')) && !none.some((l) => l.startsWith('would carry')), none.join('\n'));
+  assert.deepEqual([reads, walks], [0, 0], 'no class changed, so none is read and the folder is not walked');
+  const quiet = homes;
+  const one = await plan([`${D}classes/SfUiProbeController.cls`]);
+  assert.ok(one.includes('would carry: SfUiProbeController, PingTest'), one.join('\n'));
   assert.equal(reads, 20, 'every class is read once');
-  assert.ok(walks < 10, `${walks} walks of the folder for 23 classes`);
-  const same = await plan([`${D}${RULE}.validationRule-meta.xml`]);
-  assert.ok(same.some((l) => l.startsWith('would run: count-rule')) && !same.some((l) => l.startsWith('would carry')), same.join('\n'));
-  assert.equal(reads, 0, 'no class changed, so none is read');
+  const [walksOfOne, homesOfOne] = [walks, homes];
+  assert.ok(homesOfOne - quiet < 10, `${homesOfOne - quiet} reads of the home folder for 23 classes`);
+  const many = await plan(['SfUiProbeController', ...Array.from({ length: 20 }, (_, i) => `Other${i}`)].map((n) => `${D}classes/${n}.cls`));
+  assert.ok(many.some((l) => l.startsWith('would carry: SfUiProbeController, Other0,')), many.join('\n'));
+  assert.equal(walks, walksOfOne, 'twenty more changed classes walk the folder no more often');
+});
+
+test('a class that is in two folders is read where the run takes it from', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [apex('probe-ping')]);
+  fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }, { path: 'extra' }] }));
+  const at = (rel, src) => { fs.mkdirSync(path.dirname(path.join(p.dir, rel)), { recursive: true }); fs.writeFileSync(path.join(p.dir, rel), src); };
+  const names = (n) => `@IsTest private class ${n} { @IsTest static void t() { SfUiProbeController.ping(null); } }`;
+  put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
+  // TwiceTest: two subfolders of one package, the first in the walk wins. OtherCase: two packages, the first package wins, in any case.
+  put(p, 'classes/a/TwiceTest.cls', names('TwiceTest')); put(p, 'classes/b/TwiceTest.cls', 'public class TwiceTest {}');
+  put(p, 'classes/a/LateTest.cls', 'public class LateTest {}'); put(p, 'classes/b/LateTest.cls', names('LateTest'));
+  put(p, 'classes/OTHERCASE.cls', 'public class OTHERCASE {}'); at('extra/main/default/classes/OtherCase.cls', names('OtherCase'));
+  at('extra/main/default/classes/ExtraTest.cls', names('ExtraTest'));
+  const plan = await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf([`${D}classes/SfUiProbeController.cls`]) });
+  assert.ok(plan.out.includes('would carry: SfUiProbeController, ExtraTest, TwiceTest'), plan.out.join('\n'));
+  assert.equal(verify.classFile({ root: p.dir, dirs: ['force-app', 'extra'] }, 'OtherCase', '.cls'), path.join(p.dir, D, 'classes/OTHERCASE.cls'), 'the file a run deploys is the one the scan read');
+});
+
+test('a class the scan reads that links into the bench key is refused', { timeout: 30_000 }, async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [apex('probe-ping')]);
+  put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
+  put(p, 'classes/PingTest.cls', '@IsTest private class PingTest {}');
+  const linked = path.join(p.dir, D, 'classes/PingTest.cls');
+  intoKey(key, linked);
+  refused(await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf([`${D}classes/SfUiProbeController.cls`]) }), linked);
 });
 
 test('a deleted class pulls in no test: the run and --plan carry the same classes', { timeout: 30_000 }, async (t) => {
