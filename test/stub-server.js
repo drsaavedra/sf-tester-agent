@@ -10,8 +10,8 @@ const TOKEN = '00Dstub!tok-secret';
 const timeout = (url) => Object.assign(new Error(`page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to "${url}"`), { name: 'TimeoutError' });
 const frontdoor = `https://x/secur/frontdoor.jsp?sid=${TOKEN}&retURL=%2F`;
 if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_START_MS); // a short start deadline
-// stub-alias, closed-stub and shut-stub (a dead browser, as closed and shut) are aliases of the username stub; unresolvable is an alias whose file cannot be read.
-lib.session.aliasUsername = async (alias) => { if (alias === 'unresolvable') throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
+// stub-alias, closed-stub and shut-stub (a dead browser, as closed and shut) are aliases of the username stub; unresolvable and unresolvable-too are aliases whose file cannot be read.
+lib.session.aliasUsername = async (alias) => { if (['unresolvable', 'unresolvable-too'].includes(alias)) throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
 // alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys).

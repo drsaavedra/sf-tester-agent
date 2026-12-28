@@ -27,6 +27,9 @@ const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', 'sf_preflight', 'sf_im
 // the planners (sf_map_feature, sf_route) whose answer the agent acts on with steps of its own, so no replayed step reads it.
 const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_map_feature', 'sf_route'];
 
+// The tools that drive no page: a call to any other one with no session is refused while a named session is open.
+const NO_PAGE = [...NOT_A_STEP.filter((t) => t !== 'sf_run_route'), 'sf_verify_checks', 'sf_combinations'];
+
 // The steps that land on a page by themselves, so a route can start with one; a route whose first step that is not a look
 // opens no page is NO_ENTRY.
 const ENTRY = ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_edit_record'];
@@ -39,4 +42,4 @@ const PAGE_OPENERS = ['sf_form_model', 'sf_assert_field', 'sf_actions'];
 // sf_apex, sf_viewport and the form tools are classed read too, but a later step depends on them, so they are never dropped.
 const LOOKS = ['sf_whoami', 'sf_object_context', 'sf_toasts', 'sf_page_errors', 'sf_page_snapshot', 'sf_api'];
 
-module.exports = { CLASSES, NOT_A_STEP, NOT_CAPTURED, ENTRY, PAGE_OPENERS, LOOKS };
+module.exports = { CLASSES, NOT_A_STEP, NOT_CAPTURED, NO_PAGE, ENTRY, PAGE_OPENERS, LOOKS };

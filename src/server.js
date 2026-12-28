@@ -15,7 +15,7 @@ const checks = require('./checks');
 const { explain } = require('./explain');
 const { UNHELD } = require('./explain/field');
 const { gather } = require('./explain/gather');
-const { CLASSES, NOT_CAPTURED, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
+const { CLASSES, NOT_CAPTURED, NO_PAGE, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
 // Sessions by id, each with its browser (s), open form and Apex recorder. A call with no session input uses
 // 'default', as before ids existed; sf_start with session "new" opens another, so testers can run in parallel.
@@ -65,6 +65,11 @@ const catalogueOf = (given) => {
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();
 };
 const openNamed = () => [...sessions].filter(([k, v]) => k !== 'default' && v.s).map(([k]) => k);
+// A page call that forgot its session would act in the default browser, which can be another tester's org.
+const refuseUnscoped = (name) => {
+  const open = state.scoped || NO_PAGE.includes(name) ? [] : openNamed();
+  if (open.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session is open; pass your session (open: ${open.join(', ')}), or "default" for the default session`, { open });
+};
 const need = () => {
   if (!state.s) throw state.id === 'default' ? new lib.SfUiError('NO_SESSION', 'call sf_start first') : noSession(state.id);
   // A person closed the headed window, or Chrome died: the session is gone, not an unexpected error. macOS keeps a
@@ -85,7 +90,7 @@ const redact = (text) => {
   return [state.s?.accessToken, state.token].filter(Boolean).reduce((o, tok) => o.split(tok).join('<redacted>'), out);
 };
 
-const sessionInput = z.string().min(1).optional().describe('the id sf_start returned; leave out for the default session');
+const sessionInput = z.string().min(1).optional().describe('the id sf_start returned; leave out for the default session, only while no other is open');
 const appLabelInput = z.string().min(1).optional().describe('with app as a developer name, the app label the brief quotes: a saved route names it, so its replay fails on a rename');
 const catalogueInput = z.string().min(1).optional().describe('absolute path of a route catalogue (.json) to use instead of the session\'s, such as a ticket\'s own after sf_end');
 
@@ -323,6 +328,7 @@ function tool(name, description, shape, handler) {
     const led = ledgers.get(entry.id); // the one the call started on: a call that outlives sf_end must not reach the next run's
     return current.run({ entry, foundBy: null, scoped: !!args.session }, async () => {
       try {
+        refuseUnscoped(name); // first, so a refused call is not charged to the default session
         routeFirst(led, name, args);
         charge(led, name, args);
         const out = wrap(await recording(args, extra));
@@ -732,7 +738,7 @@ const MIN_APP_MS = 5_000; // the least time worth giving openApp
 tool('sf_start', 'Start a browser session logged into Lightning as the owner of an sf CLI alias; one open on the same id ends first. Returns session, the id to pass on every later call; app, the app the page is in (null, with appReason, when it cannot be read); production: true on a production org, where you edit or delete only test records and ones the brief names; loginAsEnabled, whether sf_login_as can work (null: an alias not known to hold View All Data, such as a persona\'s own, could not read the policy, as loginAsUnread says: go on, sf_login_as reads it again); and serverSkewMs, the org clock minus the clock of every at, to about 1 s.\nA restart on the same org keeps the open scenario, and the headed, budget, saveRoutes, explain and catalogue it leaves out, but not app: give that again. Only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks. On another org a restart keeps only headed and budget.',
   {
     org: z.string().min(1).describe('sf CLI alias or username'),
-    session: z.string().min(1).optional().describe('"new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session'),
+    session: z.string().min(1).optional().describe('"new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session, or give "default" to replace one of another user or org'),
     app: z.string().min(1).optional().describe('the Lightning app to test in, by developer name or label (any case), which a later sf_login_as re-opens; pages and components can differ by app. Without it, the user\'s last-used app'),
     appLabel: appLabelInput,
     headed: z.boolean().optional().describe('true opens a visible browser window, for a person who wants to watch; headless by default'),
@@ -741,10 +747,11 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     explain: z.boolean().optional().describe('false: sf_scenario end does not explain a FAIL, for a comparison without it'),
     catalogue: z.string().min(1).optional().describe('absolute path of your own route catalogue (.json, made at the first save), e.g. <ticket task folder>/assets/routes.json: the route tools and sf_scenario end given this session use it instead of SF_TESTER_COMBINATIONS'),
   },
-  async ({ org, session = 'default', app, appLabel, headed, budget, saveRoutes, catalogue, explain: explainOn }, { signal }) => {
+  async ({ org, session: asked, app, appLabel, headed, budget, saveRoutes, catalogue, explain: explainOn }, { signal }) => {
     if (catalogue !== undefined) assertCatalogue(catalogue); // before the browser opens
     const deadline = Date.now() + lib.session.START_MS; // one deadline for the launch, the login and the app open
     const sw = stopwatch();
+    const session = asked ?? 'default';
     if (session !== 'new' && !known(session)) throw noSession(session);
     const id = session === 'new' ? `s${(minted += 1)}` : session;
     // The last start that ran on this id, kept on its ledger, so a restart that leaves headed out keeps the window.
@@ -756,8 +763,11 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const routesAsked = saveRoutes ?? (sameUser ? ledgers.get(id).routesAsked : undefined); // kept on the same org only
     const explaining = explainOn ?? (sameUser ? ledgers.get(id).explain : undefined) ?? true; // so is explain, on by default
     // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
-    const was = sessions.get(id)?.s;
+    const held = sessions.get(id);
+    const was = held?.s;
     const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
+    // A start that names no session can come from another tester, so it never closes a live browser of another user or org.
+    if (!asked && live && (user && held.user ? user !== held.user : org !== held.org)) throw new lib.SfUiError('BAD_ARGS', `no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
     await close(id);
     const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
     await Promise.all(idle.map((e) => reap(e.id)));
@@ -771,7 +781,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const open = [...sessions.values()].map((e) => ({ session: e.id, ...(e.busy ? { busy: true } : { idleS: Math.round((Date.now() - e.used) / 1000) }) })); // used is a busy call's start
       throw new lib.SfUiError('TOO_MANY_SESSIONS', `${MAX_SESSIONS} sessions are open (${open.map((o) => o.session).join(', ')}); sf_end one, or raise SF_TESTER_MAX_SESSIONS`, { max: MAX_SESSIONS, open });
     }
-    const entry = { id, s: null, form: null, rec: null, used: Date.now() };
+    const entry = { id, org, user, s: null, form: null, rec: null, used: Date.now() };
     sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
     sw.mark('close'); // ending this id's last session and any idle ones
     try {

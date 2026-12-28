@@ -712,7 +712,7 @@ test('the session\'s last green verify, run before any plan, leads every route s
   await call('sf_start', { org: 'stub' });
   await run(call, 'Access G', 'PASS', [open, ['sf_api', check]]);
   assert.deepEqual(saved()[6].route, [verify, ...route], JSON.stringify(saved()[6].route));
-  await call('sf_start', { org: 'other' }); // a start on another org drops it
+  await call('sf_start', { org: 'other', session: 'default' }); // a start on another org drops it
   await run(call, 'Access H', 'PASS', [open, ['sf_api', check]]);
   assert.deepEqual(saved()[7].route, route, JSON.stringify(saved()[7].route));
 });
@@ -788,7 +788,7 @@ test('the org is compared by username: an alias of the session\'s org keeps the 
 test('a verify still running when sf_start moves the session to another org leads no route', { timeout: 30_000 }, async (t) => {
   const { call, saved, dir } = await serve(t);
   const v = await held(call, dir, 'start');
-  assert.equal((await call('sf_start', { org: 'other' })).isError, false);
+  assert.equal((await call('sf_start', { org: 'other', session: 'default' })).isError, false);
   assert.equal(v.state.pending, true, 'control: the verify had not answered when the start returned');
   assert.equal((await v.release()).body.verdict, 'green', 'control: the verify itself went green');
   const end = await run(call, 'Start mid verify', 'PASS', [open, ['sf_api', check]]);
@@ -837,7 +837,7 @@ test('a restart of the live session on the same org keeps the check and the open
   assert.equal(live.body.route?.saved, true, JSON.stringify(live.body));
   assert.deepEqual(saved()[0].route, [verify, ...route], JSON.stringify(saved()[0].route));
   await call('sf_scenario', { start: 'Elsewhere' });
-  assert.equal((await call('sf_start', { org: 'other' })).isError, false); // another org: a new run
+  assert.equal((await call('sf_start', { org: 'other', session: 'default' })).isError, false); // another org: a new run
   const next = await call('sf_scenario', { start: 'Next' });
   assert.equal(next.isError, false, JSON.stringify(next.body));
 });
@@ -849,7 +849,7 @@ test('a same-org restart with no live browser keeps the open scenario, which sti
   await call('sf_scenario', { start: 'Recover' });
   await call(...open);
   await call('sf_api', check);
-  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
+  assert.equal((await call('sf_start', { org: 'slowlogin', session: 'default' })).isError, true, 'control: the failed start leaves no browser');
   assert.equal((await call('sf_start', { org: 'stub' })).isError, false); // the documented recovery: the same id again
   assert.equal((await call('sf_scenario', { start: 'After recover' })).body.evidence?.open, 'Recover', 'the scenario is still open');
   const end = await call('sf_scenario', { end: 'Recover', result: 'PASS' });
@@ -884,7 +884,7 @@ test('a verify a whole scenario opened and closed around is not kept', { timeout
 test('a verify from a run that died, answering after the same-org start that dropped the check, is not kept', { timeout: 30_000 }, async (t) => {
   const { call, saved, dir } = await serve(t);
   const v = await held(call, dir, 'dead');
-  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
+  assert.equal((await call('sf_start', { org: 'slowlogin', session: 'default' })).isError, true, 'control: the failed start leaves no browser');
   assert.equal((await call('sf_start', { org: 'stub' })).isError, false);
   assert.equal(v.state.pending, true, 'control: the verify had not answered when the start returned');
   assert.equal((await v.release()).body.verdict, 'green');
@@ -1334,8 +1334,8 @@ test('on a production org a PASS saves no route unless sf_start asks with saveRo
   assert.equal((await run(call, 'Prod on', 'PASS', [open, ['sf_api', check]])).body.route.saved, true);
   assert.equal((await call('sf_start', { org: 'prod' })).body.saveRoutes, true, 'a restart keeps the last one given');
   // Asked on a scratch org, it does not follow a restart onto production: the default is back there.
-  assert.equal((await call('sf_start', { org: 'stub', saveRoutes: true })).body.saveRoutes, true);
-  assert.equal((await call('sf_start', { org: 'prod' })).body.saveRoutes, false, 'another org takes its own default');
+  assert.equal((await call('sf_start', { org: 'stub', session: 'default', saveRoutes: true })).body.saveRoutes, true);
+  assert.equal((await call('sf_start', { org: 'prod', session: 'default' })).body.saveRoutes, false, 'another org takes its own default');
   // Control: off by request on a scratch org too, and on by default there.
   const other = await serve(t, { started: false });
   assert.equal((await other.call('sf_start', { org: 'stub' })).body.saveRoutes, true);
@@ -1819,7 +1819,7 @@ test('route first: after one replay of a requirement, later scenarios of it, the
   assert.equal((await call(...open)).isError, false, 'B acts without a replay');
   await call('sf_scenario', { end: 'B', result: 'FAIL', reason: 'probe' });
   assert.equal((await call('sf_scenario', { start: 'A' })).body.routeFirst, undefined, 'A started again is free too');
-  await call('sf_start', { org: 'other' });
+  await call('sf_start', { org: 'other', session: 'default' });
   const moved = await call('sf_scenario', { start: 'B' });
   assert.deepEqual(moved.body.routeFirst?.map((r) => r.id), ['r1@x'], 'another org is a new run');
 });
@@ -1829,7 +1829,7 @@ test('route first: a start on another org closes the scenario, and its refusal w
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
   await firstOf(call, 'Moved', 'Close a Case');
   assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: refused before the move');
-  await call('sf_start', { org: 'other' });
+  await call('sf_start', { org: 'other', session: 'default' });
   const after = await call(...open);
   assert.equal(after.isError, false, JSON.stringify(after.body));
 });
