@@ -1351,6 +1351,17 @@ test('row text in a cell\'s shadow root finds its row, whole only, and again aft
   await assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, 'control: a bold part of a cell is not the cell');
   await page.setContent('<div role="grid"><div role="row">Parent of <b>BK-1</b> <button>Cancel</button></div></div>');
   await assert.rejects(act.click(page, { name: 'Cancel', row: 'BK-1', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, 'nor is a bold part of a row with no cells the row');
+  // A part of a shadow cell is not the cell either, nor is text that is not drawn; and a cell drawn anew keeps its row out.
+  const refused = (what) => assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, what);
+  await page.setContent('<table><tr><td>SMOKE TEST 100</td><td><x-part></x-part></td><td><button>Cancel</button></td></tr></table>');
+  await page.evaluate(() => { document.querySelector('x-part').attachShadow({ mode: 'open' }).innerHTML = 'Parent of <b>SMOKE TEST 10</b>'; });
+  await refused('a bold part of a shadow cell');
+  await page.setContent('<table><tr><td>SMOKE TEST 100</td><td>Ann<div style="display:none">SMOKE TEST 10</div></td><td><button>Cancel</button></td></tr></table>');
+  await refused('a hidden hover card');
+  await page.setContent('<table><tr><td>SMOKE TEST 10</td><td><button onclick="window.hit = 1">Cancel</button></td></tr><tr><td id="p">Parent of <b>SMOKE TEST 10</b></td><td><button>Cancel</button></td></tr></table>');
+  const kept = await act.resolve(page, { name: 'Cancel', role: 'button', row: 'SMOKE TEST 10', timeout: 1_000 });
+  await page.evaluate(() => { const p = document.querySelector('#p'); p.replaceWith(Object.assign(document.createElement('td'), { innerHTML: p.innerHTML })); });
+  assert.equal(await kept.count(), 1, 'the other row stays ruled out when its cell is drawn again');
   // In an iframe too (a report), aimed as scopeOf aims.
   await page.setContent('<iframe srcdoc="<table><tr><td>BK-10</td></tr><tr><td>BK-1</td><td><input type=checkbox></td></tr></table>"></iframe>');
   const body = page.locator('iframe').contentFrame().locator('body');

@@ -84,16 +84,30 @@ async function near(asked, find) {
 async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = false } = {}) {
   const m = `${(marks += 1)}`;
   const want = row.replace(/\s+/g, ' ').trim();
-  await byRole(scope, 'row').evaluateAll((els, [t, k, any]) => els.forEach((e) => {
-    const cells = [...e.children].filter((c) => c.matches('td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]'));
-    const lines = (cells.length ? cells : [e]).flatMap((c) => (c.innerText || '').split(/[\t\n]/)).map((l) => l.replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
-    if (!lines.join(' ').includes(t)) return;
-    const whole = any || lines.some((_, i) => { let run = ''; return lines.slice(i).some((l) => (run += run ? ` ${l}` : l) === t); });
-    if (whole) return e.setAttribute('data-sf-ui-row', k);
-    // Only the cell that holds more than the text is ruled out: another cell can still be the text, in its shadow root.
-    const more = cells.filter((c) => (c.innerText || '').replace(/\s+/g, ' ').toLowerCase().includes(t));
-    (more.length ? more : [e]).forEach((c) => c.setAttribute('data-sf-ui-more', k));
-  }), [want.toLowerCase(), m, part])
+  await byRole(scope, 'row').evaluateAll((els, [t, k, any]) => {
+    const flat = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const linesOf = (x) => (x || '').split(/[\t\n]/).map(flat).filter(Boolean);
+    const isWhole = (lines) => lines.some((_, i) => { let run = ''; return lines.slice(i).some((l) => (run += run ? ` ${l}` : l) === t); });
+    // The text through shadow roots, slots and SVG, which innerText does not read. drawn: only what shows, a block or a
+    // button on a line of its own; without it all text, to find the few nodes worth the style reads.
+    const textOf = (n, drawn) => {
+      if (n.nodeType !== 1) return n.nodeType === 3 ? n.data.replace(/\s+/g, ' ') : '';
+      const css = drawn && getComputedStyle(n);
+      if (css && css.display === 'none') return '';
+      const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
+      const text = [...(slotted.length ? slotted : (n.shadowRoot || n).childNodes)].map((c) => (css && c.nodeType === 3 && css.visibility !== 'visible' ? '' : textOf(c, drawn))).join('');
+      return css && (!/^(inline|contents)/.test(css.display) || n.matches('button, [role=button], br, svg *')) ? `\n${text}\n` : text;
+    };
+    const holds = (n) => textOf(n).replace(/\s/g, '').toLowerCase().includes(t.replace(/\s/g, ''));
+    els.forEach((e) => {
+      const cells = [...e.children].filter((c) => c.matches('td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]'));
+      const parts = cells.length ? cells : [e];
+      const lines = parts.flatMap((c) => linesOf(c.innerText));
+      const read = lines.join(' ').includes(t);
+      if (any ? read : isWhole(lines) || parts.some((c) => !flat(c.innerText).includes(t) && holds(c) && isWhole(linesOf(textOf(c, true))))) e.setAttribute('data-sf-ui-row', k);
+      else if (!any && (read || holds(e))) e.setAttribute('data-sf-ui-more', k); // on the row, so a cell drawn anew does not lose it
+    });
+  }, [want.toLowerCase(), m, part])
     .catch((e) => { if (!lost(e)) throw e; });
   const rows = byRole(scope, 'row');
   const marked = scope.locator(`[data-sf-ui-row="${m}"]`);
@@ -101,8 +115,7 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
   // innerText reads no shadow root and no SVG: there an element that is the text stands for its cell.
   const page = typeof scope.page === 'function' ? scope.page() : scope; // a `has` locator is matched inside the row
   const text = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s+')}\\s*$`, 'i');
-  return rows.filter({ has: page.getByText(text).and(page.locator(`:not([data-sf-ui-more="${m}"], [data-sf-ui-more="${m}"] *)`)) })
-    .and(scope.locator(`:not([data-sf-ui-more="${m}"])`)).or(marked); // a row with no cells holds the mark itself
+  return rows.filter({ has: page.getByText(text) }).and(scope.locator(`:not([data-sf-ui-more="${m}"])`)).or(marked);
 }
 
 // getByRole that, with includeHidden, also reaches an aria-hidden area, whose hidden text joins a name: a required box
