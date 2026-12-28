@@ -60,7 +60,7 @@ const catalogueOf = (given) => {
   // A call that forgot its session would read the env file and miss the ticket's routes: refuse, as sf_save_route does.
   // Only an open session counts: one whose browser closed keeps its ledger, and sf_scenario would let the call through.
   const holders = openNamed().filter((k) => ledgers.get(k)?.catalogue);
-  if (!state.scoped && holders.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session keeps its own catalogue, so this could read the wrong file; pass your session (open: ${holders.join(', ')}), or "default" for the default session's`, { open: holders });
+  if (!state.scoped && holders.length) throw unscoped(`no session given and a named session keeps its own catalogue, so this could read the wrong file; pass your session (open: ${holders.join(', ')}), or "default" for the default session's`, { open: holders });
   if (state.scoped && !known(state.id)) throw noSession(state.id); // a mistyped session would read the wrong file
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();
 };
@@ -68,8 +68,10 @@ const openNamed = () => [...sessions].filter(([k, v]) => k !== 'default' && v.s)
 // A page call that forgot its session would act in the default browser, which can be another tester's org.
 const refuseUnscoped = (name) => {
   const open = state.scoped || NO_PAGE.includes(name) ? [] : openNamed();
-  if (open.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session is open; pass your session (open: ${open.join(', ')}), or "default" for the default session`, { open });
+  if (open.length) throw unscoped(`no session given and a named session is open; pass your session (open: ${open.join(', ')}), or "default" for the default session`, { open });
 };
+// The caller may be another tester than the one on the default session, so its refusal is no error of that session.
+const unscoped = (message, evidence) => Object.assign(new lib.SfUiError('BAD_ARGS', message, evidence), { unscoped: true });
 const need = () => {
   if (!state.s) throw state.id === 'default' ? new lib.SfUiError('NO_SESSION', 'call sf_start first') : noSession(state.id);
   // A person closed the headed window, or Chrome died: the session is gone, not an unexpected error. macOS keeps a
@@ -352,7 +354,7 @@ function tool(name, description, shape, handler) {
         // A save that did not hold is no check, so explain keeps it apart; a route's failed step is the one it threw.
         const failed = e.code === 'ROUTE_STEP_FAILED' ? e.evidence : e;
         if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
-        if (led && !extra.signal?.aborted && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
+        if (led && !extra.signal?.aborted && !e.unscoped && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
         const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: e.evidence }
           : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined } }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
@@ -716,7 +718,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     // A call (or a route) naming no session lands on the default ledger; a named session's checks would miss it.
     if (!state.scoped && (mark.plan || mark.start || mark.end)) {
       const open = openNamed();
-      if (open.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session is open; pass the session your checks run on (open: ${open.join(', ')}), or "default" for a plan or scenario for it; in a route, pass it to sf_run_route`, { open });
+      if (open.length) throw unscoped(`no session given and a named session is open; pass the session your checks run on (open: ${open.join(', ')}), or "default" for a plan or scenario for it; in a route, pass it to sf_run_route`, { open });
     }
     const seen = new Set();
     const dup = mark.plan?.find((p) => seen.has(p.title) || (seen.add(p.title), false));
@@ -805,7 +807,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const was = held?.s;
     const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
     // A start that names no session can come from another tester, so it never closes a live browser of another user or org.
-    if (!asked && live && (user && held.user ? user !== held.user : org !== held.org)) throw new lib.SfUiError('BAD_ARGS', `no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
+    if (!asked && live && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
     await close(id);
     const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
     await Promise.all(idle.map((e) => reap(e.id)));
@@ -1435,7 +1437,7 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     if (!entry.validity?.persona) {
       // The persona comes from the session, so it must be the one that logged in. A route that holds its own needs none.
       if (state.scoped && !state.s) throw noSession(state.id);
-      if (!state.scoped && openNamed().length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session is open, so the route could lose its persona; pass your session (open: ${openNamed().join(', ')})`, { open: openNamed() });
+      if (!state.scoped && openNamed().length) throw unscoped(`no session given and a named session is open, so the route could lose its persona; pass your session (open: ${openNamed().join(', ')})`, { open: openNamed() });
     }
     // Read here, so a route saved with no validity (a red replay) still replays as who checked it.
     const persona = entry.validity?.persona ? null : await lib.validity.personaOf(state.s);

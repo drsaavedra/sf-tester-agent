@@ -839,7 +839,9 @@ test('a page tool without a session is BAD_ARGS while a named session is open', 
   await call('sf_end', { session: named }, 10_000);
   assert.equal((await call('sf_click', { name: 'Go' }, 10_000)).isError, false, 'the default session is the only one again');
   // 3 calls before, 3 that named default and a whoami, the verify and 1 after: a refused call is not charged to the default session.
-  assert.equal((await call('sf_end', {}, 10_000)).body.calls.used, 9);
+  const end = (await call('sf_end', {}, 10_000)).body;
+  assert.equal(end.calls.used, 9);
+  assert.equal(end.improvements, undefined, 'nor is it an error for the default session to account for');
 });
 
 test('sf_start without a session does not replace a live session of another user or org', { timeout: 30_000 }, async (t) => {
@@ -857,6 +859,7 @@ test('sf_start without a session does not replace a live session of another user
   assert.equal((await start({ org: 'unresolvable-too' })).body.code, 'BAD_ARGS', 'two users that cannot be read are not one user');
   assert.equal((await start({ org: 'closed', session: 'default' })).isError, false);
   assert.equal((await start({ org: 'other' })).isError, false, 'a dead browser is nobody\'s');
+  assert.equal((await call('sf_end', {}, 10_000)).body.improvements, undefined, 'a refused start is no error of the default session');
 });
 
 // No org: stub-server.js serves the user's tabs in two pages, the custom ones on page 2, and runs openTab for real.
