@@ -607,11 +607,12 @@ test('a picklist whose dropdown closes before the click is opened once more, no 
   const page = await localPage(t);
   const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist', editable: true }] } };
   // The option slides for `slide` ms (or with no end), so the click waits for it; the first `skip` presses open nothing, the first `closes` opens close after 150 ms (`dead`: and disable the box; `drop`: and lose the option).
+  // Until such a close the option is aria-disabled, so the click waits: a slide alone let it land first on a Mac.
   const html = ({ closes = 0, skip = 0, slide = 400, forever = false, dead = false, drop = false } = {}) => `<style>@keyframes slide { from { margin-left: 0 } to { margin-left: 40px } } [role=option] { animation: slide ${slide}ms linear ${forever ? 'infinite' : ''} }</style>
     <div role="dialog"><button role="combobox" aria-label="Rating">--None--</button>
     <div role="listbox" aria-label="Rating" hidden><div role="option" onclick="document.querySelector('[role=combobox]').textContent = 'Hot'; this.parentNode.hidden = true">Hot</div><div role="option">Warm</div></div><button>Save</button></div>
     <script>{ let left = ${closes}; let skip = ${skip}; const list = document.querySelector('[role=listbox]'); const box = document.querySelector('[role=combobox]');
-      box.onclick = () => { document.body.dataset.pressed = +(document.body.dataset.pressed || 0) + 1; if (skip-- > 0) return; list.hidden = !list.hidden; if (list.hidden) return; document.body.dataset.opened = +(document.body.dataset.opened || 0) + 1; if (left-- > 0) setTimeout(() => { list.hidden = true; box.disabled = ${dead}; if (${drop}) list.firstElementChild.remove(); }, 150); }; }</script>`;
+      box.onclick = () => { document.body.dataset.pressed = +(document.body.dataset.pressed || 0) + 1; if (skip-- > 0) return; list.hidden = !list.hidden; if (list.hidden) return; document.body.dataset.opened = +(document.body.dataset.opened || 0) + 1; const closing = left-- > 0; list.firstElementChild.setAttribute('aria-disabled', closing); if (closing) setTimeout(() => { list.hidden = true; box.disabled = ${dead}; if (${drop}) list.firstElementChild.remove(); }, 150); }; }</script>`;
   const opened = () => page.evaluate(() => document.body.dataset.opened);
   const pressed = () => page.evaluate(() => document.body.dataset.pressed);
   const fast = { picklist: { timeout: 1_000 } }; // the tools wait 5 s
