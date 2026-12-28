@@ -84,8 +84,7 @@ const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|proce
 // labels: every active flow a save's test log can hold (a subflow too; no screen or scheduled flow), by item key and label.
 // The flow types a save can start, so its test log can name them; a screen, survey or other UI flow cannot.
 const RUNS_IN_SAVE = new Set(['AutoLaunchedFlow', 'Workflow', 'InvocableProcess', 'CustomEvent']);
-function onSaveScan(proj) {
-  const key = keyList();
+function onSaveScan(proj, key = keyList()) {
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
     const obj = (stripCode(readIn(f, 'utf8', key)).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
@@ -108,10 +107,9 @@ function onSaveScan(proj) {
 }
 
 // An object's active validation rules, triggers and record-triggered flows on the branch, as item keys; resolveCI finds its folder
-// in any case, labels gets each flow's label, and scan is onSaveScan's result, read once per map.
-function onSave(proj, obj, resolveCI, labels, scan = onSaveScan(proj)) {
+// in any case, labels gets each flow's label, and key and scan (onSaveScan's result) are made once per map.
+function onSave(proj, obj, resolveCI, labels, key = keyList(), scan = onSaveScan(proj, key)) {
   const items = [];
-  const key = keyList();
   for (const d of proj.dirs) {
     for (const dir of resolveCI({ ...proj, dirs: [d] }, `objects/${obj}/validationRules`, true)) {
       for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.validationRule-meta.xml'))) {
@@ -138,6 +136,7 @@ function cascade(proj, starts, h, coveredBy) {
   const gaps = new Set();
   const seen = new Map();
   const labels = new Map();
+  const key = keyList();
   let scanned;
   // The links the lines say, as MetadataComponentDependency would name them, for the cross-check.
   const edges = [];
@@ -146,7 +145,7 @@ function cascade(proj, starts, h, coveredBy) {
   const typeOfObject = (n) => (own(n).includes('__') ? 'CustomObject' : /^user$/i.test(n) ? 'User' : 'StandardEntity');
   const file = (name) => h.classFile(proj, own(name), '.cls');
   const read = (name) => {
-    if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(readIn(f, 'utf8'))); }
+    if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(readIn(f, 'utf8', key))); }
     return seen.get(name);
   };
   const emit = (via, writes) => {
@@ -157,7 +156,7 @@ function cascade(proj, starts, h, coveredBy) {
       // A name with a prefix other than the project's own is managed: its automation is not in this source.
       if (/^\w+?__\w+__\w+$/.test(w) && !w.toLowerCase().startsWith(`${(ns ?? '').toLowerCase()}__`)) { limits.add(`${w} is in a managed package, so its automation is not mapped`); continue; }
       objects.add(own(w));
-      for (const k of onSave(proj, own(w), h.resolveCI, labels, (scanned ??= onSaveScan(proj)))) {
+      for (const k of onSave(proj, own(w), h.resolveCI, labels, key, (scanned ??= onSaveScan(proj, key)))) {
         reached.add(k);
         const by = coveredBy(k);
         if (!by.length) gaps.add(k);
@@ -237,4 +236,4 @@ function crossCheck(edges, rows, cut = false) {
   return out;
 }
 
-module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, linkedFile, readIn, keyList, NOT_WALKED };
+module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, under, readIn, keyList };

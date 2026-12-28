@@ -363,10 +363,17 @@ test('the classes folder is walked once per map, however many starts and helpers
   const v = require('../src/verify');
   const real = fs.readdirSync;
   let walks = 0;
-  t.mock.method(fs, 'readdirSync', (d, ...a) => { if (String(d).endsWith('/classes')) walks += 1; return real(d, ...a); });
+  let packages = 0;
+  t.mock.method(fs, 'readdirSync', (d, ...a) => { if (String(d).endsWith('/classes')) walks += 1; if (d === path.join(proj.root, 'force-app')) packages += 1; return real(d, ...a); });
   const m = mapOf(proj, ['classes/A', 'classes/B']);
   assert.ok(m.edges.some(([, , , to]) => to === 'X'), 'control: the helper was read');
   assert.equal(walks, 1);
+  const listed = packages;
+  for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(proj.root, D, `classes/C${i}.cls`), `public class C${i} { void f() { Other.go(); System.debug(1); Math.abs(${i}); } }`);
+  packages = 0;
+  mapOf({ ...proj }, ['A', 'B', ...Array.from({ length: 20 }, (_, i) => `C${i}`)].map((n) => `classes/${n}`));
+  assert.ok(listed > 0, 'control: the package folder is read');
+  assert.equal(packages, listed, 'and not again for each name looked up');
 });
 
 test('a trigger or flow file is read once per map, however many objects the map reaches', { timeout: 30_000 }, (t) => {
@@ -386,7 +393,11 @@ test('a trigger or flow file is read once per map, however many objects the map 
   const hits = (ext) => reads.filter((f) => f.endsWith(ext));
   assert.equal(hits('.flow-meta.xml').length, 2, 'control: the flows were read');
   assert.deepEqual(hits('.flow-meta.xml').concat(hits('.trigger')).filter((f, i, all) => all.indexOf(f) !== i), []);
-  assert.equal(homes, 5, 'the bench key list is made once for the scan, once for the class and once for each of the three objects, not once for each file');
+  assert.equal(homes, 1, 'the bench key list is made once per map');
+  for (const n of ['R1', 'R2', 'R3']) { const f = path.join(proj.root, D, `objects/P__c/validationRules/${n}.validationRule-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '<ValidationRule><active>true</active></ValidationRule>'); }
+  homes = 0;
+  assert.equal(mapOf({ ...proj }, ['classes/A']).lines.filter((l) => /validationRules\/R\d/.test(l)).length, 3, 'control: the rules were read');
+  assert.equal(homes, 1, 'however many rules an object has');
 });
 
 test('a class the branch deletes starts no map, so it prints no "not in this project" limit', { timeout: 30_000 }, async (t) => {

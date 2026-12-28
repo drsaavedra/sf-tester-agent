@@ -12,7 +12,7 @@ const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
 const { scanGates } = require('./gate');
-const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, linkedFile, readIn, keyList, NOT_WALKED } = require('./cascade');
+const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, under: filesUnder, readIn, keyList } = require('./cascade');
 const ranlog = require('./cascade-log');
 const { esc } = require('./xml');
 const { under, within } = require('./select');
@@ -705,7 +705,7 @@ async function soapReport(sf, { s, dir, signal, tests, cas }) {
   try { out = parse(await sf(['project', 'convert', 'source', '--source-dir', 'force-app', '--output-dir', 'mdapi', '--json'], { cwd: dir, signal })); } catch (e) { throw signal?.aborted ? e : new Error(`convert failed: ${String(e.message).slice(0, 300)}`); }
   if (out.status !== 0) throw new Error(`convert failed: ${`${out.name || ''} ${out.message || ''}`.trim()}`);
   const md = path.join(dir, 'mdapi');
-  const files = Object.fromEntries(walk(md).map((f) => [f.split(path.sep).join('/'), readIn(path.join(md, f))]));
+  const files = Object.fromEntries(filesUnder(md).map((f) => [path.relative(md, f).split(path.sep).join('/'), readIn(f)]));
   try { return await ranlog.validate({ s, files, tests, signal, post: cas.post, sleep: cas.sleep }); } catch (e) { throw noAnswer(e, signal); }
 }
 
@@ -919,28 +919,30 @@ function resolveCI(proj, rel, all = false) {
 }
 const branchFile = (proj, rel) => { const f = resolveCI(proj, rel); return f ? readIn(f, 'utf8') : null; };
 const branchField = (proj, object, field) => branchFile(proj, `objects/${object}/fields/${field}.field-meta.xml`);
-// Every file under a folder, as paths relative to it; a link to a file is kept, a dead, looping or folder link skipped,
-// and .git and node_modules not walked, as the cascade walks.
-const walk = (base, rel = '') => fs.readdirSync(path.join(base, rel), { withFileTypes: true }).flatMap((e) => { const r = path.join(rel, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : walk(base, r)) : e.isFile() || (e.isSymbolicLink() && linkedFile(path.join(base, r))) ? [r] : []; });
-// A package folder's files (classes, flows), walked once for each run: a run loads its own proj, so the index hangs on it.
+// A package folder's files (classes, flows), kept until a path in it is gone, a miss is looked up after a wait, or the carry
+// scan starts: a run loads its own proj, so the index hangs on it.
 const nested = new WeakMap();
+const MISS_MS = 2000; // a miss sooner than this after the last walk is believed: a map names many classes no project holds
 function nestedFiles(proj, folder) {
   const kept = nested.get(proj) ?? {};
   if (kept[folder]) return kept[folder];
   nested.set(proj, kept);
-  let walked = new Map();
+  let walked, bases, at;
+  const again = () => { walked = new Map(); bases = folders(proj, folder); at = performance.now(); };
+  again();
   const index = (base) => {
     if (!walked.has(base)) {
-      const all = walk(base).map((f) => [path.basename(f), path.join(base, f)]).reverse(); // a Map keeps the last of a key
+      const all = filesUnder(base).map((f) => [path.basename(f), f]).reverse(); // a Map keeps the last of a key
       walked.set(base, { exact: new Map(all), folded: new Map(all.map(([b, f]) => [b.toLowerCase(), f])) });
+      at = performance.now();
     }
     return walked.get(base);
   };
   // The first folder that has it, where the exact name wins over a differently cased one and the first in the walk over a later one.
-  const look = (b) => { for (const base of folders(proj, folder)) { const { exact, folded } = index(base); const f = exact.get(b) ?? folded.get(b.toLowerCase()); if (f) return f; } return null; };
-  // A run waits minutes on the org, so a file can move under it: one gone from its path is looked for again.
-  const find = (b) => { const f = look(b); if (!f || fs.existsSync(f)) return f; walked = new Map(); return look(b); };
-  return kept[folder] = { find, names: () => new Set(folders(proj, folder).flatMap((base) => [...index(base).exact.keys()])) };
+  const look = (b) => { for (const base of bases) { const { exact, folded } = index(base); const f = exact.get(b) ?? folded.get(b.toLowerCase()); if (f) return f; } return null; };
+  // A run waits minutes on the org, so a file can move or come under it: one gone from its path is looked for again.
+  const find = (b) => { const f = look(b); if (f ? fs.existsSync(f) : performance.now() - at < MISS_MS) return f; again(); return look(b); };
+  return kept[folder] = { find, names: () => new Set(bases.flatMap((base) => [...index(base).exact.keys()])) };
 }
 const nestedFile = (proj, folder, name, ext) => nestedFiles(proj, folder).find(`${name}${ext}`);
 const classFile = (proj, name, ext) => nestedFile(proj, 'classes', name, ext);
@@ -950,7 +952,7 @@ const branchDir = (proj, rel) => resolveCI(proj, rel) !== null;
 // The branch's changed classes, and the @IsTest classes whose source names one.
 // With no class left to name, no class is read.
 function carriedClasses(proj, files) {
-  nested.delete(proj); // walked again here, so what the run carries is the branch as it is now
+  delete nested.get(proj)?.classes; // walked again here, so what the run carries is the branch as it is now
   const changed = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x?.type === 'classes').map((x) => classOf(x.key)))];
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
   const { find, names } = nestedFiles(proj, 'classes');
@@ -960,7 +962,9 @@ function carriedClasses(proj, files) {
   const named = live.map((c) => new RegExp(`\\b${c}\\b`, 'i'));
   const key = keyList();
   const tests = [...names()].filter((b) => b.endsWith('.cls')).filter((b) => {
-    const src = strip(readIn(find(b), 'utf8', key));
+    const f = find(b);
+    if (!f) return false; // deleted since the walk
+    const src = strip(readIn(f, 'utf8', key));
     return /@IsTest\b/i.test(src) && named.some((re) => re.test(src));
   }).map((b) => path.basename(b, '.cls')).sort();
   return { live, tests };
