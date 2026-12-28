@@ -308,9 +308,12 @@ function badChecks(file, proj = null, mapped = true) {
 function changes(files, proj, covers = new Set()) {
   const items = new Map();
   const other = new Set();
+  // The changed classes the branch holds now, checked or not: one gone by the time a validate starts would run the org's copy.
+  const live = new Set();
   for (const f of files) {
     const it = itemOf(f, proj);
     if (!it) continue;
+    if (it.type === 'classes' && classFile(proj, classOf(it.key), '.cls')) live.add(classOf(it.key));
     // A file the diff deletes is gone from the branch, whatever the org still holds.
     it.deleted = !fs.existsSync(path.join(proj.root, f));
     if (SUPPORTED.has(it.type)) items.set(it.key, [...(items.get(it.key) || []), it]); else other.add(it.key);
@@ -331,7 +334,7 @@ function changes(files, proj, covers = new Set()) {
   }
   // A component moved between package directories has one path deleted and one added: gone only if every path is.
   const gone = new Set([...items].filter(([, v]) => v.every((x) => x.deleted)).map(([k]) => k));
-  return { items, other: [...other], gone };
+  return { items, other: [...other], gone, live };
 }
 
 // The cover keys a check reads: a field only where pageRequired names it, a permission set only where the persona holds it.
@@ -764,7 +767,7 @@ const REAL = "real records and their sharing, a real user's role and groups";
 const NOT_CHECKED = { grants: "a save, Apex class access, the page layer, record sharing, a real user's role and groups", record: `Apex class access, the page layer, ${REAL}`,
   apex: `Apex class access (runAs ignores it: pair a classAccess check), the page layer, ${REAL}`, flow: `flow access, Apex class access, the page layer, ${REAL}` };
 // Every selected record and apex check's cases in one validate: one deploy, one report.
-async function runRecords(checks, { s, api, proj, sf, org, since, items, files = [], signal, cascade: cas, time = {} }) {
+async function runRecords(checks, { s, api, proj, sf, org, since, items, live = new Set(), files = [], signal, cascade: cas, time = {} }) {
   // A flow check becomes an apex check, or a result of its own when verify cannot run that flow.
   const early = [];
   const notes = new Map();
@@ -797,6 +800,13 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     const apiVersion = s.orgApiVersion;
     // Every changed class goes in with the branch's tests that name one, so the repo's own tests supply the coverage.
     const carry = carriedClasses(proj, files);
+    const sent = [...items.values()].flat().filter((x) => !x.deleted && ['fields', 'validationRules', 'flows'].includes(x.type));
+    // Gone from its place since the run read the diff: the org's old copy would answer for it, so no check here has a verdict.
+    const left = [...[...live].filter((n) => !carry.live.includes(n)).map((n) => `classes/${n}`), ...sent.filter((x) => !fs.existsSync(path.join(proj.root, x.file))).map((x) => x.key)];
+    if (left.length) {
+      const all = validate(methods, { err: `${left.join(', ')} moved or was deleted while verify ran, so the org's copy would answer: run verify again` });
+      return [...early, ...[...methods].map(([m, { check, name }]) => ({ check, name, ...all.get(m) }))];
+    }
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
     // Under since, every changed file's key: a group file is not a SUPPORTED item, so items alone would drop it.
@@ -805,7 +815,7 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
       const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
       for (const n of lost) notes.set(c.id, `${notes.get(c.id)}; ${n}'s group members could not be read (${sets.missed.get(n)}), so runAs used the org's copy of them`);
     }
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...sets.files, ...classes]);
+    payload(dir, { ...proj, apiVersion }, apex, [...sent.filter((x) => x.type !== 'flows' || ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))), ...sets.files, ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -2403,6 +2413,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   let items = new Map();
   let other = [];
   let gone = new Set();
+  let live = new Set();
   let files = [];
   // The item keys the static map named, and its flows' labels, for the --cascade diff.
   let mapped = null;
@@ -2425,7 +2436,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       }
       keysOf(need);
     }
-    ({ items, other, gone } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
+    ({ items, other, gone, live } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
     log(`since ${a.since}, ${files.length} files changed`);
     if (other.length) log(`not checkable yet: ${other.join(', ')}`);
     if (files.some((f) => /(^|\/)profiles\//.test(f))) log('note: the layout a profile gets and its class access are read from the org, so a changed layoutAssignments or classAccesses is checked against the old profile');
@@ -2518,7 +2529,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);

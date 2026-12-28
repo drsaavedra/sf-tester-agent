@@ -3660,6 +3660,34 @@ test('a class that comes to the branch while the run waits on the org is found, 
   assert.deepEqual([has('New'), has('System'), walks], [true, false, 2]);
 });
 
+// The org answers minutes after the diff is read: its first read of the dependency table changes the branch here.
+test('a changed class or rule that leaves the branch while the run waits on the org is an ERROR, never a PASS from the org\'s copy', { timeout: 30_000 }, async (t) => {
+  const at = (p, rel) => path.join(p.dir, D, rel);
+  const go = async (then, sf = async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT)) => {
+    const p = project(t, [rec('count-rule', [RULE], { cases: THREE.cases.slice(0, 2) }), klass('k', { covers: ['classes/Foo'], class: 'Foo' })]);
+    touch(p.dir, [`${D}${RULE}.validationRule-meta.xml`]);
+    put(p, 'classes/Foo.cls', 'public class Foo { @AuraEnabled public static void f() { Helper.go(); insert new Bar__c(); } }');
+    put(p, 'classes/Helper.cls', 'public class Helper { public static void go() {} }');
+    const { api } = org();
+    const call = api.call;
+    let waited = false;
+    api.call = async (s, q) => { if (!waited && decodeURIComponent(q).includes('FROM ApexClass')) { waited = true; then(p); } return call(s, q); };
+    const r = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { api, sf, git: gitOf([`${D}${RULE}.validationRule-meta.xml`, `${D}classes/Foo.cls`, `${D}classes/Helper.cls`]) });
+    assert.ok(waited, 'control: the run read the org before its validate');
+    return r.out.filter((l) => /^(PASS|FAIL|ERROR) count-rule /.test(l));
+  };
+  const no = async () => assert.fail('a validate ran');
+  const quiet = await go(() => {});
+  assert.deepEqual(quiet.map((l) => l.slice(0, 5)), ['PASS ', 'PASS '], quiet.join('\n'));
+  for (const [what, rel] of [['a covered class', 'classes/Foo.cls'], ['a class no check covers', 'classes/Helper.cls'], ['a rule', `${RULE}.validationRule-meta.xml`]]) {
+    const rows = await go((p) => fs.rmSync(at(p, rel)), no);
+    assert.equal(rows.length, 2, `${what}: ${rows.join('\n')}`);
+    for (const l of rows) assert.ok(l.startsWith('ERROR ') && l.includes(`${rel.split('.')[0]} moved or was deleted while verify ran`), `${what}: ${l}`);
+  }
+  const moved = await go((p) => { fs.mkdirSync(at(p, 'classes/svc')); fs.renameSync(at(p, 'classes/Foo.cls'), at(p, 'classes/svc/Foo.cls')); });
+  assert.deepEqual(moved.map((l) => l.slice(0, 5)), ['PASS ', 'PASS '], 'control: a class in a new folder is carried from there');
+});
+
 test('a class deleted while the scan reads the others is left out of it', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
