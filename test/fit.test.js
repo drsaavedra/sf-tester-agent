@@ -33,6 +33,16 @@ test('a long list keeps whole items and its count, and the cut comes first and s
   assert.ok(size(out) < READ_CHARS + 600, `${size(out)} characters`);
 });
 
+test('a query row is shown without the attributes its Id already says, and keeps them where they say more', () => {
+  const attributes = { type: 'Contact', url: '/services/data/v60.0/sobjects/Contact/003A' };
+  const parent = { attributes: { type: 'Account', url: '/x/001A' }, Name: 'Acme' };
+  const out = answer({ totalSize: 3, records: [{ attributes, Id: '003A', Account: parent }, { attributes, Name: 'No Id' }, { attributes: { type: 'AggregateResult' }, expr0: 4 }] });
+  assert.deepEqual(out, { totalSize: 3, records: [{ Id: '003A', Account: parent }, { attributes, Name: 'No Id' }, { expr0: 4 }] });
+  // A UI API answer or a record field of that name is not a query row.
+  const other = { records: [{ id: '1', attributes: { label: 'x' } }] };
+  assert.equal(answer(other), other);
+});
+
 test('a described field that is left out is still named', () => {
   const out = answer({ name: 'X', fields: Array.from({ length: 300 }, (_, i) => ({ name: `F${i}__c`, about: 'a'.repeat(300) })) });
   const { shown, leftOut } = out.cut.parts[0];

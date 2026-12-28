@@ -59,8 +59,17 @@ function fit(v, room = READ_CHARS) {
   return { value, cuts: cuts.sort((a, b) => depth(a) - depth(b)) };
 }
 
+// A query's row repeats its object and its own URL under attributes: about 60 characters or more that its Id already says.
+// A row with no Id keeps them, since the URL is then its only id, and so does a parent row, whose type can differ by row.
+function bare(row) {
+  if (!row?.attributes?.type || !(row.Id || row.attributes.type === 'AggregateResult')) return row;
+  const { attributes, ...own } = row;
+  return own;
+}
+
 // An sf_api answer as the model is shown it. cut comes first, so it is read before what it is about.
-function answer(out) {
+function answer(whole) {
+  const out = Array.isArray(whole?.records) && whole.records.some((r) => bare(r) !== r) ? { ...whole, records: whole.records.map(bare) } : whole;
   const { value, cuts } = fit(out);
   if (!cuts.length) return out;
   return { cut: { characters: size(out), parts: cuts.slice(0, PARTS), ...(cuts.length > PARTS && { moreParts: cuts.length - PARTS }), next: 'This is part of the answer: a row, field or value that is not here can still exist. Ask for less (fewer fields, a WHERE, a LIMIT, one record), or check one value with expect, which reads the whole answer.' }, ...value };
