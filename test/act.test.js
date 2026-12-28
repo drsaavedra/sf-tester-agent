@@ -971,7 +971,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await later(p, 300, "window.dispatchEvent(new CustomEvent('force:showToast', { detail: { type: 'error', title: 'Document Scan Error' } }))");
     await later(p, 1500, "document.querySelector('main').append('Fields filled')");
     const r = await act.waitFor(p.locator('body'), { any: [{ text: 'Fields filled' }, { toast: 'Scan Error' }] });
-    assert.deepEqual(r.matched, { index: 1, toast: 'Scan Error' });
+    assert.deepEqual(r.matched, { index: 1, toast: 'Scan Error', type: 'error' });
     assert.deepEqual(r.toasts.map((x) => x.title), ['Document Scan Error']);
   });
 
@@ -998,7 +998,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await p.reload();
     assert.equal(await p.evaluate(() => window.marker), undefined, 'the control: the document was replaced');
     const r = await act.waitFor(p.locator('body'), { any: [{ text: 'never there' }, { toast: 'Before reload' }], timeout: 2_000 });
-    assert.deepEqual(r.matched, { index: 1, toast: 'Before reload' });
+    assert.deepEqual(r.matched, { index: 1, toast: 'Before reload', type: 'error' });
   });
 
   // A page script, a quick action or a fill raises a toast with no click before it: recorded all the same.
@@ -1013,7 +1013,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     const p = await page();
     await toast(p, 'Document  Scan\nERROR');
     const r = await act.waitFor(p.locator('body'), { any: [{ toast: ' scan error' }], timeout: 1_000 });
-    assert.deepEqual(r.matched, { index: 0, toast: ' scan error' });
+    assert.deepEqual(r.matched, { index: 0, toast: ' scan error', type: 'error' });
   });
 
   // Real navigations from a local server (Chrome blocks a page sending itself to a data: URL). /next shows
@@ -1168,7 +1168,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     const p = await page('<main>Done</main>');
     await toast(p, 'Saved');
     const [toastFirst, textFirst] = [[{ toast: 'Saved' }, { text: 'Done' }], [{ text: 'Done' }, { toast: 'Saved' }]];
-    assert.deepEqual((await act.waitFor(p.locator('body'), { any: toastFirst, timeout: 1_000 })).matched, { index: 0, toast: 'Saved' });
+    assert.deepEqual((await act.waitFor(p.locator('body'), { any: toastFirst, timeout: 1_000 })).matched, { index: 0, toast: 'Saved', type: 'error' });
     assert.deepEqual((await act.waitFor(p.locator('body'), { any: textFirst, timeout: 1_000 })).matched, { index: 0, text: 'Done' });
   });
 
@@ -2088,6 +2088,32 @@ test('a click missed by a pattern name keeps the pattern in its evidence, no org
   const miss = await act.click(page, { name: /^Show (\d+ )?more actions$/, timeout: 500 }).then(() => null, (x) => x);
   assert.equal(miss?.code, 'NOT_FOUND', String(miss));
   assert.equal(JSON.parse(JSON.stringify(miss.evidence)).name, '/^Show (\\d+ )?more actions$/');
+});
+
+// No org, no browser: a page that is only its toast list, as recordToasts keeps it.
+async function toastPage(...raised) {
+  const context = { exposeFunction: async (n, fn) => { context.raise = fn; }, addInitScript: async () => {} };
+  await act.recordToasts(context);
+  raised.forEach((x) => context.raise(x));
+  return { context: () => context, ariaSnapshot: async () => 'page' };
+}
+test('a toast condition with a type holds only on a toast of that type, no org', async () => {
+  const page = await toastPage({ type: 'error', title: 'Error', message: 'Account could not be saved' });
+  const wait = (c) => act.waitFor(page, { any: [c], timeout: 0 }).then((r) => r.matched, (e) => `${e.code}: ${e.message}`);
+  assert.match(await wait({ toast: 'saved', type: 'success' }), /^TIMEOUT: .*none of a toast with "saved" of type success/);
+  assert.deepEqual(await wait({ toast: 'saved', type: 'error' }), { index: 0, toast: 'saved', type: 'error' });
+  assert.deepEqual(await wait({ toast: 'saved' }), { index: 0, toast: 'saved', type: 'error' }, 'control: with no type the text alone holds, and matched says what it met');
+  const both = await toastPage({ type: 'error', title: 'Not saved' }, { type: 'success', title: 'Saved' });
+  assert.equal((await act.waitFor(both, { any: [{ toast: 'saved' }], timeout: 0 })).matched.type, 'success', 'an error toast beside one that is not does not name the type');
+});
+
+test('an empty text or toast, or a type with no toast, is BAD_ARGS, no org', async () => {
+  const page = await toastPage({ type: 'success', title: 'Saved' });
+  const code = (args) => act.waitFor(page, { ...args, timeout: 0 }).then(() => 'held', (e) => e.code);
+  for (const args of [{ text: '' }, { text: ' \n' }, { any: [{ toast: '' }] }, { any: [{ toast: ' ' }] }, { any: [{ toast: 'Saved' }, { text: '' }] }, { any: [{ toast: 'Saved' }, { text: 'x', type: 'error' }] }]) {
+    assert.equal(await code(args), 'BAD_ARGS', JSON.stringify(args));
+  }
+  assert.equal(await code({ any: [{ toast: 'Saved' }] }), 'held', 'control');
 });
 
 // An LWC ShowToastEvent with messageData never reaches the window as force:showToast: Lightning renders the toast

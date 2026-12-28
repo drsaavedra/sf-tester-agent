@@ -250,6 +250,50 @@ test('a wait that ran out and passed when sent again is saved with the time the 
   assert.deepEqual(await times('Longer', [late, wait(300), wait(150_000)]), [150_000]);
 });
 
+test('a wait for the first of several is saved as the one condition that held, with its toast\'s type, so the other outcome replays red', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts' });
+  const wait = ['sf_wait', { any: [{ toast: 'Could not save' }, { toast: 'Saved' }], timeoutMs: 1_500 }];
+  const end = await run(call, 'Save works', 'PASS', [open, ['sf_press', { key: 'Late' }], wait]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(end.body.checks[0].expected, wait[1].any, 'the check keeps the wait as it was sent');
+  const { route } = saved()[0];
+  assert.deepEqual(route.at(-1), { tool: 'sf_wait', args: { any: [{ toast: 'Saved', type: 'success' }], timeoutMs: 1_500 } });
+  const replayOn = async (late) => (await (await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(late) } })).call('sf_run_route', { steps: route })).body;
+  assert.equal((await replayOn({})).last?.matched.toast, 'Saved', 'control: the page that saves');
+  assert.equal((await replayOn({ type: 'error', title: 'Could not save' })).evidence?.code, 'TIMEOUT');
+  assert.equal((await replayOn({ type: 'error', title: 'Not saved' })).evidence?.code, 'TIMEOUT', 'the same text in an error toast');
+});
+
+test('a toast whose type no condition can name is saved with no type', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'other' }) } });
+  const end = await run(call, 'Plain toast', 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [{ toast: 'Saved' }], timeoutMs: 1_500 }]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route.at(-1).args.any, [{ toast: 'Saved' }]);
+});
+
+test('a PASS whose only check an untyped error toast met is weak and saves no route; one that names the error is not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'error', title: 'Could not be saved' }) } });
+  const ends = async (title, cond) => (await run(call, title, 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [cond], timeoutMs: 1_500 }]])).body;
+  const untyped = await ends('Untyped', { toast: 'saved' });
+  assert.deepEqual([untyped.weak, untyped.checks[0].weak, untyped.route], [true, true, { saved: false, reason: 'NO_CHECK' }], JSON.stringify(untyped));
+  const typed = await ends('Typed', { toast: 'saved', type: 'error' });
+  assert.deepEqual([typed.weak, typed.checks[0].weak, typed.route.saved], [undefined, undefined, true], JSON.stringify(typed));
+  // Beside a check from before the page opened, the untyped wait is still no check of the route's own.
+  await call('sf_scenario', { plan: [{ title: 'Beside', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Beside' });
+  for (const [name, args] of [['sf_api', check], open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [{ toast: 'saved' }], timeoutMs: 1_500 }]]) await call(name, args);
+  const beside = (await call('sf_scenario', { end: 'Beside', result: 'PASS' })).body;
+  assert.deepEqual([beside.weak, beside.route], [undefined, { saved: false, reason: 'NO_CHECK' }], JSON.stringify(beside));
+});
+
+test('a route whose wait has an empty text or toast is refused before its first step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { org: 'toasts' });
+  for (const args of [{ text: ' ' }, { any: [{ toast: '' }] }]) {
+    const r = await call('sf_run_route', { steps: [opened, { tool: 'sf_wait', args }] });
+    assert.deepEqual([r.body.code, r.body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(r.body));
+  }
+});
+
 test('the stored id is read from the path its reference names, not from another recordId in the answer', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const echo = (id) => ({ path: `/echo/${id}`, expect: { path: 'echo', equals: `/echo/${id}` } });

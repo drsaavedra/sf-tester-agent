@@ -499,14 +499,24 @@ function readBack(want, got, { rich = false, label, ...evidence } = {}) {
 // Waits for text to show (or, with gone, to leave) inside the scope: a spinner's label, a status line, a result.
 // With any, for the first of several (a text, or a toast raised since the last action or page open), and says which.
 const WAIT_MS = 30_000;
-async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
+const TOAST_TYPES = ['success', 'error', 'warning', 'info']; // what a toast condition can name; a toast can have another, such as other
+const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase(); // as getByText matches a text
+// The conditions a wait names, checked; a route checks them before its first step too.
+function conditions({ text, gone = false, any }) {
   const conds = any || [{ text, gone }];
   if ((any && (text != null || gone)) || !conds.length || conds.some((c) => (c.text == null) === (c.toast == null))) {
     throw new SfUiError('BAD_ARGS', 'give text or any (gone goes inside each any condition), and each condition a text or a toast, not both', { text, gone, any });
   }
   if (conds.some((c) => c.toast != null && c.gone)) throw new SfUiError('BAD_ARGS', 'gone is for text, not a toast', { any });
+  if (conds.some((c) => c.toast == null && c.type)) throw new SfUiError('BAD_ARGS', 'type is for a toast, not text', { any });
+  if (conds.some((c) => !norm(c.text ?? c.toast))) throw new SfUiError('BAD_ARGS', 'an empty text or toast matches everything: give the words to wait for', { text, any });
+  return conds;
+}
+// The toasts raised since the last action or page open that hold a condition.
+const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
+async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
+  const conds = conditions({ text, gone, any });
   const page = typeof scope.page === 'function' ? scope.page() : scope;
-  const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase(); // as getByText matches a text
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
   // A text in the DOM but covered does not hold; covers keeps what covered it as of the last poll.
   const covers = new Map(); // condition index -> covered list
@@ -546,7 +556,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
     return n ? [scope.locator(`[data-sf-ui-across="${m}"]`), n] : null;
   };
   const holds = async (c, index) => {
-    if (c.toast != null) return raised(page).some((t) => [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
+    if (c.toast != null) return toastsFor(page, c).length > 0;
     let shown = scope.getByText(c.text).locator('visible=true');
     const doc = c.gone && (await docOf());
     let n = await shown.count();
@@ -582,7 +592,9 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   // A document swap reads as gone for a moment, so gone holds only on two polls in a row, seen at the first.
   // Every condition is checked each poll; the first to hold wins, and on the same poll the lower index.
   const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
-  const done = (h) => ({ ...(any ? { matched: { index: h.index, ...h.c }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  // The type of the toast that met the condition: error only when no other toast met it.
+  const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
+  const done = (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && { neverSeen: true }), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
@@ -611,8 +623,8 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
     throw new SfUiError('TEXT_COVERED', list.map((c) => `"${c.text}" is on the page but covered by ${by(c.top)}`).join('; '), { reason: 'covered', covered: list, ...(any && { conditions: conds, toasts: raised(page) }), snapshot: await snapshot(scope) });
   }
   if (!any) throw new SfUiError('TIMEOUT', `"${text}" did not ${gone ? 'go' : 'show'} within ${timeout} ms`, { text, gone, timeout, snapshot: await snapshot(scope) });
-  const what = conds.map((c) => (c.toast != null ? `a toast with "${c.toast}"` : `"${c.text}" to ${c.gone ? 'go' : 'show'}`));
+  const what = conds.map((c) => (c.toast != null ? `a toast with "${c.toast}"${c.type ? ` of type ${c.type}` : ''}` : `"${c.text}" to ${c.gone ? 'go' : 'show'}`));
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, WAIT_MS, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

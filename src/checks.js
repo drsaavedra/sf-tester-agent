@@ -13,7 +13,7 @@ const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOString() }); return list; };
 // A PASS with no check behind it has no control that could have come out red.
-// A check marked weak (an expect copied from a reading) is no check either.
+// A check marked weak (an expect copied from a reading, a wait an untyped error toast met) is no check either.
 const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.weak);
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
@@ -96,6 +96,7 @@ const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
+    if (rec.weak) led.copies.add(args); // names the call to its captured step
     // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
@@ -159,7 +160,10 @@ function map(tool, args, out, err) {
     const actual = pass ? (args.any ? got.matched ?? null : cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
     // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
     // A wait aimed at the wrong place and then re-aimed is one check, so it is keyed by its condition alone.
-    return make('rendered', args.any || cond, actual);
+    // An error toast that a condition with no type met does not show that the wait meant the error.
+    const met = pass && args.any && got.matched;
+    const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
+    return make('rendered', args.any || cond, actual, undefined, untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' });
   }
   if (tool === 'sf_list') {
     // The action and its aim are the target; the result, or the evidence of the signal that never came, is actual.
