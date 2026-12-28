@@ -159,14 +159,25 @@ const usernameOf = async (org) => (await lib.session.aliasUsername(org).catch(()
 const sameOrg = async (org, user) => !!user && (await usernameOf(org)) === user;
 // A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
 const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
+// A wait that ran out and then passed when sent again gave the page both waits, and the time between. The saved step waits as
+// long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
+const WAIT_MAX_MS = 120_000;
+const waitKey = ({ timeoutMs, session, ...own }) => JSON.stringify(Object.entries(own).sort());
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
+  if (led && arms(name, args)) led.waits.clear();
+  const began = Date.now();
   const steps = led?.kinds.size && led.steps;
   const user = led?.user;
   const gen = led?.gen; // a scenario end, or a start that drops the check, moves it while the call runs
   let out;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
-  try { out = await run(args, extra); } catch (e) { if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true }); throw e; }
+  try { out = await run(args, extra); } catch (e) {
+    const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED'].includes(e.code) && waitKey(args); // 0 checks once: no wait
+    if (key && !led.waits.has(key)) led.waits.set(key, began);
+    if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
+    throw e;
+  }
   // The project a red's explain scans: the one this session's last verify read.
   if (led && name === 'sf_verify_checks') led.verifyAt = { project: args.project, checksFile: args.checksFile };
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
@@ -180,6 +191,8 @@ const captured = (name, run) => async (args, extra = {}) => {
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
   if (recorded) {
     const own = stored(name, args);
+    const since = name === 'sf_wait' ? led.waits.get(waitKey(args)) : undefined;
+    if (since !== undefined) { const ms = args.timeoutMs ?? lib.act.WAIT_MS; own.timeoutMs = Math.max(ms, Math.min(WAIT_MAX_MS, began - since + ms)); led.waits.delete(waitKey(args)); }
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
     const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]

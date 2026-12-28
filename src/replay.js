@@ -14,6 +14,7 @@ const validity = require('./validity');
 const { VALIDATE } = require('./cascade-log');
 const { explain } = require('./explain');
 const checks = require('./checks');
+const { WAIT_MS } = require('./act');
 
 const REF = /\{\{(\w+)\}\}/g;
 const BUILTIN = ['stamp', 'routeIndex'];
@@ -154,7 +155,7 @@ async function admin(org, connect = (o, signal) => require('./verify').defaultCo
 }
 
 // Past the SDK's 60 s default: the longest tested route's UI waits add to 90 s, and sf_start launches a browser.
-// ponytail: fixed ceilings, not each route's summed timeoutMs; a route that hangs costs 5 min, plus each verify step's validate and waits.
+// ponytail: a fixed ceiling plus the waits a route names (sf_wait, a verify step), not an sf_api poll's; a route that hangs costs 5 min and those.
 const TIMEOUT_MS = { sf_run_route: 300_000, sf_start: 180_000, sf_login_as: 180_000 };
 // A recordAccess check's last read may start just before its timeoutMs ends. ponytail: a nominal margin, not measured.
 const POLL_READ_MS = 30_000;
@@ -168,7 +169,9 @@ const verifyStepBudgetMs = (s) => {
   const waits = checks.filter((c) => c?.kind === 'recordAccess' && Number.isFinite(c.timeoutMs)).reduce((n, c) => n + c.timeoutMs + POLL_READ_MS, 0);
   return (checks.some((c) => validates(c)) ? VALIDATE.minutes * 60_000 : 0) + waits;
 };
-const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.filter((s) => s.tool === 'sf_verify_checks').reduce((n, s) => n + verifyStepBudgetMs(s), 0);
+// Every sf_wait can run out in turn, as one condition of any can pass late, so each adds its whole timeout.
+const stepBudgetMs = (s) => (s.tool === 'sf_verify_checks' ? verifyStepBudgetMs(s) : s.tool === 'sf_wait' ? s.args?.timeoutMs ?? WAIT_MS : 0);
+const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.reduce((n, s) => n + stepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
 // A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure.
@@ -203,7 +206,10 @@ function failure(text, steps = []) {
   // A failed check step reads as the check record a scenario keeps, so explain sees a route red as a scenario red.
   const asCheck = ev.failedAt != null && steps[ev.failedAt] && checks.map(ev.tool, steps[ev.failedAt].args, undefined, { code: ev.code, evidence: ev.evidence });
   const why = { explain: explain({ failed: [asCheck || (ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message })], steps: ran.map((x) => x.tool), verify }) };
-  return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}`, ...notes, ...why } : { status: 'fail', step: ev.step, error: body.message, ...notes, ...why };
+  // A wait that ran out names the toasts that did show: an error toast there often says why.
+  const toasts = (['TIMEOUT', 'TEXT_COVERED'].includes(ev.code) && ev.evidence?.toasts) || [];
+  const shown = toasts.length ? `; toasts shown: ${toasts.map((x) => `${x.type ?? 'toast'} "${[x.title, x.message].filter(Boolean).join(': ').replace(/\s+/g, ' ')}"`).join(', ')}` : '';
+  return ev.failedAt != null ? { status: 'fail', step: ev.failedAt, error: `${ev.tool}: ${ev.error}${shown}`, ...notes, ...why } : { status: 'fail', step: ev.step, error: body.message, ...notes, ...why };
 }
 
 // A tool error text's code: the server's JSON body's, else the text before its first colon.
@@ -403,8 +409,12 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // search index still lists never shares a name with the rerun's, nor with another route's rerun.
           const again = await attempt(`r${p.routeIndex}`);
           // A rerun that could not start leaves the first red standing, its step and error; the refusal rides along.
-          got = !reached ? { ...first, ms: Date.now() - t0, rerunRefused: again.error }
-            : Object.assign(again, { ms: Date.now() - t0, retried: { step: first.step, error: first.error } }); // the delete between counts
+          // So does a rerun that is red too: its own step and error ride as rerun, as it can fail for another reason.
+          const ms = Date.now() - t0; // the delete between counts
+          const retried = { step: first.step, error: first.error };
+          got = !reached ? { ...first, ms, rerunRefused: again.error }
+            : again.status === 'pass' ? { ...again, ms, retried }
+              : { ...first, ms, retried, rerun: { step: again.step, error: again.error, ...(again.stale && { stale: again.stale }) } };
         }
         Object.assign(r, got);
       }
@@ -430,8 +440,9 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
   return { stamp, results, cleanup, errors };
 }
 
-// A failed try as one text, "step N error", for the CLI line and the JUnit report alike; either part can be missing.
-const tried = ({ step, error }) => [step != null && `step ${step}`, error].filter(Boolean).join(' ');
+// A failed try as one text, "step N error", for the CLI line and the JUnit report alike; either part can be missing. A
+// rerun on a page that changed says stale first.
+const tried = ({ step, error, stale }) => [stale && `stale (${stale.join('; ')}):`, step != null && `step ${step}`, error].filter(Boolean).join(' ');
 
 // A route that turns CI red: it failed, it errored, or it is stale to remap and did not run.
 const isRed = (r) => ['fail', 'error'].includes(r.status) || Boolean(r.remap);
@@ -445,11 +456,11 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route stale to remap is red, as the CLI exits 1 for it, though it did not run.
   const kind = (r) => (r.remap ? 'fail' : r.status);
   const count = (status) => results.filter((r) => kind(r) === status).length;
-  const body = { pass: () => '', fail: (r) => `<failure message="${esc([r.stale && `stale (${r.stale.join('; ')}):`, r.step != null && `step ${r.step}`, r.error || r.reason].filter(Boolean).join(' '))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => errorTag(r.error) };
+  const body = { pass: () => '', fail: (r) => `<failure message="${esc(tried({ ...r, error: r.error || r.reason }))}"/>`, skip: (r) => `<skipped message="${esc(r.reason || '')}"/>`, error: (r) => errorTag(r.error) };
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && `rerun after a red: ${tried(r.retried)}`, r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && (r.rerun ? `red on rerun too: ${tried(r.rerun)}` : `rerun after a red: ${tried(r.retried)}`), r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];

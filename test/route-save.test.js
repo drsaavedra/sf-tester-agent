@@ -224,6 +224,32 @@ test('an id an earlier step returned is saved as a {{stepN.recordId}} reference,
     ...['%27{{step1.recordId}}%27', 'line\n{{step1.recordId}}'].map((tail) => ({ tool: 'sf_api', args: { path: `/echo/${tail}`, expect: { path: 'echo', equals: `/echo/${tail}` } } }))]);
 });
 
+test('a wait that ran out and passed when sent again is saved with the time the page had, so a slow page replays green and a wrong one red', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts' });
+  const wait = (timeoutMs) => ['sf_wait', { any: [{ toast: 'Saved' }], ...(timeoutMs !== undefined && { timeoutMs }) }];
+  const late = ['sf_press', { key: 'Late' }];
+  const times = async (title, calls) => { const end = await run(call, title, 'PASS', [open, ...calls]); assert.equal(end.body.route.saved, true, JSON.stringify(end.body)); return saved().at(-1).route.filter((x) => x.tool === 'sf_wait').map((x) => x.args.timeoutMs); };
+  const [ms] = await times('Slow save', [late, wait(300), wait(500)]);
+  assert.ok(ms >= 800 && ms < 5_000, `the first wait's 300 ms and the time between count: ${ms}`);
+  const { route } = saved()[0];
+  assert.deepEqual(route.map((x) => x.tool), ['sf_open_tab', 'sf_press', 'sf_wait']);
+  const replayOn = async (more) => (await (await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(more) } })).call('sf_run_route', { steps: route })).body;
+  assert.equal((await replayOn({})).last?.matched.toast, 'Saved', 'a slow page that is right');
+  const wrong = await replayOn({ type: 'error', title: 'Not allowed' });
+  assert.deepEqual([wrong.evidence?.code, wrong.evidence?.evidence.timeout], ['TIMEOUT', ms], 'a page that never says Saved is red, at the saved time');
+  // Controls: a wait that passed at once, one with no timeoutMs, and one whose page was acted on again keep their own.
+  assert.deepEqual(await times('At once', [['sf_press', { key: 'Toast' }], wait(500), wait()]), [500, undefined]);
+  assert.deepEqual(await times('Pressed again', [['sf_press', { key: 'None' }], wait(100), ['sf_press', { key: 'Toast' }], wait(500), wait(500)]), [500, 500]);
+  // The default counts as its 30 s, a second pass keeps its own, and no raise goes past 120 s; a longer wait of the tester's stands.
+  const [first, second] = await times('Default', [late, wait(300), wait(), wait(500)]);
+  assert.ok(first > 30_300 && first < 35_000, String(first));
+  assert.equal(second, 500);
+  assert.deepEqual(await times('Bounded', [late, wait(300), wait(119_900)]), [120_000]);
+  // A probe that checks once gave the page no wait, so it does not start the count.
+  assert.deepEqual(await times('Probed', [late, wait(0), ['sf_api', { path: '/slow' }], wait(500)]), [500]);
+  assert.deepEqual(await times('Longer', [late, wait(300), wait(150_000)]), [150_000]);
+});
+
 test('the stored id is read from the path its reference names, not from another recordId in the answer', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const echo = (id) => ({ path: `/echo/${id}`, expect: { path: 'echo', equals: `/echo/${id}` } });

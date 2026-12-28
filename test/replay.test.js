@@ -428,10 +428,10 @@ test('the CLI replay sends a verify step\'s relative path from the --catalogue f
   const call = async (name, args, timeout) => { if (name === 'sf_run_route') { sent.push(args.steps.slice(2)); ceilings.push(timeout); } return tools.call(name, args); };
   assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@x$'], { log: () => {}, warn: () => {}, rest, tools: { ...tools, call } }), 0);
   assert.deepEqual(sent, [[{ tool: 'sf_verify_checks', args: { checksFile: path.join(path.dirname(file), 'checks', 'ok.json') } }, { tool: 'sf_verify_checks', args: { checks: [{}], project: '/abs/proj' } }]]);
-  assert.deepEqual(ceilings, [300_000 + 30 * 60_000], 'the unreadable check file adds a validate\'s time; checks of no validate kind add none');
+  assert.deepEqual(ceilings, [330_000 + 30 * 60_000], 'the route\'s wait adds its 30 s and the unreadable check file adds a validate\'s time; checks of no validate kind add none');
   ceilings.length = 0;
   assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^a@x$'], { log: () => {}, warn: () => {}, rest, tools: { ...tools, call } }), 0);
-  assert.deepEqual(ceilings, [300_000], 'control: a route with no verify step keeps the UI ceiling');
+  assert.deepEqual(ceilings, [330_000], 'control: a route with no verify step adds its wait only');
 });
 
 test('the replay ceiling adds a validate\'s time only for a verify step whose checks run one', { timeout: 30_000 }, (t) => {
@@ -453,6 +453,8 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'bad.json') })]), UI + VAL, 'an unparsable file counts as a validate');
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'nochecks.json') })]), UI + VAL, 'a file with no checks list counts as a validate');
   assert.equal(replay.routeCeiling([{ tool: 'sf_open_record', args: {} }]), UI, 'control: no verify step');
+  const wait = (timeoutMs) => ({ tool: 'sf_wait', args: { text: 'x', ...(timeoutMs !== undefined && { timeoutMs }) } });
+  assert.equal(replay.routeCeiling([wait(120_000), wait(120_000), wait(120_000), wait(), wait(0)]), UI + 390_000, 'every wait can run out in turn, one with no timeoutMs at its 30 s');
   // recordAccess checks wait one after another: each adds its timeoutMs and one last read.
   const RA = (timeoutMs) => ({ kind: 'recordAccess', ...(timeoutMs !== undefined && { timeoutMs }) });
   assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 2 * (120_000 + 30_000), 'two waiting checks');
@@ -508,6 +510,39 @@ test('a route the pre-run check finds stale is skipped with its reason, and --ba
 test('a step value a changed page emptied is STALE too', () => {
   const body = { code: 'BAD_ARGS', message: 'BAD_ARGS: step 1 sf_click: step 0 returned no value', evidence: { step: 1, stale: ['form of X'] } };
   assert.deepEqual(replay.failure(JSON.stringify(body)), { status: 'fail', step: 1, error: body.message, stale: ['form of X'], explain: ['NO CAUSE: searched 0'] });
+});
+
+test('a red twice is shown as the first try only: a stale read of the rerun stays inside rerun', { timeout: 30_000 }, async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  const xml = path.join(path.dirname(file), 'first.xml');
+  const second = { code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 1, tool: 'sf_wait', error: 'no x', stale: ['form of X'], unread: ['app: boom'] } };
+  const twice = async (first) => {
+    let tries = 0;
+    const call = async (name, args) => (name !== 'sf_run_route' ? tools.call(name, args) : (tries += 1) === 1 ? first() : { isError: true, text: JSON.stringify(second) });
+    const out = [];
+    await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@', '--junit', xml], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools: { ...tools, call } });
+    return out;
+  };
+  const out = await twice(() => { throw new Error('Request timed out'); });
+  assert.match(out[3], /^FAIL b@x \d+ms Request timed out \(unknown: no validity saved\) \(red on rerun too; rerun: stale \(form of X\): step 1 sf_wait: no x\)$/);
+  assert.equal(out.at(-1), 'checked 1, passed 0, failed 1, skipped 0', 'the first try is not on a changed page');
+  assert.match(fs.readFileSync(xml, 'utf8'), /<failure message="Request timed out"\/><system-out>[^<]*red on rerun too: stale \(form of X\): step 1 sf_wait: no x</);
+});
+
+test('a rerun that ends in a setup error leaves the first try\'s FAIL, and names the refusal', { timeout: 30_000 }, async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  let starts = 0;
+  const call = async (name, args) => { if (name === 'sf_start' && (starts += 1) > 1) throw new Error('no browser'); return tools.call(name, args); };
+  const { results: [r] } = await replay.replay({ org: 'x', file, rest, tools: { ...tools, call }, only: /^c@/ });
+  assert.deepEqual([r.status, r.step, r.error, r.retried, r.rerun], ['fail', 1, 'sf_wait: TIMEOUT: no "red" in 10000 ms', undefined, undefined]);
+  assert.match(r.rerunRefused, /no browser/);
+});
+
+test('a wait for a toast that ran out names the toasts that did show', () => {
+  const red = (code, toasts) => replay.failure(JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: 1, tool: 'sf_wait', code, error: `${code}: none of a toast with "Saved" within 300 ms`, evidence: { conditions: [{ toast: 'Saved' }], toasts } } })).error;
+  assert.equal(red('TIMEOUT', [{ type: 'error', title: 'Not saved', message: 'Enter\na Name' }, { title: 'Offline' }]), 'sf_wait: TIMEOUT: none of a toast with "Saved" within 300 ms; toasts shown: error "Not saved: Enter a Name", toast "Offline"');
+  assert.equal(red('TEXT_COVERED', [{ type: 'error', title: 'Not saved' }]), 'sf_wait: TEXT_COVERED: none of a toast with "Saved" within 300 ms; toasts shown: error "Not saved"', 'a covered text carries them too');
+  assert.equal(red('TIMEOUT', []), 'sf_wait: TIMEOUT: none of a toast with "Saved" within 300 ms', 'control: no toast showed');
 });
 
 test('a red with no change, or no baseline, stays a plain FAIL', { timeout: 30_000 }, async (t) => {
@@ -856,7 +891,19 @@ test('a rerun\'s first try prints what it has: a step with no message, a message
   assert.equal(cli.line({ id: 'a@x', status: 'fail', ms: 1, ranAs: '005b, not the saved user 005a' }), 'FAIL a@x 1ms (ran as 005b, not the saved user 005a)', 'a route run as another user says so on the console too');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, note: 'unknown: no validity saved' }]), /"><system-out>validity unknown: no validity saved<\/system-out><\/testcase>/, 'a pass that checked nothing says so');
   assert.match(replay.junit([{ id: 'a@x', status: 'pass', ms: 1, retried: { step: 1 } }]), /"><flakyFailure message="step 1" type="rerun"\/><system-out>rerun after a red: step 1<\/system-out><\/testcase>/);
-  assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 2, error: 'x', retried: { step: 1, error: 'y' } }]), /"><failure message="step 2 x"\/><system-out>rerun after a red: step 1 y<\/system-out><\/testcase>/, 'a red twice keeps its first red in system-out');
+  assert.match(replay.junit([{ id: 'a@x', status: 'fail', ms: 1, step: 1, error: 'y', retried: { step: 1, error: 'y' }, rerun: { step: 2, error: 'x' } }]), /"><failure message="step 1 y"\/><system-out>red on rerun too: step 2 x<\/system-out><\/testcase>/, 'a red twice keeps its rerun\'s red in system-out');
+});
+
+test('a route red twice for two reasons leads with the first try\'s failure and gives the rerun\'s after it', { timeout: 30_000 }, async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  let tries = 0;
+  const red = (step, error) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt: step, tool: 'sf_wait', error } }) });
+  const call = async (name, args) => (name !== 'sf_run_route' ? tools.call(name, args) : (tries += 1) === 1 ? red(1, 'TIMEOUT: no "Saved"') : red(0, 'NOT_FOUND: no record\nlog'));
+  const out = [];
+  const xml = path.join(path.dirname(file), 'two.xml');
+  assert.equal(await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@', '--junit', xml], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools: { ...tools, call } }), 1);
+  assert.match(out[3], /^FAIL b@x \d+ms step 1 sf_wait: TIMEOUT: no "Saved" \(unknown: no validity saved\) \(red on rerun too; rerun: step 0 sf_wait: NOT_FOUND: no record\) /);
+  assert.match(fs.readFileSync(xml, 'utf8'), /<failure message="step 1 sf_wait: TIMEOUT: no &#34;Saved&#34;"\/><system-out>[^<]*red on rerun too: step 0 sf_wait: NOT_FOUND: no record/);
 });
 
 // A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
