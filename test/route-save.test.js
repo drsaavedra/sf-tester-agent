@@ -2054,7 +2054,7 @@ test('end save: under auto, a route that edits a record it did not create stays 
   const inline = (recordId) => [['sf_edit_inline', { recordId, field: 'Name' }], ['sf_save', {}]];
   const row = (action, args) => [['sf_list', { action, ...args }]];
   const saves = async (title, calls) => (await run(call, title, 'PASS', [...calls, ['sf_api', check]])).body.route;
-  const why = (step, tool = 'sf_save') => `step ${step} ${tool} edits a record that no sf_create_record of the route made, so a replay finds the new value already there: give the route a record of its own (create and perRoute) before you promote it`;
+  const why = (step, tool = 'sf_save') => `step ${step} ${tool} edits a record that no sf_create_record of the route made, so a replay may find the new value already there: read the route, and unless it makes that record itself, give it one of its own (create and perRoute) before you promote it`;
   const drafts = [];
   for (const [title, calls, reasons] of [
     ['Edits', edit(OTHER), [why(1)]],
@@ -2065,6 +2065,8 @@ test('end save: under auto, a route that edits a record it did not create stays 
     ['Edits a row', [open, ...row('edit', { row: OTHER, column: 'Name', value: 'x' })], [why(1, 'sf_list')]],
     ['Edits rows, one its own', [...create, ...row('massEdit', { rows: [MADE, OTHER], column: 'Name', value: 'x' })], [why(2, 'sf_list')]],
     ['Gives rows away', [open, ...row('changeOwner', { rows: [OTHER], owner: 'A' })], [why(1, 'sf_list')]],
+    // The record that the put-right save made is the route's own: its later edit is no reason.
+    ['Is blocked, then creates and edits it', [create[0], ['sf_set_fields', { values: { Name: 'block' } }], ['sf_save', {}], ['sf_set_fields', { values: { Name: 'ok' } }], ['sf_save', {}], ...edit(MADE)], ['step 3 sf_save put right a blocked save that is left out, so the route does not test that block']],
     ['Moves a card', [open, ...row('move', { row: OTHER, to: 'Done' })], [why(1, 'sf_list')]],
   ]) {
     const out = await saves(title, calls);
@@ -2077,7 +2079,6 @@ test('end save: under auto, a route that edits a record it did not create stays 
     ['Creates', create],
     ['Creates, then edits it', [...create, ...edit(MADE), ...inline(MADE.slice(0, 15))]],
     ['Creates, then edits its row', [...create, ...row('edit', { row: MADE, column: 'Name', value: 'x' }), ...row('changeOwner', { rows: [MADE], owner: 'A' })]],
-    ['Is blocked, then creates', [create[0], ['sf_set_fields', { values: { Name: 'block' } }], ['sf_save', {}], ['sf_save', {}]]],
     ['Only opens an edit', [open, edit(OTHER)[0]]],
     ['Selects a row', [open, ...row('select', { rows: [OTHER] })]],
   ]) {
@@ -2131,7 +2132,7 @@ test('end save: a promoted wait for either of two toasts fails a replay that sho
 });
 
 // sf_run_route fails a save that was blocked, met a conflict or changed nothing, so a promoted route must hold none.
-test('end save: a blocked save that the next save put right is left out, and any other save a replay refuses keeps the route a candidate', { timeout: 30_000 }, async (t) => {
+test('end save: a blocked save that was put right is left out, and it or any other save a replay refuses keeps the route a candidate', { timeout: 30_000 }, async (t) => {
   const { call, file } = await serve(t, { env: { STUB_SAVES: '1', SF_TESTER_PROMOTE: 'auto' } });
   const [create, save] = [['sf_create_record', { objectApiName: 'Stub__c' }], ['sf_save', {}]];
   const set = (Name) => ['sf_set_fields', { values: { Name } }];
@@ -2139,17 +2140,22 @@ test('end save: a blocked save that the next save put right is left out, and any
   const saves = async (title, calls) => (await run(call, title, 'PASS', [...calls, ['sf_api', check]])).body.route;
   for (const [title, calls, tools] of [
     ['Put right', [create, set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
+    ['Put right by a fill', [create, set('block'), save, ['sf_fill', { name: 'Reason', value: 'x' }], save], ['sf_create_record', 'sf_set_fields', 'sf_fill', 'sf_save', 'sf_api']],
     ['Put right at the second try', [create, set('block'), save, ['sf_page_errors', {}], set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_page_errors', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
   ]) {
     const out = await saves(title, calls);
-    assert.deepEqual([out.promoted, out.note], [true, undefined], `${title}: ${JSON.stringify(out)}`);
-    const { route } = JSON.parse(fs.readFileSync(file, 'utf8')).combinations.find((c) => c.id === out.id);
+    // The block can be what the scenario proves, and the route no longer tries it: a person decides.
+    const at = tools.indexOf('sf_save');
+    assert.deepEqual([out.promoted, out.note], [false, `kept a candidate, as a replay may fail or prove nothing: step ${at} sf_save put right a blocked save that is left out, so the route does not test that block`], `${title}: ${JSON.stringify(out)}`);
+    const { route } = JSON.parse(fs.readFileSync(file, 'utf8')).candidates.find((c) => c.id === out.id);
     assert.deepEqual(route.map((x) => x.tool), tools, title);
   }
   for (const [title, calls, reason] of [
     ['Stays blocked', [create, set('block'), save], 'step 2 sf_save was blocked'],
+    ['Saved again as it was', [create, set('block'), save, ['sf_page_errors', {}], save], 'step 2 sf_save was blocked'],
     ['Blocked, then a new form', [create, set('block'), save, create, save], 'step 2 sf_save was blocked'],
     ['Blocked, and a step that may need the block', [create, set('block'), save, open, save], 'step 2 sf_save was blocked'],
+    ['Blocked, then a conflict', [create, set('block'), save, set('conflict'), save, save], 'step 2 sf_save was blocked, and a replay fails on such a save; step 4 sf_save met a conflict'],
     ['Conflict', [create, save, edit, set('conflict'), save, save], 'step 4 sf_save met a conflict'],
     ['Unchanged', [create, save, edit, set('held'), save], 'step 4 sf_save changed nothing'],
   ]) {

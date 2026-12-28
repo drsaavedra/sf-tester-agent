@@ -554,26 +554,29 @@ function promoteMode() {
   const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
   return { mode, ...(!['', 'auto', 'manual'].includes(raw) && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
 }
-// A blocked save that the next save of the same form put right is no step of the route: a replay types the right values at
-// once. Only over steps that need no block on the page; after any other the save stays, as a doubt.
-const PUTS_RIGHT = ['sf_set_fields', 'sf_fill', ...LOOKS];
-const withoutBlocked = (steps) => steps.filter((x, i) => {
-  if (x.refused !== 'was blocked') return true;
-  const next = steps.slice(i + 1).find((y) => !PUTS_RIGHT.includes(y.tool));
-  return next?.tool !== 'sf_save';
-});
+// A blocked save that a later save of the same form put right is no step of the route, since a replay fails on it: that save
+// says so (curedBlock). Only when a value was set between them, over steps that need no block on the page.
+const SETS = ['sf_set_fields', 'sf_fill'];
+const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
+  const at = out.findIndex((y) => ![...SETS, ...LOOKS].includes(y.tool));
+  const next = out[at];
+  if (x.refused !== 'was blocked' || next?.tool !== 'sf_save' || next.refused || !out.slice(0, at).some((y) => SETS.includes(y.tool))) return [x, ...out];
+  return out.with(at, { ...next, curedBlock: true });
+}, []);
 // Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
 // ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
 function doubtsOf(steps) {
   const made = new Set();
   let form;
-  return steps.flatMap(({ tool, recordId, doubt, edited, refused }, i) => {
+  return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock }, i) => {
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
     if (refused) return [`step ${i} ${tool} ${refused}, and a replay fails on such a save`];
-    if (tool === 'sf_save' && recordId && form === 'sf_create_record') { made.add(recordId.slice(0, 15)); return []; }
-    const ids = edited || (tool === 'sf_save' && recordId ? [recordId] : []); 
-    return ids.every((id) => made.has(String(id).slice(0, 15))) ? [] : [`step ${i} ${tool} edits a record that no sf_create_record of the route made, so a replay finds the new value already there: give the route a record of its own (create and perRoute) before you promote it`];
+    // The block can be what the scenario proves, so a person decides if the route still tests its requirement.
+    const cured = curedBlock ? [`step ${i} ${tool} put right a blocked save that is left out, so the route does not test that block`] : [];
+    if (tool === 'sf_save' && recordId && form === 'sf_create_record') { made.add(recordId.slice(0, 15)); return cured; }
+    const ids = edited || (tool === 'sf_save' && recordId ? [recordId] : []);
+    return ids.every((id) => made.has(String(id).slice(0, 15))) ? cured : [...cured, `step ${i} ${tool} edits a record that no sf_create_record of the route made, so a replay may find the new value already there: read the route, and unless it makes that record itself, give it one of its own (create and perRoute) before you promote it`];
   });
 }
 async function saveRun(led, title, steps, weak, from) {
