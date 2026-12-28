@@ -171,7 +171,7 @@ function map(tool, args, out, err) {
     // A failed save keeps the page's own errors, and a record's failure its id and the others', beside what the server held.
     // select and open are confirmed from the page (the status line, the record beside the pane); the rest from the server.
     const failed = got.errors || got.recordId ? { seen: got.seen ?? null, ...pick(got, ['errors', 'recordId', 'gone', 'records', 'toasts', 'dialog']) } : got.seen ?? got;
-    return make(['select', 'open'].includes(action) ? 'rendered' : 'server', action, pass ? got : failed, { action, ...pick(aim, ['row', 'rows', 'column', 'direction', 'text', 'value', 'field', 'operator', 'to', 'owner']) });
+    return make(['select', 'open'].includes(action) ? 'rendered' : 'server', action, pass ? got : failed, { action, ...pick(aim, ['row', 'rows', 'column', 'direction', 'text', 'noRow', 'value', 'field', 'operator', 'to', 'owner']) });
   }
   return make('rendered', args.marker, pass, pick(args, ['recordId', 'lwcApiName']));
 }

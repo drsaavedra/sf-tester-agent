@@ -235,6 +235,63 @@ test('search fails when the search box no longer holds the text, though the rows
   await assert.rejects(list.ACTIONS.search[0](s, { text: 'probe', timeout: 1_000 }), (e) => e.code === 'SEARCH_NOT_APPLIED' && e.evidence.box === '');
 });
 
+// A Table list that searches on Enter: the page draws the ids pageIds() answers and counts them on the status line, and the
+// server lists those server() answers. Both are asked at each search and each read, so either can change late.
+const searchable = async (t, { server, pageIds = server, status = '' }) => {
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: (p.includes('searchTerm=') ? server() : [ID]).map((id) => ({ id })) } : INFO));
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button>Refresh</button><input type="search" aria-label="Search this list...">
+<table role="grid" aria-label="All"><tbody><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></tbody></table></div>
+<script>document.querySelector('input').onkeydown = async (e) => { if (e.key !== 'Enter') return; const ids = await found();
+  document.querySelector('tbody').innerHTML = ids.map((id) => '<tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/' + id + '/view">probe</a></th></tr>').join('');
+  document.querySelector('[role=status]').textContent = '${status}' || ids.length + ' items'; }</script>`);
+  let searches = 0;
+  await s.page.exposeFunction('found', () => { searches += 1; return pageIds(); });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  return { s, searches: () => searches };
+};
+const searchList = (s, args) => list.ACTIONS.search[0](s, { text: 'probe', timeout: 1_500, ...args });
+
+test('a search that finds no row fails, though the page and the server agree; one that finds a row passes', { timeout: 30_000 }, async (t) => {
+  const none = await searchable(t, { server: () => [] });
+  await assert.rejects(searchList(none.s), (e) => e.code === 'RECORD_NOT_SHOWN' && /"probe"/.test(e.message) && /noRow/.test(e.message));
+  const one = await searchable(t, { server: () => [ID] });
+  assert.equal((await searchList(one.s)).rows, 1);
+  assert.equal(one.searches(), 1, 'a search that found its row is not run twice');
+});
+
+test('a search with noRow passes on no row and fails on a row', { timeout: 30_000 }, async (t) => {
+  const none = await searchable(t, { server: () => [] });
+  const r = await searchList(none.s, { noRow: true });
+  assert.deepEqual([r.rows, r.items, r.noRow], [0, 0, true]);
+  const one = await searchable(t, { server: () => [ID] });
+  await assert.rejects(searchList(one.s, { noRow: true }), (e) => e.code === 'ROW_STILL_SHOWN' && e.evidence.seen.join() === ID);
+});
+
+test('a search runs again when the index lists a new record late, or drops a deleted one late', { timeout: 30_000 }, async (t) => {
+  for (const [noRow, first, then] of [[false, [], [ID]], [true, [ID], []]]) {
+    let reads = 0;
+    const late = await searchable(t, { server: () => ((reads += 1) > 2 ? then : first), pageIds: () => (reads > 2 ? then : first) });
+    assert.equal((await searchList(late.s, { noRow })).rows, then.length);
+    assert.equal(late.searches(), 2);
+  }
+});
+
+test('a search whose index lists the row once and then drops it still fails', { timeout: 30_000 }, async (t) => {
+  let reads = 0;
+  const flap = await searchable(t, { server: () => ((reads += 1) === 2 ? [ID] : []), pageIds: () => [] });
+  await assert.rejects(searchList(flap.s), { code: 'RECORD_NOT_SHOWN' });
+});
+
+test('a search with noRow does not pass on a grid that is empty while the status line still counts rows', { timeout: 30_000 }, async (t) => {
+  const loading = await searchable(t, { server: () => [], status: '2 items' });
+  await assert.rejects(searchList(loading.s, { noRow: true }), (e) => e.code === 'SEARCH_NOT_APPLIED' && e.evidence.seen.items === 2);
+});
+
+test('noRow is for search only', () => {
+  list.check({ action: 'search', text: 'probe', noRow: true });
+  assert.throws(() => list.check({ action: 'select', rows: ['probe'], noRow: true }), { code: 'BAD_ARGS' });
+});
+
 // A Table list with no search box; its Kind header sorts on a click, at once or late (window.slow), or toggles only between
 // descending and none (window.wrong).
 const SORTS = `<div role="main"><div role="status" aria-label="All">1 item</div><table role="grid" aria-label="All"><thead><tr>

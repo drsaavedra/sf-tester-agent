@@ -124,18 +124,36 @@ async function sort(s, { column, direction = 'ascending', timeout = 15_000 }) {
   return { column, field, direction, rows: grid.length };
 }
 
-async function search(s, { text, timeout = 15_000 }) {
+// Two empty lists agree, so a search with no row fails unless the caller says with noRow that none is expected.
+async function search(s, { text, noRow = false, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { rows: false, timeout });
-  // Refresh first: without it a search can run over rows loaded before a record was made (catalogue route list-search@list-view).
-  await act.click(c.main, { name: 'Refresh' });
-  await act.fill(c.main, { role: 'searchbox', name: 'Search this list...', value: text });
-  await act.press(s.page, { key: 'Enter' });
-  const { grid } = await confirmRows(c, { sortBy: sortOf(c), searchTerm: text, timeout, code: 'SEARCH_NOT_APPLIED', what: `the list searched for "${text}"` });
+  const end = Date.now() + timeout;
+  const want = { sortBy: sortOf(c), searchTerm: text };
+  const what = `the list searched for "${text}"`;
+  const apply = async () => {
+    // Refresh first: without it a search can run over rows loaded before a record was made (catalogue route list-search@list-view).
+    await act.click(c.main, { name: 'Refresh' });
+    await act.fill(c.main, { role: 'searchbox', name: 'Search this list...', value: text });
+    await act.press(s.page, { key: 'Enter' });
+    return (await confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what })).grid;
+  };
+  const expected = (ids) => (ids.length === 0) === noRow;
+  const code = noRow ? 'ROW_STILL_SHOWN' : 'RECORD_NOT_SHOWN';
+  const message = (ids) => (noRow ? `${what} still shows ${ids.length} row(s), and noRow expects none` : `${what} shows no row (noRow: true is for a search that must find none)`);
+  let grid = await apply();
+  if (!expected(grid)) {
+    // A search index can lag a new or a deleted record: search again once the server's answer changes.
+    await until(() => serverIds(c, want), expected, { timeout: Math.max(2_000, end - Date.now()), code, message });
+    grid = await apply();
+    if (!expected(grid)) throw new SfUiError(code, message(grid), { seen: grid });
+  }
+  // A grid still loading is empty too: the status line must count no rows beside it.
+  if (noRow) await until(() => statusOf(c), (x) => !x.items, { timeout, code: 'SEARCH_NOT_APPLIED', message: (x) => `${what} has no row on the server, and the status line still counts ${x.items}` });
   const box = await searchOf(c);
   if (box !== String(text)) throw new SfUiError('SEARCH_NOT_APPLIED', `the search box holds "${box}", not "${text}"`, { text, box });
   const { items, more } = await statusOf(c);
-  return { text, items, ...(more && { more }), rows: grid.length };
+  return { text, ...(noRow && { noRow }), items, ...(more && { more }), rows: grid.length };
 }
 
 // The grid's rows whose name cell holds that link: found again at each use, so a re-render does not lose the row.
@@ -676,7 +694,7 @@ Boolean, { timeout, code: 'RECORD_NOT_SHOWN', message: () => `${recordId} is not
 // Each action: its function, the arguments it needs and the ones it may take; any other is BAD_ARGS, never ignored.
 const ACTIONS = {
   sort: [sort, ['column'], ['direction']],
-  search: [search, ['text']],
+  search: [search, ['text'], ['noRow']],
   select: [select, ['rows']],
   delete: [remove, ['row']],
   edit: [edit, ['row', 'column', 'value']],

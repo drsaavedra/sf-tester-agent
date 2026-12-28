@@ -51,3 +51,11 @@ test('a scenario whose only check is an sf_list action is not weak, so its route
   if (shown) checks.record(led.checks, shown);
   assert.equal(checks.finish(led, 'u', 'PASS').weak, true, 'display alone: still no check');
 });
+
+test('a search with no row is a check that fails, and one that expects none is a check of its own', () => {
+  const search = { action: 'search', text: 'probe' };
+  const none = checks.map('sf_list', search, null, fail('RECORD_NOT_SHOWN', { seen: [] }));
+  assert.deepEqual([none.pass, none.actual], [false, []]);
+  const absent = checks.map('sf_list', { ...search, noRow: true }, { rows: 0 });
+  assert.deepEqual(checks.latest([none, absent]).map((c) => c.pass), [false, true], 'a pass on no row does not replace the row that never came');
+});

@@ -63,6 +63,11 @@ test('a direct sf_list call drops a key it does not take, and runs without it', 
   assert.deepEqual([out.action, out.column, 'bogus' in out], ['sort', 'Kind', false], JSON.stringify(out));
 });
 
+test('a direct sf_list search passes its noRow on', { timeout: 30_000 }, async (t) => {
+  const { call } = await serveList(t);
+  assert.equal((await call('sf_list', { action: 'search', text: 'probe', noRow: true })).noRow, true);
+});
+
 // D3 edge: a check before sf_login_as is no step after it, so a display or mass step must not stand as the route's check.
 test('a route whose only sf_list step is display or mass does not save; one with sort does', { timeout: 30_000 }, async (t) => {
   const { call } = await serveList(t);
