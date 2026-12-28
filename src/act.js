@@ -89,7 +89,10 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
     const lines = (cells.length ? cells : [e]).flatMap((c) => (c.innerText || '').split(/[\t\n]/)).map((l) => l.replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
     if (!lines.join(' ').includes(t)) return;
     const whole = any || lines.some((_, i) => { let run = ''; return lines.slice(i).some((l) => (run += run ? ` ${l}` : l) === t); });
-    e.setAttribute('data-sf-ui-row', whole ? k : `not ${k}`);
+    if (whole) return e.setAttribute('data-sf-ui-row', k);
+    // Only the cell that holds more than the text is ruled out: another cell can still be the text, in its shadow root.
+    const more = cells.filter((c) => (c.innerText || '').replace(/\s+/g, ' ').toLowerCase().includes(t));
+    (more.length ? more : [e]).forEach((c) => c.setAttribute('data-sf-ui-more', k));
   }), [want.toLowerCase(), m, part])
     .catch((e) => { if (!lost(e)) throw e; });
   const rows = byRole(scope, 'row');
@@ -98,7 +101,8 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
   // innerText reads no shadow root and no SVG: there an element that is the text stands for its cell.
   const page = typeof scope.page === 'function' ? scope.page() : scope; // a `has` locator is matched inside the row
   const text = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s+')}\\s*$`, 'i');
-  return rows.filter({ has: page.getByText(text) }).and(scope.locator(`:not([data-sf-ui-row="not ${m}"])`)).or(marked);
+  return rows.filter({ has: page.getByText(text).and(page.locator(`:not([data-sf-ui-more="${m}"], [data-sf-ui-more="${m}"] *)`)) })
+    .and(scope.locator(`:not([data-sf-ui-more="${m}"])`)).or(marked); // a row with no cells holds the mark itself
 }
 
 // getByRole that, with includeHidden, also reaches an aria-hidden area, whose hidden text joins a name: a required box

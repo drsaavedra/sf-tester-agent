@@ -1343,6 +1343,14 @@ test('row text in a cell\'s shadow root finds its row, whole only, and again aft
   await page.evaluate(() => window.draw());
   await button.click({ timeout: 1_000 });
   assert.equal(await page.evaluate(() => window.hit), true);
+  // Beside a cell that only holds the text: the shadow cell is still the whole text, and a part of either is none.
+  await page.evaluate(() => { document.querySelector('tr').insertAdjacentHTML('beforeend', '<td>Parent of <b>SMOKE TEST 10</b></td><td>SMOKE TEST 100</td>'); window.hit = false; });
+  await act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 1_000 });
+  assert.equal(await page.evaluate(() => window.hit), true);
+  await page.evaluate(() => { document.querySelector('x-name').shadowRoot.querySelector('a').textContent = 'other'; });
+  await assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, 'control: a bold part of a cell is not the cell');
+  await page.setContent('<div role="grid"><div role="row">Parent of <b>BK-1</b> <button>Cancel</button></div></div>');
+  await assert.rejects(act.click(page, { name: 'Cancel', row: 'BK-1', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, 'nor is a bold part of a row with no cells the row');
   // In an iframe too (a report), aimed as scopeOf aims.
   await page.setContent('<iframe srcdoc="<table><tr><td>BK-10</td></tr><tr><td>BK-1</td><td><input type=checkbox></td></tr></table>"></iframe>');
   const body = page.locator('iframe').contentFrame().locator('body');
