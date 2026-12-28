@@ -128,6 +128,8 @@ lib.api.call = async (s, path, opts) => {
   if (path === '/coded-timeout') throw new lib.SfUiError('TIMEOUT', 'stub');
   if (path === '/leak-bearer') throw new lib.SfUiError('API_ERROR', 'stub', { cause: `Bearer ${TOKEN}` });
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
+  // A session id that is not this session's token, as a page's own link carries it: 15 and 18 character org Ids, then encoded once and twice.
+  if (path === '/leak-other') return { links: ['sessionId=00D000000000001!AQ.fake_secret&x=1', 'sessionId=00D000000000001AAA!AQ.fake_secret&x=1', 'u%3FsessionId%3D00D000000000001%21AQ.fake_secret%26x', '00D000000000001%2521AQ.fake_secret'], org: '00D000000000001AAA', prose: 'in 00D000000000001! Done' };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
   // STUB_NAME_FIELD: the name field, listed after FirstName as a Contact lists its own; STUB_NAME_TYPE its dataType.
   if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_NAME_FIELD) { const f = process.env.STUB_NAME_FIELD; return { nameFields: ['FirstName', f], fields: { FirstName: { dataType: 'String', nameField: false }, [f]: { dataType: process.env.STUB_NAME_TYPE || 'String', nameField: true } } }; }

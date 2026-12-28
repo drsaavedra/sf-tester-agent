@@ -83,10 +83,11 @@ const need = () => {
   return state.s;
 };
 
-// No result carries an access token: a frontdoor sid= (Playwright's call log has it) or the session's own token.
-// Run before any cut, so a cut cannot leave a prefix of one.
+// No result carries an access token: a frontdoor sid= (Playwright's call log has it), any session id by its shape
+// (org Id, !, secret), or the session's own token. Run before any cut, so a cut cannot leave a prefix of one.
+const SESSION_ID = /00D[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?(?:!|%(?:25)*21)[\w.]+/g; // the ! can be URL-encoded, more than once
 const redact = (text) => {
-  const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>');
+  const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>').replace(SESSION_ID, '<redacted>');
   return [state.s?.accessToken, state.token].filter(Boolean).reduce((o, tok) => o.split(tok).join('<redacted>'), out);
 };
 

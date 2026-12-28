@@ -543,6 +543,17 @@ test('no tool result carries an access token', { timeout: 30_000 }, async (t) =>
   assert.ok(seen.every((s) => s.includes('<redact')), `each stub put the token in its result: ${seen.join('\n')}`);
 });
 
+// No org: a session id of another session (a link with sessionId=) goes by its shape, and an org Id alone stays.
+test('no tool result carries the session id of another session', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const { at, ...seen } = (await call('sf_api', { path: '/leak-other' }, 10_000)).body;
+  assert.deepEqual(seen, {
+    links: ['sessionId=<redacted>&x=1', 'sessionId=<redacted>&x=1', 'u%3FsessionId%3D<redacted>%26x', '<redacted>'],
+    org: '00D000000000001AAA', prose: 'in 00D000000000001! Done',
+  });
+});
+
 // No org: a first sf_start that fails holding the bare token, before any session exists, redacts it too.
 test('a first sf_start that fails with the bare token redacts it', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
