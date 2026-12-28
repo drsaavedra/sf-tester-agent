@@ -7,6 +7,7 @@ const nav = require('./nav');
 const discover = require('./discover');
 const A = require('./anchors');
 const { instantOf } = require('./iso');
+const { plainNumber } = require('./act');
 
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
@@ -64,8 +65,7 @@ const sameInstant = (type, stored, want) => !!ISO[type] && typeof stored === 'st
 // A multi-select value in one order: its ;-separated items trimmed and sorted, so picklist order does not count.
 const multiSet = (v) => [...new Set(String(v ?? '').split(';').map((x) => x.trim()).filter(Boolean))].sort().join(';');
 const NUMERIC = ['Double', 'Int', 'Long', 'Percent'];
-const num = (type, v) => (NUMERIC.includes(type) && new RegExp(`^-?([1-9]\\d{0,2}(,\\d{3})+|\\d+)(\\.\\d+)?${type === 'Percent' ? '%?' : ''}$`).test(v)
-  ? Number(v.replace(/[,%]/g, '')) : NaN);
+const num = (type, v) => (NUMERIC.includes(type) && !(type === 'Percent' ? /\p{Sc}/u : /[%\p{Sc}]/u).test(v) ? Number(plainNumber(v) ?? NaN) : NaN);
 
 // timeout bounds the record page load (navigation and first draw); the field's own waits add up to 14 s.
 async function fieldValue(s, recordId, apiName, expected, { via = 'both', timeout } = {}) {

@@ -56,6 +56,7 @@ test('stored compares a multi-select by its labels, no org', () => {
 test('the value check names what it cannot compare and compares a clear and a CRLF text, no org', () => {
   assert.equal(form.stored('Double', '', { value: null }), true);
   assert.equal(form.stored('Double', '', { value: 0 }), false);
+  assert.deepEqual(['0,500', '500', '12.5%', '1k'].map((v) => form.stored('Double', v, { value: v === '12.5%' ? 12.5 : 500 })), [false, true, true, false]);
   assert.equal(form.stored('DateTime', '', { value: null }), true);
   assert.equal(form.stored('TextArea', 'a\r\nb', { value: 'a\nb' }), true);
   const held = { Phone: { value: '555', kind: 'Phone' }, Secret__c: { value: 'x', kind: 'EncryptedString' } };
@@ -799,9 +800,11 @@ test('setFields refuses a number box that parsed another number than the one ask
   // A decimal comma is 15005 in an en_US box and 1500.5 in a de_DE one, so neither user's box is given it.
   for (const marks of [[',', '.'], ['.', ',']]) {
     const { f: g, amount } = await numberForm(t, ...marks);
-    for (const text of ['1500,5', '1.500,5', '-0,25', '1,50', '0,500', '-0,125', '1 500,5', '12,5%', '€ 1500,5']) await assert.rejects(form.setFields(g, { Amount: text }), (e) => e.code === 'VALUE_NOT_SET' && /decimal point/.test(e.message) && e.evidence.value === text, text);
+    for (const text of ['1500,5', '1.500,5', '-0,25', '1,50', '0,500', '-0,125', '1 500,5', '12,5%', '€ 1500,5', '1,5e3', '1500,5 kr', 'EUR 1500,5', '1.5k']) await assert.rejects(form.setFields(g, { Amount: text }), (e) => e.code === 'VALUE_NOT_SET' && /decimal point/.test(e.message) && e.evidence.value === text, text);
     assert.equal((await amount())[0], '', 'nothing is typed');
-    await form.setFields(g, { Amount: '1,500' }); // control: a thousands comma is one number
-    assert.equal((await amount())[1], '1500');
+    for (const [text, number] of [['1,500', '1500'], ['$1,500.5', '1500.5'], ['1 500.5', '1500.5'], ['12.5%', '12.5']]) { // control: one number each, in this user's own format
+      await form.setFields(g, { Amount: text });
+      assert.equal((await amount())[1], number, `${text} for ${marks}`);
+    }
   }
 });

@@ -92,7 +92,7 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
     // The text through shadow roots, slots and SVG, which innerText does not read. drawn: only what shows, with a box of
     // its own (a block, a badge, a button, a cell) on its own line; without it all text, to find the rows worth the style reads.
     const textOf = (n, drawn) => {
-      if (n.nodeType !== 1) return n.nodeType === 3 ? n.data.replace(/\s+/g, ' ') : '';
+      if (n.nodeType !== 1) return n.nodeType === 3 ? n.data : '';
       const css = drawn && getComputedStyle(n);
       if (css && css.display === 'none') return '';
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
@@ -103,7 +103,7 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
       return css && (!/^(inline|contents)$/.test(css.display) || n.matches('button, br, svg *, [role=button], [role=cell], [role=gridcell], [role=rowheader]')) ? `\n${text}\n` : text;
     };
     const holds = (n) => textOf(n).replace(/\s/g, '').toLowerCase().includes(t.replace(/\s/g, ''));
-    els.forEach((e) => {
+    return els.flatMap((e) => {
       const cells = [...e.children].filter((c) => c.matches('td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]'));
       const parts = cells.length ? cells : [e];
       if (!flat(e.innerText).includes(t) && !holds(e)) return [];
@@ -118,7 +118,7 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
       return [texts.join(' ')];
     });
   }, [want.toLowerCase(), m, part])
-    .catch((e) => { if (!lost(e)) throw e; });
+    .catch((e) => { if (!lost(e)) throw e; return []; });
   const rows = byRole(scope, 'row');
   const marked = scope.locator(`[data-sf-ui-row="${m}"]`);
   if (part) return Object.assign(rows.filter({ hasText: row }).or(marked), { held });
@@ -528,22 +528,22 @@ const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
 // The number a box's lightning-input host holds, as text ('' when its text is no number); null: the box has no such host.
 const hostNumber = (box, opts) => box.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, opts);
 
-// A value as a plain number text, its thousands commas dropped (1,500.5 is 1500.5); null when it is none. No group
-// starts with a zero: 0,500 is a half with a decimal comma, not 500.
+// A value as a plain number text, its currency or percent sign and thousands groups dropped ($1,500.5 and 1 500.5 are
+// 1500.5); null when it is none. No group starts with a zero: 0,500 is a half with a decimal comma, not 500.
 const plainNumber = (value) => {
-  const plain = String(value).trim().replace(/^([+-]?[1-9]\d{0,2})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
-  return plain === '' || Number.isNaN(Number(plain)) ? null : plain;
+  const bare = String(value).replace(/[%\p{Sc}]/gu, '').trim().replace(/(?<=\d)[\s'’](?=\d{3}(?!\d))/g, '');
+  const plain = bare.replace(/^([+-]?[1-9]\d{0,2})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(plain) ? plain : null;
 };
 
 // Types a number in the running user's own format (1500.5 is 1500,5 for de_DE, which reads "1500.5" as 15005); the box
 // must then hold the number asked for. It parses as it is typed in, so it is not left: that closes a list's cell editor.
-// A text that is no number is typed as given, but not one with a decimal comma (1500,5 or 1 500,5 %): an en_US box reads
-// it as 15005, and a route must mean one number for every user.
+// A text that is no number is typed as given, but not one with a digit beside a comma or a point (1500,5 or 1.5k): an
+// en_US box reads 1500,5 as 15005, and a route must mean one number for every user.
 async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
   const page = box.page();
   const want = plainNumber(value);
-  const bare = String(value).replace(/[\s'’%\p{Sc}]/gu, '');
-  if (plainNumber(bare) === null && /^[+-]?[\d.,]*\d[\d.,]*$/.test(bare)) throw new SfUiError('VALUE_NOT_SET', `${label}: "${value}" can be read as two numbers; give it with a decimal point, as 1500.5`, { ...evidence, value });
+  if (want === null && /\d[.,]|[.,]\d/.test(String(value))) throw new SfUiError('VALUE_NOT_SET', `${label}: "${value}" can be read as two numbers; give it in digits with a decimal point, as 1500.5`, { ...evidence, value });
   const typed = want === null ? String(value) : want.replace('.', await page.evaluate(() => (window.$A && $A.get('$Locale.decimal')) || '.'));
   await replaceText(box, typed, { timeout });
   readBack(typed, (await boxValue(box))[0], { label, ...evidence, value });

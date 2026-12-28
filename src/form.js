@@ -667,10 +667,10 @@ function stored(kind, typed, { value, displayValue }, name, scale) {
   const want = typed == null ? '' : String(typed);
   if (want === '') return value == null || value === '';
   if (NUMBER.includes(kind)) {
-    const n = Number(plainNumber(want) ?? NaN), p = 10 ** scale; // the org drops 1,000's comma
+    const plain = plainNumber(want), n = plain === null ? NaN : Number(plain), p = 10 ** scale; // the org drops 1,000's comma
     if (value == null) return false;
     // Past its scale the org rounds or truncates by field type, so either neighbour at that scale matches.
-    const past = Number.isInteger(scale) && (want.split('.')[1] || '').length > scale;
+    const past = Number.isInteger(scale) && (plain?.split('.')[1] || '').length > scale;
     return n === Number(value) || (past && [Math.floor(n * p), Math.ceil(n * p)].some((k) => k / p === Number(value)));
   }
   if (kind === 'DateTime') return value != null && instantOf(want) === instantOf(value); // the whole instant
