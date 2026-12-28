@@ -37,40 +37,54 @@ function part(v, room, at, cuts) {
     return `${kept}…`;
   }
   if (typeof v !== 'object' || room < PART) return undefined;
-  const list = Array.isArray(v);
-  const names = list ? v.map(nameOf) : Object.keys(v);
+  return Array.isArray(v) ? partOfList(v, room, at, cuts) : partOfObject(v, room, at, cuts);
+}
+function partOfList(v, room, at, cuts) {
+  const out = [];
+  const names = v.map(nameOf);
   // Room for the names is set aside first, so what is shown and what is named share the one room.
   const forNames = names.some(Boolean) ? Math.floor(room / 3) : 0;
-  let left = room - 2;
-  if (list) {
-    const out = [];
-    left -= forNames;
-    // The list ends at the first ordinary item with no room. One large by itself is shown in part, in half of what is left
-    // unless it is the last, so it does not hide the ones after it.
-    for (const [i, item] of v.entries()) {
-      if (size(item) >= left && size(item) <= room / 4) break;
-      const kept = part(item, Math.floor(size(item) < left || i === v.length - 1 ? left - 1 : left / 2), join(at, i), cuts);
-      if (kept === undefined) break;
-      out.push(kept);
-      left -= size(kept) + 1;
-    }
-    if (out.length < v.length) cuts.push({ at, shown: out.length, of: v.length, unit: 'items', ...listed(names.slice(out.length).filter(Boolean), forNames) });
-    return out;
+  let left = room - 2 - forNames;
+  // The list ends at the first ordinary item with no room. One large by itself is shown in part, in half of what is left
+  // unless it is the last, so it does not hide the ones after it.
+  for (const [i, item] of v.entries()) {
+    if (size(item) >= left && size(item) <= room / 4) break;
+    const kept = part(item, Math.floor(size(item) < left || i === v.length - 1 ? left - 1 : left / 2), join(at, i), cuts);
+    if (kept === undefined) break;
+    out.push(kept);
+    left -= size(kept) + 1;
   }
-  const cost = (k) => size(k) + 2;
+  if (out.length < v.length) cuts.push({ at, shown: out.length, of: v.length, unit: 'items', ...listed(names.slice(out.length).filter(Boolean), forNames) });
+  return out;
+}
+// The room each key may take, its name included, when those that need less leave the rest to those that need more.
+function level(costs, room) {
+  let left = room;
+  for (const [i, c] of [...costs].sort((a, b) => a - b).entries()) { if (c > left / (costs.length - i)) return left / (costs.length - i); left -= c; }
+  return Infinity;
+}
+function partOfObject(v, room, at, cuts) {
+  const names = Object.keys(v);
+  const key = (k) => size(k) + 2;
+  const cost = (k) => size(v[k]) + key(k);
+  const each = level(names.map(cost), room - 2);
+  const over = names.filter((k) => cost(k) > each);
+  const least = (x) => (typeof x === 'string' ? TEXT : x && typeof x === 'object' ? PART : Infinity);
   const kept = {};
-  const many = room / names.length < (Object.values(v).some((x) => x && typeof x === 'object') ? PART : TEXT);
-  if (many) left -= forNames;
-  // Few keys share the room, the smallest first, so a count or a flag beside a long list is whole. Many keys are kept
-  // whole in their own order while they fit, since a share of the room each would show no value.
-  const order = many ? names : [...names].sort((a, b) => size(v[a]) - size(v[b]));
-  order.forEach((k, i) => {
-    const share = Math.floor(many ? left : left / (order.length - i)) - cost(k);
-    const value = many && size(v[k]) > share ? undefined : part(v[k], share, join(at, k), cuts);
-    if (value !== undefined) { kept[k] = value; left -= size(value) + cost(k); }
-  });
-  const gone = names.filter((k) => !(k in kept));
-  if (gone.length) cuts.push({ at, shown: names.length - gone.length, of: names.length, unit: 'values', ...listed(gone, forNames) });
+  // Room for a part of each large value: every key is shown.
+  if (over.every((k) => each - key(k) >= least(v[k]))) for (const k of names) kept[k] = part(v[k], Math.floor(cost(k) > each ? each - key(k) : size(v[k])), join(at, k), cuts);
+  else {
+    // Too many large values for that: whole ones in their own order while they fit, then a part of one that is large by
+    // itself, and the rest by name.
+    const forNames = Math.floor(room / 3);
+    let left = room - 2 - forNames;
+    const put = (k, value) => { if (value !== undefined) { kept[k] = value; left -= size(value) + key(k); } };
+    for (const k of names) if (cost(k) <= left) put(k, v[k]);
+    const next = names.find((k) => !(k in kept));
+    if (size(v[next]) > room / 4 && left - key(next) >= least(v[next])) put(next, part(v[next], Math.floor(left - key(next)), join(at, next), cuts));
+    const gone = names.filter((k) => !(k in kept));
+    if (gone.length) cuts.push({ at, shown: names.length - gone.length, of: names.length, unit: 'values', ...listed(gone, forNames) });
+  }
   return Object.fromEntries(names.filter((k) => k in kept).map((k) => [k, kept[k]]));
 }
 
@@ -97,6 +111,8 @@ function rowsBare(v) {
   const records = v.records.map(bare);
   return records.some((r, i) => r !== v.records[i]) ? { ...v, records } : v;
 }
+// What a failed check found, which can be the rows, one row or the answer.
+const found = (v) => (Array.isArray(v) ? v.map(bare) : bare(rowsBare(v)));
 
 // An sf_api answer as the model is shown it. cut comes first, so it is read before what it is about.
 function answer(whole) {
@@ -106,27 +122,35 @@ function answer(whole) {
   return { cut: { characters: size(out), ...told(cuts), next: 'This is part of the answer: a row, field or value that is not here can still exist. Ask for less (fewer fields, a WHERE, a LIMIT, one record), or check one value with expect, which reads the whole answer.' }, ...value };
 }
 
-// sf_apex's calls. Every call is listed with its class, method, state and time; what it sent and got shares the room, a
-// failed call first. only: the index of one call, which then has the whole room.
+// A failed expect's evidence, whose actual can be as large as the answer.
+const evidence = (ev) => answer('actual' in ev ? { ...ev, actual: found(ev.actual) } : ev);
+
+// sf_apex's calls. Every call is listed with its class, method, state and time; what it sent and got shares the room, which
+// a failed call takes from first. only: one call was asked for, which then has the whole room.
 const RETURNED = 300; // characters of a return value beside other calls
-const FAILED = 2000; // the room a failed call gets before the others share
-function calls({ calls: all, ...rest }, only) {
+const FAILED = 2000; // the most a failed call takes before the others share
+const line = (c) => `${c.at || 'values'}: ${c.shown} of ${c.of} ${c.unit}${c.leftOut ? `, left out ${c.leftOut}` : ''}${c.notNamed ? ` and ${c.notNamed} more` : ''}`;
+function calls({ calls: all, ...rest }, only = false) {
   const rows = all.map(({ classname, method, state, ms, ...body }, i) => ({ i, ran: { classname, method, state, ms }, body, failed: state !== 'SUCCESS' }));
   const shown = [];
   let left = READ_CHARS - rows.reduce((n, r) => n + size(r.ran), 0);
+  let failures = rows.filter((r) => r.failed).length;
   const order = [...rows].sort((a, b) => b.failed - a.failed || size(a.body) - size(b.body));
-  order.forEach(({ i, ran, body, failed }, n) => {
+  order.forEach(({ i, ran, body: { returnValue, ...sent }, failed }, n) => {
+    const share = Math.max(left / (order.length - n), failed ? Math.min(FAILED, left / failures--) : 0, 0);
     const cuts = [];
-    const own = only === undefined && typeof body.returnValue === 'string' ? { ...body, returnValue: part(body.returnValue, RETURNED, 'returnValue', cuts) } : body;
-    const share = left / (order.length - n);
-    const got = fit(own, Math.max(TEXT, Math.floor(failed ? Math.min(left, Math.max(share, FAILED)) : share)));
-    // No room for a part: the keys it had are named, so a call never looks as if it sent nothing.
-    if (got.value === undefined) got.cuts.push({ at: '', shown: 0, of: Object.keys(own).length, unit: 'values', leftOut: Object.keys(own).join(', ') });
-    left -= size(got.value);
-    const each = [...got.cuts, ...cuts].map((c) => `${c.at || 'values'}: ${c.shown} of ${c.of} ${c.unit}${c.leftOut ? `, left out ${c.leftOut}` : ''}`);
-    shown[i] = { ...ran, ...got.value, ...(each.length && { cut: each.slice(0, PARTS) }) };
+    const got = returnValue === undefined ? undefined : part(returnValue, Math.floor(only ? Math.max(share - size(sent), share / 2) : Math.min(RETURNED, share / 2)), 'returnValue', cuts);
+    const more = fit(sent, Math.floor(Math.max(share - size(got), TEXT)));
+    // No room for a part: what the call held is named, so it never looks as if it sent nothing.
+    const gone = [...(more.value === undefined ? Object.keys(sent) : []), ...(returnValue !== undefined && got === undefined ? ['returnValue'] : [])];
+    if (gone.length) more.cuts.push({ at: '', shown: Object.keys(all[i]).length - gone.length, of: Object.keys(all[i]).length, unit: 'values', leftOut: gone.join(', ') });
+    const lines = [...more.cuts, ...cuts].map(line);
+    const cut = lines.length > PARTS ? [...lines.slice(0, PARTS), `and ${lines.length - PARTS} more`] : lines;
+    const own = { ...more.value, ...(got !== undefined && { returnValue: got }), ...(cut.length && { cut }) };
+    left -= size(own);
+    shown[i] = { ...ran, ...own };
   });
-  return { ...(only === undefined && shown.some((c) => c.cut) && { cut: { next: 'Some calls are shown in part, each with its own cut. For one with the whole room, read again with call: its place in this list, from 0.' } }), ...rest, calls: shown };
+  return { ...(!only && shown.some((c) => c.cut) && { cut: { next: 'Some calls are shown in part, each with its own cut. For one with the whole room, read again with call: its place in this list, from 0.' } }), ...rest, calls: shown };
 }
 
 // A check that compared a large value holds that value: a part of it, on the check itself.
@@ -134,9 +158,9 @@ const CHECKED = 1000;
 function checked(out) {
   if (!out.checks) return out;
   return { ...out, checks: out.checks.map((c) => {
-    const { value, cuts } = fit(c.actual, CHECKED);
+    const { value, cuts } = fit(found(c.actual), CHECKED);
     return cuts.length ? { ...c, actual: value, cut: told(cuts.map((x) => ({ ...x, at: join('actual', x.at) }))) } : c;
   }) };
 }
 
-module.exports = { READ_CHARS, size, head, told, fit, answer, calls, checked };
+module.exports = { READ_CHARS, size, head, told, fit, answer, evidence, calls, checked };

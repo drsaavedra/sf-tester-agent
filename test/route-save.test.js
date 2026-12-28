@@ -2029,3 +2029,10 @@ test('end save: a route promoted under auto meets the next run\'s scenario of th
     assert.deepEqual(start.body.routeFirst?.map((r) => r.id), due, `${mode || 'auto'}: ${JSON.stringify(start.body)}`);
   }
 });
+
+// The calls of a replay can finish in another number or order, so a place in the list is no step a route can repeat.
+test('an sf_apex read of one call is saved as a read of them all', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { env: { STUB_APEX: '[[1,1],[2,2]]' } });
+  await run(call, 'Reads one call', 'PASS', [open, ['sf_apex', { action: 'start' }], ['sf_apex', { action: 'read', call: 1 }], ['sf_api', check]]);
+  assert.deepEqual(saved()[0].route.filter((x) => x.tool === 'sf_apex').map((x) => x.args), [{ action: 'start' }, { action: 'read' }]);
+});

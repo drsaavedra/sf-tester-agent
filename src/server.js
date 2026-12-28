@@ -160,7 +160,8 @@ const usernameOf = async (org) => (await lib.session.aliasUsername(org).catch(()
 // Whether org names the org a start resolved to user; an alias that cannot be read never does.
 const sameOrg = async (org, user) => !!user && (await usernameOf(org)) === user;
 // A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
-const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
+const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own)
+  : name === 'sf_apex' ? (({ call, ...rest }) => rest)(own) : own); // a replay's calls can finish in another number and order
 // A wait that ran out and then passed when sent again gave the page both waits, and the time between. The saved step waits as
 // long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
 const WAIT_MAX_MS = 120_000;
@@ -313,14 +314,14 @@ const arms = (name, args) => ARMS.includes(name) || isEntry({ tool: name, args }
 const redacted = (v) => JSON.parse(redact(JSON.stringify(v)));
 const SHOWN = {
   sf_api: lib.fit.answer,
-  sf_apex: (out, { call } = {}) => (out.calls ? lib.fit.calls(out, call) : out),
+  sf_apex: (out, { call } = {}) => (out.calls ? lib.fit.calls(out, call !== undefined) : out),
   sf_combinations: (out, { component } = {}) => (out.combinations ? lib.combinations.afford(out, component) : out),
   sf_scenario: lib.fit.checked,
   sf_end: lib.fit.checked,
 };
 const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: shown(args.steps.at(-1).tool, args.steps.at(-1).args, out.last) } : SHOWN[name] ? SHOWN[name](redacted(out), args) : out);
 // A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
-const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.answer(redacted(ev)) : ev);
+const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 function tool(name, description, shape, handler) {
   const run = async (args, extra) => { if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page); return handler(args, extra); };
   // The checking tools (checks.FAIL) are recorded here, once, so the MCP call and a route step both leave their check.
@@ -1129,7 +1130,7 @@ tool('sf_apex', 'Record the Apex calls the page makes: start, read what was logg
     if (!state.rec) throw new lib.SfUiError('NOT_RECORDING', 'call sf_apex start first');
     const calls = state.rec.calls.map(({ returnValue, ...c }) => ({ ...c, returnValue: JSON.stringify(returnValue ?? null) }));
     if (call !== undefined && !calls[call]) throw new lib.SfUiError('BAD_ARGS', `no call ${call}: ${calls.length} recorded so far`, { call, recorded: calls.length });
-    if (action === 'stop') { state.rec.stop(); state.rec = null; }
+    if (action === 'stop') state.rec.stop(); // kept until the next start, so a call the list shows in part can still be read
     return { calls: call === undefined ? calls : [calls[call]] };
   });
 

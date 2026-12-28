@@ -10,7 +10,7 @@ const os = require('node:os');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { connectClient } = require('./helpers');
-const { fit, answer, calls, checked, size, READ_CHARS } = require('../src/fit');
+const { fit, answer, evidence, calls, checked, size, READ_CHARS } = require('../src/fit');
 const { afford } = require('../src/combinations');
 
 const rows = (n, chars = 100) => ({ totalSize: n, done: true, records: Array.from({ length: n }, (_, i) => ({ Id: `001${i}`, Note__c: 'n'.repeat(chars) })) });
@@ -29,6 +29,7 @@ test('an answer that fits comes back as it is, with no cut', () => {
 test('no shape of answer passes the limit, whatever is large in it', () => {
   const nulls = Object.fromEntries([['Id', '001'], ...Array.from({ length: 500 }, (_, i) => [`Field_${i}__c`, i % 9 ? null : 'v'.repeat(30)])]);
   const shapes = { rows: rows(3000), wide: rows(5, 40_000), describe: { name: 'X', fields: fields(800, 200) }, info: { apiName: 'X', fields: byName(fields(800, 300)) }, nulls,
+    keys: Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`${'K'.repeat(50)}${i}`, 'v'.repeat(200)])), many: byName(fields(60, 9000)),
     text: { Body: 'x'.repeat(200_000) }, escapes: { Body: '"\n'.repeat(100_000) }, nested: { a: { b: { c: rows(900) } } }, list: { result: Array.from({ length: 5000 }, (_, i) => i) } };
   for (const [name, shape] of Object.entries(shapes)) {
     const out = answer(shape);
@@ -59,6 +60,23 @@ test('what is left out of a described list or a wide object is named, and past t
   }
   const part = answer({ name: 'X', fields: fields(2000, 50) }).cut.parts[0];
   assert.equal(part.shown + part.leftOut.split(', ').length + part.notNamed, 2000, 'every field is shown, named or counted');
+});
+
+// A describe has some 45 flags beside its fields, and a record its columns beside one long text or a subquery's rows.
+test('one large value among many small ones takes the room they leave', () => {
+  const flags = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`flag${i}`, i % 2 === 0]));
+  const described = answer({ ...flags(43), fields: fields(300, 200), childRelationships: Array.from({ length: 200 }, (_, i) => ({ childSObject: `C${i}`, field: 'x'.repeat(60) })) });
+  assert.equal(Object.keys(described).length, 46, 'every key');
+  assert.ok(described.fields.length > 5 && described.childRelationships.length > 5, `${described.fields.length} fields`);
+  assert.match(described.cut.parts.find((p) => p.at === 'fields').leftOut, /^F\d+__c, F/);
+  const record = answer({ records: [{ Id: '001', ...flags(41), Contacts: { totalSize: 900, records: rows(900).records } }] });
+  assert.ok(record.records[0].Contacts.records.length > 30, 'the child rows');
+  const long = answer({ ...flags(45), Description: 'd'.repeat(9000) });
+  assert.ok(long.Description.length > 5000, `${long.Description.length} characters of the text`);
+  // Too many large ones for a part each: whole ones first, the rest by name.
+  const wide = answer(byName(fields(60, 3000)));
+  assert.equal(wide.F0__c.about.length, 3000);
+  assert.match(wide.cut.parts.find((p) => p.unit === 'values').leftOut, /F59__c/);
 });
 
 test('a text is called cut only when some of it is, and by its own length', () => {
@@ -112,10 +130,25 @@ test('sf_apex lists every call, gives a failed one its message, and reads one ca
   const big = { ...failed, params: { body: 'p'.repeat(20_000) }, error: [{ message: 'E'.repeat(20_000) }] };
   const cut = calls({ calls: [big, ...all] }).calls[0];
   assert.ok(cut.error[0].message.length < 20_000 && cut.cut.some((c) => /^error\.0\.message: \d+ of 20000/.test(c)), 'a long error is cut, and says so');
-  assert.deepEqual(calls({ calls: [ok(3)] }, 3), { calls: [ok(3)] }, 'one call has the whole room');
+  const alone = { ...ok(3), returnValue: 'r'.repeat(5000), params: { body: 'p'.repeat(2000) } };
+  assert.deepEqual(calls({ calls: [alone] }, true), { calls: [alone] }, 'one call has the whole room');
+  assert.ok(size(calls({ calls: [{ ...alone, returnValue: 'r'.repeat(50_000), params: { body: 'p'.repeat(50_000) } }] }, true)) < READ_CHARS + NOTE);
   assert.ok(size(calls({ calls: Array.from({ length: 200 }, (_, i) => ok(i)) })) < 200 * 200, 'about 200 characters a call at the most');
   // With no room left for a part, a call still names what it sent and got.
   assert.match(calls({ calls: Array.from({ length: 200 }, (_, i) => ok(i)) }).calls[0].cut[0], /left out .*params/);
+});
+
+test('each Apex call names a cut once, and every failed call keeps a part of its message', () => {
+  const run = (n, extra) => calls({ calls: Array.from({ length: n }, (_, i) => ({ classname: 'Ctl', method: `m${i}`, state: 'SUCCESS', ms: 1, params: { p: 'p'.repeat(500) }, returnValue: 'r'.repeat(5000), ...extra })) }).calls;
+  for (const n of [1, 5, 12, 20, 40]) for (const c of run(n)) {
+    const told = c.cut.filter((x) => x.startsWith('returnValue'));
+    if (!c.returnValue) assert.match(c.cut.join(), /left out .*returnValue/);
+    assert.equal(told.length, c.returnValue ? 1 : 0, `${n} calls: ${c.cut.join(' | ')}`);
+    if (c.returnValue) assert.equal(told[0], `returnValue: ${c.returnValue.length - 1} of 5000 characters`);
+  }
+  for (const c of run(10, { state: 'ERROR', returnValue: 'null', error: [{ message: `Why${'M'.repeat(3000)}` }] })) assert.match(c.error[0].message, /^WhyM{60}/);
+  const wide = run(1, { params: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`p${i}`, 'x'.repeat(3000)])) })[0];
+  assert.deepEqual([wide.cut.length, wide.cut[5]], [6, 'and 5 more']);
 });
 
 test('a check that compared a large value shows a part of it', () => {
@@ -124,6 +157,12 @@ test('a check that compared a large value shows a part of it', () => {
   assert.equal(out.checks[0], small);
   assert.deepEqual([out.checks[1].cut.parts[0].at, out.checks[1].cut.parts[0].of, out.checks[1].expected], ['actual', 3000, 1]);
   assert.ok(size(out) < 2000, `${size(out)} characters`);
+  // What it found can be query rows, whose attributes say nothing their Id does not.
+  const row = (i) => ({ attributes: { type: 'Account', url: `/a/${i}` }, Id: `001${i}` });
+  assert.deepEqual(checked({ checks: [{ ...small, actual: [row(1)] }] }).checks[0].actual, [row(1)], 'a small one is as it was');
+  const ev = { path: 'records', expected: 'x', actual: Array.from({ length: 200 }, (_, i) => row(i)) };
+  assert.deepEqual(evidence(ev), { ...ev, actual: ev.actual.map(({ Id }) => ({ Id })) }, 'all 200 rows fit without them');
+  assert.deepEqual(evidence({ why: 'x' }), { why: 'x' });
   const none = { ok: true };
   assert.equal(checked(none), none);
 });
@@ -143,6 +182,11 @@ test('a filter that finds too much keeps the entry whose id it names whole, and 
   assert.deepEqual(out.placeholders, { probeId: 'a probe' });
   const crowd = afford({ combinations: Array.from({ length: 200 }, (_, i) => entry(`c@x${i}`, 100)), placeholders }, 'c');
   assert.deepEqual([crowd.combinations, crowd.components.c.in.length], [[], 200], 'past that, the index names each id');
+  const parts = afford({ combinations: Array.from({ length: 400 }, (_, i) => ({ ...entry(`c${i % 90}@place-${i}`, 100), interaction: `does ${'d'.repeat(200)}` })), placeholders }, 'c');
+  assert.deepEqual(parts.components.c89, ['place-89', 'place-179', 'place-269', 'place-359'], 'and then only the two halves of each id');
+  assert.ok(size(parts) < READ_CHARS + NOTE, `${size(parts)} characters`);
+  const near = afford({ combinations: [entry('c@x', 3700), entry('c@y', 3700)], placeholders: { probeId: 'a'.repeat(900) } }, 'c');
+  assert.ok(near.cut, 'the placeholders count too');
   const own = afford({ combinations: Array.from({ length: 900 }, (_, i) => entry(`scenario-${i}@scenario`, 100)), placeholders }, 'scenario');
   assert.ok(size(own) < READ_CHARS + NOTE && own.cut.parts.length, `${size(own)} characters`);
 });
@@ -195,6 +239,9 @@ test('sf_apex shows its calls cut, one call whole, and a later step reads the wh
   assert.ok(text.length < 12_000, `${text.length} characters`);
   const one = await call('sf_apex', { action: 'read', call: 1 });
   assert.deepEqual([one.body.calls.length, one.body.calls[0].returnValue.length, one.body.cut], [1, 5002, undefined]);
+  const stopped = await call('sf_apex', { action: 'stop' });
+  assert.match(stopped.body.cut.next, /read again with call/);
+  assert.equal((await call('sf_apex', { action: 'read', call: 1 })).body.calls[0].returnValue.length, 5002, 'as its cut says, also after a stop');
   const none = await call('sf_apex', { action: 'read', call: 20 });
   assert.deepEqual([none.body.code, none.body.evidence.recorded], ['BAD_ARGS', 20]);
   const route = await call('sf_run_route', { steps: [{ tool: 'sf_apex', args: { action: 'read' } }, { tool: 'sf_api', args: { path: '/echo/{{step0.calls.1.returnValue}}' } }] });

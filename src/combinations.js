@@ -57,15 +57,18 @@ function index(entries) {
 // What a filter found, in a read a tester can afford: whole while it fits; past that, the entry whose id was given stays
 // whole and any other keeps what a tester picks it by, or, when even that is too much, the index.
 function afford({ combinations: entries, placeholders }, id) {
-  if (entries.length < 2 || size(entries) <= READ_CHARS) return { combinations: entries, placeholders };
+  if (entries.length < 2 || size(entries) + size(placeholders) <= READ_CHARS) return { combinations: entries, placeholders };
   const isIt = (e) => slug(e.id) === slug(id ?? ''); // as list() finds it, case and punctuation aside
   const exact = entries.filter(isIt);
   const others = entries.filter((e) => !isIt(e));
   const needed = (list) => Object.fromEntries(Object.entries(placeholders).filter(([k]) => list.some((e) => e.needs?.includes(k))));
-  const next = `Too many routes match to give whole${exact.length ? `; ${exact[0].id} is` : ''}. Pass the id of the one you need as component for its route.`;
+  const next = `Too many routes match to give whole${exact.length ? `; ${exact[0].id} is` : ''}. Pass the id of the one you need (component@container) as component for its route.`;
   const brief = others.map((e) => ({ id: e.id, task: e.task, ...(e.requirement && { requirement: e.requirement }), needs: e.needs, status: e.status }));
-  if (size(brief) <= READ_CHARS) return { cut: { routes: entries.length, next }, combinations: [...exact, ...brief], placeholders: needed(entries) };
-  const { value, cuts } = fit(index(others));
+  if (size(brief) + size(needed(entries)) <= READ_CHARS) return { cut: { routes: entries.length, next }, combinations: [...exact, ...brief], placeholders: needed(entries) };
+  // The index, or only each component's containers when that is too much too: the two halves of an id come before what a route does.
+  const all = index(others);
+  const ids = size(all) <= READ_CHARS ? all : { components: Object.fromEntries(Object.entries(all.components).map(([name, c]) => [name, c.in.map((x) => x.split(' (')[0])])), candidates: all.candidates.map((c) => c.id) };
+  const { value, cuts } = fit(ids);
   return { cut: { routes: entries.length, ...(cuts.length && told(cuts)), next }, combinations: exact, ...value, placeholders: needed(exact) };
 }
 
