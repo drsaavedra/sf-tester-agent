@@ -113,7 +113,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with two exce
 ### Saved routes
 
 - **L41** `replay` and `sf_run_route`: a route whose button or action changes a record. If the record already holds the result of an earlier run, the last check of the route passes, although the button did nothing. Only `sf_save` (`SAVE_UNCHANGED`) and the `edit`, `massEdit` and `changeOwner` actions of `sf_list` refuse a change that the record already holds. Give the route a new record for each run: use a placeholder with `create` and `perRoute`. As an alternative, add a check of the start value before the click.
-- **L42** `sf_scenario` end: a record that a button, a quick action or a flow of the route made. The tool knows only the records that `sf_create_record` made. Thus a route that edits such a record stays a candidate, and `note` says that no `sf_create_record` of the route made it. Read the route, then promote it with `sf_promote_route`.
+- **L42** `sf_scenario` end: a record that a button, a quick action or a flow of the route made. The tool knows only the records that `sf_create_record` made. Thus a route that edits such a record stays a candidate, and `note` says that no `sf_create_record` of the route made it. Give the route a new record for each run (`create` and `perRoute`), then promote it with `sf_promote_route`.
 
 ### Access checks
 

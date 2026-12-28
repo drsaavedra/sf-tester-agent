@@ -51,7 +51,7 @@ camel case without its namespace or `__c`, then `Id`, `Name` or the field (`squa
 second record of the same object gets `2` (`squawk2Id`), an Id whose object cannot be read gets `record1Id`, and a name
 that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
 `needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
-replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
+replay on the same org uses the same records, and `end` returns them as `placeholders`. On another org, give each its value with
 `--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call. When an `sf_wait` ran out and the same wait then passed with no action between,
@@ -74,15 +74,19 @@ free-text Subject is not caught. A Name is caught only when a step of the route 
 whose Id no step held is not caught by its Name. Cutting dead ends and one passing replay with no model are not built
 yet.
 
-`end` also keeps a route a candidate when a replay of it can pass on a wrong result. There are two reasons:
+`end` leaves out a blocked `sf_save` when the next save of the same form is correct and only `sf_set_fields`, `sf_fill` or a
+read came between them. `end` also keeps a route a candidate when a replay of it can fail or can prove nothing. There are three reasons:
 
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
-  the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can already hold the new value.
+  the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record already
+  holds the new value, thus the save fails (`SAVE_UNCHANGED` or `VALUE_ALREADY_SET`) or proves nothing.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
   one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
   of the toast, so a replay that shows an error toast in its place fails.
+- An `sf_save` was blocked, was in conflict or changed no value, and `end` did not leave it out. A replay fails on such a save.
 
-`note` in the result names each such step and its reason. Read the route, then promote it with `sf_promote_route`.
+`note` in the result names each such step and its reason. Read the route and correct it before you promote it with
+`sf_promote_route`. For an edited record, change its placeholder to one with `create` and `perRoute`, so each run has a new record.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
@@ -872,11 +876,11 @@ route whose validity check threw, a `STALE` failure on a changed page and a run 
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
 removes at its end, for example a list view filter. After each failed try that reached the route, `replay` runs the
 cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a failed rerun.
-A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. The same result on an earlier
+A last cleanup step that finds nothing to undo is not a failure: no filter to remove (`FILTER_NOT_FOUND`), or a field that already holds its initial value (`SAVE_UNCHANGED`). The same result on an earlier
 step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
 step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
 route gets no rerun, and its line says `no rerun: its cleanup failed`. When a rerun stops on `SAVE_UNCHANGED` and the
-first try did not, the first failure stays: the record already held the values that the first try saved. If the `sf_run_route` call of a try does not
+first try did not, the first failure stays, and the line says `the rerun proved nothing`: the record already held the values that the first try saved. If the `sf_run_route` call of a try does not
 answer, the route can still run, so `replay` does not run the cleanup. It prints `CLEANUP FAIL` for that try.
 `replay --since` selects a route by its cleanup steps as well as by its route steps.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
@@ -1162,9 +1166,9 @@ Every tool also takes `session`: the id sf_start returned; leave out for the def
 
 A call with no `session` could change the page of another tester. Thus the server refuses these calls with `BAD_ARGS`:
 
-- A call to a tool that uses the page, or to `sf_run_route`, while a named session is open. The message lists the open
+- A call to a tool that uses the page, to `sf_run_route` or to `sf_end`, while a named session is open. The message lists the open
   sessions. Give your `session`, or `"default"` for the default session.
-- An `sf_start` while the default session is open for a different user or org. Give `session: "new"` for a browser of
+- An `sf_start` while the default session is open, or starts, for a different user or org. Give `session: "new"` for a browser of
   your own, or `"default"` to replace the open one.
 
 ### Timings
@@ -1328,7 +1332,7 @@ Some codes have cases that their message in the table does not show:
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
-  different, the call fails before the save. `sf_fill` types the text as you give it, so give a number in the format of the user.
+  different, the call fails before the save. A number with a decimal comma (`1500,5`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
 - `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, or a `type` with no `toast`. A route is refused before its first step.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
