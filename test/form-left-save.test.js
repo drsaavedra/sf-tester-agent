@@ -344,7 +344,10 @@ test('an edit-save that changes no value says so, and one that changes a value d
   const fields = [{ apiName: 'Phone', label: 'Phone', dataType: 'Phone', editable: true }, { apiName: 'Count__c', label: 'Count', dataType: 'Double', scale: 2, editable: true }, { apiName: 'Owner__c', label: 'Owner', dataType: 'Reference', editable: true }];
   const phone = { Phone: { value: '555-0301', kind: 'Phone', rich: false, shown: '555-0301' } };
   const count = { Count__c: { value: '7.505', kind: 'Double', rich: false, shown: '7.505' } };
+  const waitForURL = page.waitForURL.bind(page);
   const save = async (set, before, after, { leave = false, ...more } = {}) => {
+    // A page that left never comes back, so the 15 s wait for its URL can only run out: here it does so in 0.5 s.
+    page.waitForURL = (url, o) => waitForURL(url, leave ? { ...o, timeout: 500 } : o);
     await page.goto(`https://x.lightning.force.com/lightning/r/Account/${id}/view`);
     await page.evaluate((to) => document.querySelector('button').addEventListener('click', () => { if (to) history.pushState({}, '', '/lightning/o/Account/home'); document.querySelector('[role=dialog]').remove(); }), leave);
     [rows, asked] = [[before, after], 0];
