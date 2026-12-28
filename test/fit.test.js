@@ -187,6 +187,14 @@ test('a filter that finds too much keeps the entry whose id it names whole, and 
   assert.ok(size(parts) < READ_CHARS + NOTE, `${size(parts)} characters`);
   const near = afford({ combinations: [entry('c@x', 3700), entry('c@y', 3700)], placeholders: { probeId: 'a'.repeat(900) } }, 'c');
   assert.ok(near.cut, 'the placeholders count too');
+  const named = afford({ combinations: [entry('c@x', 3500), entry('c@y', 3500)], placeholders: { probeId: 'a probe', other: 'a'.repeat(2000) } }, 'c');
+  assert.deepEqual([named.cut, named.combinations.length, named.placeholders], [undefined, 2, { probeId: 'a probe' }], 'one that no route needs does not count, and is left out');
+  const heavy = afford({ combinations: Array.from({ length: 60 }, (_, i) => entry(`c@x${i}`, 300)), placeholders: { probeId: 'a'.repeat(6000) } }, 'c');
+  assert.deepEqual([heavy.combinations, heavy.components.c.in.length], [[], 60], 'one that is needed counts beside the short entries too');
+  // sf_save_route takes any text as an id.
+  const long = (id) => ({ ...entry(id, 100), interaction: `does ${id} ${'d'.repeat(200)}` });
+  const odd = afford({ combinations: [...Array.from({ length: 100 }, (_, i) => long(`plain-${i}`)), long('btn@modal (small)'), long('btn@modal (large)'), long('a@b@c')], placeholders }, 'x');
+  assert.deepEqual([odd.components['plain-1'], odd.components.btn, odd.components.a], [[], ['modal (small)', 'modal (large)'], ['b@c']]);
   const own = afford({ combinations: Array.from({ length: 900 }, (_, i) => entry(`scenario-${i}@scenario`, 100)), placeholders }, 'scenario');
   assert.ok(size(own) < READ_CHARS + NOTE && own.cut.parts.length, `${size(own)} characters`);
 });
