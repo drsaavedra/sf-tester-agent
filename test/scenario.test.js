@@ -20,7 +20,7 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   const plan = [{ title: 'A complete case saves', kind: 'positive' }, { title: 'No Subject is refused', kind: 'negative' }];
   const first = await call({ plan, start: plan[0].title });
   assert.equal(first.isError, undefined, JSON.stringify(first.body));
-  assert.deepEqual(first.body.plan, plan);
+  assert.equal('plan' in first.body, false, 'the caller has the plan it sent');
   assert.equal(first.body.start, 'A complete case saves');
 
   const next = await call({ end: plan[0].title, result: 'PASS', start: plan[1].title });
@@ -29,7 +29,7 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   assert.deepEqual(next.body.checks, []);
   assert.equal(next.body.weak, true);
   const last = await call({ end: plan[1].title, result: 'FAIL', reason: 'the case saved with no Subject' });
-  assert.equal(last.body.reason, 'the case saved with no Subject');
+  assert.deepEqual([last.body.end, last.body.verdict, 'result' in last.body, 'reason' in last.body], [plan[1].title, 'FAIL', false, false]);
   assert.deepEqual(last.body.checks, []);
   assert.equal('weak' in last.body, false, 'a FAIL is not weak');
 
@@ -37,7 +37,9 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   const tagged = { title: 'Reason_Required blocks a blank Reason', kind: 'negative', requirement: 'Close a Case', source: 'org rule', technique: 'invalid partition', persona: 'sales-rep' };
   const marked = await call({ plan: [tagged] });
   assert.equal(marked.isError, undefined, JSON.stringify(marked.body));
-  assert.deepEqual(marked.body.plan[0], tagged);
+  const { tools } = await client.listTools();
+  const { properties } = tools.find((x) => x.name === 'sf_scenario').inputSchema.properties.plan.items;
+  for (const k of Object.keys(tagged)) assert.ok(properties[k], `the plan takes ${k}`);
   // A check ends PASS or FAIL: the schema refuses OBSERVED.
   const observed = await client.callTool({ name: 'sf_scenario', arguments: { end: tagged.title, result: 'OBSERVED' } });
   assert.equal(observed.isError, true, 'OBSERVED is not a result');
