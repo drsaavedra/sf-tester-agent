@@ -939,14 +939,15 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   all.combinations[2].cleanup = [{ tool: 'sf_list', args: { action: 'removeFilter', field: 'Probe Name', operator: 'contains', value: '{{probeName}}' } }]; // c@x, the red one
   all.combinations[0].cleanup = all.combinations[2].cleanup; // a@x, green
   fs.writeFileSync(file, JSON.stringify(all));
-  const run = async (answer, reds = 2) => {
+  const run = async (answer, reds = 2, answers = []) => { // answers: what each red try ends with, else the stub's own
     const order = [];
     let left = reds;
     const call = async (name, args) => {
       if (name !== 'sf_run_route') return tools.call(name, args);
       if (args.steps[0].tool === 'sf_list') { order.push(`tidy ${args.steps[0].args.value}`); return answer; }
       order.push(`route ${args.steps[1].args.text}`);
-      return args.steps[1].args.text === 'red' && left-- <= 0 ? { isError: false, text: '{}' } : tools.call(name, args);
+      if (args.steps[1].args.text !== 'red') return tools.call(name, args);
+      return left-- <= 0 ? { isError: false, text: '{}' } : answers.shift() ?? tools.call(name, args);
     };
     const got = await replay.replay({ org: 'x', file, rest, tools: { ...tools, call }, only: /^[ac]@/ });
     return { ...got, order };
@@ -966,6 +967,9 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
     assert.deepEqual([kept.cleanup, kept.order.filter((o) => o === 'route red').length], [[], 2], `nor a value to put back, and the route keeps its rerun: ${code}`);
   }
   assert.ok((await run(step('SAVE_BLOCKED'))).cleanup.length > 0, 'control: a cleanup save that is blocked did not undo');
+  for (const code of ['NOT_SAVED', 'OWNER_NOT_CHANGED']) assert.ok((await run(step('VALUE_ALREADY_SET'), 2, [step(code)])).cleanup.length > 0, `${code}: the route's own save can still land after the cleanup looked`);
+  const held = await run(ok, 2, [step('NOT_FOUND'), step('OWNER_ALREADY_SET')]);
+  assert.match(held.results.find((r) => r.id === 'c@x').rerunEmpty ?? '', /already held/, 'a rerun that meets the first try\'s list edit proved nothing');
   const two = JSON.parse(fs.readFileSync(file, 'utf8'));
   two.combinations[2].cleanup = [...all.combinations[2].cleanup, ...all.combinations[2].cleanup];
   fs.writeFileSync(file, JSON.stringify(two));
