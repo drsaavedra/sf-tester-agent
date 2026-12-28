@@ -44,7 +44,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading.
+A limit does not give a wrong PASS or a wrong FAIL about the page, with two exceptions: L41 and L43 can give a wrong PASS. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search.
 
 ### Forms and fields
 
@@ -66,6 +66,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 ### Lists
 
 - **L14** `sf_click`: the row checkbox of an Aura list or grid, for example the Recycle Bin list and the Add Products picker. The call gives a raw `LOCATOR_TIMEOUT` after 10 s and the box gets no tick. In the Recycle Bin, use "Show Actions" on the row. The picker has no workaround.
+- **L43** `sf_list` with `action: "search"` and `noRow: true`: a record that a user made a short time before. The search index of Salesforce can be late, and then the list shows no row for a record that the user can see. The page and the server agree, thus the check passes. Use `noRow` for a record that a search found before, for example as a different user.
 
 ### Flows
 
@@ -109,6 +110,11 @@ A limit does not give a wrong PASS or a wrong FAIL about the page. The tool cann
 
 - **L30** This preview corrects L30: `sf_login_as` from one Login As user to a second user, or back to the admin. The tool first removes the cookies of the session's browser and logs in again as the admin, as `sf_start` does. Then it becomes the user. The tool does the same after a `sf_login_as` that failed. One test uses no org. On a test org, 27 changes of user gave the correct user, each in less than 4 s.
 
+### Saved routes
+
+- **L41** `replay` and `sf_run_route`: a route whose button or action changes a record. If the record already holds the result of an earlier run, the last check of the route passes, although the button did nothing. Only `sf_save` (`SAVE_UNCHANGED`) and the `edit`, `massEdit` and `changeOwner` actions of `sf_list` refuse a change that the record already holds. Give the route a new record for each run: use a placeholder with `create` and `perRoute`. As an alternative, add a check of the start value before the click.
+- **L42** `sf_scenario` end: a record that a button, a quick action or a flow of the route made. The tool knows only the records that `sf_create_record` made. Thus a route that edits such a record stays a candidate, and `note` says that no `sf_create_record` of the route made it. Read the route, then promote it with `sf_promote_route`.
+
 ### Access checks
 
 - **L37** `sf_verify_checks` and `verify` with a `grants` check. A PASS proves that the persona holds the grant. It does not prove that a save succeeds: a validation rule, a trigger or a flow can stop the save. A flow that runs in system context does not obey the grant, thus a persona without the grant can change data through that flow. For what a save does, use a `record`, `apex` or `flow` check.
@@ -125,7 +131,7 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F4** `sf_toasts` and the `toast` condition of `sf_wait` record a toast that a component shows with the `lightning/toast` module (`Toast.show`).
 - **F5** A toast message does not end in "undefined" when one entry of its data has no label. If that entry is in the middle of the message, the message has two spaces there.
 - **F6** `sf_hover`, `sf_click`, `sf_on_top` and `sf_measure` find by `text` a label that holds a hidden child element, thus `sf_hover` can open a hover card that uses only CSS. For such a label, the call first waits until the aim timeout ends.
-- **F7** A `row` text that goes across two cells of one table row finds the row. `sf_list` finds such a row for its `select` and `massEdit` actions. `AMBIGUOUS_ROW` can now occur for a text that two rows hold in this way.
+- **F7** A `row` text that goes across two or more full cells of one table row finds the row, for example "Todo 60". `AMBIGUOUS_ROW` can now occur for a text that two rows hold in this way. `sf_list` does not aim with such a text, because its `row` and `rows` are the full name or the Id of a record. Only its `open` action finds a row by a part of its text.
 - **F8** `sf_on_top` and `sf_measure` find a column header of an Aura `lightning:datatable`, and a `lightning-input` or a `lightning-textarea` that has `required`, by the name that the page shows. `AMBIGUOUS` can now occur when a shown name and a hidden name are the same.
 - **F9** With `row`, the tools look for `column` in the table of that row, thus two tables can have the same column label. Without `row`, the answer continues to be `AMBIGUOUS`.
 - **F10** The tools find a table cell by its role (`cell`, `gridcell` or `rowheader`) with `row` and `column`.
