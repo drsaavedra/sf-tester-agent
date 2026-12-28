@@ -324,3 +324,47 @@ test('a record read that hangs or fails leaves a left edit unconfirmed, with why
   await assert.rejects(form.save(f), (e) => e.code === 'SAVE_UNCONFIRMED' && e.evidence.modstamp.after === null && e.evidence.modstamp.before.at === '2026-11-12T06:04:37.000+0000'
     && /could not be read after the Save/.test(e.message) && !/did not move/.test(e.message));
 });
+
+// No org: a save that stays on its record names the fields it set when the record held each value before and after it, so
+// the save proves nothing. A value the org rounds, a second box clicked, or a record that moved is a change or not known.
+test('an edit-save that changes no value says so, and one that changes a value does not, no org', { timeout: 120_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const api = require('../src/api');
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  const me = '005000000000001AAA';
+  let rows = [];
+  let asked = 0;
+  const rec = (values) => ({ fields: { SystemModstamp: { value: `2026-12-28T06:04:${10 + asked}.000+0000` }, LastModifiedById: { value: me }, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: v, displayValue: null }])) } });
+  api.call = async (s, path) => { if (path.includes('object-info')) return { fields: {} }; asked += 1; const row = rows.shift(); if (!row) throw new Error('read failed'); return rec(row); };
+  const page = await localPage(t);
+  const id = '001000000000001AAA';
+  const body = '<input aria-label="Phone" value="555-0301"><lightning-input><input role="spinbutton" aria-label="Count" value="7.505"></lightning-input><input role="combobox" aria-label="Owner"><script>document.querySelector("lightning-input").value = "7.505"</script>';
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<div role="dialog">${body}<button>Save</button></div>` }));
+  const fields = [{ apiName: 'Phone', label: 'Phone', dataType: 'Phone', editable: true }, { apiName: 'Count__c', label: 'Count', dataType: 'Double', scale: 2, editable: true }, { apiName: 'Owner__c', label: 'Owner', dataType: 'Reference', editable: true }];
+  const phone = { Phone: { value: '555-0301', kind: 'Phone', rich: false, shown: '555-0301' } };
+  const count = { Count__c: { value: '7.505', kind: 'Double', rich: false, shown: '7.505' } };
+  const save = async (set, before, after, { leave = false, ...more } = {}) => {
+    await page.goto(`https://x.lightning.force.com/lightning/r/Account/${id}/view`);
+    await page.evaluate((to) => document.querySelector('button').addEventListener('click', () => { if (to) history.pushState({}, '', '/lightning/o/Account/home'); document.querySelector('[role=dialog]').remove(); }), leave);
+    [rows, asked] = [[before, after], 0];
+    const r = await form.save({ scope: page.getByRole('dialog'), s: { page, tokenUserId: me }, model: { fields, objectApiName: 'Account' }, recordId: id, set, ...more });
+    return [r.outcome, r.unchanged, asked];
+  };
+  const [held, old] = [{ Phone: '555-0301', Count__c: 7.5 }, { Phone: '555-0100', Count__c: 5 }];
+  assert.deepEqual(await save(phone, held, held), ['saved', ['Phone'], 2]);
+  assert.deepEqual(await save(phone, old, held), ['saved', undefined, 1], 'control: a value that changed, which costs no second read');
+  assert.deepEqual(await save({ ...phone, ...count }, { ...held, Count__c: 5 }, { ...held, Count__c: 7.51 }), ['saved', undefined, 1], 'one field of two changed');
+  assert.deepEqual(await save(count, held, { ...held, Count__c: 7.51 }), ['saved', undefined, 2], 'the org rounded the typed 7.505 to a value it did not hold');
+  assert.deepEqual(await save(phone, held, held, { touched: true }), ['saved', undefined, 1], 'a click can have changed a box this form does not track');
+  assert.deepEqual(await save(phone, held, held, { unmatched: [{ label: 'Fax', why: 'x' }] }), ['saved', undefined, 1], 'an sf_fill that matched no one field can have changed it');
+  assert.deepEqual(await save({}, held, held), ['saved', undefined, 1], 'a save with no field set is not known to change nothing');
+  assert.deepEqual(await save(phone, null, held), ['saved', undefined, 1], 'the read before the save failed');
+  assert.deepEqual(await save(phone, held, null), ['saved', undefined, 2], 'the read after the save failed');
+  // The two other ways an edit ends saved read the record back already: a page that left it, and a cleared lookup.
+  assert.deepEqual((await save(phone, held, held, { leave: true })).slice(0, 2), ['saved', ['Phone']]);
+  assert.deepEqual((await save({ ...phone, ...count }, { ...held, Count__c: 5 }, { ...held, Count__c: 7.51 }, { leave: true })).slice(0, 2), ['saved', undefined], 'control: one field of two changed');
+  const clear = { Owner__c: { value: '', kind: 'Reference', rich: false, shown: '', confirm: true } };
+  assert.deepEqual((await save(clear, { Owner__c: null }, { Owner__c: null })).slice(0, 2), ['saved', ['Owner__c']]);
+  assert.deepEqual((await save(clear, { Owner__c: me }, { Owner__c: null })).slice(0, 2), ['saved', undefined], 'control: the lookup held a record');
+});

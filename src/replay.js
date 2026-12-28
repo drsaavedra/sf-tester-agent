@@ -412,7 +412,10 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // So does a rerun that is red too: its own step and error ride as rerun, as it can fail for another reason.
           const ms = Date.now() - t0; // the delete between counts
           const retried = { step: first.step, error: first.error };
+          // The run's shared records keep what the first try saved, so a rerun's save that changes nothing tells nothing.
+          const unchanged = (r) => r.error?.startsWith('sf_save: SAVE_UNCHANGED:');
           got = !reached ? { ...first, ms, rerunRefused: again.error }
+            : unchanged(again) && !unchanged(first) ? { ...first, ms, noRerun: 'the record already held what the first try saved' }
             : again.status === 'pass' ? { ...again, ms, retried }
               : { ...first, ms, retried, rerun: { step: again.step, error: again.error, ...(again.stale && { stale: again.stale }) } };
         }

@@ -738,6 +738,8 @@ async function save(f, { timeout = 30_000 } = {}) {
     if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
     return { outcome: 'saved', recordId, ...extra, toasts: raised(page), fieldErrors: [], pageErrors: [], ...(values && { values }) };
   };
+  // What an edit that ends saved adds when it changed no value it set.
+  const same = (values) => { const unchanged = values && unchangedBy(f, values); return unchanged ? { unchanged } : {}; };
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
   await press(f, 'Save');
@@ -807,7 +809,7 @@ async function save(f, { timeout = 30_000 } = {}) {
       if (values.mismatched.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and it does not hold the value the form held for ${values.mismatched.map((m) => m.apiName).join(', ')}`, { recordId: f.recordId, object: f.model.objectApiName, url: page.url(), modstamp, values, toasts: raised(page) });
       const unproved = unprovedOf(values);
       if (unproved.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and ${unproved.map(what).join(', ')} was not compared`, { recordId: f.recordId, object: f.model.objectApiName, url: page.url(), modstamp, values, toasts: raised(page) });
-      return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
+      return { outcome: 'saved', recordId: f.recordId, ...same(values), toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     // A save that stays reads the record back for a confirm field; the call's other fields are compared as a left save's are.
     if (f.recordId && confirms.length) {
@@ -815,10 +817,13 @@ async function save(f, { timeout = 30_000 } = {}) {
       const values = after ? valueCheck(held, before, after, f.unmatched) : null;
       const why = !values ? 'its values could not be read back' : failing(values);
       if (why) throw new SfUiError('SAVE_UNCONFIRMED', `record ${f.recordId} saved, but ${why}`, { recordId: f.recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
-      return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
+      return { outcome: 'saved', recordId: f.recordId, ...same(values), toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     if (!f.recordId) return createdAs(opened);
-    return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [] };
+    // Read back only when the record held each value before: a number the org rounds, or automation, can still change one.
+    // ponytail: a lookup picked with no id in its option is not known to be held, as before is read with no record names.
+    const after = before && unchangedBy(f, valueCheck(held, before, before, f.unmatched)) && (await read((signal) => readBackRecord(f, undefined, signal)));
+    return { outcome: 'saved', recordId: f.recordId, ...same(after && valueCheck(held, before, after)), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
 
   const [labels, pageErrors] = [[], []];
@@ -934,6 +939,13 @@ function valueCheck(held, before, after, unmatched = []) {
   out.notChecked.push(...unmatched); // sf_fill labels that name no one field
   if (!Object.keys(held).length && !unmatched.length) out.notChecked.push({ why: 'no field was set through sf_set_fields or sf_fill, so only the stamp and its writer confirm it' });
   return out;
+}
+
+// The fields set, when the record held each value before the save and after it; null when one changed or is not known. A
+// click or a key on the open form (touched) can change a box the form does not track.
+function unchangedBy(f, { checked, mismatched, notChecked }) {
+  const known = !f.touched && !checked.length && !mismatched.length && notChecked.every((x) => x.why === HELD);
+  return known ? notChecked.map((x) => x.apiName) : null;
 }
 
 // A form can close between the check and the click (the conflict dialog's Save closes it a moment later), so a click

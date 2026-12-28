@@ -906,6 +906,25 @@ test('a route red twice for two reasons leads with the first try\'s failure and 
   assert.match(fs.readFileSync(xml, 'utf8'), /<failure message="step 1 sf_wait: TIMEOUT: no &#34;Saved&#34;"\/><system-out>[^<]*red on rerun too: step 0 sf_wait: NOT_FOUND: no record/);
 });
 
+// A record made once for the run keeps what the first try saved, so the rerun's save of it changes nothing.
+test('a rerun whose save changes nothing leaves the first try\'s failure, and says why', { timeout: 30_000 }, async (t) => {
+  const { file, rest, tools } = fake(t, { placeholders: CHILD });
+  const red = (failedAt, tool, code) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'x', evidence: { failedAt, tool, code, error: `${code}: x` } }) });
+  const run = async (...tries) => {
+    const call = async (name, args) => (name === 'sf_run_route' ? tries.shift() : tools.call(name, args));
+    return (await replay.replay({ org: 'x', file, rest, tools: { ...tools, call }, only: /^b@/ })).results[0];
+  };
+  const same = red(0, 'sf_save', 'SAVE_UNCHANGED');
+  const r = await run(red(1, 'sf_wait', 'TIMEOUT'), same);
+  assert.deepEqual([r.status, r.step, r.error, r.retried, r.rerun], ['fail', 1, 'sf_wait: TIMEOUT: x', undefined, undefined]);
+  assert.equal(r.noRerun, 'the record already held what the first try saved');
+  // Controls: a save that changes nothing at both tries is the route's own failure, and any other rerun failure is told.
+  const twice = await run(same, same);
+  assert.deepEqual([twice.status, twice.error, twice.rerun?.error, twice.noRerun], ['fail', 'sf_save: SAVE_UNCHANGED: x', 'sf_save: SAVE_UNCHANGED: x', undefined]);
+  const other = await run(red(1, 'sf_wait', 'TIMEOUT'), red(0, 'sf_save', 'SAVE_BLOCKED'));
+  assert.deepEqual([other.rerun?.error, other.noRerun], ['sf_save: SAVE_BLOCKED: x', undefined]);
+});
+
 // A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
 // order, with that try's values, so neither the rerun nor the next run meets the change.
 test('a red route\'s cleanup runs after each red try with its values; nothing to undo is fine, a cleanup that fails is CLEANUP FAIL', { timeout: 30_000 }, async (t) => {

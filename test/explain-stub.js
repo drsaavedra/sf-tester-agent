@@ -20,6 +20,8 @@ lib.form.save = async (f) => {
   if (f.model.objectApiName === 'Req__c') return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Complete this field.' }], pageErrors: ['These required fields must be completed: Hidden Field'] };
   // Conflict__c: another save changed the record while the form was open.
   if (f.model.objectApiName === 'Conflict__c') return { outcome: 'conflict', snapshot: 'Choose values to keep', toasts: [], fieldErrors: [], pageErrors: [] };
+  // Same__c: the record already held the value set, as far as the form knows: a click may have changed another box.
+  if (f.model.objectApiName === 'Same__c') return { outcome: 'saved', recordId: 'a0SAME', toasts: [], fieldErrors: [], pageErrors: [], ...(!f.touched && { unchanged: ['Amount__c'] }) };
   // Retry__c: blocked by its rule once, then saved on the same form.
   if (f.model.objectApiName === 'Retry__c' && (f.tries = (f.tries || 0) + 1) > 1) return { outcome: 'saved', recordId: 'a0RETRYSAVED', toasts: [] };
   if (['Blocked__c', 'Unread__c', 'Hang__c', 'Retry__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
