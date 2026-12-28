@@ -1463,6 +1463,23 @@ test('with no session given, sf_combinations and sf_promote_route refuse while a
   assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'after its sf_end nothing holds a catalogue');
 });
 
+test('a record call refused for its missing session is no error of the default session', { timeout: 30_000 }, async (t) => {
+  const { call, dir } = await serve(t); // the default session is another tester's
+  const one = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  const refused = async (name, args, why) => { const { body } = await call(name, args); assert.equal(body.code, 'BAD_ARGS', name); assert.match(body.message, why, name); };
+  const entry = { id: 'p@x', component: 'p', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }] };
+  await refused('sf_save_route', entry, /lose its persona/);
+  await refused('sf_scenario', { plan: [{ title: 'T', kind: 'positive' }] }, /the session your checks run on/);
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: path.join(dir, 'ticket.json') })).body.session;
+  await refused('sf_combinations', { container: 'x' }, /keeps its own catalogue/);
+  const end = async () => (await call('sf_end', { session: 'default' })).body.improvements;
+  assert.equal(await end(), undefined);
+  await call('sf_start', { org: 'stub', session: 'default' });
+  assert.equal((await call('sf_scenario', { session: 'default', end: 'never started' })).isError, true);
+  assert.ok(await end(), 'control: an error of its own is listed');
+  for (const session of [one, two]) await call('sf_end', { session });
+});
+
 test('a named session whose browser closed does not refuse a call with no session', { timeout: 30_000 }, async (t) => {
   const { call, dir } = await serve(t, { started: false, env: { SF_TESTER_IDLE_MS: '1000' } });
   const [own, ticket] = ['own.json', 'ticket.json'].map((n) => path.join(dir, n));
