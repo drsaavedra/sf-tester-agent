@@ -1531,6 +1531,35 @@ test('a production replay skips a persona route and picks no user', { timeout: 3
   assert.ok(owner.log.some((l) => l.startsWith('create Account')), 'control: a route that runs still gets its records');
 });
 
+test('a replay counts the routes that wait for a person, and says so when no tested route is left to run', { timeout: 30_000 }, async (t) => {
+  const { file, log, rest, tools } = fake(t);
+  const run = async (...more) => {
+    const out = [];
+    const code = await cli.main(['replay', '--org', 'x', '--catalogue', file, ...more], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools, git: fakeGit(file, ['README.md'], JSON.parse(fs.readFileSync(file, 'utf8'))) });
+    return { code, out };
+  };
+  const none = await run('--only', '^a@');
+  assert.deepEqual([none.code, none.out.filter((l) => /wait/.test(l))], [0, []], 'control: no candidate, nothing said');
+  const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { status, ...a } = all.combinations.find((e) => e.id === 'a@x');
+  all.candidates = ['w@one', 'w@two'].map((id) => ({ ...a, id }));
+  fs.writeFileSync(file, JSON.stringify(all));
+  const line = '2 routes wait for a person to promote (sf_promote_route), not replayed: w@one, w@two';
+  const both = await run('--only', '^[aw]@');
+  assert.deepEqual([both.code, both.out[1], both.out.at(-1)], [0, line, 'checked 1, passed 1, failed 0, skipped 0, 2 routes wait for a person'], 'the head and the summary');
+  const other = await run('--only', '^a@');
+  assert.deepEqual([other.code, other.out.at(-1)], [0, 'checked 1, passed 1, failed 0, skipped 0'], '--only narrows the count');
+  const calls = log.length;
+  const why = 'no route ran: no tested route to run, and 1 route waits for a person';
+  assert.deepEqual([(await run('--only', '^w@one$', '--plan')).out.at(-1), log.length - calls], [why, 0], '--plan says the same');
+  const only = await run('--only', '^w@one$');
+  assert.deepEqual([only.code, only.out.at(-1)], [2, why]);
+  const unaffected = await run('--since', 'origin/main');
+  assert.deepEqual([unaffected.code, unaffected.out[1], unaffected.out.at(-1)], [0, line, 'no route affected by origin/main'], 'a run that ends early says it too');
+  const side = await run('--only', '^[dw]@');
+  assert.deepEqual([side.code, side.out.at(-1)], [2, 'no route ran: check the catalogue and --only'], 'control: a tested route was there, and was skipped');
+});
+
 test('a production run of only persona routes says so, not that the catalogue is wrong', { timeout: 30_000 }, async (t) => {
   const { file, rest, tools } = fake(t, { placeholders: CHILD });
   const all = JSON.parse(fs.readFileSync(file, 'utf8'));
