@@ -174,8 +174,9 @@ const stepBudgetMs = (s) => (s.tool === 'sf_verify_checks' ? verifyStepBudgetMs(
 const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.reduce((n, s) => n + stepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
-// A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure.
-const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND']);
+// A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure: no filter to remove,
+// or a field that still holds the value the cleanup puts back.
+const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND', 'SAVE_UNCHANGED']);
 // The failed step's index and code, from a ROUTE_STEP_FAILED body; none for any other text.
 const stepOf = (text) => { try { return JSON.parse(text).evidence ?? {}; } catch { return {}; } };
 // One app named in two cases is the same app, so it needs no restart.

@@ -955,6 +955,9 @@ test('a red route\'s cleanup runs after each red try with its values; nothing to
   assert.deepEqual(flake.order.filter((o) => !o.startsWith('route Company')), ['route red', `tidy p${flake.stamp}n002`, 'route red'], 'a green rerun leaves nothing to undo');
   const step = (code) => ({ isError: true, text: JSON.stringify({ code: 'ROUTE_STEP_FAILED', message: 'ROUTE_STEP_FAILED: sf_list failed', evidence: { failedAt: 0, tool: 'sf_list', code, error: `${code}: x` } }) });
   assert.deepEqual((await run(step('FILTER_NOT_FOUND'))).cleanup, [], 'a red before the save leaves no filter to remove');
+  const kept = await run(step('SAVE_UNCHANGED'));
+  assert.deepEqual([kept.cleanup, kept.order.filter((o) => o === 'route red').length], [[], 2], 'nor a value to put back, and the route keeps its rerun');
+  assert.ok((await run(step('SAVE_BLOCKED'))).cleanup.length > 0, 'control: a cleanup save that is blocked did not undo');
   const two = JSON.parse(fs.readFileSync(file, 'utf8'));
   two.combinations[2].cleanup = [...all.combinations[2].cleanup, ...all.combinations[2].cleanup];
   fs.writeFileSync(file, JSON.stringify(two));
