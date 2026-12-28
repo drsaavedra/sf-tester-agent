@@ -184,6 +184,15 @@ lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'Cust
   ? { customHome: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
   : realOpenList(s, objectApiName, ...rest));
 lib.form.createRecord = async () => ({ missing: [], model: { fields: [] } }); // the New dialog opens
+// STUB_SAVES: the form tools and the list edits save, with no page. A create makes a0X5g00000NeWrEcAF; a list row is its record's Id. A value "block" blocks the next save.
+if (process.env.STUB_SAVES) {
+  const form = (recordId) => ({ recordId, missing: [], model: { source: 'pageLayout', objectApiName: 'Stub__c', fields: [] } });
+  lib.form.createRecord = async () => form();
+  lib.form.editRecord = lib.form.editInline = async (s, recordId) => form(recordId);
+  lib.form.setFields = async (f, values) => { f.block = values.Name === 'block'; };
+  lib.form.save = async (f) => (f.block ? (f.block = false, { outcome: 'blocked', toasts: [], fieldErrors: [], pageErrors: ['stub'] }) : { outcome: 'saved', recordId: f.recordId ?? 'a0X5g00000NeWrEcAF', toasts: [], fieldErrors: [], pageErrors: [] });
+  require('../src/list').run = async (s, action, { row, rows }) => ({ action, ...(rows ? { recordIds: rows } : { recordId: row }) });
+}
 lib.session.pageErrors = async () => ({ errors: [] }); // sf_page_errors finds none
 const realVerifyLive = lib.deploy.verifyLive; // sf_verify_live finds the marker live, any other is STALE_BUILD as before
 lib.deploy.verifyLive = async (s, recordId, lwcApiName, marker, o) => marker === 'live' || realVerifyLive(s, recordId, lwcApiName, marker, o);

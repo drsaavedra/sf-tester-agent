@@ -169,6 +169,7 @@ const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({
 // long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
 const WAIT_MAX_MS = 120_000;
 const waitKey = ({ timeoutMs, session, ...own }) => JSON.stringify(Object.entries(own).sort());
+const LIST_EDITS = ['edit', 'massEdit', 'changeOwner', 'move']; // the sf_list actions that save a change to a record
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   if (led && arms(name, args)) led.waits.clear();
@@ -201,13 +202,17 @@ const captured = (name, run) => async (args, extra = {}) => {
     if (since !== undefined) { const ms = args.timeoutMs ?? lib.act.WAIT_MS; own.timeoutMs = Math.max(ms, Math.min(WAIT_MAX_MS, began - since + ms)); led.waits.delete(waitKey(args)); }
     // A wait for the first of several keeps the one condition that held, with its toast's type: "success or error" must not replay green on the error.
     if (name === 'sf_wait' && out?.matched) { const { index, type, ...cond } = out.matched; own.any = [{ ...cond, ...(lib.act.TOAST_TYPES.includes(type) && { type }) }]; }
+    // Waiting for either of two results, or for an error, does not say which one is right: the end save leaves that route to a person.
+    const doubt = name === 'sf_wait' && out?.matched && (args.any.length > 1 ? `waited for any of ${args.any.length} conditions` : out.matched.type === 'error' && 'matched an error toast');
+    // The records a list edit saved, which the end save compares with the ones the route made.
+    const edited = name === 'sf_list' && LIST_EDITS.includes(args.action) && (out?.recordIds ?? [out?.recordId]);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
     const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
       : typeof shown.result?.recordId === 'string' ? ['result.recordId', shown.result.recordId] : [];
     // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.LAYOUT.includes(name) && args.expect && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
-    led.steps.push({ tool: name, args: own, ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }) });
+    led.steps.push({ tool: name, args: own, ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }) });
   }
   return out;
 };
@@ -544,6 +549,19 @@ function promoteMode() {
   const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
   return { mode, ...(!['', 'auto', 'manual'].includes(raw) && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
 }
+// Why a replay of a passing route may pass on a wrong result, one reason a step: the end save keeps such a route for a person.
+// ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
+function doubtsOf(steps) {
+  const made = new Set();
+  let form;
+  return steps.flatMap(({ tool, recordId, doubt, edited }, i) => {
+    if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
+    if (doubt) return [`step ${i} ${tool} ${doubt}`];
+    if (tool === 'sf_save' && recordId && form === 'sf_create_record') { made.add(recordId.slice(0, 15)); return []; }
+    const ids = edited || (tool === 'sf_save' && recordId ? [recordId] : []); // a blocked save has no id: it saved nothing
+    return ids.every((id) => made.has(String(id).slice(0, 15))) ? [] : [`step ${i} ${tool} edits a record that no sf_create_record of the route made`];
+  });
+}
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
   // replay runs only tested routes: a route kept as a candidate runs once it is promoted.
@@ -635,9 +653,10 @@ async function saveRun(led, title, steps, weak, from) {
     const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
     const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
     const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
-    // A route with no literal left is promoted as sf_save_route promotes; a persona route or a remap waits for a person.
+    // A route with no literal left is promoted as sf_save_route promotes; a persona route, a remap or a doubtful one waits for a person.
+    const doubts = doubtsOf(steps);
     const { mode, warning } = promoteMode();
-    const promoted = mode === 'auto' && !literals.length && !unread && !validity?.persona && !replaces;
+    const promoted = mode === 'auto' && !literals.length && !unread && !validity?.persona && !replaces && !doubts.length;
     const { saved, file } = lib.combinations.save({
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
@@ -645,7 +664,10 @@ async function saveRun(led, title, steps, weak, from) {
     // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
     const want = led.plan?.[title]?.requirement?.trim();
     if (promoted && want) (led.lifted ??= new Set()).add(want);
-    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }), ...(unread && !literals.length && { unread, note: 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route' }) };
+    const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
+      : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
+    doubts.length && `kept a candidate, as a replay may pass on a wrong result: ${doubts.join('; ')}`].filter(Boolean);
+    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length ? { literals } : unread && { unread }), ...(notes.length && { note: notes.join('. ') }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
     // Only a bug in saving is not an SfUiError: sf_end lists it with the run's tool errors.
@@ -654,7 +676,7 @@ async function saveRun(led, title, steps, weak, from) {
   }
 }
 
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait given several conditions or met by an error toast. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
