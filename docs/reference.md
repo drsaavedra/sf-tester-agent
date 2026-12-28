@@ -1152,6 +1152,20 @@ check refuses) has no `timings`.
 | `sf_login_as` | `user` (the user id), `login`, `whoami` (the read of the user that the page runs as), `app` |
 | `sf_run_route` | `check` (the check of a saved validity), `steps`, `end` (the read of the app and page where the route ended), and `stepMs`, one time for each step in step order |
 
+### Large results
+
+Three tools can read more than a tester can use. Their results have a limit of about 8,000 characters. The limit applies
+only to the text that the agent sees. A check with `expect`, a saved route and a `{{stepN.path}}` value use the full answer.
+
+| Tool | What the result shows when the answer is larger than the limit |
+|---|---|
+| `sf_api` | `cut` is the first key. `cut.parts` gives, for each part, its path (`at`) and how much of it the result shows (`shown`, `of`, `unit`). A list keeps full items from its start, and `leftOut` gives the names of the other items if they have names. An object keeps each key, and a value that is not shown is `(cut)`. The evidence of a `VALUE_MISMATCH` has the same limit. |
+| `sf_apex` | The result shows each call. The calls divide the limit between them, and `cut` on a call gives the parts of `params` or `error` that are not complete. A `returnValue` stops at 300 characters, and its text says so. |
+| `sf_combinations` | The routes that agree with the filter have no `route`, but the entry whose id you give is complete. If the entries are too large without their routes, the result is the index. `cut` tells you to give an id. |
+
+A row that `sf_api` gets from a query does not show `attributes` if the row has an `Id` or is an aggregate result. A row
+with no `Id` shows it, because the URL in it is then the only id of the record.
+
 ### `sf_start` parameters
 
 - `org` (string, required): sf CLI alias or username
