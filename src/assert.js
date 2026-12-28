@@ -64,7 +64,7 @@ const sameInstant = (type, stored, want) => !!ISO[type] && typeof stored === 'st
 // A multi-select value in one order: its ;-separated items trimmed and sorted, so picklist order does not count.
 const multiSet = (v) => [...new Set(String(v ?? '').split(';').map((x) => x.trim()).filter(Boolean))].sort().join(';');
 const NUMERIC = ['Double', 'Int', 'Long', 'Percent'];
-const num = (type, v) => (NUMERIC.includes(type) && new RegExp(`^-?(\\d{1,3}(,\\d{3})+|\\d+)(\\.\\d+)?${type === 'Percent' ? '%?' : ''}$`).test(v)
+const num = (type, v) => (NUMERIC.includes(type) && new RegExp(`^-?([1-9]\\d{0,2}(,\\d{3})+|\\d+)(\\.\\d+)?${type === 'Percent' ? '%?' : ''}$`).test(v)
   ? Number(v.replace(/[,%]/g, '')) : NaN);
 
 // timeout bounds the record page load (navigation and first draw); the field's own waits add up to 14 s.

@@ -112,7 +112,7 @@ async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = 
   const rows = byRole(scope, 'row');
   const marked = scope.locator(`[data-sf-ui-row="${m}"]`);
   if (part) return rows.filter({ hasText: row }).or(marked);
-  // innerText reads no shadow root and no SVG: there an element that is the text stands for its cell.
+  // A row drawn anew after the marks is still found, by an element that is the text.
   const page = typeof scope.page === 'function' ? scope.page() : scope; // a `has` locator is matched inside the row
   const text = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s+')}\\s*$`, 'i');
   return rows.filter({ has: page.getByText(text) }).and(scope.locator(`:not([data-sf-ui-more="${m}"])`)).or(marked);
@@ -518,20 +518,22 @@ const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
 // The number a box's lightning-input host holds, as text ('' when its text is no number); null: the box has no such host.
 const hostNumber = (box, opts) => box.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, opts);
 
-// A value as a plain number text, its thousands commas dropped (1,500.5 is 1500.5); null when it is none.
+// A value as a plain number text, its thousands commas dropped (1,500.5 is 1500.5); null when it is none. No group
+// starts with a zero: 0,500 is a half with a decimal comma, not 500.
 const plainNumber = (value) => {
-  const plain = String(value).trim().replace(/^([+-]?\d{1,3})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
+  const plain = String(value).trim().replace(/^([+-]?[1-9]\d{0,2})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
   return plain === '' || Number.isNaN(Number(plain)) ? null : plain;
 };
 
 // Types a number in the running user's own format (1500.5 is 1500,5 for de_DE, which reads "1500.5" as 15005); the box
 // must then hold the number asked for. It parses as it is typed in, so it is not left: that closes a list's cell editor.
-// A text that is no number is typed as given, but not one of digits with a decimal comma (1500,5): an en_US box reads it
-// as 15005, and a route must mean one number for every user.
+// A text that is no number is typed as given, but not one with a decimal comma (1500,5 or 1 500,5 %): an en_US box reads
+// it as 15005, and a route must mean one number for every user.
 async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
   const page = box.page();
   const want = plainNumber(value);
-  if (want === null && /^\s*[+-]?[\d.,]*\d[\d.,]*\s*$/.test(String(value))) throw new SfUiError('VALUE_NOT_SET', `${label}: "${value}" can be read as two numbers; give it with a decimal point, as 1500.5`, { ...evidence, value });
+  const bare = String(value).replace(/[\s'’%\p{Sc}]/gu, '');
+  if (plainNumber(bare) === null && /^[+-]?[\d.,]*\d[\d.,]*$/.test(bare)) throw new SfUiError('VALUE_NOT_SET', `${label}: "${value}" can be read as two numbers; give it with a decimal point, as 1500.5`, { ...evidence, value });
   const typed = want === null ? String(value) : want.replace('.', await page.evaluate(() => (window.$A && $A.get('$Locale.decimal')) || '.'));
   await replaceText(box, typed, { timeout });
   readBack(typed, (await boxValue(box))[0], { label, ...evidence, value });
