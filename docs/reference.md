@@ -74,19 +74,21 @@ free-text Subject is not caught. A Name is caught only when a step of the route 
 whose Id no step held is not caught by its Name. Cutting dead ends and one passing replay with no model are not built
 yet.
 
-`end` leaves out a blocked `sf_save` when the next save of the same form is correct and only `sf_set_fields`, `sf_fill` or a
-read came between them. `end` also keeps a route a candidate when a replay of it can fail or can prove nothing. There are three reasons:
+`end` leaves out a blocked `sf_save` when a later save of the same form is correct. An `sf_set_fields` or an `sf_fill` must come
+between the two saves, and no other step than these and a read. `end` keeps a route a candidate when a replay of it can fail or
+can prove nothing. There are four reasons:
 
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
-  the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record already
-  holds the new value, thus the save fails (`SAVE_UNCHANGED` or `VALUE_ALREADY_SET`) or proves nothing.
+  the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can
+  already hold the new value. Then the save fails (`SAVE_UNCHANGED` or `VALUE_ALREADY_SET`) or proves nothing.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
   one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
   of the toast, so a replay that shows an error toast in its place fails.
 - An `sf_save` was blocked, was in conflict or changed no value, and `end` did not leave it out. A replay fails on such a save.
+- `end` left out a blocked save. If the requirement is that the org blocks that save, the route does not test it.
 
 `note` in the result names each such step and its reason. Read the route and correct it before you promote it with
-`sf_promote_route`. For an edited record, change its placeholder to one with `create` and `perRoute`, so each run has a new record.
+`sf_promote_route`. For an edited record that the route does not make, change its placeholder to one with `create` and `perRoute`. Then each run has a new record.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
@@ -876,7 +878,7 @@ route whose validity check threw, a `STALE` failure on a changed page and a run 
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
 removes at its end, for example a list view filter. After each failed try that reached the route, `replay` runs the
 cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a failed rerun.
-A last cleanup step that finds nothing to undo is not a failure: no filter to remove (`FILTER_NOT_FOUND`), or a field that already holds its initial value (`SAVE_UNCHANGED`). The same result on an earlier
+A last cleanup step that finds nothing to undo is not a failure: no filter to remove (`FILTER_NOT_FOUND`), or a field or an owner that already has its initial value (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`). The same result on an earlier
 step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
 step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
 route gets no rerun, and its line says `no rerun: its cleanup failed`. When a rerun stops on `SAVE_UNCHANGED` and the
@@ -1309,7 +1311,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `VALUE_ALREADY_SET` | 1 | `list.js` | {...} already {...} {...} in {field}: there is no change to save |
 | `VALUE_MISMATCH` | 1 | `server.js` | {expect.path} is {...}, not {...} |
 | `VALUE_NOT_FOUND` | 9 | `act.js`, `form.js` | {name} offers no "{value}" |
-| `VALUE_NOT_SET` | 8 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
+| `VALUE_NOT_SET` | 9 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
 | `VERIFY_NOT_GREEN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VERIFY_NOT_RUN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VIEWER_UNKNOWN` | 1 | `validity.js` | a login failed, so nobody can say who this page runs as: sf_start again |
@@ -1332,7 +1334,7 @@ Some codes have cases that their message in the table does not show:
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
-  different, the call fails before the save. A number with a decimal comma (`1500,5`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
+  different, the call fails before the save. A number with a decimal comma (`1500,5`, `0,500` or `1 500,5 %`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
 - `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, or a `type` with no `toast`. A route is refused before its first step.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
