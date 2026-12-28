@@ -815,6 +815,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const others = () => [...sessions.values()].filter((e) => e !== entry);
     const closed = close(id);
     if (held) sessions.set(id, entry); // the old browser can take long to close, and no other start may take the id meanwhile
+    const replaced = () => new lib.SfUiError('SESSION_REPLACED', `another sf_start or sf_end on ${id} ran while this one started, so this browser was closed`, { session: id });
     try {
       await closed;
       const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
@@ -829,7 +830,8 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
         const open = others().map((e) => ({ session: e.id, ...(e.busy ? { busy: true } : { idleS: Math.round((Date.now() - e.used) / 1000) }) })); // used is a busy call's start
         throw new lib.SfUiError('TOO_MANY_SESSIONS', `${MAX_SESSIONS} sessions are open (${open.map((o) => o.session).join(', ')}); sf_end one, or raise SF_TESTER_MAX_SESSIONS`, { max: MAX_SESSIONS, open });
       }
-      if (!held) sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
+      if (sessions.get(id) !== (held ? entry : undefined)) throw replaced(); // another call took or ended the id while browsers closed: no launch
+      sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
       sw.mark('close'); // ending this id's last session and any idle ones
       const creds = await lib.session.fromAlias(org);
       sw.mark('auth');
@@ -852,7 +854,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
         .catch((e) => { if (e.name === 'TimeoutError') throw lib.session.startTimeout(Object.assign(e, { read: true }), lib.session.START_MS); if (entry.s.viewAllData !== true && e instanceof lib.SfUiError) return { loginAs: null, unread: e.message }; throw e; });
       sw.mark('policy');
       // Another sf_start or sf_end on this id, or the idle close, ran during the launch: this browser has no owner.
-      if (sessions.get(id) !== entry) throw new lib.SfUiError('SESSION_REPLACED', `another sf_start or sf_end on ${id} ran while this one started, so this browser was closed`, { session: id });
+      if (sessions.get(id) !== entry) throw replaced();
       // The caller gave up (a client timeout, an interrupt): nobody learns this id, so free it now.
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;

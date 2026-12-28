@@ -640,6 +640,18 @@ test('at the cap sf_start frees a session idle past the cap idle time, and refus
   assert.deepEqual([(await read(a)).body.code, (await read(b)).isError], ['NO_SESSION', false]);
 });
 
+// A first start holds no id while it waits for an idle browser to close: one that took the id meanwhile keeps it.
+test('two starts with no session, the first waiting on an idle browser: only one gets the default session', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, { SF_TESTER_IDLE_MS: '1000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const idle = (await call('sf_start', { org: 'slowstart', session: 'new' }, 10_000)).body.session;
+  assert.ok(idle);
+  await new Promise((r) => setTimeout(r, 1100));
+  const first = call('sf_start', { org: 'stub' }, 10_000);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await call('sf_start', { org: 'other' }, 10_000)).isError, false);
+  assert.equal((await first).body.code, 'SESSION_REPLACED');
+});
+
 // A call in work is not idle: at the cap, a session whose 2 s call started past the cap idle time is not closed under it,
 // and once the call ends its idle time starts then.
 test('at the cap sf_start does not close a session with a call still in work', { timeout: 30_000 }, async (t) => {
@@ -870,6 +882,12 @@ test('sf_start without a session does not replace a live session of another user
   await new Promise((r) => setTimeout(r, 300));
   assert.equal((await start({ org: 'other' })).body.code, 'BAD_ARGS', 'nor is one whose old browser is still closing');
   assert.equal((await again).isError, false);
+  // A restart that lost its id while the old browser closed ends there, with no launch.
+  const lost = start({ org: 'slowstart', session: 'default' });
+  await new Promise((r) => setTimeout(r, 300));
+  await call('sf_end', { session: 'default' }, 10_000);
+  const { body } = await lost;
+  assert.deepEqual([body.code, body.evidence?.timings?.auth], ['SESSION_REPLACED', undefined], JSON.stringify(body));
 });
 
 // No org: stub-server.js serves the user's tabs in two pages, the custom ones on page 2, and runs openTab for real.
