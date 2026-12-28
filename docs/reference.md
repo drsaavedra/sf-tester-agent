@@ -1318,9 +1318,12 @@ Some codes have cases that their message in the table does not show:
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
 `sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what
-`sf_end` returns. The session stays open, with `closed: false` and the reason in `stillOpen`, when a failed check overruled
-the result, when no check proves the PASS, when the route was not saved but can be saved by hand, or when the browser did
-not close. The verdict is in the result in each case.
+`sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check overruled the
+result, when no check proves the PASS, when the route was not saved but can be saved by hand, when the call was cancelled, or when the
+session was started again during the call. `stillOpen` gives the reason and what to do. When the browser does not quit, `closed` is also `false`. That session has
+no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
+
+A saved route does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
 
 The words that `verify` prints for a check (`BAD_CHECK`, `UNCOVERED`, `ERROR`, `UNKNOWN`, `NOT_STATIC`, `NEEDS BROWSER`) are results, not error codes. They are in [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser). The CLI exit codes are there and in [Replay in CI](#replay-in-ci).
 

@@ -71,7 +71,7 @@ function brief({ cell, entry, arm, values, org, instanceUrl, noAccess }) {
     ...route.map((s, i) => `${i + 1}. ${s.tool} ${JSON.stringify(s.args)}`), '');
   if (arm === 'C') lines.push('A known route for this requirement, already checked on this org. Run it as one sf_run_route call with your session id and these steps, then judge the requirement from what it returns:',
     JSON.stringify(route), '');
-  lines.push(`End your session with sf_end. Make the last line of your report exactly: RESULT ${cell}: PASS or RESULT ${cell}: FAIL`);
+  lines.push(`Close your session as your instructions say. Make the last line of your report exactly: RESULT ${cell}: PASS or RESULT ${cell}: FAIL`);
   return lines.join('\n');
 }
 

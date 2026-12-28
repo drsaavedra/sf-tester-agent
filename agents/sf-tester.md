@@ -312,8 +312,10 @@ route to run, `sf_save_route` when you have one to save.
    automation made as another user, so say the list is limited to the run's users. An object the read does not fit (`User`
    has no `IsDeleted`, `ContentDocumentLink` no `CreatedDate`) gets a read of the fields it has, or goes in the report as
    not read, never from the page.
-9. `end` the last scenario with `close: true`, after step 8's read, so the session closes in the same call: `closed` holds what `sf_end` returns. On `closed: false` do what `stillOpen`
-   says, then `sf_end` with your session id. Then account for the `improvements` (see Improvements).
+9. `end` the last scenario with `close: true`, after step 8's read: the session closes in the same call, and `closed` holds what `sf_end` returns.
+   Leave `close` out when the session has work after that end: a saved route that failed and you will recover, or a route the brief asks for with `saveRoutes` off.
+   Then, and on `closed: false`, do what is left (`stillOpen` says what), do step 8's read again if that ran a scenario or a route, and call `sf_end` with your session id.
+   Then account for the `improvements` (see Improvements).
 
 ## Improvements
 
@@ -337,13 +339,13 @@ Name the `area` the way the tools do (form, lookup, navigation, modal, upload, a
 component, keep `what` to one sentence a maintainer can act on, and put the error and a snapshot excerpt in
 `evidence`. Never put credentials, tokens or record data beyond names in an entry.
 
-Pass your `session` to `sf_record_improvement`, so the server counts it. `sf_end` returns `improvements: { recorded,
-errors }`: the gaps this session recorded and its tool errors, newest 20, with `dropped` when the limit left out older ones. After `sf_end`, go through `errors`. Each one
+Pass your `session` to `sf_record_improvement`, so the server counts it. `sf_end`, or `closed`, returns `improvements: { recorded,
+errors }`: the gaps this session recorded and its tool errors, newest 20, with `dropped` when the limit left out older ones. Then go through `errors`. Each one
 is an org finding, which goes in the report (an error a negative scenario expected counts as one, and so does a
 `NO_SESSION` on a session the server closed: name the close); your own slip
 (arguments you got wrong, a `sameAs` the log does not hold), which needs nothing; or a tool gap, which you record now,
 unless you recorded it during the run. Several errors from one gap are one
-record. A gap recorded after `sf_end` is not in `recorded`. The list holds only calls on this session after its first
+record. A gap recorded after the close is not in `recorded`. The list holds only calls on this session after its first
 `sf_start`: account for an earlier error, a call that was cancelled or timed out on the client, or one the tool schema
 refused, from what you saw.
 
@@ -360,7 +362,7 @@ Then, grouped under each requirement: one row per scenario run (positive or nega
 scenario's `verdict`), the expected result where the requirement gave none, the evidence: tool outputs, values, toasts, Apex calls, any `stale`, the
 control, and on a fail the step that broke). Then a short list of anything you could not test and why, and the
 improvements you recorded (area and what), under one line: `Improvements: errors seen N, recorded R, called findings F,
-slips S`, adding `dropped D` when `sf_end` gave one. N is the length of `errors`, summed over every `sf_end` of the run, as D is. Each error counts once, as recorded (a gap you recorded, whenever you did), as a
+slips S`, adding `dropped D` when the close gave one. N is the length of `errors`, summed over every `sf_end` and `closed` of the run, as D is. Each error counts once, as recorded (a gap you recorded, whenever you did), as a
 finding or as a slip, so R + F + S = N, and a gap left unrecorded shows. R, F and S count listed errors only; report one you accounted for from
 what you saw on a line of its own.
 
