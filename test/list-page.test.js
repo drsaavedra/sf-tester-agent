@@ -650,18 +650,71 @@ test('massEdit ticks "Update N selected items" by its label and confirms every r
   assert.deepEqual([r.recordIds, r.field, await s.page.evaluate(() => window.saved.all)], [[ID, ID2], 'Count__c', true]);
 });
 
-// "Todo 60" spans two cells: textContent runs them together ("Todo60"), so only act.resolve's innerText match finds it.
-test('select and massEdit find a row by a text that crosses two cells, and massEdit unticks it after', { timeout: 30_000 }, async (t) => {
+// A write took the one row that only held the text: "probe 1" deleted probe 10, "Acme" the row whose Parent says Acme.
+const BIN = (rows) => `<div role="main"><div role="status" aria-label="All">2 items</div><table role="grid" aria-label="All"><tr><th role="columnheader">Acme column</th></tr>${rows.map(([id, name, cell, object = 'SfUiProbe__c']) => `<tr id="r${id}">
+<th role="rowheader"><a href="/lightning/r/${object}/${id}/view">${name}</a></th><td>${cell}</td><td><input type="checkbox" aria-label="Select item"></td><td><button onclick="window.at = '${id}'; document.getElementById('menu').hidden = false">Show Actions</button></td></tr>`).join('')}</table></div>
+<div role="menu" id="menu" hidden><a href="#" role="menuitem" onclick="document.getElementById('del').hidden = false; return false">Delete</a></div>
+<div role="dialog" aria-modal="true" id="del" hidden><button onclick="window.gone = window.at; document.getElementById('r' + window.at).remove(); document.getElementById('del').hidden = true; document.getElementById('menu').hidden = true">Delete</button></div>`;
+async function bin(t, rows) {
+  const s = await page(t, BIN(rows));
+  stub(t, async (_s, p) => {
+    if (!p.startsWith('/ui-api/records/')) return INFO;
+    if (p.includes(await s.page.evaluate(() => window.gone))) throw Object.assign(new Error('404'), { code: 'API_ERROR', evidence: { status: 404 } });
+    return {};
+  });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  return s;
+}
+const deleted = (s) => s.page.evaluate(() => window.gone);
+
+test('delete refuses a row whose name only holds the text, or whose other cell is the text, and names the candidates', { timeout: 30_000 }, async (t) => {
+  const s = await bin(t, [[ID, 'probe 10', 'x'], [ID2, 'Globex', 'Acme']]);
+  await assert.rejects(list.ACTIONS.delete[0](s, { row: 'probe 1', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND'
+    && JSON.stringify(e.evidence.candidates.map((x) => [x.recordId, x.name])) === JSON.stringify([[ID, 'probe 10']]));
+  await assert.rejects(list.ACTIONS.delete[0](s, { row: 'Acme', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.candidates[0].recordId === ID2);
+  await assert.rejects(list.ACTIONS.delete[0](s, { row: 'nobody', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && !e.evidence.candidates.length && /probe 10/.test(e.evidence.snapshot));
+  assert.equal(await deleted(s), undefined, 'nothing was deleted');
+  const many = await bin(t, Array.from({ length: 12 }, (_, i) => [`a030000000000${10 + i}AAA`, `probe 1${i}`, 'x']));
+  await assert.rejects(list.ACTIONS.delete[0](many, { row: 'probe', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.candidates.length === 10);
+});
+
+test('delete takes the row of that exact name beside one that holds it, and of two rows of one name only the one its Id gives', { timeout: 30_000 }, async (t) => {
+  const s = await bin(t, [[ID2, 'probe 10', 'probe 1'], [ID, 'probe 1', 'x']]);
+  assert.equal((await list.ACTIONS.delete[0](s, { row: 'probe  1 ', timeout: 2_000 })).deleted, ID, 'spaces collapse, as the page shows them');
+  for (const id of [ID2, ID2.slice(0, 15)]) {
+    const twins = await bin(t, [[ID, 'twin', 'x'], [ID2, 'twin', 'y']]);
+    await assert.rejects(list.ACTIONS.delete[0](twins, { row: 'twin', timeout: 500 }), (e) => e.code === 'AMBIGUOUS_ROW' && e.evidence.candidates.map((x) => x.recordId).join() === `${ID},${ID2}`);
+    assert.equal((await list.ACTIONS.delete[0](twins, { row: id, timeout: 2_000 })).deleted, ID2, id);
+  }
+});
+
+test('a record name of 15 letters is a name, not an Id that every link of its object holds', { timeout: 30_000 }, async (t) => {
+  const s = await bin(t, [[ID, 'ServiceContract', 'x', 'ServiceContract'], [ID2, 'other', 'y', 'ServiceContract']]);
+  assert.equal((await list.ACTIONS.delete[0](s, { row: 'ServiceContract', timeout: 2_000 })).deleted, ID);
+});
+
+test('select waits for a row that renders late', { timeout: 30_000 }, async (t) => {
   stub(t, LISTS);
-  const one = await page(t, TABLE().replace('probe one</a></th>', 'probe one</a></th><td>Todo</td><td>60</td>'));
-  await one.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
-  assert.deepEqual((await list.ACTIONS.select[0](one, { rows: ['Todo 60'], timeout: 2_000 })).recordIds, [ID]);
-  const s = await page(t, MASS.replace('probe 1</a></th>', 'probe 1</a></th><td>Todo</td><td>60</td>'));
+  const s = await page(t, TABLE().replace('>probe one<', ' id="late">probe<'));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await s.page.evaluate(() => { setTimeout(() => { document.getElementById('late').textContent = 'probe one'; }, 1_500); });
+  assert.deepEqual((await list.ACTIONS.select[0](s, { rows: ['probe one'], timeout: 5_000 })).recordIds, [ID]);
+});
+
+test('edit and massEdit act on the rows of those names beside a row that holds one, and massEdit unticks a row its save renamed', { timeout: 30_000 }, async (t) => {
+  const body = MASS.replace('</table>', `${MASS_ROW('a03000000000010AAA', 10)}</table>`);
+  const s = await page(t, body.replace('window.saved = window.applied', "window.saved = window.applied; document.querySelector('th a').textContent = 'renamed'"));
   stub(t, massApi(s));
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
-  const r = await list.ACTIONS.massEdit[0](s, { rows: ['Todo 60', 'probe 2'], column: 'Count', value: 5, timeout: 2_000 });
-  assert.deepEqual(r.recordIds, [ID, ID2]);
-  assert.equal(await s.page.getByRole('checkbox', { name: 'Select item 1' }).isChecked(), false, 'the row massEdit ticked is unticked after');
+  const r = await list.ACTIONS.massEdit[0](s, { rows: ['probe 1', 'probe 2'], column: 'Count', value: 5, timeout: 2_000 });
+  assert.deepEqual([r.recordIds, await s.page.evaluate(() => window.row), await ticks(s)], [[ID, ID2], ID, [false, false, false]]);
+  await assert.rejects(list.ACTIONS.massEdit[0](s, { rows: ['nobody', 'probe 2'], column: 'Count', value: 6, timeout: 500 }), { code: 'ROW_NOT_FOUND' });
+  const one = await page(t, body.replace("document.getElementById('ed').hidden = false", "document.getElementById('ed').hidden = false; document.getElementById('v').onkeydown = (e) => { if (e.key === 'Enter') { window.applied = { v: e.target.value }; document.getElementById('ed').hidden = true; } }")
+    .replace('<input type="checkbox" id="all" aria-label="Update 2 selected items" onclick="return false">', ''));
+  stub(t, massApi(one));
+  await one.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  assert.equal((await list.ACTIONS.edit[0](one, { row: 'probe 1', column: 'Count', value: 5, timeout: 2_000 })).recordId, ID);
+  assert.equal(await one.page.evaluate(() => window.row), ID);
 });
 
 test('massEdit fails NOT_SAVED naming the record the save left, and refuses rows not named before ticking', { timeout: 30_000 }, async (t) => {

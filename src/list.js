@@ -138,12 +138,39 @@ async function search(s, { text, timeout = 15_000 }) {
   return { text, items, ...(more && { more }), rows: grid.length };
 }
 
-// The one row holding the text, its record id and its checkbox.
-async function rowOf(c, row) {
-  const at = await act.resolve(c.grid, { row, role: 'rowheader', timeout: 10_000 });
-  const recordId = idOf(await at.getByRole('link').first().getAttribute('href'));
-  return { recordId, line: await act.rowsOf(c.grid, row) }; // the one row act.resolve found
+// The grid's rows whose name cell holds that link: found again at each use, so a re-render does not lose the row.
+const rowsWith = (c, link) => c.grid.getByRole('row').filter({ has: link(c.s.page.getByRole('rowheader')) });
+const lineOf = (c, recordId) => rowsWith(c, (cell) => cell.locator(`a[href*="/${recordId}/view"]`));
+// The rows whose record is named exactly row, or whose record Id it is (15 or 18 characters). A text that is only part
+// of a name, or in another cell, finds nothing: a write there lands on another record. No wait.
+function rowsNamed(c, row) {
+  const named = rowsWith(c, (cell) => cell.getByRole('link', { name: row, exact: true }));
+  // An Id holds a digit; without one it is a name such as ServiceContract, which every href of that object holds.
+  return nav.isId(row) && /\d/.test(row) ? named.or(rowsWith(c, (cell) => cell.locator(`a[href*="/${row}"]`))) : named;
 }
+const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('link').first().getAttribute('href'));
+
+// The one row of that name or Id, and its record id. Refused with the candidates: the rows of that name, or else those
+// that only hold the text.
+async function rowOf(c, row, timeout = 10_000) {
+  const rows = rowsNamed(c, row);
+  let n;
+  for (const end = Date.now() + Math.min(10_000, timeout); !(n = await rows.count()) && Date.now() < end;) await sleep(100);
+  if (n === 1) {
+    const recordId = await idIn(rows);
+    return { recordId, line: lineOf(c, recordId) };
+  }
+  const like = n ? rows : await act.rowsOf(c.grid, row);
+  const candidates = [];
+  for (const line of (await like.all()).slice(0, 10)) {
+    const link = line.getByRole('rowheader').getByRole('link').first();
+    if (await link.count()) candidates.push({ recordId: await idIn(line), name: (await link.textContent()).trim(), row: act.cut((await line.innerText()).replace(/\s+/g, ' ').trim(), 120) });
+  }
+  throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', n ? `${n} rows are named "${row}": give the record Id`
+    : `no row is named "${row}"${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
+    ...(!candidates.length && { near: await act.near(row, (re) => c.grid.getByRole('row').filter({ hasText: re })), snapshot: await act.snapshot(c.grid) }) });
+}
+const tick = (line) => act.click(line, { role: 'checkbox', name: /^/ }); // named by position ("Select Item 2"): any name
 
 // Selects (never clears) each row; the status line must count each one this call selected on top of those before.
 async function select(s, { rows, timeout = 10_000 }) {
@@ -152,9 +179,9 @@ async function select(s, { rows, timeout = 10_000 }) {
   const ids = [];
   let { selected: n } = await statusOf(c);
   for (const row of rows) {
-    const { recordId, line } = await rowOf(c, row);
+    const { recordId, line } = await rowOf(c, row, timeout);
     if (!(await line.getByRole('checkbox').isChecked())) {
-      await act.click(c.grid, { row, role: 'checkbox' });
+      await tick(line);
       n += 1;
     }
     if (!ids.includes(recordId)) ids.push(recordId); // a row named twice is one row: ticked, counted and edited once
@@ -169,8 +196,8 @@ const confirmSelected = (c, n, timeout) => until(() => statusOf(c), (x) => x.sel
 async function remove(s, { row, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { timeout });
-  const { recordId } = await rowOf(c, row);
-  await act.click(c.grid, { row, name: 'Show Actions' });
+  const { recordId, line } = await rowOf(c, row, timeout);
+  await act.click(line, { name: 'Show Actions' });
   await act.click(s.page, { role: 'menuitem', name: 'Delete' }); // the row menu renders outside main
   await act.click(await modal.find(s, { timeout: 10_000 }), { name: 'Delete' });
   await confirmGone(c, recordId, timeout);
@@ -193,10 +220,10 @@ const saveErrors = async (c) => [
 // combobox the option of that label (--None-- for ''). For one row Enter or the option closes it; for n rows "Update n
 // selected items" is ticked and Apply closes it. Closed again on a failure.
 const editorOf = (c, column) => c.s.page.getByRole('dialog', { name: `Edit ${column}`, exact: true });
-async function fillCell(c, { row, column, field, value, n = 1 }) {
+async function fillCell(c, { line, column, field, value, n = 1 }) {
   const editor = editorOf(c, column);
   await closing(c.s, editor, async () => {
-    await act.click(c.grid, { row, name: `Edit ${column}` });
+    await act.click(line, { name: `Edit ${column}` });
     await editor.waitFor({ timeout: 10_000 });
     const box = editor.getByRole('textbox').or(editor.getByRole('spinbutton'));
     const pick = editor.getByRole('combobox');
@@ -223,9 +250,9 @@ async function edit(s, { row, column, value, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { timeout });
   const { field } = columnOf(c, column);
-  const { recordId } = await rowOf(c, row);
+  const { recordId, line } = await rowOf(c, row, timeout);
   await refuseHeld(c, [recordId], field, value);
-  await fillCell(c, { row, column, field, value });
+  await fillCell(c, { line, column, field, value });
   const unseen = await saveAll(c, [recordId], field, value, timeout, column);
   return { recordId, field, value: String(value), ...(unseen.length && { unseen }) };
 }
@@ -298,10 +325,10 @@ async function massEdit(s, { rows, column, value, timeout = 15_000 }) {
   await table(c, { timeout });
   const { field } = columnOf(c, column);
   return unticking(c, rows, async () => {
-    await refuseOthers(c, rows, `editing ${column}`);
+    await refuseOthers(c, rows, `editing ${column}`, timeout);
     const { recordIds } = await select(s, { rows, timeout });
     await refuseHeld(c, recordIds, field, value);
-    await fillCell(c, { row: rows[0], column, field, value, n: recordIds.length });
+    await fillCell(c, { line: lineOf(c, recordIds[0]), column, field, value, n: recordIds.length });
     const unseen = await saveAll(c, recordIds, field, value, timeout, column);
     return { recordIds, field, value: String(value), ...(unseen.length && { unseen }) };
   });
@@ -309,17 +336,19 @@ async function massEdit(s, { rows, column, value, timeout = 15_000 }) {
 // steps, then the named rows that were not ticked before it are unticked, on a failure too (select alone keeps its
 // rows ticked); a row no longer in the list is passed over.
 async function unticking(c, rows, steps) {
-  const boxOf = async (row) => (await act.rowsOf(c.grid, row)).getByRole('checkbox');
+  const boxOf = (id) => lineOf(c, id).getByRole('checkbox'); // by record: a mass edit of the name column renames the row
   const before = (await statusOf(c)).selected;
   const [fresh, held] = [[], []];
   for (const row of new Set(rows)) {
-    const box = await boxOf(row);
-    if ((await box.count()) === 1) ((await box.isChecked()) ? held : fresh).push(row);
+    const line = rowsNamed(c, row);
+    if ((await line.count()) !== 1) continue; // the steps refuse it
+    const id = await idIn(line);
+    if ((await boxOf(id).count()) === 1) ((await boxOf(id).isChecked()) ? held : fresh).push({ row, id });
   }
   const untick = async () => {
-    for (const row of fresh) {
-      const box = await boxOf(row);
-      if ((await box.count()) === 1 && (await box.isChecked())) await act.click(c.grid, { row, role: 'checkbox' });
+    for (const { id } of fresh) {
+      const box = boxOf(id);
+      if ((await box.count()) === 1 && (await box.isChecked())) await tick(lineOf(c, id));
     }
     await until(() => statusOf(c), (x) => x.selected <= before, { timeout: 10_000, code: 'SELECTION_MISMATCH', message: (x) => `the status line counts ${x.selected} selected after the rows were unticked, not ${before}` });
   };
@@ -331,8 +360,8 @@ async function unticking(c, rows, steps) {
   await untick();
   // Lightning clears every tick after a Change Owner, the caller's too (probe-g2 D1): those rows are named.
   const lost = [];
-  for (const row of held) {
-    const box = await boxOf(row);
+  for (const { row, id } of held) {
+    const box = boxOf(id);
     if ((await box.count()) === 1 && !(await box.isChecked())) lost.push(row);
   }
   return { ...out, ...(lost.length && { unticked: lost }) };
@@ -367,9 +396,9 @@ const confirmField = (c, recordId, field, value, timeout, errors = async () => [
 
 // A list button or a mass edit acts on every selected row: refuse before ticking any when rows not named are selected
 // (others: those on the page).
-async function refuseOthers(c, rows, what) {
+async function refuseOthers(c, rows, what, timeout) {
   const named = [];
-  for (const row of rows) named.push((await rowOf(c, row)).recordId);
+  for (const row of rows) named.push((await rowOf(c, row, timeout)).recordId);
   const ticked = c.grid.getByRole('row').filter({ has: c.s.page.getByRole('checkbox', { checked: true }) }).getByRole('rowheader');
   // One text and one id per ticked row, its first link as rowOf reads it: on the org the link is in a shadow root.
   const pairs = [];
@@ -393,7 +422,7 @@ async function refuseOthers(c, rows, what) {
 async function mass(s, { rows, button, timeout = 10_000 }) {
   const c = await context(s);
   await table(c, { timeout });
-  await refuseOthers(c, rows, button);
+  await refuseOthers(c, rows, button, timeout);
   const { selected, recordIds } = await select(s, { rows, timeout });
   const before = s.page.url();
   const dialogs = () => s.page.getByRole('dialog').locator('visible=true').count();
