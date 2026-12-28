@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { unxml } = require('./replay');
 const { Usage } = require('./errors');
-const { inKey } = require('../bench/paths');
+const { inKey, keyList } = require('../bench/paths');
 
 // Comments and string literals out in one left-to-right pass, so a // inside a string is not a comment.
 const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) => (m[0] === "'" ? "''" : ' '));
@@ -71,7 +71,8 @@ const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((
 const linkedFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return false; throw e; } };
 // A file read at its real path; one in the bench key is bad usage, unnamed, as the guard refuses and names only the link.
 // ponytail: a swap between this realpath and the read is not seen; the guard's walk runs earlier, so this is the last check.
-const readIn = (f, enc) => { const r = fs.realpathSync.native(f); if (inKey(r)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); return fs.readFileSync(r, enc); };
+// key: the list one scan of many files made once, since making it reads the home folder.
+const readIn = (f, enc, key) => { const r = fs.realpathSync.native(f); if (inKey(r, key)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); return fs.readFileSync(r, enc); };
 // .git and node_modules are not walked, as the guard's walk skips them.
 const NOT_WALKED = new Set(['.git', 'node_modules']);
 const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : under(p)) : e.isFile() || (e.isSymbolicLink() && linkedFile(p)) ? [p] : []; });
@@ -236,4 +237,4 @@ function crossCheck(edges, rows, cut = false) {
   return out;
 }
 
-module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED };
+module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, keyList, NOT_WALKED };

@@ -12,7 +12,7 @@ const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
 const { scanGates } = require('./gate');
-const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED } = require('./cascade');
+const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, keyList, NOT_WALKED } = require('./cascade');
 const ranlog = require('./cascade-log');
 const { esc } = require('./xml');
 const { under, within } = require('./select');
@@ -937,16 +937,25 @@ const classFile = (proj, name, ext) => nestedFile(proj, 'classes', name, ext);
 const flowXml = (proj, name) => { const f = nestedFile(proj, 'flows', name, '.flow-meta.xml'); return f ? readIn(f, 'utf8') : null; };
 const branchDir = (proj, rel) => resolveCI(proj, rel) !== null;
 // The branch's changed classes, and the @IsTest classes whose source names one.
-// ponytail: reads every class on the branch per run; index the names once if a repo's classes folder gets slow.
+// With no changed class there is nothing for a test to name, so no class is read.
 function carriedClasses(proj, files) {
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
   // A class the branch deletes is not carried, and pulls in no test.
   const live = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x?.type === 'classes').map((x) => classOf(x.key)))].filter((n) => classFile(proj, n, '.cls'));
-  const names = new Set(proj.dirs.flatMap((d) => rootsOf(proj, d).flatMap((pre) => { const base = path.join(proj.root, pre, 'classes'); return fs.existsSync(base) ? walk(base).filter((f) => f.endsWith('.cls')).map((f) => path.basename(f, '.cls')) : []; })));
-  const tests = [...names].filter((n) => {
-    const src = strip(readIn(classFile(proj, n, '.cls'), 'utf8'));
-    return /@IsTest\b/i.test(src) && live.some((c) => new RegExp(`\\b${c}\\b`, 'i').test(src));
-  }).sort();
+  if (!live.length) return { live, tests: [] };
+  // Each folder walked once: its classes by exact name and by lower case, the first of a name kept, as nestedFile picks.
+  const folders = proj.dirs.flatMap((d) => rootsOf(proj, d)).map((pre) => path.join(proj.root, pre, 'classes')).filter((base) => fs.existsSync(base)).map((base) => {
+    const all = walk(base).filter((f) => f.toLowerCase().endsWith('.cls')).map((f) => [path.basename(f), path.join(base, f)]).reverse();
+    return { exact: new Map(all), folded: new Map(all.map(([b, f]) => [b.toLowerCase(), f])) };
+  });
+  const fileOf = (b) => { for (const { exact, folded } of folders) { const f = exact.get(b) ?? folded.get(b.toLowerCase()); if (f) return f; } };
+  const names = new Set(folders.flatMap(({ exact }) => [...exact.keys()].filter((b) => b.endsWith('.cls'))));
+  const key = keyList();
+  const named = live.map((c) => new RegExp(`\\b${c}\\b`, 'i'));
+  const tests = [...names].filter((b) => {
+    const src = strip(readIn(fileOf(b), 'utf8', key));
+    return /@IsTest\b/i.test(src) && named.some((re) => re.test(src));
+  }).map((b) => path.basename(b, '.cls')).sort();
   return { live, tests };
 }
 // A field file that makes the field required: required true, or a master-detail, as the org's describe says.

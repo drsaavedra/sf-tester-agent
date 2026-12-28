@@ -3604,6 +3604,27 @@ test('a changed class no check covers and no test names is carried all the same:
   assert.ok(!plan.out.some((l) => /left out of the validate/.test(l)), plan.out.join('\n'));
 });
 
+test('the scan for tests that name a changed class walks the classes folder once, and reads no class when none changed', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [apex('probe-ping'), rec('count-rule', [RULE])]);
+  touch(p.dir, [`${D}${RULE}.validationRule-meta.xml`]);
+  put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
+  put(p, 'classes/sub/PingTest.cls', '@IsTest private class PingTest { @IsTest static void t() { sfuiprobecontroller.ping(null); } }');
+  put(p, 'classes/ProseTest.cls', '@IsTest private class ProseTest { /* SfUiProbeController */ }');
+  for (let i = 0; i < 20; i++) put(p, `classes/Other${i}.cls`, `public class Other${i} {}`);
+  const real = { readdirSync: fs.readdirSync, readFileSync: fs.readFileSync };
+  let walks, reads;
+  t.mock.method(fs, 'readdirSync', (d, ...o) => { if (String(d).endsWith('/classes') && o.length) walks += 1; return real.readdirSync(d, ...o); });
+  t.mock.method(fs, 'readFileSync', (f, ...o) => { if (/\/Other\d+\.cls$/.test(String(f))) reads += 1; return real.readFileSync(f, ...o); });
+  const plan = async (files) => { walks = reads = 0; return (await run(['verify', '--checks', p.file, '--plan', '--since', 'main'], { git: gitOf(files) })).out; };
+  const changed = await plan([`${D}classes/SfUiProbeController.cls`]);
+  assert.ok(changed.includes('would carry: SfUiProbeController, PingTest'), changed.join('\n'));
+  assert.equal(reads, 20, 'every class is read once');
+  assert.ok(walks < 10, `${walks} walks of the folder for 23 classes`);
+  const same = await plan([`${D}${RULE}.validationRule-meta.xml`]);
+  assert.ok(same.some((l) => l.startsWith('would run: count-rule')) && !same.some((l) => l.startsWith('would carry')), same.join('\n'));
+  assert.equal(reads, 0, 'no class changed, so none is read');
+});
+
 test('a deleted class pulls in no test: the run and --plan carry the same classes', { timeout: 30_000 }, async (t) => {
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', 'public class SfUiProbeController { @AuraEnabled public static String ping(Id i) { return null; } }');
