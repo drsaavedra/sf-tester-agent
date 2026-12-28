@@ -385,11 +385,11 @@ async function unticking(c, rows, steps) {
   }
   return { ...out, ...(lost.length && { unticked: lost }) };
 }
-// The server holds the typed value: empty as no value, a number as that number, else as stored or as displayed.
+// The server holds the typed value: empty as no value, a number as the number typeNumber types, else as stored or as displayed.
 const holds = (f, value) => {
   const typed = String(value).trim();
   if (typed === '') return f.value == null;
-  return (typeof f.value === 'number' && Number(typed) === f.value) || [f.value, f.displayValue].some((v) => v != null && String(v) === String(value));
+  return (typeof f.value === 'number' && act.plainNumber(typed) !== null && Number(act.plainNumber(typed)) === f.value) || [f.value, f.displayValue].some((v) => v != null && String(v) === String(value));
 };
 const fieldOf = async (c, recordId, field, as = 'user') => (await api.call(c.s, `/ui-api/records/${recordId}?fields=${c.objectApiName}.${field}`, { as })).fields[field];
 const unseenOf = (records) => records.filter((r) => r.unseen).map((r) => r.recordId);

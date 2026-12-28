@@ -74,6 +74,9 @@ test('edit confirms a number by its value and an empty cell as no value, and a v
   await list.confirmField(c, ID, 'Count__c', '08', 500);
   await list.confirmField(c, ID, 'Count__c', '8.0', 500);
   await assert.rejects(list.confirmField(c, ID, 'Count__c', '9', 500), { code: 'NOT_SAVED' });
+  field = { value: 1500, displayValue: null };
+  await list.confirmField(c, ID, 'Count__c', '1,500', 500); // the number typeNumber types for it
+  await assert.rejects(list.confirmField(c, ID, 'Count__c', '15,00', 500), { code: 'NOT_SAVED' });
   field = { value: null, displayValue: null };
   await list.confirmField(c, ID, 'Count__c', '', 500);
   await assert.rejects(list.confirmField(c, ID, 'Count__c', '0', 500), { code: 'NOT_SAVED' }, '0 is a value, not an empty cell');
