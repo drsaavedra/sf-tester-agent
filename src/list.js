@@ -343,7 +343,7 @@ async function massEdit(s, { rows, column, value, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { timeout });
   const { field } = columnOf(c, column);
-  return unticking(c, rows, async () => {
+  return unticking(c, rows, timeout, async () => {
     await refuseOthers(c, rows, `editing ${column}`, timeout);
     const { recordIds } = await select(s, { rows, timeout });
     await refuseHeld(c, recordIds, field, value);
@@ -354,14 +354,12 @@ async function massEdit(s, { rows, column, value, timeout = 15_000 }) {
 }
 // steps, then the named rows that were not ticked before it are unticked, on a failure too (select alone keeps its
 // rows ticked); a row no longer in the list is passed over.
-async function unticking(c, rows, steps) {
+async function unticking(c, rows, timeout, steps) {
   const boxOf = (id) => lineOf(c, id).getByRole('checkbox'); // by record: a mass edit of the name column renames the row
   const before = (await statusOf(c)).selected;
   const [fresh, held] = [[], []];
   for (const row of new Set(rows)) {
-    const line = rowsNamed(c, row);
-    if ((await line.count()) !== 1) continue; // the steps refuse it
-    const id = await idIn(line);
+    const { recordId: id } = await rowOf(c, row, timeout); // waits for a row drawn late, which the steps would tick; a miss is refused here
     if ((await boxOf(id).count()) === 1) ((await boxOf(id).isChecked()) ? held : fresh).push({ row, id });
   }
   const untick = async () => {
@@ -469,7 +467,7 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
 async function changeOwner(s, { rows, owner, notify = false, timeout = 15_000 }) {
   const c = await context(s);
   await table(c, { timeout });
-  return unticking(c, rows, () => submitOwner(s, { rows, owner, notify, timeout }));
+  return unticking(c, rows, timeout, () => submitOwner(s, { rows, owner, notify, timeout }));
 }
 async function submitOwner(s, { rows, owner, notify, timeout }) {
   const { recordIds } = await mass(s, { rows, button: 'Change Owner', timeout });

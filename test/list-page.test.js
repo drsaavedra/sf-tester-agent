@@ -813,6 +813,20 @@ test('edit and massEdit act on the rows of those names beside a row that holds o
   assert.equal(await one.page.evaluate(() => window.row), ID);
 });
 
+test('massEdit unticks a row that was drawn after the call began', { timeout: 30_000 }, async (t) => {
+  const s = await page(t, MASS);
+  stub(t, massApi(s));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await s.page.evaluate(() => {
+    const row = [...document.querySelectorAll('tr')].find((r) => /probe 2/.test(r.textContent));
+    const [home, next] = [row.parentNode, row.nextSibling];
+    row.remove();
+    setTimeout(() => home.insertBefore(row, next), 1_000);
+  });
+  const r = await list.ACTIONS.massEdit[0](s, { rows: ['probe 1', 'probe 2'], column: 'Count', value: 5, timeout: 5_000 });
+  assert.deepEqual([r.recordIds, await ticks(s)], [[ID, ID2], [false, false]]);
+});
+
 test('massEdit fails NOT_SAVED naming the record the save left, and refuses rows not named before ticking', { timeout: 30_000 }, async (t) => {
   const s = await page(t, MASS);
   stub(t, massApi(s));
