@@ -27,6 +27,15 @@ function listed(names, room) {
   return { ...(n && { leftOut: names.slice(0, n).join(', ') }), ...(n < names.length && { notNamed: names.length - n }) };
 }
 
+// The room a cut list or object has left. The names of what is left out may take a third of it, and what they do not need goes
+// back to the values.
+function purse(names, room) {
+  const most = Math.floor(room / 3);
+  let left = room - 2;
+  let toName = names.reduce((n, k) => n + k.length + 2, 0);
+  return { most, free: () => left - Math.min(most, toName), take: (chars, name) => { left -= chars; toName -= name ? name.length + 2 : 0; } };
+}
+
 // v within room characters, each cut told to cuts as { at, shown, of, unit }. undefined: no part of it is worth the room.
 function part(v, room, at, cuts) {
   if (size(v) <= room) return v;
@@ -42,19 +51,18 @@ function part(v, room, at, cuts) {
 function partOfList(v, room, at, cuts) {
   const out = [];
   const names = v.map(nameOf);
-  // Room for the names is set aside first, so what is shown and what is named share the one room.
-  const forNames = names.some(Boolean) ? Math.floor(room / 3) : 0;
-  let left = room - 2 - forNames;
+  const { most, free, take } = purse(names.filter(Boolean), room);
   // The list ends at the first ordinary item with no room. One large by itself is shown in part, in half of what is left
   // unless it is the last, so it does not hide the ones after it.
   for (const [i, item] of v.entries()) {
+    const left = free();
     if (size(item) >= left && size(item) <= room / 4) break;
     const kept = part(item, Math.floor(size(item) < left || i === v.length - 1 ? left - 1 : left / 2), join(at, i), cuts);
     if (kept === undefined) break;
     out.push(kept);
-    left -= size(kept) + 1;
+    take(size(kept) + 1, names[i]);
   }
-  if (out.length < v.length) cuts.push({ at, shown: out.length, of: v.length, unit: 'items', ...listed(names.slice(out.length).filter(Boolean), forNames) });
+  if (out.length < v.length) cuts.push({ at, shown: out.length, of: v.length, unit: 'items', ...listed(names.slice(out.length).filter(Boolean), most) });
   return out;
 }
 // The room each key may take, its name included, when those that need less leave the rest to those that need more.
@@ -76,14 +84,13 @@ function partOfObject(v, room, at, cuts) {
   else {
     // Too many large values for that: whole ones in their own order while they fit, then a part of one that is large by
     // itself, and the rest by name.
-    const forNames = Math.floor(room / 3);
-    let left = room - 2 - forNames;
-    const put = (k, value) => { if (value !== undefined) { kept[k] = value; left -= size(value) + key(k); } };
-    for (const k of names) if (cost(k) <= left) put(k, v[k]);
+    const { most, free, take } = purse(names, room);
+    const put = (k, value) => { if (value !== undefined) { kept[k] = value; take(size(value) + key(k), k); } };
+    for (const k of names) if (cost(k) <= free()) put(k, v[k]);
     const next = names.find((k) => !(k in kept));
-    if (size(v[next]) > room / 4 && left - key(next) >= least(v[next])) put(next, part(v[next], Math.floor(left - key(next)), join(at, next), cuts));
+    if (size(v[next]) > room / 4 && free() - key(next) >= least(v[next])) put(next, part(v[next], Math.floor(free() - key(next)), join(at, next), cuts));
     const gone = names.filter((k) => !(k in kept));
-    if (gone.length) cuts.push({ at, shown: names.length - gone.length, of: names.length, unit: 'values', ...listed(gone, forNames) });
+    if (gone.length) cuts.push({ at, shown: names.length - gone.length, of: names.length, unit: 'values', ...listed(gone, most) });
   }
   return Object.fromEntries(names.filter((k) => k in kept).map((k) => [k, kept[k]]));
 }
@@ -158,8 +165,10 @@ const CHECKED = 1000;
 function checked(out) {
   if (!out.checks) return out;
   return { ...out, checks: out.checks.map((c) => {
-    const { value, cuts } = fit(found(c.actual), CHECKED);
-    return cuts.length ? { ...c, actual: value, cut: told(cuts.map((x) => ({ ...x, at: join('actual', x.at) }))) } : c;
+    const actual = found(c.actual);
+    const { value, cuts } = fit(actual, CHECKED);
+    if (!cuts.length) return actual === c.actual ? c : { ...c, actual };
+    return { ...c, actual: value, cut: told(cuts.map((x) => ({ ...x, at: join('actual', x.at) }))) };
   }) };
 }
 

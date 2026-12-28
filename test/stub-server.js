@@ -132,6 +132,7 @@ lib.api.call = async (s, path, opts) => {
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
   // An answer past what a tester is shown: a query of n records.
   if (path.startsWith('/rows/')) return { totalSize: Number(path.slice(6)), done: true, records: Array.from({ length: Number(path.slice(6)) }, (_, i) => ({ Id: `001ROW${String(i).padStart(9, '0')}`, Note__c: 'n'.repeat(100) })) };
+  if (path.startsWith('/typed/')) return { totalSize: Number(path.slice(7)), done: true, records: Array.from({ length: Number(path.slice(7)) }, (_, i) => ({ attributes: { type: 'Account', url: `/services/data/v60.0/sobjects/Account/001T${i}` }, Id: `001T${i}` })) };
   // The token across the cut of a text, at each place one can be: the 300th character of a message, the last of an answer.
   if (path.startsWith('/leak-at/')) return { body: `${'x'.repeat(Number(path.slice(9)))}${TOKEN}${'y'.repeat(9000)}` };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);

@@ -62,6 +62,13 @@ test('what is left out of a described list or a wide object is named, and past t
   assert.equal(part.shown + part.leftOut.split(', ').length + part.notNamed, 2000, 'every field is shown, named or counted');
 });
 
+test('room set aside for names goes back to the values when the names do not need it', () => {
+  const wide = answer({ Body: 'x'.repeat(20_000), ...Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`F${i}`, 'v'.repeat(70)])) });
+  assert.ok(size(wide) > 7500, `an object: ${size(wide)} characters`);
+  const list = answer({ name: 'X', fields: fields(120, 300) });
+  assert.ok(size(list) > 7500, `a list: ${size(list)} characters`);
+});
+
 // A describe has some 45 flags beside its fields, and a record its columns beside one long text or a subquery's rows.
 test('one large value among many small ones takes the room they leave', () => {
   const flags = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`flag${i}`, i % 2 === 0]));
@@ -159,7 +166,8 @@ test('a check that compared a large value shows a part of it', () => {
   assert.ok(size(out) < 2000, `${size(out)} characters`);
   // What it found can be query rows, whose attributes say nothing their Id does not.
   const row = (i) => ({ attributes: { type: 'Account', url: `/a/${i}` }, Id: `001${i}` });
-  assert.deepEqual(checked({ checks: [{ ...small, actual: [row(1)] }] }).checks[0].actual, [row(1)], 'a small one is as it was');
+  const thirty = checked({ checks: [{ ...small, actual: Array.from({ length: 30 }, (_, i) => row(i)) }] }).checks[0];
+  assert.deepEqual([thirty.actual.length, thirty.actual[1], thirty.cut], [30, { Id: '0011' }, undefined], 'all 30 fit without them');
   const ev = { path: 'records', expected: 'x', actual: Array.from({ length: 200 }, (_, i) => row(i)) };
   assert.deepEqual(evidence(ev), { ...ev, actual: ev.actual.map(({ Id }) => ({ Id })) }, 'all 200 rows fit without them');
   assert.deepEqual(evidence({ why: 'x' }), { why: 'x' });
@@ -231,6 +239,8 @@ test('a failed expect on a large value is cut, alone and as a route step', { tim
   assert.match(alone.body.message, /…, not "x"$/, 'the message names what was expected');
   assert.equal(alone.body.evidence.cut.parts[0].at, 'actual');
   assert.ok(alone.text.length < READ_CHARS + 1500, `${alone.text.length} characters`);
+  const typed = await call('sf_api', { path: '/typed/200', expect: { path: 'records', equals: 'x' } });
+  assert.deepEqual([typed.body.evidence.actual.length, typed.body.evidence.cut], [200, undefined], 'the rows it found are shown without their attributes');
   const step = await call('sf_run_route', { steps: [{ tool: 'sf_api', args }] });
   assert.equal(step.body.code, 'ROUTE_STEP_FAILED');
   assert.match(step.body.message, /not "x"$/, 'on one line, so a route step\'s message names it too');
