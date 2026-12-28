@@ -160,8 +160,9 @@ const usernameOf = async (org) => (await lib.session.aliasUsername(org).catch(()
 // Whether org names the org a start resolved to user; an alias that cannot be read never does.
 const sameOrg = async (org, user) => !!user && (await usernameOf(org)) === user;
 // A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
-const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own)
-  : name === 'sf_apex' ? (({ call, ...rest }) => rest)(own) : own); // a replay's calls can finish in another number and order
+const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
+// One call of sf_apex by its place: a second look at a list, and a replay's calls can finish in another number and order.
+const byPlace = (name, args) => name === 'sf_apex' && args?.call !== undefined;
 // A wait that ran out and then passed when sent again gave the page both waits, and the time between. The saved step waits as
 // long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
 const WAIT_MAX_MS = 120_000;
@@ -189,7 +190,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   // The last green whole-file verify made outside any scenario leads every route the session saves, plan or none, until
   // sf_end or an sf_start that is not a live restart on the same org drops it.
   if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
-  const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green);
+  const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green) && !byPlace(name, args);
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
   if (recorded) {
@@ -1127,10 +1128,12 @@ tool('sf_apex', 'Record the Apex calls the page makes: start, read what was logg
   async ({ action, call }) => {
     const s = need();
     if (action === 'start') { if (state.rec) state.rec.stop(); state.rec = lib.apex.record(s); return; }
-    if (!state.rec) throw new lib.SfUiError('NOT_RECORDING', 'call sf_apex start first');
+    // After a stop only one call by its place can be read: a whole list would look like what the page did since.
+    const ended = state.rec?.ended && !(action === 'read' && call !== undefined);
+    if (!state.rec || ended) throw new lib.SfUiError('NOT_RECORDING', ended ? 'the recording ended at sf_apex stop: call start for a new one, or read one call of it with call' : 'call sf_apex start first');
     const calls = state.rec.calls.map(({ returnValue, ...c }) => ({ ...c, returnValue: JSON.stringify(returnValue ?? null) }));
     if (call !== undefined && !calls[call]) throw new lib.SfUiError('BAD_ARGS', `no call ${call}: ${calls.length} recorded so far`, { call, recorded: calls.length });
-    if (action === 'stop') state.rec.stop(); // kept until the next start, so a call the list shows in part can still be read
+    if (action === 'stop') { state.rec.stop(); state.rec.ended = true; } // kept until the next start, so a call the list shows in part can still be read
     return { calls: call === undefined ? calls : [calls[call]] };
   });
 
@@ -1378,6 +1381,8 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
   async ({ promote, catalogue, ...entry }) => {
     const file = catalogueOf(catalogue); // a persona route needs no login, but its catalogue still comes from the call or a known session
     planRoute(entry.route);
+    const placed = entry.route.findIndex((r) => byPlace(r.tool, r.args));
+    if (placed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${placed} sf_apex: call is a place in this run's list, which a replay can fill in another order; read the whole list, or leave the step out`, { step: placed });
     // A literal Id, or the Name of a record this run created, ties the route to that record: refused, naming what to use.
     lib.combinations.refuseLiterals((await literalsOf(ledgers.get(state.id), entry.route)).hits, entry.id);
     // A step's user is a username, which no other org has, and a green one leaves the next route on that user.

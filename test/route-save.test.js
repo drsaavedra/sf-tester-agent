@@ -2031,8 +2031,12 @@ test('end save: a route promoted under auto meets the next run\'s scenario of th
 });
 
 // The calls of a replay can finish in another number or order, so a place in the list is no step a route can repeat.
-test('an sf_apex read of one call is saved as a read of them all', { timeout: 30_000 }, async (t) => {
+test('an sf_apex read of one call is no step of a route, saved by a scenario or by hand', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t, { env: { STUB_APEX: '[[1,1],[2,2]]' } });
-  await run(call, 'Reads one call', 'PASS', [open, ['sf_apex', { action: 'start' }], ['sf_apex', { action: 'read', call: 1 }], ['sf_api', check]]);
-  assert.deepEqual(saved()[0].route.filter((x) => x.tool === 'sf_apex').map((x) => x.args), [{ action: 'start' }, { action: 'read' }]);
+  await run(call, 'Reads one call', 'PASS', [open, ['sf_apex', { action: 'start' }], ['sf_apex', { action: 'read' }], ['sf_apex', { action: 'stop' }], ['sf_apex', { action: 'read', call: 0 }], ['sf_api', check]]);
+  assert.deepEqual(saved()[0].route.filter((x) => x.tool === 'sf_apex').map((x) => x.args), [{ action: 'start' }, { action: 'read' }, { action: 'stop' }]);
+  const byHand = (id, args) => call('sf_save_route', { id, component: 'k', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_apex', args: { action: 'start' } }, { tool: 'sf_apex', args }, { tool: 'sf_api', args: check }] });
+  const refused = await byHand('one@x', { action: 'read', call: 0 });
+  assert.deepEqual([refused.isError, refused.body.code, refused.body.evidence.step], [true, 'BAD_ARGS', 2]);
+  assert.equal((await byHand('all@x', { action: 'read' })).isError, false, 'control: a read of them all is saved');
 });

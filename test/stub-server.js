@@ -98,7 +98,8 @@ let moves = 0;
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
 // STUB_APEX: the calls sf_apex reads, each [sent, got] in characters; sent below 0 puts the token after that many.
-lib.apex.record = () => ({ stop: () => {}, calls: JSON.parse(process.env.STUB_APEX || '[]').map(([sent, got], i) => ({ classname: 'Stub', method: `m${i}`, params: { id: i, body: sent < 0 ? `${'p'.repeat(-sent)}${TOKEN}${'p'.repeat(9000)}` : 'p'.repeat(sent) }, state: 'SUCCESS', returnValue: 'r'.repeat(got), ms: 1 })) });
+// STUB_APEX_STOPS: a file that gets a line for each stop.
+lib.apex.record = () => ({ stop: () => { if (process.env.STUB_APEX_STOPS) require('node:fs').appendFileSync(process.env.STUB_APEX_STOPS, 'stop\n'); }, calls: JSON.parse(process.env.STUB_APEX || '[]').map(([sent, got], i) => ({ classname: 'Stub', method: `m${i}`, params: { id: i, body: sent < 0 ? `${'p'.repeat(-sent)}${TOKEN}${'p'.repeat(9000)}` : 'p'.repeat(sent) }, state: 'SUCCESS', returnValue: 'r'.repeat(got), ms: 1 })) });
 // STUB_NS: the object has a namespace, as stackng__Squawk__c has; a 005 id is a User.
 const STUB_OBJECT = process.env.STUB_NS ? 'ns__Stub__c' : 'Stub__c';
 // A Name read's object, with no describe: found only when read as admin under a deadline; STUB_OBJECT=bug is a code bug.

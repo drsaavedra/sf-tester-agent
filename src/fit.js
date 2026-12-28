@@ -132,28 +132,54 @@ function answer(whole) {
 // A failed expect's evidence, whose actual can be as large as the answer.
 const evidence = (ev) => answer('actual' in ev ? { ...ev, actual: found(ev.actual) } : ev);
 
+// A failed call's error, its message first: that is what the call is read for. undefined: no room for any of it.
+function why(error, room, cuts) {
+  if (size(error) <= room) return error;
+  const [first, ...others] = Array.isArray(error) ? error : [];
+  if (typeof first?.message !== 'string') { const own = []; const kept = part(error, room, 'error', own); if (!size(kept) || !kept.length) return undefined; cuts.push(...own); return kept; }
+  let left = room - 4; // the brackets
+  const kept = {};
+  const gone = [];
+  for (const [k, v] of [['message', first.message], ...Object.entries(first).filter(([name]) => name !== 'message')]) {
+    const value = part(v, Math.floor(left - size(k) - 2), `error.0.${k}`, cuts);
+    if (value === undefined) { gone.push(k); continue; }
+    kept[k] = value;
+    left -= size(value) + size(k) + 2;
+  }
+  if (kept.message === undefined) return undefined;
+  if (gone.length) cuts.push({ at: 'error.0', shown: Object.keys(kept).length, of: Object.keys(first).length, unit: 'values', leftOut: gone.join(', ') });
+  if (others.length) cuts.push({ at: 'error', shown: 1, of: error.length, unit: 'items' });
+  return [kept];
+}
+
 // sf_apex's calls. Every call is listed with its class, method, state and time; what it sent and got shares the room, which
 // a failed call takes from first. only: one call was asked for, which then has the whole room.
 const RETURNED = 300; // characters of a return value beside other calls
 const FAILED = 2000; // the most a failed call takes before the others share
+const LINE = 60; // what the line that says a value is cut takes
+const WHY = 250; // and the least its error gets, while there is room: an even share of many would show no message
 const line = (c) => `${c.at || 'values'}: ${c.shown} of ${c.of} ${c.unit}${c.leftOut ? `, left out ${c.leftOut}` : ''}${c.notNamed ? ` and ${c.notNamed} more` : ''}`;
 function calls({ calls: all, ...rest }, only = false) {
   const rows = all.map(({ classname, method, state, ms, ...body }, i) => ({ i, ran: { classname, method, state, ms }, body, failed: state !== 'SUCCESS' }));
   const shown = [];
+  const most = only ? Infinity : RETURNED;
   let left = READ_CHARS - rows.reduce((n, r) => n + size(r.ran), 0);
+  const fits = rows.reduce((n, { body: { returnValue, ...sent } }) => n + size(sent) + Math.min(size(returnValue), most + LINE), 0) <= left;
   let failures = rows.filter((r) => r.failed).length;
   const order = [...rows].sort((a, b) => b.failed - a.failed || size(a.body) - size(b.body));
-  order.forEach(({ i, ran, body: { returnValue, ...sent }, failed }, n) => {
-    const share = Math.max(left / (order.length - n), failed ? Math.min(FAILED, left / failures--) : 0, 0);
-    const cuts = [];
-    const got = returnValue === undefined ? undefined : part(returnValue, Math.floor(only ? Math.max(share - size(sent), share / 2) : Math.min(RETURNED, share / 2)), 'returnValue', cuts);
-    const more = fit(sent, Math.floor(Math.max(share - size(got), TEXT)));
+  order.forEach(({ i, ran, body: { error, returnValue, ...sent }, failed }, n) => {
+    const share = fits ? Infinity : Math.max(left / (order.length - n), failed ? Math.min(FAILED, left / failures--) : 0, 0);
+    const [ofError, ofReturn] = [[], []];
+    const failure = error === undefined ? undefined : why(error, Math.floor(Math.max(share, Math.min(left, WHY))), ofError);
+    const room = share - size(failure) - (size(all[i]) - size(ran) > share ? LINE : 0);
+    const got = returnValue === undefined ? undefined : part(returnValue, Math.floor(Math.min(most, Math.max(room - size(sent), room / 2))), 'returnValue', ofReturn);
+    const more = fit(sent, Math.floor(Math.max(room - size(got), TEXT)));
     // No room for a part: what the call held is named, so it never looks as if it sent nothing.
-    const gone = [...(more.value === undefined ? Object.keys(sent) : []), ...(returnValue !== undefined && got === undefined ? ['returnValue'] : [])];
+    const gone = [...(error !== undefined && failure === undefined ? ['error'] : []), ...(more.value === undefined ? Object.keys(sent) : []), ...(returnValue !== undefined && got === undefined ? ['returnValue'] : [])];
     if (gone.length) more.cuts.push({ at: '', shown: Object.keys(all[i]).length - gone.length, of: Object.keys(all[i]).length, unit: 'values', leftOut: gone.join(', ') });
-    const lines = [...more.cuts, ...cuts].map(line);
+    const lines = [...ofError, ...more.cuts, ...ofReturn].map(line);
     const cut = lines.length > PARTS ? [...lines.slice(0, PARTS), `and ${lines.length - PARTS} more`] : lines;
-    const own = { ...more.value, ...(got !== undefined && { returnValue: got }), ...(cut.length && { cut }) };
+    const own = { ...(failure !== undefined && { error: failure }), ...more.value, ...(got !== undefined && { returnValue: got }), ...(cut.length && { cut }) };
     left -= size(own);
     shown[i] = { ...ran, ...own };
   });

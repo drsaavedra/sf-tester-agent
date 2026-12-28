@@ -158,6 +158,55 @@ test('each Apex call names a cut once, and every failed call keeps a part of its
   assert.deepEqual([wide.cut.length, wide.cut[5]], [6, 'and 5 more']);
 });
 
+test('many failed calls still show why, as many as there is room for, and never an empty error', () => {
+  const failed = (chars, extra = {}) => ({ classname: 'Ctl', method: 'save', state: 'ERROR', ms: 1, params: { p: 'p'.repeat(500) }, returnValue: 'null', error: [{ message: `Why${'M'.repeat(chars)}`, ...extra }] });
+  const said = (list) => calls({ calls: list }).calls.filter((c) => /^Why/.test(c.error?.[0]?.message)).length;
+  for (const [n, chars, least] of [[18, 300, 14], [24, 300, 14], [40, 300, 14], [60, 150, 14]]) {
+    const list = Array.from({ length: n }, () => failed(chars));
+    assert.ok(said(list) >= least, `${n} failed calls: ${said(list)} messages`);
+    for (const c of calls({ calls: list }).calls) { assert.notDeepEqual(c.error, []); if (!c.error) assert.match(c.cut.join(), /left out error/); }
+  }
+  // The message comes before the stack trace, and what does not fit is named.
+  const both = calls({ calls: Array.from({ length: 20 }, () => failed(150, { stackTrace: 's'.repeat(900) })) }).calls[0];
+  assert.equal(both.error[0].message.length, 153);
+  assert.match(both.cut.join(), /error\.0\.stackTrace: \d+ of 900|left out stackTrace/);
+  const two = calls({ calls: [{ ...failed(100), error: [{ message: 'Why' }, { message: 'x'.repeat(9000) }] }] }, true).calls[0];
+  assert.deepEqual([two.error, two.cut.includes('error: 1 of 2 items')], [[{ message: 'Why' }], true]);
+  const long = calls({ calls: [{ ...failed(9000), error: [{ message: 'M'.repeat(9000), stackTrace: 's'.repeat(200) }] }] }, true).calls[0];
+  assert.ok(long.cut.includes('error.0: 1 of 2 values, left out stackTrace'), long.cut.join(' | '));
+  const coded = Array.from({ length: 20 }, () => ({ ...failed(1), error: [{ code: 'c'.repeat(300) }, { code: 'd'.repeat(300) }] }));
+  for (const c of calls({ calls: coded }).calls) { assert.notDeepEqual(c.error, [], 'an error with no message'); if (!c.error) assert.match(c.cut.join(), /left out error/); }
+  const text = calls({ calls: [{ classname: '?', method: '?', state: 'UNPARSED', error: 'e'.repeat(9000) }] }, true).calls[0];
+  assert.match(text.error, /^e{60}/);
+});
+
+test('a failed call takes from first but not all of it, and a long one takes what the short ones leave', () => {
+  const ok = (i, chars) => ({ classname: 'Ctl', method: `m${i}`, state: 'SUCCESS', ms: 1, params: { p: 'p'.repeat(chars) }, returnValue: 'null' });
+  const failed = { ...ok('f', 1500), state: 'ERROR', error: [{ message: 'M'.repeat(1500) }] };
+  const beside = calls({ calls: [...Array.from({ length: 20 }, (_, i) => ok(i, 900)), failed] }).calls;
+  assert.equal(beside[20].error[0].message.length, 1500, 'more than an even share');
+  const huge = calls({ calls: [{ ...failed, params: { p: 'p'.repeat(20_000) } }, ...Array.from({ length: 9 }, (_, i) => ok(i, 400))] }).calls;
+  assert.ok(huge.slice(1).every((c) => c.params.p.length === 400 && !c.cut), 'the others keep theirs');
+  const mixed = calls({ calls: [...Array.from({ length: 6 }, (_, i) => ok(i, 5000)), ...Array.from({ length: 6 }, (_, i) => ok(i + 6, 100))] }).calls;
+  assert.ok(mixed.slice(6).every((c) => c.params.p.length === 100), 'the short ones are whole');
+  assert.ok(mixed.slice(0, 6).every((c) => c.params.p.length > 800), `${mixed.map((c) => c.params.p.length)}`);
+});
+
+test('a list of calls that fits is as it was, but for a return value past its limit', () => {
+  const ok = (chars, i) => ({ classname: 'Ctl', method: `m${i}`, state: 'SUCCESS', ms: 1, params: {}, returnValue: 'r'.repeat(chars) });
+  for (const [n, chars] of [[20, 250], [40, 80]]) {
+    const all = { calls: Array.from({ length: n }, (_, i) => ok(chars, i)) };
+    assert.deepEqual(calls(all), all, `${n} calls`);
+  }
+  const uneven = { calls: [{ ...ok(0, 0), state: 'ERROR', params: { p: 'p'.repeat(5000) } }, ok(200, 1)] };
+  assert.deepEqual(calls(uneven), uneven, 'a failed call takes all it needs when nothing else needs the room');
+  const [long] = calls({ calls: [ok(400, 0)] }).calls;
+  assert.deepEqual(long.cut, [`returnValue: ${long.returnValue.length - 1} of 400 characters`]);
+  // Past the limit, a return value takes what its call did not use of its share.
+  const past = calls({ calls: Array.from({ length: 30 }, (_, i) => ok(280, i)) }).calls;
+  assert.ok(past.every((c) => c.returnValue.length > 120), `${past.map((c) => c.returnValue?.length)}`);
+});
+
 test('a check that compared a large value shows a part of it', () => {
   const small = { tool: 'sf_api', expected: 1, actual: 2, pass: false };
   const out = checked({ ok: true, checks: [small, { ...small, actual: rows(3000).records }] });
@@ -249,7 +298,8 @@ test('a failed expect on a large value is cut, alone and as a route step', { tim
 });
 
 test('sf_apex shows its calls cut, one call whole, and a later step reads the whole return value', { timeout: 30_000 }, async (t) => {
-  const call = await serve(t, { STUB_APEX: JSON.stringify([[2_000_000, 10], ...Array.from({ length: 19 }, () => [50, 5000])]) });
+  const stops = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-stops-')), 'stops');
+  const call = await serve(t, { STUB_APEX_STOPS: stops, STUB_APEX: JSON.stringify([[2_000_000, 10], ...Array.from({ length: 19 }, () => [50, 5000])]) });
   assert.equal((await call('sf_apex', { action: 'start' })).isError, false);
   const { text, body } = await call('sf_apex', { action: 'read' });
   assert.deepEqual(body.calls.map((c) => c.method), Array.from({ length: 20 }, (_, i) => `m${i}`));
@@ -257,15 +307,22 @@ test('sf_apex shows its calls cut, one call whole, and a later step reads the wh
   assert.ok(text.length < 12_000, `${text.length} characters`);
   const one = await call('sf_apex', { action: 'read', call: 1 });
   assert.deepEqual([one.body.calls.length, one.body.calls[0].returnValue.length, one.body.cut], [1, 5002, undefined]);
-  const stopped = await call('sf_apex', { action: 'stop' });
-  assert.match(stopped.body.cut.next, /read again with call/);
-  assert.equal((await call('sf_apex', { action: 'read', call: 1 })).body.calls[0].returnValue.length, 5002, 'as its cut says, also after a stop');
+  const first = (await call('sf_apex', { action: 'read', call: 0 })).body;
+  assert.deepEqual([first.calls[0].method, first.cut], ['m0', undefined], 'the first one too, with no word to read it again');
   const none = await call('sf_apex', { action: 'read', call: 20 });
   assert.deepEqual([none.body.code, none.body.evidence.recorded], ['BAD_ARGS', 20]);
   const route = await call('sf_run_route', { steps: [{ tool: 'sf_apex', args: { action: 'read' } }, { tool: 'sf_api', args: { path: '/echo/{{step0.calls.1.returnValue}}' } }] });
   assert.equal(route.body.last.echo.length, '/echo/'.length + 5002);
   const ended = await call('sf_run_route', { steps: [{ tool: 'sf_apex', args: { action: 'read' } }] });
   assert.ok(ended.body.last.cut && ended.text.length < 12_000, `a route's last result: ${ended.text.length} characters`);
+  const stopped = await call('sf_apex', { action: 'stop' });
+  assert.match(stopped.body.cut.next, /read again with call/);
+  assert.equal(fs.readFileSync(stops, 'utf8'), 'stop\n', 'the page is no longer listened to');
+  assert.equal((await call('sf_apex', { action: 'read', call: 1 })).body.calls[0].returnValue.length, 5002, 'as its cut says, also after a stop');
+  for (const args of [{ action: 'read' }, { action: 'stop' }, { action: 'stop', call: 1 }]) {
+    const late = await call('sf_apex', args);
+    assert.deepEqual([late.body.code, /ended at sf_apex stop/.test(late.body.message)], ['NOT_RECORDING', true], `${JSON.stringify(args)}: the calls of an ended recording never look current`);
+  }
 });
 
 // redact finds a whole token only, so it runs before every cut.
