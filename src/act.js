@@ -501,13 +501,20 @@ const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
 // The number a box's lightning-input host holds, as text ('' when its text is no number); null: the box has no such host.
 const hostNumber = (box, opts) => box.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, opts);
 
+// A value as a plain number text, its thousands commas dropped (1,500.5 is 1500.5); null when it is none.
+const plainNumber = (value) => {
+  const plain = String(value).trim().replace(/^([+-]?\d{1,3})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
+  return plain === '' || Number.isNaN(Number(plain)) ? null : plain;
+};
+
 // Types a number in the running user's own format (1500.5 is 1500,5 for de_DE, which reads "1500.5" as 15005); the box
 // must then hold the number asked for. It parses as it is typed in, so it is not left: that closes a list's cell editor.
-// A text that is no number is typed as given.
+// A text that is no number is typed as given, but not one of digits with a decimal comma (1500,5): an en_US box reads it
+// as 15005, and a route must mean one number for every user.
 async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
   const page = box.page();
-  const plain = String(value).trim().replace(/^([+-]?\d{1,3})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
-  const want = plain === '' || Number.isNaN(Number(plain)) ? null : plain;
+  const want = plainNumber(value);
+  if (want === null && /^\s*[+-]?[\d.,]*\d[\d.,]*\s*$/.test(String(value))) throw new SfUiError('VALUE_NOT_SET', `${label}: "${value}" can be read as two numbers; give it with a decimal point, as 1500.5`, { ...evidence, value });
   const typed = want === null ? String(value) : want.replace('.', await page.evaluate(() => (window.$A && $A.get('$Locale.decimal')) || '.'));
   await replaceText(box, typed, { timeout });
   readBack(typed, (await boxValue(box))[0], { label, ...evidence, value });
@@ -648,4 +655,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

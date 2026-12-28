@@ -796,4 +796,12 @@ test('setFields refuses a number box that parsed another number than the one ask
   const { f } = await numberForm(t, ',', '.');
   await assert.rejects(form.setFields(f, { Capped__c: 1500.5 }), (e) => e.code === 'VALUE_NOT_SET' && e.evidence.apiName === 'Capped__c' && e.evidence.want === '1500.5' && e.evidence.got === '100');
   await form.setFields(f, { Capped__c: 99.5 }); // control: a number the box keeps
+  // A decimal comma is 15005 in an en_US box and 1500.5 in a de_DE one, so neither user's box is given it.
+  for (const marks of [[',', '.'], ['.', ',']]) {
+    const { f: g, amount } = await numberForm(t, ...marks);
+    for (const text of ['1500,5', '1.500,5', '-0,25', '1,50']) await assert.rejects(form.setFields(g, { Amount: text }), (e) => e.code === 'VALUE_NOT_SET' && /decimal point/.test(e.message) && e.evidence.value === text, text);
+    assert.equal((await amount())[0], '', 'nothing is typed');
+    await form.setFields(g, { Amount: '1,500' }); // control: a thousands comma is one number
+    assert.equal((await amount())[1], '1500');
+  }
 });
