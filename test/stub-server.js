@@ -222,5 +222,8 @@ lib.validity.personaOf = async (s) => process.env.STUB_READ_PERSONA ? Promise.re
 lib.session.whoAmI = async (s) => s.user || s.tokenUserId;
 // Action Toast_Only opens no dialog and raises a toast, as a headless quick action does.
 lib.action.launch = async (s, recordId, apiName) => (apiName === 'Toast_Only' ? { toasts: [{ type: 'success', title: 'Bumped' }] } : null);
-// STUB_SAVE_MS: a scenario end that saves its route waits this long, so a test can cancel it or start the session again.
+// STUB_SAVE_MS: a scenario end that saves its route waits this long, so a test can cancel it or start the session again. STUB_SAVE_FAILS: its org read fails.
+if (process.env.STUB_SAVE_FAILS) lib.validity.personaOf = async () => { throw new lib.SfUiError('API_ERROR', 'stub: 503'); };
+// STUB_QUIT_MS: the browser takes this long to quit.
+if (process.env.STUB_QUIT_MS) { const quit = lib.session.end; lib.session.end = async (s) => { await sleep(Number(process.env.STUB_QUIT_MS)); return quit(s); }; }
 if (process.env.STUB_SAVE_MS) { const { personaOf } = lib.validity; lib.validity.personaOf = async (...a) => { await sleep(Number(process.env.STUB_SAVE_MS)); return personaOf(...a); }; }

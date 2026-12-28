@@ -82,7 +82,7 @@ its argument and the placeholder, and the refusal stays. The same id with other 
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
 message names the first step that differs. A replay that passes, fails or ends `STALE_ROUTE` lifts the refusal, and so does the
 end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
-of that requirement gets no `routeFirst` until `sf_end` or a start on another org. A negative scenario never gets one. A
+of that requirement gets no `routeFirst` until the session closes or a start on another org. A negative scenario never gets one. A
 retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
 requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
@@ -1320,10 +1320,10 @@ Some codes have cases that their message in the table does not show:
 `sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what
 `sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check overruled the
 result, when no check proves the PASS, when the route was not saved but can be saved by hand, when the call was cancelled, or when the
-session was started again during the call. `stillOpen` gives the reason and what to do. When the browser does not quit, `closed` is also `false`. That session has
+session was started again during the call. `stillOpen` gives the reason and what to do. When closing the browser fails, `closed` is also `false`. That session has
 no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
 
-A saved route does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
+A route that `end` saves does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
 
 The words that `verify` prints for a check (`BAD_CHECK`, `UNCOVERED`, `ERROR`, `UNKNOWN`, `NOT_STATIC`, `NEEDS BROWSER`) are results, not error codes. They are in [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser). The CLI exit codes are there and in [Replay in CI](#replay-in-ci).
 

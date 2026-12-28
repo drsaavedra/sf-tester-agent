@@ -2044,11 +2044,12 @@ test('close leaves the session open while its last scenario needs another step',
 test('close goes with an end that starts nothing, and a refused one changes nothing', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   await call('sf_scenario', { plan: [{ title: 'A', kind: 'negative' }, { title: 'B', kind: 'positive' }], start: 'A' });
-  for (const args of [{ start: 'B', close: true }, { end: 'A', result: 'PASS', start: 'B', close: true }, { end: 'A', result: 'PASS', plan: [{ title: 'C', kind: 'positive' }], close: true }]) assert.equal((await call('sf_scenario', args)).body.code, 'BAD_ARGS', JSON.stringify(args));
+  for (const args of [{ start: 'B', close: true }, { end: 'A', result: 'PASS', start: 'B', close: true }, { end: 'A', result: 'PASS', plan: [{ title: 'C', kind: 'positive' }], close: true },
+    { plan: [{ title: 'D', kind: 'positive' }, { title: 'E', kind: 'positive' }], start: 'D', end: 'D', result: 'FAIL', close: true }]) assert.equal((await call('sf_scenario', args)).body.code, 'BAD_ARGS', JSON.stringify(args));
   await call('sf_api', check);
-  const end = (await call('sf_scenario', { end: 'A', result: 'PASS', close: true })).body;
+  const end = (await call('sf_scenario', { plan: [{ title: 'A', kind: 'negative' }], end: 'A', result: 'PASS', close: true })).body; // its own plan is no other scenario
   assert.deepEqual([end.verdict, end.checks.length, end.route.reason, end.stillOpen], ['PASS', 1, 'NEGATIVE', undefined], JSON.stringify(end));
-  assert.deepEqual(end.closed.improvements.errors.map((e) => e.code), ['BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS']);
+  assert.deepEqual(end.closed.improvements.errors.map((e) => e.code), ['BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS']);
   assert.equal((await call('sf_whoami')).body.code, 'NO_SESSION');
   // One call that plans, starts and ends the same scenario is a FAIL not tried, and can close.
   await call('sf_start', { org: 'stub' });
@@ -2061,7 +2062,7 @@ test('a browser that does not close keeps the verdict, and close closes the name
   await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive' }], start: 'A' });
   const end = await call('sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe', close: true });
   assert.deepEqual([end.isError, end.body.verdict, end.body.closed], [false, 'FAIL', false]);
-  assert.match(end.body.stillOpen, /did not quit \(stub: Chrome would not quit\): only sf_end is left/);
+  assert.match(end.body.stillOpen, /closing the browser failed \(stub: Chrome would not quit\).*: only sf_end is left/);
   assert.deepEqual((await call('sf_end')).body.improvements.errors.map((e) => [e.tool, e.code]), [['sf_scenario', 'UNEXPECTED']], 'the failed close is one of the run\'s errors');
   const leak = await serve(t, { org: 'noquit-leak' });
   await leak.call('sf_scenario', { plan: [{ title: 'A', kind: 'positive' }], start: 'A' });
@@ -2075,6 +2076,17 @@ test('a browser that does not close keeps the verdict, and close closes the name
   assert.deepEqual([closed.stillOpen, closed.closed.calls], [undefined, { used: 1, budget: 0 }]);
   assert.equal((await two.call('sf_whoami', { session: id })).body.code, 'NO_SESSION');
   assert.notEqual((await two.call('sf_whoami')).body.code, 'NO_SESSION', 'the default session is still open');
+});
+
+test('a last scenario whose route an org read kept from being saved leaves its session open to save it by hand', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { STUB_SAVE_FAILS: '1' } });
+  await call('sf_scenario', { plan: [{ title: 'Last', kind: 'positive' }], start: 'Last' });
+  await call(...open);
+  await call('sf_api', check);
+  const { body } = await call('sf_scenario', { end: 'Last', result: 'PASS', close: true });
+  assert.deepEqual([body.route.reason, body.closed], ['API_ERROR', false], JSON.stringify(body));
+  assert.match(body.stillOpen, /save it with sf_save_route after one replay, unless the brief says not to save/);
+  assert.notEqual((await call('sf_whoami')).body.code, 'NO_SESSION');
 });
 
 test('a last scenario closes its session when its route cannot be saved by hand either', { timeout: 60_000 }, async (t) => {
@@ -2092,7 +2104,13 @@ test('a last scenario closes its session when its route cannot be saved by hand 
   assert.equal(await last({}, (call) => call('sf_start', { org: 'stub', saveRoutes: false })), 'SAVE_ROUTES_OFF');
   assert.equal(await last({ catalogue: false }), 'NO_CATALOGUE');
   assert.equal(await last({}, (call) => run(call, 'Last', 'PASS', [open, ['sf_api', check]])), 'DUPLICATE_ID');
-  assert.notEqual(await last({ broken: true }), undefined, 'a catalogue that cannot be read');
+  // A negative saves no route by hand either, with no step captured too.
+  const { call } = await serve(t);
+  await call('sf_scenario', { plan: [{ title: 'Refused', kind: 'negative' }], start: 'Refused' });
+  await call('sf_api', { path: '/number', expect: { path: 'result', equals: 5 } });
+  await call('sf_api', { path: '/queryAll?q=SELECT Id FROM Case', as: 'admin' });
+  const { body } = await call('sf_scenario', { end: 'Refused', result: 'PASS', close: true });
+  assert.deepEqual([body.route.reason, body.stillOpen], ['NEGATIVE', undefined], JSON.stringify(body));
 });
 
 test('a close with nothing to hand back says so with an empty answer', { timeout: 30_000 }, async (t) => {
@@ -2121,6 +2139,7 @@ test('an end that was cancelled, or whose session was started again meanwhile, c
   await call('sf_start', { org: 'stub' });
   const { body } = await slow;
   assert.deepEqual([body.verdict, body.closed, await live()], ['PASS', false, true], JSON.stringify(body));
+  assert.match(body.stillOpen, /started again during this call: go on in it/);
   await begin('Cancelled');
   await assert.rejects(call('sf_scenario', { end: 'Cancelled', result: 'PASS', close: true }, 300), /timed out/i);
   await new Promise((r) => setTimeout(r, 1800));

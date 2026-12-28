@@ -173,7 +173,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   // since checked only what a moving git diff picked, so a replay of the whole file is not what went green: not kept.
   const green = name === 'sf_verify_checks' && out?.verdict === 'green' && args.since === undefined;
   // The last green whole-file verify made outside any scenario leads every route the session saves, plan or none, until
-  // sf_end or an sf_start that is not a live restart on the same org drops it.
+  // the session closes or an sf_start that is not a live restart on the same org drops it.
   if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
   const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green)
     && !(readsRecords(name, args) && !args.expect); // step 8's list of the run's records, read before the last scenario ends, is no step of it
@@ -530,10 +530,10 @@ async function saveRun(led, title, steps, weak, from) {
   const replay = (id, file) => `node ${sq(join(__dirname, 'cli.js'))} replay --catalogue ${sq(file)} --org ${sq(led.org)} --only '^${id}$'`;
   try {
     if (led.saveRoutes === false) return no('SAVE_ROUTES_OFF'); // sf_start's saveRoutes, off by default on production
-    if (!steps.length) return no('NO_STEPS');
     const checked = (list) => list.some((x) => !x.weak && x.tool in checks.FAIL && (!checks.NEEDS_EXPECT.includes(x.tool) || x.args.expect) && !(x.tool === 'sf_list' && checks.LIST_UNCHECKED.includes(x.args.action)));
     // A negative scenario's step that fails on purpose is never captured, so its route would pass what it should refuse.
     if (led.kinds.get(title) === 'negative') return no('NEGATIVE');
+    if (!steps.length) return no('NO_STEPS');
     // weak: no check ran in this scenario; a check that ran but was never captured (a trimmed route) leaves none in steps.
     if (weak || !checked(steps)) return no('NO_CHECK');
     // A look before the scenario opens its page (errors, toasts, whoami) is not replayed, except an sf_api whose id a kept later
@@ -642,11 +642,11 @@ async function endOf(id) {
   return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
 }
 // Why a scenario that just ended needs its session still, as what to do next: look again, try again, or save its route by hand.
-const HAND_SAVED = ['NO_STEPS', 'NO_ENTRY', 'NO_CHECK', 'BAD_ARGS'];
+const UNSAVED_FOR_GOOD = ['NEGATIVE', 'SAVE_ROUTES_OFF', 'NO_CATALOGUE', 'DUPLICATE_ID']; // any other reason, an org read that failed too, can pass by hand
 const needsMore = ({ overruled, weak, route }) => (overruled ? 'a failed check overruled the result: the FAIL stands, unless that check was aimed at the wrong thing, then run the scenario again'
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
-    : route?.saved === false && HAND_SAVED.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay` : undefined);
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+    : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -669,7 +669,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     if (!known(id)) throw noSession(id);
     if (!mark.plan && !mark.start && !mark.end) throw new lib.SfUiError('BAD_ARGS', 'give plan, start or end', {});
     if (!mark.end !== !mark.result) throw new lib.SfUiError('BAD_ARGS', 'end and result go together', { end: mark.end, result: mark.result });
-    if (closing && (!mark.end || (mark.start !== mark.end && (mark.start || mark.plan)))) throw new lib.SfUiError('BAD_ARGS', 'close goes with the end of the last scenario, and plans or starts no other', { end: mark.end, start: mark.start });
+    if (closing && (!mark.end || (mark.start && mark.start !== mark.end) || mark.plan?.some((p) => p.title !== mark.end))) throw new lib.SfUiError('BAD_ARGS', 'close goes with the end of the last scenario, and plans or starts no other', { end: mark.end, start: mark.start });
     // A one-call start and end ran no steps, so it can only be a FAIL without trying, never a PASS.
     // The refusal applies nothing, so a plan sent with it must be sent again.
     if (mark.end && mark.end === mark.start && mark.result === 'PASS') throw new lib.SfUiError('BAD_ARGS', `a PASS needs its own steps: start the scenario, run them, then end it${mark.plan ? '; the plan in this call was not applied: send it again with the start' : ''}`, { start: mark.start, end: mark.end });
@@ -731,12 +731,14 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     }
     if (closing) {
       // The end can wait a while: a call the client gave up on must not close a session started again on this id, or lose its errors.
-      const stillOpen = needsMore(out) ?? (signal?.aborted || sessions.get(id) !== mine ? 'this call was cancelled, or the session was started again' : undefined);
+      const now = sessions.get(id);
+      const stillOpen = needsMore(out) ?? (signal?.aborted ? 'this call was cancelled: only sf_end is left'
+        : now === mine ? undefined : now ? 'the session was started again during this call: go on in it, and call sf_end when done' : 'the browser closed during this call: only sf_end is left');
       // The verdict stands whatever the close does, so an error in it is told beside the verdict, never in its place.
       Object.assign(out, stillOpen ? { closed: false, stillOpen } : await endOf(id).then((x) => ({ closed: x ?? {} }), (e) => {
         const why = redact(String(e.message || e)).slice(0, 300);
         checks.noteError(led, { tool: 'sf_scenario', code: codeOf(e), message: why.slice(0, 200) }); // for sf_end, which still answers
-        return { closed: false, stillOpen: `the browser is lost to this session but did not quit (${why}): only sf_end is left` };
+        return { closed: false, stillOpen: `closing the browser failed (${why}) and this session has none now: only sf_end is left` };
       }));
     }
     return out;
