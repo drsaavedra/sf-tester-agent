@@ -496,6 +496,27 @@ function readBack(want, got, { rich = false, label, ...evidence } = {}) {
   if (as(got) !== as(want)) throw new SfUiError('VALUE_NOT_SET', `${label} holds "${got}", not "${want}"`, { ...evidence, want, got });
 }
 
+// Kinds whose box holds a number, typed by typeNumber.
+const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
+// The number a box's lightning-input host holds, as text ('' when its text is no number); null: the box has no such host.
+const hostNumber = (box, opts) => box.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, opts);
+
+// Types a number in the running user's own format (1500.5 is 1500,5 for de_DE, which reads "1500.5" as 15005); the box
+// must then hold the number asked for. It parses as it is typed in, so it is not left: that closes a list's cell editor.
+// A text that is no number is typed as given.
+async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
+  const page = box.page();
+  const plain = String(value).trim().replace(/^([+-]?\d{1,3})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
+  const want = plain === '' || Number.isNaN(Number(plain)) ? null : plain;
+  const typed = want === null ? String(value) : want.replace('.', await page.evaluate(() => (window.$A && $A.get('$Locale.decimal')) || '.'));
+  await replaceText(box, typed, { timeout });
+  readBack(typed, (await boxValue(box))[0], { label, ...evidence, value });
+  if (want === null) return;
+  let got;
+  const kept = await within(page, 1_000, async () => (got = await hostNumber(box, { timeout })) === null || (got !== '' && Number(got) === Number(want)));
+  if (!kept) throw new SfUiError('VALUE_NOT_SET', `${label} read "${typed}" as ${got === '' ? 'no number' : `the number ${got}`}, not ${want}`, { ...evidence, value, typed, want, got });
+}
+
 // Waits for text to show (or, with gone, to leave) inside the scope: a spinner's label, a status line, a result.
 // With any, for the first of several (a text, or a toast raised since the last action or page open), and says which.
 const WAIT_MS = 30_000;
@@ -627,4 +648,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot, within } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, NUMBER, hostNumber, typeNumber, openRich, richGroup, lost, snapshot, within } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -24,9 +24,10 @@ const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // An Aura picklist (a Task's Status) is an <a role=combobox> named by its label and its value: "Priority Normal".
 // ponytail: a second Aura picklist whose label starts with this one's and a space matches too.
 const groupOf = (f, label) => f.scope.getByRole('group', { name: new RegExp(`^(required)?${esc(label)}$`) });
+const COORDINATE = /__(Latitude|Longitude)__s$/; // its box is a text one, which parses no number
 const locate = (f, field) => {
   // A Geolocation draws group "Spot" with textboxes "Latitude" and "Longitude", whatever the model labels a part.
-  const part = /__(Latitude|Longitude)__s$/.exec(field.apiName);
+  const part = COORDINATE.exec(field.apiName);
   if (part && field.itemLabel) return groupOf(f, field.itemLabel).getByRole('textbox', { name: part[1], exact: true });
   if (GROUP.includes(field.dataType)) return groupOf(f, field.label);
   const exact = f.scope.getByRole(field.role || ROLE[field.dataType] || 'textbox', { name: field.label, exact: true });
@@ -598,6 +599,8 @@ async function setFields(f, values, { objects = {}, picklist } = {}) {
       await input.fill(typed);
       landed(field, value, typed, await input.inputValue()); // before the blur formats it
       await input.press('Tab');
+    } else if (NUMBER.includes(field.dataType) && !COORDINATE.test(apiName)) {
+      await typeNumber(input, value, { label: apiName, apiName });
     } else {
       if (field.dataType === 'TextArea' && !(await input.count()) && (await openRich(f.scope, field.label))) await input.waitFor({ timeout: 5_000 });
       await replaceText(input, String(value));
@@ -626,7 +629,7 @@ async function shownIn(f, field) {
   if (field.dataType === 'DateTime') return text(`${await input.getByRole('textbox', { name: 'Date', exact: true }).inputValue(t)} ${await input.getByRole('combobox', { name: 'Time', exact: true }).inputValue(t)}`);
   if (field.dataType === 'MultiPicklist') return text((await input.getByRole('listbox', { name: 'Chosen', exact: true }).getByRole('option').allInnerTexts()).map((x) => x.trim()).sort().join(';'));
   // A blurred number box shows display text ($1,500.50, 35%, 1,235); its lightning-input host holds the number. null: none.
-  if (NUMBER.includes(field.dataType)) return text(await input.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, t));
+  if (NUMBER.includes(field.dataType)) return text(await hostNumber(input, t));
   return boxValue(input);
 }
 
@@ -659,7 +662,6 @@ async function formHolds(f) {
 }
 
 // The stored value against the one typed, by kind; undefined for a kind not compared (rich text, a compound field).
-const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
 const STRING = ['String', 'TextArea', 'Phone', 'Email', 'Url', 'Date', 'Boolean', 'ComboBox'];
 function stored(kind, typed, { value, displayValue }, name, scale) {
   const want = typed == null ? '' : String(typed);

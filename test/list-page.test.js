@@ -571,6 +571,38 @@ test('edit reports only the errors its own save raised: a marker already on the 
   assert.ok(Date.now() - t0 < 2_500, `its own marker ended it at once, ${Date.now() - t0} ms`);
 });
 
+// A de_DE user's cell editor, whose number box parses as Lightning's does: the point is a grouping mark, the comma the
+// decimal mark. The server holds what Enter then Save wrote (window.saved).
+const EDIT_DE = (max = '') => EDIT.replace('<button onclick="if (window.fail)', '<button onclick="window.saved = window.draft; if (window.fail)')
+  .replace('<input type="number">', `<lightning-input><input role="spinbutton" id="n" data-max="${max}"></lightning-input>`)
+  + `<script>window.$A = { get: (k) => (k === '$Locale.decimal' ? ',' : undefined) }; const box = document.getElementById('n');
+  box.oninput = () => { const n = Number(box.value.split('.').join('').replace(',', '.')); box.parentNode.value = String(Math.min(n, box.dataset.max || Infinity)); };
+  document.addEventListener('keydown', (e) => { if (!['Enter', 'Escape'].includes(e.key)) return; if (e.key === 'Enter') window.draft = [box.value, box.parentNode.value]; document.getElementById('ed').hidden = true; });</script>`;
+const deApi = (s, dataType) => async (_s, p) => {
+  if (p.startsWith('/ui-api/list-info')) return COUNT;
+  if (p.startsWith('/ui-api/object-info')) return { fields: { Count__c: { apiName: 'Count__c', dataType } } };
+  const w = await s.page.evaluate(() => window.saved);
+  return { fields: { Count__c: { value: !w ? 1 : dataType === 'Double' ? Number(w[1]) : w[0], displayValue: null } } };
+};
+
+test('edit types a number in the user\'s own format, and a text cell as given', { timeout: 30_000 }, async (t) => {
+  for (const [dataType, typed] of [['Double', '1500,5'], ['String', '1500.5']]) {
+    const s = await page(t, EDIT_DE());
+    stub(t, deApi(s, dataType));
+    await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+    await list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 1500.5, timeout: 2_000 });
+    assert.equal((await s.page.evaluate(() => window.saved))[0], typed, dataType);
+  }
+});
+
+test('edit refuses a cell that parsed another number than the one asked for, with nothing saved', { timeout: 30_000 }, async (t) => {
+  const s = await page(t, EDIT_DE(100));
+  stub(t, deApi(s, 'Double'));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await assert.rejects(list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 1500.5, timeout: 2_000 }), (e) => e.code === 'VALUE_NOT_SET' && e.evidence.want === '1500.5' && e.evidence.got === '100');
+  assert.deepEqual(await s.page.evaluate(() => [window.draft, window.saved, document.getElementById('ed').hidden]), [undefined, undefined, true], 'the editor is closed and no draft is left');
+});
+
 test('edit ends NOT_SAVED at once when its save raises a second marker of a text already on the page', { timeout: 30_000 }, async (t) => {
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-info') ? COUNT : { fields: { Count__c: { value: 1, displayValue: null } } }));
   const s = await page(t, EDIT.replace('Row Number 1 has 1 errors', 'Fix the errors and try saving again'));
@@ -602,7 +634,7 @@ test('a failed edit stays NOT_SAVED when main shows a second Cancel, its cleanup
 });
 
 test('an edit whose reads all fail on the network still cancels its draft', { timeout: 30_000 }, async (t) => {
-  stub(t, async (_s, p) => { if (p.startsWith('/ui-api/list-info')) return COUNT; throw new Error('page.evaluate: TypeError: Failed to fetch'); });
+  stub(t, async (_s, p) => { if (p.startsWith('/ui-api/list-info')) return COUNT; if (p.startsWith('/ui-api/object-info')) return { fields: {} }; throw new Error('page.evaluate: TypeError: Failed to fetch'); });
   const s = await page(t, EDIT);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 5, timeout: 1_000 }),

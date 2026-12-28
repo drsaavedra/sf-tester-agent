@@ -234,9 +234,9 @@ const saveErrors = async (c) => [
   ...(await c.s.page.getByRole('dialog').getByText(/has errors in these fields/).allInnerTexts()),
 ].map((t) => t.trim()).filter(Boolean);
 
-// The cell editor from the row's pencil, given the value: one text or number box takes it typed, a Picklist field's
-// combobox the option of that label (--None-- for ''). For one row Enter or the option closes it; for n rows "Update n
-// selected items" is ticked and Apply closes it. Closed again on a failure.
+// The cell editor from the row's pencil, given the value: one text or number box takes it typed (a number in the user's
+// format), a Picklist field's combobox the option of that label (--None-- for ''). For one row Enter or the option closes
+// it; for n rows "Update n selected items" is ticked and Apply closes it. Closed again on a failure.
 const editorOf = (c, column) => c.s.page.getByRole('dialog', { name: `Edit ${column}`, exact: true });
 async function fillCell(c, { line, column, field, value, n = 1 }) {
   const editor = editorOf(c, column);
@@ -246,7 +246,8 @@ async function fillCell(c, { line, column, field, value, n = 1 }) {
     const box = editor.getByRole('textbox').or(editor.getByRole('spinbutton'));
     const pick = editor.getByRole('combobox');
     const typed = (await box.count()) === 1;
-    if (typed) await box.fill(String(value), { timeout: 10_000 });
+    if (typed && act.NUMBER.includes(await typeOf(c, field))) await act.typeNumber(box, value, { label: field, field, timeout: 10_000 });
+    else if (typed) await box.fill(String(value), { timeout: 10_000 });
     else if ((await pick.count()) === 1 && (await picklistsOf(c)).includes(field)) { // a lookup's editor is one combobox too
       await pick.click({ timeout: 10_000 }); // disabled until its values load
       await act.click(editor, { role: 'option', name: String(value) === '' ? '--None--' : String(value) });
@@ -629,6 +630,7 @@ async function display(s, { display: to, timeout = 15_000 }) {
 
 // A picklist's stored value, or its label as a Kanban column shows it.
 const valueOf = (f) => [f?.value, f?.displayValue].filter((v) => v != null).map(String);
+const typeOf = async (c, field) => (await api.call(c.s, `/ui-api/object-info/${c.objectApiName}`)).fields[field]?.dataType;
 const picklistsOf = async (c) => Object.values((await api.call(c.s, `/ui-api/object-info/${c.objectApiName}`)).fields).filter((f) => f.dataType === 'Picklist').map((f) => f.apiName);
 const readPicklists = async (c, recordId, picklists) => (await api.call(c.s, `/ui-api/records/${recordId}?optionalFields=${picklists.map((f) => `${c.objectApiName}.${f}`).join(',')}`)).fields;
 // The picklist that now holds the column's value and did not before, read from the server; NOT_MOVED when none does.
