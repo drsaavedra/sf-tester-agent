@@ -1433,7 +1433,7 @@ test('each session keeps its own catalogue, and one that names none never reads 
   const three = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
   assert.equal((await save(three, 'c@x')).body.file, env, 'a new session');
   await call('sf_start', { org: 'stub', catalogue: a });
-  await call('sf_end', {});
+  await call('sf_end', { session: 'default' });
   await call('sf_start', { org: 'stub' });
   assert.deepEqual(await ids('default'), ['c@x'], 'the default session after sf_end');
   assert.equal((await save('default', 'd@x')).body.file, env);
