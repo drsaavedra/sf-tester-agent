@@ -632,6 +632,18 @@ async function saveRun(led, title, steps, weak, from) {
   }
 }
 
+// What a session's end hands back: sf_end, and the end of a last scenario that closes the session.
+async function endOf(id) {
+  await close(id);
+  const led = ledgers.get(id);
+  const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
+  ledgers.delete(id);
+  return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
+}
+// Why a scenario that just ended needs its session still: another try, or its route saved by hand.
+const UNSAVED_FOR_GOOD = ['NEGATIVE', 'SAVE_ROUTES_OFF', 'NO_CATALOGUE', 'DUPLICATE_ID'];
+const needsMore = ({ overruled, weak, route }) => (overruled ? 'a failed check overruled the result' : weak ? 'no check proves the PASS'
+  : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved: ${route.reason}` : undefined);
 tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
@@ -647,12 +659,14 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     end: z.string().min(1).optional().describe('title of the scenario to finish'),
     result: z.enum(['PASS', 'FAIL']).optional().describe('with end'),
     reason: z.string().optional().describe('on a FAIL: what the page did instead'),
+    close: z.boolean().optional().describe('with end, on the run\'s last scenario: close the session too and return what sf_end does, under closed. closed: false with stillOpen means that the scenario needs another step: do it, then sf_end'),
   },
-  async ({ session, ...mark }) => { // session only leaves mark: the wrapper already made it state.id
+  async ({ session, close: closing, ...mark }) => { // session only leaves mark: the wrapper already made it state.id
     const id = state.id;
     if (!known(id)) throw noSession(id);
     if (!mark.plan && !mark.start && !mark.end) throw new lib.SfUiError('BAD_ARGS', 'give plan, start or end', {});
     if (!mark.end !== !mark.result) throw new lib.SfUiError('BAD_ARGS', 'end and result go together', { end: mark.end, result: mark.result });
+    if (closing && (!mark.end || (mark.start && mark.start !== mark.end))) throw new lib.SfUiError('BAD_ARGS', 'close goes with the end of the last scenario, and starts no other', { end: mark.end, start: mark.start });
     // A one-call start and end ran no steps, so it can only be a FAIL without trying, never a PASS.
     // The refusal applies nothing, so a plan sent with it must be sent again.
     if (mark.end && mark.end === mark.start && mark.result === 'PASS') throw new lib.SfUiError('BAD_ARGS', `a PASS needs its own steps: start the scenario, run them, then end it${mark.plan ? '; the plan in this call was not applied: send it again with the start' : ''}`, { start: mark.start, end: mark.end });
@@ -711,6 +725,11 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       // A retried start keeps a refusal still due; one that brings the plan the first lacked sets it.
       led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
+    }
+    if (closing) {
+      const stillOpen = needsMore(out);
+      // The verdict stands whatever the close does, so an error in it is told beside the verdict, never in its place.
+      Object.assign(out, stillOpen ? { closed: false, stillOpen } : await endOf(id).then((x) => ({ closed: x ?? true }), (e) => ({ closed: false, stillOpen: `the session did not close: ${redact(String(e.message || e)).slice(0, 300)}` })));
     }
     return out;
   });
@@ -1378,12 +1397,7 @@ tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tes
 
 tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
   if (session && !known(session)) throw noSession(session);
-  const id = session || 'default';
-  await close(id);
-  const led = ledgers.get(id);
-  const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
-  ledgers.delete(id);
-  return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
+  return endOf(session || 'default');
 });
 
 // Exit at once when the client goes: Playwright's exit hook then kills each Chrome process group and deletes its profile.

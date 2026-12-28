@@ -1317,6 +1317,11 @@ Some codes have cases that their message in the table does not show:
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
+`sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what
+`sf_end` returns. The session stays open, with `closed: false` and the reason in `stillOpen`, when a failed check overruled
+the result, when no check proves the PASS, when the route was not saved but can be saved by hand, or when the browser did
+not close. The verdict is in the result in each case.
+
 The words that `verify` prints for a check (`BAD_CHECK`, `UNCOVERED`, `ERROR`, `UNKNOWN`, `NOT_STATIC`, `NEEDS BROWSER`) are results, not error codes. They are in [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser). The CLI exit codes are there and in [Replay in CI](#replay-in-ci).
 
 ## Environment variables

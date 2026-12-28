@@ -303,7 +303,7 @@ route to run, `sf_save_route` when you have one to save.
    scenario you did not finish. Never call `sf_start` again after `BUDGET_SPENT`, `session: "new"` included.
    The same step failing two times with the same code is a repeat: the report's `Next step:` line covers it
    (see Report).
-8. Before `sf_end`, read the records the run needed and made from the org, not from what the page showed: for each
+8. Before the session closes, read the records the run needed and made from the org, not from what the page showed: for each
    object the run touched, an `sf_api` `as=admin` read of `/queryAll?q=SELECT Id, IsDeleted, CreatedDate FROM <object>
    WHERE Id IN (<the ids it used>) OR (CreatedDate >= <time> AND CreatedById IN (<its users>))` (URL-encoded). The time is
    the `at.start` of the run's first `sf_start`, moved by its `serverSkewMs`, as a `Z` time; the users are the `userId`s
@@ -312,7 +312,8 @@ route to run, `sf_save_route` when you have one to save.
    automation made as another user, so say the list is limited to the run's users. An object the read does not fit (`User`
    has no `IsDeleted`, `ContentDocumentLink` no `CreatedDate`) gets a read of the fields it has, or goes in the report as
    not read, never from the page.
-9. `sf_end` with your session id when done, then account for its `improvements` (see Improvements).
+9. `end` the last scenario with `close: true`, after step 8's read, so the session closes in the same call: `closed` holds what `sf_end` returns. On `closed: false` do what `stillOpen`
+   says, then `sf_end` with your session id. Then account for the `improvements` (see Improvements).
 
 ## Improvements
 
