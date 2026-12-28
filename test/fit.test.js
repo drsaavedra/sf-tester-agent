@@ -10,10 +10,13 @@ const os = require('node:os');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { connectClient } = require('./helpers');
-const { fit, answer, size, READ_CHARS } = require('../src/fit');
+const { fit, answer, calls, checked, size, READ_CHARS } = require('../src/fit');
 const { afford } = require('../src/combinations');
 
 const rows = (n, chars = 100) => ({ totalSize: n, done: true, records: Array.from({ length: n }, (_, i) => ({ Id: `001${i}`, Note__c: 'n'.repeat(chars) })) });
+const fields = (n, chars) => Array.from({ length: n }, (_, i) => ({ name: `F${i}__c`, about: 'a'.repeat(chars) }));
+const byName = (list) => Object.fromEntries(list.map((f) => [f.name, f]));
+const NOTE = 700; // what a cut says of itself, beside the names it lists
 
 test('an answer that fits comes back as it is, with no cut', () => {
   const small = rows(5);
@@ -23,14 +26,61 @@ test('an answer that fits comes back as it is, with no cut', () => {
   assert.deepEqual([fit(edge).cuts.length, fit(`${edge}x`).cuts.length], [0, 1]);
 });
 
-test('a long list keeps whole items and its count, and the cut comes first and says how many are left out', () => {
+test('no shape of answer passes the limit, whatever is large in it', () => {
+  const nulls = Object.fromEntries([['Id', '001'], ...Array.from({ length: 500 }, (_, i) => [`Field_${i}__c`, i % 9 ? null : 'v'.repeat(30)])]);
+  const shapes = { rows: rows(3000), wide: rows(5, 40_000), describe: { name: 'X', fields: fields(800, 200) }, info: { apiName: 'X', fields: byName(fields(800, 300)) }, nulls,
+    text: { Body: 'x'.repeat(200_000) }, escapes: { Body: '"\n'.repeat(100_000) }, nested: { a: { b: { c: rows(900) } } }, list: { result: Array.from({ length: 5000 }, (_, i) => i) } };
+  for (const [name, shape] of Object.entries(shapes)) {
+    const out = answer(shape);
+    assert.equal(Object.keys(out)[0], 'cut', name);
+    assert.match(out.cut.next, /can still exist/);
+    assert.ok(size(out) <= READ_CHARS + NOTE, `${name}: ${size(out)} characters`);
+    assert.ok(size(out) > READ_CHARS / 3, `${name} leaves the room unused: ${size(out)} characters`);
+  }
+});
+
+test('a long list keeps whole items and its count, and the cut says how many there are', () => {
   const out = answer(rows(500));
-  assert.equal(Object.keys(out)[0], 'cut');
   assert.equal(out.totalSize, 500);
   assert.ok(out.records.length > 40 && out.records.every((r) => r.Note__c.length === 100), 'whole records only');
   assert.deepEqual(out.cut.parts, [{ at: 'records', shown: out.records.length, of: 500, unit: 'items' }]);
-  assert.match(out.cut.next, /can still exist/);
-  assert.ok(size(out) < READ_CHARS + 600, `${size(out)} characters`);
+  for (let chars = 300; chars < 1900; chars += 50) assert.ok(answer(rows(60, chars)).records.every((x) => x.Note__c.length === chars), `no fragment of a ${chars}-character row at the end`);
+});
+
+test('what is left out of a described list or a wide object is named, and past the room for names counted', () => {
+  const all = fields(120, 300).map((f) => f.name);
+  for (const shape of [{ name: 'X', fields: fields(120, 300) }, { name: 'X', fields: byName(fields(120, 300)) }]) {
+    const out = answer(shape);
+    const { shown, of, leftOut, notNamed } = out.cut.parts[0];
+    const kept = Array.isArray(out.fields) ? out.fields.map((f) => f.name) : Object.keys(out.fields);
+    assert.deepEqual([shown, of, notNamed], [kept.length, 120, undefined]);
+    assert.ok(kept.length > 5 && Object.values(out.fields).every((f) => f.about.length === 300), 'whole fields only');
+    assert.deepEqual([...kept, ...leftOut.split(', ')], all);
+  }
+  const part = answer({ name: 'X', fields: fields(2000, 50) }).cut.parts[0];
+  assert.equal(part.shown + part.leftOut.split(', ').length + part.notNamed, 2000, 'every field is shown, named or counted');
+});
+
+test('a text is called cut only when some of it is, and by its own length', () => {
+  const whole = `${'"'.repeat(3900)}${'x'.repeat(100)}`; // 4,000 characters, 7,900 as JSON
+  assert.deepEqual(answer({ Body: whole }), { Body: whole });
+  const body = '"'.repeat(7000);
+  const out = answer({ Body: body });
+  const { shown, of } = out.cut.parts[0];
+  assert.deepEqual([of, out.Body], [7000, `${body.slice(0, shown)}…`]);
+  assert.ok(shown < 7000);
+});
+
+test('one large value is shown in part, with small ones beside it whole and later rows still shown', () => {
+  const { value, cuts } = fit({ body: 'x'.repeat(2_000_000), id: '001', n: 0, none: null });
+  assert.deepEqual([value.id, value.n, value.none], ['001', 0, null]);
+  assert.deepEqual(cuts, [{ at: 'body', shown: value.body.length - 1, of: 2_000_000, unit: 'characters' }]);
+  const uneven = answer({ records: [{ Body: 'a' }, { Body: 'b'.repeat(9000) }, { Body: 'c' }] });
+  assert.deepEqual([uneven.records.length, uneven.records[2]], [3, { Body: 'c' }]);
+  assert.equal(uneven.cut.parts[0].at, 'records.1.Body');
+  const outer = fit({ records: Array.from({ length: 9 }, () => ({ body: 'x'.repeat(20_000) })) }).cuts;
+  assert.equal(outer[0].at, 'records', 'the outer cut is listed first');
+  assert.equal(answer({ a: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, 'x'.repeat(5000)])) }).cut.moreParts, 4, 'cuts past the first five are counted');
 });
 
 test('a query row is shown without the attributes its Id already says, and keeps them where they say more', () => {
@@ -43,42 +93,58 @@ test('a query row is shown without the attributes its Id already says, and keeps
   assert.equal(answer(other), other);
 });
 
-test('a described field that is left out is still named', () => {
-  const out = answer({ name: 'X', fields: Array.from({ length: 300 }, (_, i) => ({ name: `F${i}__c`, about: 'a'.repeat(300) })) });
-  const { shown, leftOut } = out.cut.parts[0];
-  assert.deepEqual([...out.fields.map((f) => f.name), ...leftOut.split(', ')], Array.from({ length: 300 }, (_, i) => `F${i}__c`));
-  assert.equal(shown, out.fields.length);
+test('the child rows of a subquery lose their attributes too', () => {
+  const child = (i) => ({ attributes: { type: 'Contact', url: `/c/${i}` }, Id: `003${i}` });
+  const out = answer({ records: [{ attributes: { type: 'Account', url: '/a' }, Id: '001', Contacts: { totalSize: 2, done: true, records: [child(1), child(2)] } }] });
+  assert.deepEqual(out, { records: [{ Id: '001', Contacts: { totalSize: 2, done: true, records: [{ Id: '0031' }, { Id: '0032' }] } }] });
 });
 
-test('an object of many large values keeps every key', () => {
-  const fields = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`F${i}__c`, { apiName: `F${i}__c`, about: 'a'.repeat(300) }]));
-  const out = answer({ apiName: 'X', fields });
-  assert.deepEqual(Object.keys(out.fields), Object.keys(fields));
-  const whole = Object.values(out.fields).filter((f) => f !== '(cut)');
-  assert.ok(whole.length > 10 && whole.every((f) => f.about.length === 300), `${whole.length} whole`);
-  assert.deepEqual(out.cut.parts, [{ at: 'fields', shown: whole.length, of: 300, unit: 'values' }]);
+test('sf_apex lists every call, gives a failed one its message, and reads one call whole', () => {
+  const ok = (i) => ({ classname: 'Ctl', method: `m${i}`, state: 'SUCCESS', ms: 1, params: { note: 'p'.repeat(300) }, returnValue: `"${'r'.repeat(300)}"` });
+  const message = `Insert failed: ${'M'.repeat(300)}`;
+  const failed = { classname: 'Ctl', method: 'save', state: 'ERROR', ms: 1, params: { id: 1 }, returnValue: 'null', error: [{ message, stackTrace: 's'.repeat(400) }] };
+  const all = [...Array.from({ length: 29 }, (_, i) => ok(i)), failed];
+  const out = calls({ calls: all });
+  assert.deepEqual(out.calls.map((c) => c.method), all.map((c) => c.method), 'in their order');
+  assert.equal(out.calls[29].error[0].message, message);
+  assert.match(out.calls[0].cut.join(), /returnValue: \d+ of 302 characters|params/);
+  assert.match(out.cut.next, /read again with call/);
+  const big = { ...failed, params: { body: 'p'.repeat(20_000) }, error: [{ message: 'E'.repeat(20_000) }] };
+  const cut = calls({ calls: [big, ...all] }).calls[0];
+  assert.ok(cut.error[0].message.length < 20_000 && cut.cut.some((c) => /^error\.0\.message: \d+ of 20000/.test(c)), 'a long error is cut, and says so');
+  assert.deepEqual(calls({ calls: [ok(3)] }, 3), { calls: [ok(3)] }, 'one call has the whole room');
+  assert.ok(size(calls({ calls: Array.from({ length: 200 }, (_, i) => ok(i)) })) < 200 * 200, 'about 200 characters a call at the most');
+  // With no room left for a part, a call still names what it sent and got.
+  assert.match(calls({ calls: Array.from({ length: 200 }, (_, i) => ok(i)) }).calls[0].cut[0], /left out .*params/);
 });
 
-test('one value larger than the room is shown in part, and small values beside it stay whole', () => {
-  const { value, cuts } = fit({ body: 'x'.repeat(2_000_000), id: '001', n: 0, none: null });
-  assert.deepEqual([value.id, value.n, value.none], ['001', 0, null]);
-  assert.ok(value.body.endsWith('…') && value.body.length < READ_CHARS);
-  assert.deepEqual(cuts, [{ at: 'body', shown: value.body.length - 1, of: 2_000_000, unit: 'characters' }]);
-  assert.equal(fit({ records: [{ body: 'x'.repeat(20_000) }, { body: 'y' }] }).cuts[0].at, 'records', 'the outer cut is listed first');
+test('a check that compared a large value shows a part of it', () => {
+  const small = { tool: 'sf_api', expected: 1, actual: 2, pass: false };
+  const out = checked({ ok: true, checks: [small, { ...small, actual: rows(3000).records }] });
+  assert.equal(out.checks[0], small);
+  assert.deepEqual([out.checks[1].cut.parts[0].at, out.checks[1].cut.parts[0].of, out.checks[1].expected], ['actual', 3000, 1]);
+  assert.ok(size(out) < 2000, `${size(out)} characters`);
+  const none = { ok: true };
+  assert.equal(checked(none), none);
 });
 
 test('a filter that finds too much keeps the entry whose id it names whole, and what another is picked by', () => {
-  const entry = (id, chars) => ({ id, component: 'c', container: 'x', task: `task ${id}`, needs: ['probeId'], status: 'tested', interaction: 'i', route: [{ tool: 'sf_fill', args: { value: 'v'.repeat(chars) } }] });
-  const few = [entry('c@x', 100), entry('c@y', 100)];
-  assert.deepEqual(afford(few, 'c'), { combinations: few });
-  assert.deepEqual(afford([entry('c@x', 20_000)], 'c'), { combinations: [entry('c@x', 20_000)] }, 'a single match is whole at any size');
+  const entry = (id, chars, needs = ['probeId']) => ({ id, component: 'c', container: 'x', task: `task ${id}`, needs, status: 'tested', interaction: 'i', route: [{ tool: 'sf_fill', args: { value: 'v'.repeat(chars) } }] });
+  const placeholders = { probeId: 'a probe', other: 'not used' };
+  const few = { combinations: [entry('c@x', 100), entry('c@y', 100)], placeholders };
+  assert.deepEqual(afford(few, 'c'), few);
+  const single = { combinations: [entry('c@x', 20_000)], placeholders };
+  assert.deepEqual(afford(single, 'c'), single, 'a single match is whole at any size');
   const many = Array.from({ length: 10 }, (_, i) => entry(`c@x${i}`, 2000));
-  const out = afford(many, 'c@x3');
-  assert.deepEqual([out.combinations[0], out.combinations.length], [many[3], 10]);
+  const out = afford({ combinations: many, placeholders }, 'C@X3');
+  assert.deepEqual([out.combinations[0], out.combinations.length, out.cut.routes], [many[3], 10, 10], 'an id in another case is the same id');
   assert.deepEqual(out.combinations[1], { id: 'c@x0', task: 'task c@x0', needs: ['probeId'], status: 'tested' });
-  assert.match(out.cut, /10 routes match.*c@x3 is whole/);
-  const crowd = afford(Array.from({ length: 200 }, (_, i) => entry(`c@x${i}`, 100)), 'c');
+  assert.match(out.cut.next, /c@x3 is\./);
+  assert.deepEqual(out.placeholders, { probeId: 'a probe' });
+  const crowd = afford({ combinations: Array.from({ length: 200 }, (_, i) => entry(`c@x${i}`, 100)), placeholders }, 'c');
   assert.deepEqual([crowd.combinations, crowd.components.c.in.length], [[], 200], 'past that, the index names each id');
+  const own = afford({ combinations: Array.from({ length: 900 }, (_, i) => entry(`scenario-${i}@scenario`, 100)), placeholders }, 'scenario');
+  assert.ok(size(own) < READ_CHARS + NOTE && own.cut.parts.length, `${size(own)} characters`);
 });
 
 async function serve(t, env = {}) {
@@ -110,32 +176,68 @@ test('a failed expect on a large value is cut, alone and as a route step', { tim
   const args = { path: '/rows/300', expect: { path: 'records', equals: 'x' } };
   const alone = await call('sf_api', args);
   assert.deepEqual([alone.isError, alone.body.code], [true, 'VALUE_MISMATCH']);
+  assert.match(alone.body.message, /…, not "x"$/, 'the message names what was expected');
   assert.equal(alone.body.evidence.cut.parts[0].at, 'actual');
   assert.ok(alone.text.length < READ_CHARS + 1500, `${alone.text.length} characters`);
   const step = await call('sf_run_route', { steps: [{ tool: 'sf_api', args }] });
   assert.equal(step.body.code, 'ROUTE_STEP_FAILED');
+  assert.match(step.body.message, /not "x"$/, 'on one line, so a route step\'s message names it too');
   assert.equal(step.body.evidence.evidence.cut.parts[0].at, 'actual');
   assert.ok(step.text.length < READ_CHARS + 2500, `${step.text.length} characters`);
 });
 
-test('sf_apex leaves no call out, and says where it cut what a call sent or got', { timeout: 30_000 }, async (t) => {
+test('sf_apex shows its calls cut, one call whole, and a later step reads the whole return value', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { STUB_APEX: JSON.stringify([[2_000_000, 10], ...Array.from({ length: 19 }, () => [50, 5000])]) });
-  await call('sf_apex', { action: 'start' });
+  assert.equal((await call('sf_apex', { action: 'start' })).isError, false);
   const { text, body } = await call('sf_apex', { action: 'read' });
   assert.deepEqual(body.calls.map((c) => c.method), Array.from({ length: 20 }, (_, i) => `m${i}`));
-  assert.deepEqual([body.calls[0].params.id, body.calls[0].cut[0].at, body.calls[0].cut[0].of], [0, 'params.body', 2_000_000]);
-  assert.equal(body.calls[1].params.body.length, 50, 'a small call is whole');
-  assert.equal(body.calls[1].cut, undefined);
-  assert.match(body.calls[1].returnValue, /\[cut at 300 of 5002 characters\]$/);
-  assert.ok(text.length < 15_000, `${text.length} characters`);
+  assert.equal(body.calls[0].params.id, 0);
+  assert.ok(text.length < 12_000, `${text.length} characters`);
+  const one = await call('sf_apex', { action: 'read', call: 1 });
+  assert.deepEqual([one.body.calls.length, one.body.calls[0].returnValue.length, one.body.cut], [1, 5002, undefined]);
+  const none = await call('sf_apex', { action: 'read', call: 20 });
+  assert.deepEqual([none.body.code, none.body.evidence.recorded], ['BAD_ARGS', 20]);
+  const route = await call('sf_run_route', { steps: [{ tool: 'sf_apex', args: { action: 'read' } }, { tool: 'sf_api', args: { path: '/echo/{{step0.calls.1.returnValue}}' } }] });
+  assert.equal(route.body.last.echo.length, '/echo/'.length + 5002);
+  const ended = await call('sf_run_route', { steps: [{ tool: 'sf_apex', args: { action: 'read' } }] });
+  assert.ok(ended.body.last.cut && ended.text.length < 12_000, `a route's last result: ${ended.text.length} characters`);
 });
 
-test('sf_combinations shows a wide filter without routes, and the route of an id it names', { timeout: 30_000 }, async (t) => {
+// redact finds a whole token only, so it runs before every cut.
+test('no cut leaves the start of a session token', { timeout: 60_000 }, async (t) => {
+  const call = await serve(t, { STUB_APEX: JSON.stringify([[-3960, 1], [-7850, 1]]) });
+  const start = '00Dstub!'; // the token is 00Dstub!tok-secret
+  const clean = (text, what) => assert.ok(!text.includes(start) && text.includes('…'), `${what}: ${text.slice(-400)}`);
+  for (let at = 7930; at < 7990; at += 6) clean((await call('sf_api', { path: `/leak-at/${at}` })).text, `an answer, token at ${at}`);
+  for (let at = 270; at < 310; at += 4) clean((await call('sf_api', { path: `/leak-at/${at}`, expect: { path: 'body', equals: 'z' } })).text, `a failed expect, token at ${at}`);
+  for (let at = 7800; at < 7990; at += 6) clean((await call('sf_api', { path: `/leak-at/${at}`, expect: { path: 'body', equals: 'z' } })).text, `its evidence, token at ${at}`);
+  await call('sf_apex', { action: 'start' });
+  clean((await call('sf_apex', { action: 'read' })).text, 'the Apex calls');
+  clean((await call('sf_apex', { action: 'read', call: 1 })).text, 'one Apex call');
+});
+
+test('the record of a failed check on a large value is cut where a scenario ends', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t);
+  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive' }], start: 'A' });
+  await call('sf_api', { path: '/rows/3000', expect: { path: 'records', equals: 'x' } });
+  const end = await call('sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe' });
+  assert.equal(end.body.checks[0].cut.parts[0].of, 3000);
+  assert.ok(end.text.length < 6000, `${end.text.length} characters`);
+  await call('sf_scenario', { start: 'A' });
+  await call('sf_api', { path: '/rows/3000', expect: { path: 'records', equals: 'x' } });
+  const closed = await call('sf_end');
+  assert.deepEqual([closed.body.checks[0].cut.parts[0].of, closed.text.length < 6000], [3000, true], 'sf_end hands back an open scenario\'s checks the same way');
+});
+
+test('sf_combinations shows a wide filter without routes, alone and as a route\'s last step, and the route of an id it names', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, { SF_TESTER_COMBINATIONS: '' });
-  const wide = await call('sf_combinations', { container: 'record page tab' });
-  assert.ok(wide.body.cut && wide.text.length < READ_CHARS + 2500, `${wide.text.length} characters`);
+  const args = { container: 'record page tab' };
+  const wide = await call('sf_combinations', args);
+  assert.ok(wide.body.cut && wide.text.length < READ_CHARS + NOTE, `${wide.text.length} characters`);
   assert.equal(JSON.stringify(wide.body).includes('"route"'), false);
-  assert.equal(typeof wide.body.placeholders.probeId, 'string');
+  const last = await call('sf_run_route', { steps: [{ tool: 'sf_combinations', args }] });
+  assert.equal(last.body.last.cut.routes, wide.body.cut.routes);
   const one = await call('sf_combinations', { component: 'slider@record-tab' });
   assert.ok(one.body.combinations.find((c) => c.id === 'slider@record-tab').route.length);
+  assert.equal(typeof one.body.placeholders, 'object');
 });

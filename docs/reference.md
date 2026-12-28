@@ -1154,17 +1154,21 @@ check refuses) has no `timings`.
 
 ### Large results
 
-Three tools can read more than a tester can use. Their results have a limit of about 8,000 characters. The limit applies
-only to the text that the agent sees. A check with `expect`, a saved route and a `{{stepN.path}}` value use the full answer.
+Some tools can read more than a tester can use. Their results have a limit of about 8,000 characters. The limit applies
+only to the text that the agent sees. A check with `expect`, a saved route and a `{{stepN.path}}` value use the full
+answer. A session token is removed before a result is cut.
 
 | Tool | What the result shows when the answer is larger than the limit |
 |---|---|
-| `sf_api` | `cut` is the first key. `cut.parts` gives, for each part, its path (`at`) and how much of it the result shows (`shown`, `of`, `unit`). A list keeps full items from its start, and `leftOut` gives the names of the other items if they have names. An object keeps each key, and a value that is not shown is `(cut)`. The evidence of a `VALUE_MISMATCH` has the same limit. |
-| `sf_apex` | The result shows each call. The calls divide the limit between them, and `cut` on a call gives the parts of `params` or `error` that are not complete. A `returnValue` stops at 300 characters, and its text says so. |
-| `sf_combinations` | The routes that agree with the filter have no `route`, but the entry whose id you give is complete. If the entries are too large without their routes, the result is the index. `cut` tells you to give an id. |
+| `sf_api` | `cut` is the first key. `cut.parts` gives, for each part, its path (`at`) and how much of it the result shows (`shown`, `of`, `unit`). A list ends where the limit is. `leftOut` gives the names of the fields and keys that are not shown, and `notNamed` is the number of the other ones. The evidence of a `VALUE_MISMATCH` has the same limit. |
+| `sf_apex` | The result lists each call, thus its size increases with the number of calls. The calls divide the limit between them, and a failed call comes first. `cut` on a call names its parts that are not complete. To read one call with the full limit, use `call`: its place in the list, from 0. |
+| `sf_combinations` | The routes that agree with the filter have no `route`, but the entry whose id you give is complete. If the entries are too large without their routes, the result is the index. `cut.next` tells you to give an id. |
+| `sf_scenario`, `sf_end` | A check that compared a value of more than 1,000 characters shows a part of it, and `cut` is on that check. |
 
-A row that `sf_api` gets from a query does not show `attributes` if the row has an `Id` or is an aggregate result. A row
-with no `Id` shows it, because the URL in it is then the only id of the record.
+When `sf_run_route` ends on one of these tools, `last` has the same limit.
+
+A row that `sf_api` gets from a query does not show `attributes` if the row has an `Id` or is an aggregate result. This is
+also true for the child rows of a subquery. A row with no `Id` shows it, because the URL in it is then the only id of the record.
 
 ### `sf_start` parameters
 

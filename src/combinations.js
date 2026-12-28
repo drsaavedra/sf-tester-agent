@@ -8,7 +8,7 @@ const path = require('node:path');
 const { SfUiError } = require('./errors');
 const validity = require('./validity');
 const { idsIn } = require('./nav');
-const { size, READ_CHARS } = require('./fit');
+const { size, fit, told, READ_CHARS } = require('./fit');
 
 const BUNDLED = path.join(__dirname, 'combinations.json');
 // A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
@@ -56,13 +56,17 @@ function index(entries) {
 
 // What a filter found, in a read a tester can afford: whole while it fits; past that, the entry whose id was given stays
 // whole and any other keeps what a tester picks it by, or, when even that is too much, the index.
-function afford(entries, id) {
-  if (entries.length < 2 || size(entries) <= READ_CHARS) return { combinations: entries };
-  const exact = entries.filter((e) => e.id === id);
-  const others = entries.filter((e) => e.id !== id);
-  const cut = `${entries.length} routes match, too many to give whole${exact.length ? `; ${id} is whole` : ''}: the others have no route here. Pass the id of the one you need as component for its route.`;
+function afford({ combinations: entries, placeholders }, id) {
+  if (entries.length < 2 || size(entries) <= READ_CHARS) return { combinations: entries, placeholders };
+  const isIt = (e) => slug(e.id) === slug(id ?? ''); // as list() finds it, case and punctuation aside
+  const exact = entries.filter(isIt);
+  const others = entries.filter((e) => !isIt(e));
+  const needed = (list) => Object.fromEntries(Object.entries(placeholders).filter(([k]) => list.some((e) => e.needs?.includes(k))));
+  const next = `Too many routes match to give whole${exact.length ? `; ${exact[0].id} is` : ''}. Pass the id of the one you need as component for its route.`;
   const brief = others.map((e) => ({ id: e.id, task: e.task, ...(e.requirement && { requirement: e.requirement }), needs: e.needs, status: e.status }));
-  return size(brief) <= READ_CHARS ? { cut, combinations: [...exact, ...brief] } : { cut, combinations: exact, ...index(others) };
+  if (size(brief) <= READ_CHARS) return { cut: { routes: entries.length, next }, combinations: [...exact, ...brief], placeholders: needed(entries) };
+  const { value, cuts } = fit(index(others));
+  return { cut: { routes: entries.length, ...(cuts.length && told(cuts)), next }, combinations: exact, ...value, placeholders: needed(exact) };
 }
 
 // Each placeholder's description, as an agent reads it: the object form (how a replay makes it) shows its about.
