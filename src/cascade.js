@@ -111,10 +111,11 @@ function onSaveScan(proj) {
 // in any case, labels gets each flow's label, and scan is onSaveScan's result, read once per map.
 function onSave(proj, obj, resolveCI, labels, scan = onSaveScan(proj)) {
   const items = [];
+  const key = keyList();
   for (const d of proj.dirs) {
     for (const dir of resolveCI({ ...proj, dirs: [d] }, `objects/${obj}/validationRules`, true)) {
       for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.validationRule-meta.xml'))) {
-        if (/<active>true<\/active>/.test(readIn(path.join(dir, f), 'utf8'))) items.push(`objects/${path.basename(path.dirname(dir))}/validationRules/${f.replace('.validationRule-meta.xml', '')}`);
+        if (/<active>true<\/active>/.test(readIn(path.join(dir, f), 'utf8', key))) items.push(`objects/${path.basename(path.dirname(dir))}/validationRules/${f.replace('.validationRule-meta.xml', '')}`);
       }
     }
   }
@@ -143,9 +144,7 @@ function cascade(proj, starts, h, coveredBy) {
   const noSuffix = (n) => own(n).replace(/__c$/i, '');
   // The type the dependency table gives an object: a standard one is a StandardEntity, except User, which has its own.
   const typeOfObject = (n) => (own(n).includes('__') ? 'CustomObject' : /^user$/i.test(n) ? 'User' : 'StandardEntity');
-  // Each class name is looked up once per map: classFile walks every package's classes tree.
-  const found = new Map();
-  const file = (name) => { const n = own(name); if (!found.has(n)) found.set(n, h.classFile(proj, n, '.cls')); return found.get(n); };
+  const file = (name) => h.classFile(proj, own(name), '.cls');
   const read = (name) => {
     if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(readIn(f, 'utf8'))); }
     return seen.get(name);
@@ -238,4 +237,4 @@ function crossCheck(edges, rows, cut = false) {
   return out;
 }
 
-module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, keyList, NOT_WALKED };
+module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, linkedFile, readIn, keyList, NOT_WALKED };

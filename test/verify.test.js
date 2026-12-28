@@ -3624,10 +3624,23 @@ test('the scan for tests that name a changed class walks the classes folder once
   assert.ok(one.includes('would carry: SfUiProbeController, PingTest'), one.join('\n'));
   assert.equal(reads, 20, 'every class is read once');
   const [walksOfOne, homesOfOne] = [walks, homes];
-  assert.ok(homesOfOne - quiet < 10, `${homesOfOne - quiet} reads of the home folder for 23 classes`);
+  assert.deepEqual([walksOfOne, homesOfOne - quiet], [2, 4], 'walks of the folder and reads of the home folder for 23 classes');
   const many = await plan(['SfUiProbeController', ...Array.from({ length: 20 }, (_, i) => `Other${i}`)].map((n) => `${D}classes/${n}.cls`));
   assert.ok(many.some((l) => l.startsWith('would carry: SfUiProbeController, Other0,')), many.join('\n'));
   assert.equal(walks, walksOfOne, 'twenty more changed classes walk the folder no more often');
+});
+
+test('a class that moves while the run waits on the org is found in its new folder', { timeout: 30_000 }, (t) => {
+  const p = project(t, []);
+  put(p, 'classes/Foo.cls', 'public class Foo {}');
+  put(p, 'classes/Gone.cls', 'public class Gone {}');
+  const proj = { root: p.dir, dirs: ['force-app'] };
+  const at = (rel) => path.join(p.dir, D, 'classes', rel);
+  assert.deepEqual(['Foo', 'Gone'].map((n) => verify.classFile(proj, n, '.cls')), [at('Foo.cls'), at('Gone.cls')]);
+  fs.mkdirSync(at('svc'));
+  fs.renameSync(at('Foo.cls'), at('svc/Foo.cls'));
+  fs.rmSync(at('Gone.cls'));
+  assert.deepEqual(['Foo', 'Gone'].map((n) => verify.classFile(proj, n, '.cls')), [at('svc/Foo.cls'), null]);
 });
 
 test('a class that is in two folders is read where the run takes it from', { timeout: 30_000 }, async (t) => {
