@@ -2037,7 +2037,7 @@ test('end save: under auto, a route that edits a record it did not create stays 
   const inline = (recordId) => [['sf_edit_inline', { recordId, field: 'Name' }], ['sf_save', {}]];
   const row = (action, args) => [['sf_list', { action, ...args }]];
   const saves = async (title, calls) => (await run(call, title, 'PASS', [...calls, ['sf_api', check]])).body.route;
-  const why = (step, tool = 'sf_save') => `step ${step} ${tool} edits a record that no sf_create_record of the route made`;
+  const why = (step, tool = 'sf_save') => `step ${step} ${tool} edits a record that no sf_create_record of the route made, so a replay finds the new value already there: give the route a record of its own (create and perRoute) before you promote it`;
   const drafts = [];
   for (const [title, calls, reasons] of [
     ['Edits', edit(OTHER), [why(1)]],
@@ -2052,7 +2052,7 @@ test('end save: under auto, a route that edits a record it did not create stays 
   ]) {
     const out = await saves(title, calls);
     assert.deepEqual([out.saved, out.promoted], [true, false], `${title}: ${JSON.stringify(out)}`);
-    assert.equal(out.note, `kept a candidate, as a replay may pass on a wrong result: ${reasons.join('; ')}`, title);
+    assert.equal(out.note, `kept a candidate, as a replay may fail or prove nothing: ${reasons.join('; ')}`, title);
     drafts.push([out.id, 'candidate']);
   }
   const promoted = [];
@@ -2090,7 +2090,7 @@ test('end save: under auto, a route whose wait matched an error toast, or one of
   ]) {
     const { call, file } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(toast), SF_TESTER_PROMOTE: '' } });
     const out = (await run(call, 'Waits', 'PASS', [open, late, ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]])).body.route;
-    const note = reason && `kept a candidate, as a replay may pass on a wrong result: step 2 sf_wait ${reason}`;
+    const note = reason && `kept a candidate, as a replay may fail or prove nothing: step 2 sf_wait ${reason}`;
     assert.deepEqual([out.saved, out.promoted, out.note], [true, !reason, note], JSON.stringify([toast, any, out]));
     assert.deepEqual(lists(file)[reason ? 1 : 0], [[idOf('Waits'), reason ? 'candidate' : 'tested']]);
   }
@@ -2113,11 +2113,39 @@ test('end save: a promoted wait for either of two toasts fails a replay that sho
   }
 });
 
+// sf_run_route fails a save that was blocked, met a conflict or changed nothing, so a promoted route must hold none.
+test('end save: a blocked save that the next save put right is left out, and any other save a replay refuses keeps the route a candidate', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { STUB_SAVES: '1', SF_TESTER_PROMOTE: 'auto' } });
+  const [create, save] = [['sf_create_record', { objectApiName: 'Stub__c' }], ['sf_save', {}]];
+  const set = (Name) => ['sf_set_fields', { values: { Name } }];
+  const edit = ['sf_edit_record', { recordId: 'a0X5g00000NeWrEcAF' }];
+  const saves = async (title, calls) => (await run(call, title, 'PASS', [...calls, ['sf_api', check]])).body.route;
+  for (const [title, calls, tools] of [
+    ['Put right', [create, set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
+    ['Put right at the second try', [create, set('block'), save, ['sf_page_errors', {}], set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_page_errors', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
+  ]) {
+    const out = await saves(title, calls);
+    assert.deepEqual([out.promoted, out.note], [true, undefined], `${title}: ${JSON.stringify(out)}`);
+    const { route } = JSON.parse(fs.readFileSync(file, 'utf8')).combinations.find((c) => c.id === out.id);
+    assert.deepEqual(route.map((x) => x.tool), tools, title);
+  }
+  for (const [title, calls, reason] of [
+    ['Stays blocked', [create, set('block'), save], 'step 2 sf_save was blocked'],
+    ['Blocked, then a new form', [create, set('block'), save, create, save], 'step 2 sf_save was blocked'],
+    ['Blocked, and a step that may need the block', [create, set('block'), save, open, save], 'step 2 sf_save was blocked'],
+    ['Conflict', [create, save, edit, set('conflict'), save, save], 'step 4 sf_save met a conflict'],
+    ['Unchanged', [create, save, edit, set('held'), save], 'step 4 sf_save changed nothing'],
+  ]) {
+    const out = await saves(title, calls);
+    assert.deepEqual([out.promoted, out.note], [false, `kept a candidate, as a replay may fail or prove nothing: ${reason}, and a replay fails on such a save`], `${title}: ${JSON.stringify(out)}`);
+  }
+});
+
 test('end save: a route with a literal left and a doubt says both', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { env: { ...made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }]), STUB_SAVES: '1', SF_TESTER_PROMOTE: 'auto' } });
   const out = (await run(call, 'Both', 'PASS', [['sf_edit_record', { recordId: 'a0X5g000009SmOkEAF' }], ['sf_save', {}], ['sf_api', { path: '/echo/q=SMOKE+TEST+9' }], ['sf_api', check]])).body.route;
   assert.equal(out.promoted, false, JSON.stringify(out));
-  assert.match(out.note, /^kept a candidate that sf_promote_route refuses: .*\. kept a candidate, as a replay may pass on a wrong result: step 1 sf_save edits/);
+  assert.match(out.note, /^kept a candidate that sf_promote_route refuses: .*\. kept a candidate, as a replay may fail or prove nothing: step 1 sf_save edits/);
 });
 
 test('end save: a route promoted under auto lifts route first for its requirement for the rest of the run, not the next run', { timeout: 30_000 }, async (t) => {
