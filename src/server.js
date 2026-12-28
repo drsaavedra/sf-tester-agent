@@ -403,7 +403,7 @@ const appNow = (s, list) => lib.session.currentApp(s, list).then(
   ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: 'the page shows no Lightning app' }),
   (e) => ({ app: null, appReason: String(e.message || e).slice(0, 300) }));
 
-const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await locator.ariaSnapshot(), max));
+const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await lib.act.ariaOf(locator), max));
 
 tool('sf_improvements', 'For maintainers: known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. Fixed ones only with all; skipped counts log lines that did not parse, when any. Needs no session.',
   { area: z.string().optional(), all: z.boolean().optional().describe('include entries already marked fixed') },
