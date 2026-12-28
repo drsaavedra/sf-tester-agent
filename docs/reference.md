@@ -80,7 +80,7 @@ can prove nothing. There are four reasons:
 
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
   the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can
-  already hold the new value. Then the save fails (`SAVE_UNCHANGED` or `VALUE_ALREADY_SET`) or proves nothing.
+  already hold the new value. Then the save fails (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`) or proves nothing.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
   one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
   of the toast, so a replay that shows an error toast in its place fails.
@@ -878,10 +878,11 @@ route whose validity check threw, a `STALE` failure on a changed page and a run 
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
 removes at its end, for example a list view filter. After each failed try that reached the route, `replay` runs the
 cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a failed rerun.
-A last cleanup step that finds nothing to undo is not a failure: no filter to remove (`FILTER_NOT_FOUND`), or a field or an owner that already has its initial value (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`). The same result on an earlier
+A last cleanup step that finds nothing to undo is not a failure: no filter to remove (`FILTER_NOT_FOUND`), or a field or an owner that already has its initial value (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`). But if the try stopped at a save that the
+tool could not confirm (`NOT_SAVED`, `OWNER_NOT_CHANGED` or `SAVE_UNCONFIRMED`), these three codes are a failure: that save can still complete. The same result on an earlier
 step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
 step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
-route gets no rerun, and its line says `no rerun: its cleanup failed`. When a rerun stops on `SAVE_UNCHANGED` and the
+route gets no rerun, and its line says `no rerun: its cleanup failed`. When a rerun stops on one of these three codes and the
 first try did not, the first failure stays, and the line says `the rerun proved nothing`: the record already held the values that the first try saved. If the `sf_run_route` call of a try does not
 answer, the route can still run, so `replay` does not run the cleanup. It prints `CLEANUP FAIL` for that try.
 `replay --since` selects a route by its cleanup steps as well as by its route steps.
@@ -1331,10 +1332,10 @@ Some codes have cases that their message in the table does not show:
 - `ROW_NOT_FOUND` and `AMBIGUOUS_ROW` from `sf_list`: a `row` is the full name of the record or its Id. A part of a name finds no row. `move` takes only the full name of the card.
   `candidates` in the evidence gives the Id and the name of each row that has the name or holds the text, to a maximum of 10. `open` also takes a part of the text.
 - `ROW_NOT_FOUND` from `sf_click`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
-  side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell.
+  side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
-  different, the call fails before the save. A number with a decimal comma (`1500,5`, `0,500` or `1 500,5 %`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
+  different, the call fails before the save. The tool drops a currency sign, a percent sign and the marks between thousands (`$1,500.5` is `1500.5`). A number with a decimal comma (`1500,5` or `0,500`) or with other text (`1.5k`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
 - `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, or a `type` with no `toast`. A route is refused before its first step.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
