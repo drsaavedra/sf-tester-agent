@@ -2104,6 +2104,7 @@ test('a last scenario closes its session when its route cannot be saved by hand 
   assert.equal(await last({}, (call) => call('sf_start', { org: 'stub', saveRoutes: false })), 'SAVE_ROUTES_OFF');
   assert.equal(await last({ catalogue: false }), 'NO_CATALOGUE');
   assert.equal(await last({}, (call) => run(call, 'Last', 'PASS', [open, ['sf_api', check]])), 'DUPLICATE_ID');
+  assert.equal(await last({ broken: true }), 'EISDIR', 'a catalogue file that cannot be read fails by hand too');
   // A negative saves no route by hand either, with no step captured too.
   const { call } = await serve(t);
   await call('sf_scenario', { plan: [{ title: 'Refused', kind: 'negative' }], start: 'Refused' });
@@ -2145,4 +2146,37 @@ test('an end that was cancelled, or whose session was started again meanwhile, c
   await new Promise((r) => setTimeout(r, 1800));
   assert.equal(await live(), true, 'the browser is still open');
   assert.deepEqual((await call('sf_end')).body.improvements.errors.map((e) => e.code), ['NOT_FOUND', 'NOT_FOUND'], 'and sf_end still hands back the errors of both scenarios');
+});
+
+test('an end whose session went away while it saved says so, and never to save by hand in it', { timeout: 60_000 }, async (t) => {
+  const { call } = await serve(t, { env: { STUB_SAVE_MS: '1200', STUB_SAVE_FAILS: '1' } });
+  const id = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  const mine = (name, args) => call(name, { ...args, session: id });
+  const during = async (title, act) => {
+    await mine('sf_scenario', { plan: [{ title, kind: 'positive' }], start: title }); await mine(...open); await mine('sf_api', check);
+    const slow = mine('sf_scenario', { end: title, result: 'PASS', close: true });
+    await new Promise((r) => setTimeout(r, 300));
+    await act();
+    return (await slow).body;
+  };
+  const again = await during('Again', () => mine('sf_start', { org: 'stub' }));
+  assert.equal(again.route.reason, 'API_ERROR', JSON.stringify(again));
+  assert.match(again.stillOpen, /started again during this call/);
+  const ended = await during('Ended', () => mine('sf_end', {}));
+  assert.deepEqual([ended.closed, ended.stillOpen], [false, 'the session was ended during this call: nothing is left to close'], JSON.stringify(ended));
+});
+
+test('a session started again while the browser quits keeps its own run', { timeout: 60_000 }, async (t) => {
+  for (const [name, args] of [['sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe', close: true }], ['sf_end', {}]]) {
+    const { call } = await serve(t, { env: { STUB_QUIT_MS: '1000' } });
+    await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive' }, { title: 'B', kind: 'positive' }], start: 'A' });
+    const slow = call(name, args);
+    await new Promise((r) => setTimeout(r, 200));
+    await call('sf_start', { org: 'stub' });
+    if (name === 'sf_end') await call('sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe' });
+    await call('sf_scenario', { start: 'B' });
+    await slow;
+    const end = await call('sf_scenario', { end: 'B', result: 'FAIL', reason: 'probe' });
+    assert.deepEqual([end.isError, end.body.verdict], [false, 'FAIL'], `${name}: ${JSON.stringify(end.body)}`);
+  }
 });

@@ -636,13 +636,15 @@ async function saveRun(led, title, steps, weak, from) {
 // What a session's end hands back: sf_end, and the end of a last scenario that closes the session.
 async function endOf(id) {
   await close(id);
+  if (sessions.has(id)) return {}; // started again while the browser quit: the ledger is that run's now
   const led = ledgers.get(id);
   const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
   ledgers.delete(id);
   return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
 }
 // Why a scenario that just ended needs its session still, as what to do next: look again, try again, or save its route by hand.
-const UNSAVED_FOR_GOOD = ['NEGATIVE', 'SAVE_ROUTES_OFF', 'NO_CATALOGUE', 'DUPLICATE_ID']; // any other reason, an org read that failed too, can pass by hand
+// Any other reason, an org read that failed too, can pass by hand; a catalogue file that cannot be read or written fails there again.
+const UNSAVED_FOR_GOOD = ['NEGATIVE', 'SAVE_ROUTES_OFF', 'NO_CATALOGUE', 'DUPLICATE_ID', 'EISDIR', 'ENOTDIR', 'ENOENT', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'];
 const needsMore = ({ overruled, weak, route }) => (overruled ? 'a failed check overruled the result: the FAIL stands, unless that check was aimed at the wrong thing, then run the scenario again'
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
     : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
@@ -729,11 +731,12 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
-    if (closing) {
-      // The end can wait a while: a call the client gave up on must not close a session started again on this id, or lose its errors.
+    // The end can wait a while: a call the client gave up on closes nothing, and nobody reads its answer.
+    if (closing && !signal?.aborted) {
+      // A session that is gone or another by now can save no route, so that is said before what the scenario needs.
       const now = sessions.get(id);
-      const stillOpen = needsMore(out) ?? (signal?.aborted ? 'this call was cancelled: only sf_end is left'
-        : now === mine ? undefined : now ? 'the session was started again during this call: go on in it, and call sf_end when done' : 'the browser closed during this call: only sf_end is left');
+      const stillOpen = now === mine ? needsMore(out) : now ? 'the session was started again during this call: go on in it, and call sf_end when done'
+        : ledgers.get(id) === led ? 'the browser closed during this call: if you started the session again go on in it, else only sf_end is left' : 'the session was ended during this call: nothing is left to close';
       // The verdict stands whatever the close does, so an error in it is told beside the verdict, never in its place.
       Object.assign(out, stillOpen ? { closed: false, stillOpen } : await endOf(id).then((x) => ({ closed: x ?? {} }), (e) => {
         const why = redact(String(e.message || e)).slice(0, 300);
@@ -1194,7 +1197,7 @@ tool('sf_screenshot', 'A screenshot for a pixel question the CSS cannot answer, 
   });
 
 // A navigation map of the org under test, built for this session from its own metadata and dropped with it.
-tool('sf_map_feature', 'Map a feature from this org\'s own metadata (Tooling API, read-only), kept for this session until sf_end or an sf_start that restarts it (map again after one): the components placed on the FlexiPages named, with the tab path to each, the components each renders, and the dialogs its buttons open (an inline dialog or a LightningModal). Returns rounds (components read and found per round), seconds, each page\'s places, each component\'s children and dialogs. Then sf_route gives the steps to a place.',
+tool('sf_map_feature', 'Map a feature from this org\'s own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one): the components placed on the FlexiPages named, with the tab path to each, the components each renders, and the dialogs its buttons open (an inline dialog or a LightningModal). Returns rounds (components read and found per round), seconds, each page\'s places, each component\'s children and dialogs. Then sf_route gives the steps to a place.',
   { flexiPages: z.array(z.string()).optional().describe('FlexiPage API names, e.g. the record page'), lwcs: z.array(z.string()).optional().describe('component API names to map from as well') },
   async ({ flexiPages, lwcs }) => {
     const map = await lib.navmap.build(need(), { flexiPages, lwcs });

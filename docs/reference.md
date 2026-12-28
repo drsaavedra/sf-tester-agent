@@ -82,7 +82,7 @@ its argument and the placeholder, and the refusal stays. The same id with other 
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
 message names the first step that differs. A replay that passes, fails or ends `STALE_ROUTE` lifts the refusal, and so does the
 end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
-of that requirement gets no `routeFirst` until the session closes or a start on another org. A negative scenario never gets one. A
+of that requirement gets no `routeFirst` until `sf_end`, an `end` with `close: true` that closes the session, or a start on another org. A negative scenario never gets one. A
 retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
 requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
@@ -1129,7 +1129,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for a pixel question the CSS cannot answer, never for navigation; a layout or style check reads the CSS with sf_measure. |
-| `sf_map_feature` | `read` | Map a feature from this org's own metadata (Tooling API, read-only), kept for this session until sf_end or an sf_start that restarts it (map again after one) ... |
+| `sf_map_feature` | `read` | Map a feature from this org's own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one) ... |
 | `sf_route` | `read` | The steps to a component (its API name) or a dialog (its label) from this session's sf_map_feature map, opening the record page first, in the shape sf_run_route takes ... |
 | `sf_run_route` | `runsTools` | Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). |
 | `sf_save_route` | `localFile` | Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. |
@@ -1320,7 +1320,7 @@ Some codes have cases that their message in the table does not show:
 `sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what
 `sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check overruled the
 result, when no check proves the PASS, when the route was not saved but can be saved by hand, when the call was cancelled, or when the
-session was started again during the call. `stillOpen` gives the reason and what to do. When closing the browser fails, `closed` is also `false`. That session has
+session was started again during the call. It is also `false` when the browser closed, or `sf_end` ran, during the call. `stillOpen` gives the reason and what to do. When closing the browser fails, `closed` is also `false`. That session has
 no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
 
 A route that `end` saves does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
