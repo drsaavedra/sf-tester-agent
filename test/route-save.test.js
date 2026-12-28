@@ -2067,6 +2067,7 @@ test('end save: under auto, a route that edits a record it did not create stays 
     ['Gives rows away', [open, ...row('changeOwner', { rows: [OTHER], owner: 'A' })], [why(1, 'sf_list')]],
     // The record that the put-right save made is the route's own: its later edit is no reason.
     ['Is blocked, then creates and edits it', [create[0], ['sf_set_fields', { values: { Name: 'block' } }], ['sf_save', {}], ['sf_set_fields', { values: { Name: 'ok' } }], ['sf_save', {}], ...edit(MADE)], ['step 3 sf_save put right a blocked save that is left out, so the route does not test that block']],
+    ['Edits its own, blocked then right', [...create, edit(MADE)[0], ['sf_set_fields', { values: { Name: 'block' } }], ['sf_save', {}], ['sf_set_fields', { values: { Name: 'ok' } }], ['sf_save', {}]], ['step 5 sf_save put right a blocked save that is left out, so the route does not test that block']],
     ['Moves a card', [open, ...row('move', { row: OTHER, to: 'Done' })], [why(1, 'sf_list')]],
   ]) {
     const out = await saves(title, calls);
