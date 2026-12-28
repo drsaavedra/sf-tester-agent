@@ -2071,20 +2071,45 @@ test('end save: under auto, a route that edits a record it did not create stays 
   assert.deepEqual(lists(file), [promoted, drafts]);
 });
 
-test('end save: under auto, a route whose wait had several conditions or matched an error toast stays a candidate and says why', { timeout: 30_000 }, async (t) => {
+test('end save: under auto, a route whose wait matched an error toast, or one of several conditions with no success toast, stays a candidate and says why', { timeout: 30_000 }, async (t) => {
   const late = ['sf_press', { key: 'Late' }];
+  const either = [{ toast: 'Saved' }, { toast: 'Could not save' }];
+  const none = 'waited for any of 2 conditions and matched no success toast';
   for (const [toast, any, reason] of [
-    [{}, [{ toast: 'Saved' }, { toast: 'Could not save' }], 'waited for any of 2 conditions'],
     [{ type: 'error', title: 'Not saved' }, [{ toast: 'saved', type: 'error' }], 'matched an error toast'],
     [{ type: 'error', title: 'Not saved' }, [{ toast: 'saved' }], 'matched an error toast'],
+    [{ type: 'error', title: 'Could not save' }, either, 'matched an error toast'],
+    [{ type: 'warning' }, either, none],
+    [{ type: 'other' }, either, none],
+    [{}, [{ toast: 'Could not save' }, { text: 'Done' }], none],
+    [{}, [{ text: 'Done' }], undefined],
+    [{}, either, undefined],
+    [{}, [{ toast: 'Saved', type: 'success' }, { toast: 'save', type: 'error' }], undefined],
     [{}, [{ toast: 'Saved' }], undefined],
     [{ type: 'warning' }, [{ toast: 'Saved' }], undefined],
   ]) {
     const { call, file } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(toast), SF_TESTER_PROMOTE: '' } });
     const out = (await run(call, 'Waits', 'PASS', [open, late, ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]])).body.route;
     const note = reason && `kept a candidate, as a replay may pass on a wrong result: step 2 sf_wait ${reason}`;
-    assert.deepEqual([out.saved, out.promoted, out.note], [true, !reason, note], JSON.stringify(out));
+    assert.deepEqual([out.saved, out.promoted, out.note], [true, !reason, note], JSON.stringify([toast, any, out]));
     assert.deepEqual(lists(file)[reason ? 1 : 0], [[idOf('Waits'), reason ? 'candidate' : 'tested']]);
+  }
+});
+
+// Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.
+test('end save: a promoted wait for either of two toasts fails a replay that shows the error toast', { timeout: 30_000 }, async (t) => {
+  const wait = (...any) => [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]];
+  const { call, file } = await serve(t, { org: 'toasts', env: { SF_TESTER_PROMOTE: '' } });
+  await run(call, 'Untyped', 'PASS', wait({ toast: 'Could not save' }, { toast: 'Saved' }));
+  await run(call, 'Typed', 'PASS', wait({ toast: 'save', type: 'error' }, { toast: 'save', type: 'success' }));
+  const routes = JSON.parse(fs.readFileSync(file, 'utf8')).combinations;
+  assert.deepEqual(routes.map((r) => r.id), [idOf('Untyped'), idOf('Typed')], 'both are promoted');
+  for (const [toast, code] of [[{}, undefined], [{ type: 'error', title: 'Could not save' }, 'TIMEOUT'], [{ type: 'error', title: 'Not saved' }, 'TIMEOUT']]) {
+    const page = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(toast) } });
+    for (const { id, route } of routes) {
+      const { body } = await page.call('sf_run_route', { steps: route });
+      assert.deepEqual([body.evidence?.code, body.evidence?.failedAt], [code, code && 2], `${id} ${JSON.stringify(toast)}: ${JSON.stringify(body)}`);
+    }
   }
 });
 

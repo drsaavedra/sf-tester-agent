@@ -78,7 +78,9 @@ yet.
 
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
   the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can already hold the new value.
-- An `sf_wait` had two or more conditions in `any`, or an error toast met its condition. The run does not show which result is correct.
+- An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
+  one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
+  of the toast, so a replay that shows an error toast in its place fails.
 
 `note` in the result names each such step and its reason. Read the route, then promote it with `sf_promote_route`.
 
