@@ -806,8 +806,8 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const held = sessions.get(id);
     const was = held?.s;
     const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
-    // A start that names no session can come from another tester, so it never closes a live browser of another user or org.
-    if (!asked && live && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
+    // A start that names no session can come from another tester, so it never closes a browser of another user or org, live or still starting.
+    if (!asked && held && (live || !was) && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
     await close(id);
     const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
     await Promise.all(idle.map((e) => reap(e.id)));

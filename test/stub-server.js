@@ -26,6 +26,7 @@ lib.act.press = async (page, opts) => {
 };
 lib.session.start = async ({ alias }, opts = {}) => {
   if (alias === 'leak') throw timeout(frontdoor);
+  if (alias === 'slowstart') await new Promise((r) => setTimeout(r, 1_000)); // a browser still launching
   if (alias === 'bare') throw new Error(`stub: launch failed holding ${TOKEN}`);
   if (alias === 'toasts') {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };

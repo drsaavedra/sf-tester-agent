@@ -860,6 +860,11 @@ test('sf_start without a session does not replace a live session of another user
   assert.equal((await start({ org: 'closed', session: 'default' })).isError, false);
   assert.equal((await start({ org: 'other' })).isError, false, 'a dead browser is nobody\'s');
   assert.equal((await call('sf_end', {}, 10_000)).body.improvements, undefined, 'a refused start is no error of the default session');
+  // The first browser is still launching: its entry is held with no browser yet.
+  const slow = start({ org: 'slowstart' });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await start({ org: 'other' })).body.code, 'BAD_ARGS', 'a start in progress is not replaced either');
+  assert.equal((await slow).isError, false, 'and it finishes');
 });
 
 // No org: stub-server.js serves the user's tabs in two pages, the custom ones on page 2, and runs openTab for real.
