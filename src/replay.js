@@ -416,7 +416,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // The run's shared records keep what the first try saved, so a rerun's save that changes nothing tells nothing.
           const unchanged = (r) => r.error?.startsWith('sf_save: SAVE_UNCHANGED:');
           got = !reached ? { ...first, ms, rerunRefused: again.error }
-            : unchanged(again) && !unchanged(first) ? { ...first, ms, noRerun: 'the record already held what the first try saved' }
+            : unchanged(again) && !unchanged(first) ? { ...first, ms, rerunEmpty: 'the record already held what the first try saved' }
             : again.status === 'pass' ? { ...again, ms, retried }
               : { ...first, ms, retried, rerun: { step: again.step, error: again.error, ...(again.stale && { stale: again.stale }) } };
         }
@@ -464,7 +464,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && (r.rerun ? `red on rerun too: ${tried(r.rerun)}` : `rerun after a red: ${tried(r.retried)}`), r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && (r.rerun ? `red on rerun too: ${tried(r.rerun)}` : `rerun after a red: ${tried(r.retried)}`), r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.rerunEmpty && `the rerun proved nothing: ${r.rerunEmpty}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];

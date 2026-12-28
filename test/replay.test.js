@@ -917,12 +917,18 @@ test('a rerun whose save changes nothing leaves the first try\'s failure, and sa
   const same = red(0, 'sf_save', 'SAVE_UNCHANGED');
   const r = await run(red(1, 'sf_wait', 'TIMEOUT'), same);
   assert.deepEqual([r.status, r.step, r.error, r.retried, r.rerun], ['fail', 1, 'sf_wait: TIMEOUT: x', undefined, undefined]);
-  assert.equal(r.noRerun, 'the record already held what the first try saved');
+  assert.deepEqual([r.noRerun, r.rerunEmpty], [undefined, 'the record already held what the first try saved'], 'a rerun did run');
   // Controls: a save that changes nothing at both tries is the route's own failure, and any other rerun failure is told.
   const twice = await run(same, same);
-  assert.deepEqual([twice.status, twice.error, twice.rerun?.error, twice.noRerun], ['fail', 'sf_save: SAVE_UNCHANGED: x', 'sf_save: SAVE_UNCHANGED: x', undefined]);
+  assert.deepEqual([twice.status, twice.error, twice.rerun?.error, twice.rerunEmpty], ['fail', 'sf_save: SAVE_UNCHANGED: x', 'sf_save: SAVE_UNCHANGED: x', undefined]);
   const other = await run(red(1, 'sf_wait', 'TIMEOUT'), red(0, 'sf_save', 'SAVE_BLOCKED'));
-  assert.deepEqual([other.rerun?.error, other.noRerun], ['sf_save: SAVE_BLOCKED: x', undefined]);
+  assert.deepEqual([other.rerun?.error, other.rerunEmpty], ['sf_save: SAVE_BLOCKED: x', undefined]);
+  const tries = [red(1, 'sf_wait', 'TIMEOUT'), same];
+  const [out, xml] = [[], path.join(path.dirname(file), 'empty.xml')];
+  const call = async (name, args) => (name === 'sf_run_route' ? tries.shift() : tools.call(name, args));
+  await cli.main(['replay', '--org', 'x', '--catalogue', file, '--only', '^b@', '--junit', xml], { log: (l) => out.push(l), warn: (l) => out.push(l), rest, tools: { ...tools, call } });
+  assert.match(out.find((l) => l.startsWith('FAIL b@x')), /\(the rerun proved nothing: the record already held what the first try saved\)/);
+  assert.match(fs.readFileSync(xml, 'utf8'), /the rerun proved nothing: the record already held/);
 });
 
 // A route whose saved UI change outlives a red (a list view filter) names cleanup steps: run after each red try, in
