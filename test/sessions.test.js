@@ -276,7 +276,7 @@ test('a restart without headed keeps the session headed, and sf_start says which
   const restarted = (await call('sf_start', { org: 'stub', session: id.session }, 10_000)).body;
   const off = (await call('sf_start', { org: 'stub', session: id.session, headed: false }, 10_000)).body;
   await call('sf_start', { org: 'stub', headed: true }, 10_000);
-  await call('sf_end', {}, 10_000);
+  await call('sf_end', { session: 'default' }, 10_000);
   const fresh = (await call('sf_start', { org: 'stub' }, 10_000)).body;
   assert.deepEqual([id.headed, restarted.headed, off.headed, fresh.headed], [true, true, false, false]);
   // The launch itself, not only the answer: a restart without headed launches with a window.
@@ -832,12 +832,14 @@ test('a page tool without a session is BAD_ARGS while a named session is open', 
     assert.deepEqual([refused.body.code, refused.body.evidence?.open], ['BAD_ARGS', [named]], `${name} ${JSON.stringify(refused.body)}`);
     for (const session of [named, 'default']) assert.equal((await call(name, { ...args, session }, 10_000)).isError, false, `${name} on ${session}`);
   }
+  assert.equal((await call('sf_end', {}, 10_000)).body.code, 'BAD_ARGS', 'sf_end would close the browser of the other tester');
+  assert.equal((await call('sf_whoami', { session: 'default' }, 10_000)).isError, false, 'and it is still open');
   // A tool that drives no page keeps its own rule.
   for (const [name, args] of [['sf_combinations', {}], ['sf_verify_checks', { org: 'stub', checksFile: '/abs/ok.json' }]]) assert.equal((await call(name, args, 10_000)).isError, false, name);
   await call('sf_end', { session: named }, 10_000);
   assert.equal((await call('sf_click', { name: 'Go' }, 10_000)).isError, false, 'the default session is the only one again');
-  // 3 calls before, 3 that named default, the verify and 1 after: a refused call is not charged to the default session.
-  assert.equal((await call('sf_end', {}, 10_000)).body.calls.used, 8);
+  // 3 calls before, 3 that named default and a whoami, the verify and 1 after: a refused call is not charged to the default session.
+  assert.equal((await call('sf_end', {}, 10_000)).body.calls.used, 9);
 });
 
 test('sf_start without a session does not replace a live session of another user or org', { timeout: 30_000 }, async (t) => {

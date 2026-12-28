@@ -27,8 +27,9 @@ const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', 'sf_preflight', 'sf_im
 // the planners (sf_map_feature, sf_route) whose answer the agent acts on with steps of its own, so no replayed step reads it.
 const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_map_feature', 'sf_route'];
 
-// The tools that drive no page: a call to any other one with no session is refused while a named session is open.
-const NO_PAGE = [...NOT_A_STEP.filter((t) => t !== 'sf_run_route'), 'sf_verify_checks', 'sf_combinations'];
+// The tools that drive no page: a call to any other one with no session is refused while a named session is open. sf_end
+// is none of them: it would close the default browser of another tester.
+const NO_PAGE = [...NOT_A_STEP.filter((t) => !['sf_run_route', 'sf_end'].includes(t)), 'sf_verify_checks', 'sf_combinations'];
 
 // The steps that land on a page by themselves, so a route can start with one; a route whose first step that is not a look
 // opens no page is NO_ENTRY.
