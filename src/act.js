@@ -80,38 +80,48 @@ async function near(asked, find) {
 }
 
 // The rows where the text is a whole cell or cells side by side ("Todo 60"), or a line of a cell (a hidden "Edit Name"
-// is its own line): "BK-1" is not BK-10. part: rows that only hold it. No wait; a page error is thrown, not "no row".
+// is its own line): "BK-1" is not BK-10. part: rows that only hold it, their texts as drawn in `held`. No wait; a page
+// error is thrown, not "no row".
 async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = false } = {}) {
   const m = `${(marks += 1)}`;
   const want = row.replace(/\s+/g, ' ').trim();
-  await byRole(scope, 'row').evaluateAll((els, [t, k, any]) => {
+  const held = await byRole(scope, 'row').evaluateAll((els, [t, k, any]) => {
     const flat = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
     const linesOf = (x) => (x || '').split(/[\t\n]/).map(flat).filter(Boolean);
     const isWhole = (lines) => lines.some((_, i) => { let run = ''; return lines.slice(i).some((l) => (run += run ? ` ${l}` : l) === t); });
-    // The text through shadow roots, slots and SVG, which innerText does not read. drawn: only what shows, a block or a
-    // button on a line of its own; without it all text, to find the few nodes worth the style reads.
+    // The text through shadow roots, slots and SVG, which innerText does not read. drawn: only what shows, with a box of
+    // its own (a block, a badge, a button, a cell) on its own line; without it all text, to find the rows worth the style reads.
     const textOf = (n, drawn) => {
       if (n.nodeType !== 1) return n.nodeType === 3 ? n.data.replace(/\s+/g, ' ') : '';
       const css = drawn && getComputedStyle(n);
       if (css && css.display === 'none') return '';
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
-      const text = [...(slotted.length ? slotted : (n.shadowRoot || n).childNodes)].map((c) => (css && c.nodeType === 3 && css.visibility !== 'visible' ? '' : textOf(c, drawn))).join('');
-      return css && (!/^(inline|contents)/.test(css.display) || n.matches('button, [role=button], br, svg *')) ? `\n${text}\n` : text;
+      const text = [...(slotted.length ? slotted : (n.shadowRoot || n).childNodes)].map((c) => {
+        if (!css || c.nodeType !== 3) return textOf(c, drawn);
+        return css.visibility === 'visible' ? c.data.replace(css.whiteSpace.startsWith('pre') ? /[^\S\n]+/g : /\s+/g, ' ') : '';
+      }).join('');
+      return css && (!/^(inline|contents)$/.test(css.display) || n.matches('button, br, svg *, [role=button], [role=cell], [role=gridcell], [role=rowheader]')) ? `\n${text}\n` : text;
     };
     const holds = (n) => textOf(n).replace(/\s/g, '').toLowerCase().includes(t.replace(/\s/g, ''));
     els.forEach((e) => {
       const cells = [...e.children].filter((c) => c.matches('td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]'));
       const parts = cells.length ? cells : [e];
-      const lines = parts.flatMap((c) => linesOf(c.innerText));
+      if (!flat(e.innerText).includes(t) && !holds(e)) return [];
+      // A cell that innerText reads as empty draws in a shadow root; one that holds both is read each way.
+      const light = parts.map((c) => linesOf(c.innerText));
+      const texts = parts.map((c) => textOf(c, true));
+      const drawn = texts.map(linesOf);
+      const lines = light.flatMap((l, i) => (l.length ? l : drawn[i]));
       const read = lines.join(' ').includes(t);
-      if (any ? read : isWhole(lines) || parts.some((c) => !flat(c.innerText).includes(t) && holds(c) && isWhole(linesOf(textOf(c, true))))) e.setAttribute('data-sf-ui-row', k);
-      else if (!any && (read || holds(e))) e.setAttribute('data-sf-ui-more', k); // on the row, so a cell drawn anew does not lose it
+      if (any ? read : isWhole(lines) || drawn.some((l, i) => !light[i].join(' ').includes(t) && isWhole(l))) e.setAttribute('data-sf-ui-row', k);
+      else if (!any) e.setAttribute('data-sf-ui-more', k); // on the row, so a cell drawn anew does not lose it
+      return [texts.join(' ')];
     });
   }, [want.toLowerCase(), m, part])
     .catch((e) => { if (!lost(e)) throw e; });
   const rows = byRole(scope, 'row');
   const marked = scope.locator(`[data-sf-ui-row="${m}"]`);
-  if (part) return rows.filter({ hasText: row }).or(marked);
+  if (part) return Object.assign(rows.filter({ hasText: row }).or(marked), { held });
   // A row drawn anew after the marks is still found, by an element that is the text.
   const page = typeof scope.page === 'function' ? scope.page() : scope; // a `has` locator is matched inside the row
   const text = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s+')}\\s*$`, 'i');
@@ -145,7 +155,7 @@ async function resolve(scope, { name, role, text, row, partRow = false, column, 
     }
     if (count !== 1) {
       const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
-      const texts = (await held.allInnerTexts()).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
+      const texts = (count ? await held.allInnerTexts() : held.held).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
       const of = await byRole(scope, 'row').count(); // 0 of 0 is no table yet, 0 of 40 a wrong text
       throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}`, { row, rows: texts,
         ...(!count && { near: await near(row, (re) => byRole(scope, 'row').filter({ hasText: re })), snapshot: await snapshot(scope) }) });

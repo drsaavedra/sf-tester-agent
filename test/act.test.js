@@ -1358,6 +1358,29 @@ test('row text in a cell\'s shadow root finds its row, whole only, and again aft
   await refused('a bold part of a shadow cell');
   await page.setContent('<table><tr><td>SMOKE TEST 100</td><td>Ann<div style="display:none">SMOKE TEST 10</div></td><td><button>Cancel</button></td></tr></table>');
   await refused('a hidden hover card');
+  // The row whose cells hold the text nowhere but in the shadow root: a part of it there is not the cell.
+  const cell = async (shadow, light = '') => {
+    await page.setContent(`<table><tr><td>Ann</td><td><x-part>${light}</x-part></td><td>60</td><td><button onclick="window.hit = 1">Cancel</button></td></tr></table>`);
+    await page.evaluate((html) => { window.hit = 0; document.querySelector('x-part').attachShadow({ mode: 'open' }).innerHTML = html; document.querySelector('x-part').shadowRoot.querySelector('x-in')?.attachShadow({ mode: 'open' }).append(document.createElement('slot')); }, shadow);
+  };
+  await cell('Parent of <b>SMOKE TEST 10</b>');
+  await refused('a bold part, with the text in no other cell');
+  await cell('<x-in>Parent of <b>SMOKE TEST 10</b></x-in>');
+  await refused('a bold part slotted into a component of the shadow root');
+  await cell('<span style="visibility:hidden">SMOKE TEST 10</span>');
+  await refused('text that is not visible');
+  await cell('<span>SMOKE TEST 10</span><span>New</span>');
+  await assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), (e) => e.code === 'ROW_NOT_FOUND' && /SMOKE TEST 10New/.test(e.evidence.rows[0]), 'the refusal gives the text to use, as drawn');
+  for (const [what, shadow, light, row] of [
+    ['a badge beside it', '<a>SMOKE TEST 10</a><span style="display:inline-flex">New</span>', '', 'SMOKE TEST 10'],
+    ['the text it was refused with', '<span>SMOKE TEST 10</span><span>New</span>', '', 'SMOKE TEST 10New'],
+    ['a name slotted into a component of the shadow root', '<x-in><b>SMOKE TEST 10</b></x-in>', '', 'SMOKE TEST 10'],
+    ['cells side by side, one of them in a shadow root', '<a>SMOKE TEST 10</a>', '', 'SMOKE TEST 10 60'],
+  ]) {
+    await cell(shadow, light);
+    await act.click(page, { name: 'Cancel', row, timeout: 1_000 });
+    assert.equal(await page.evaluate(() => window.hit), 1, what);
+  }
   await page.setContent('<table><tr><td>SMOKE TEST 10</td><td><button onclick="window.hit = 1">Cancel</button></td></tr><tr><td id="p">Parent of <b>SMOKE TEST 10</b></td><td><button>Cancel</button></td></tr></table>');
   const kept = await act.resolve(page, { name: 'Cancel', role: 'button', row: 'SMOKE TEST 10', timeout: 1_000 });
   await page.evaluate(() => { const p = document.querySelector('#p'); p.replaceWith(Object.assign(document.createElement('td'), { innerHTML: p.innerHTML })); });
