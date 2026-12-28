@@ -160,7 +160,7 @@ async function rowOf(c, row, timeout = 10_000) {
     const recordId = await idIn(rows);
     return { recordId, line: lineOf(c, recordId) };
   }
-  const like = n ? rows : await act.rowsOf(c.grid, row);
+  const like = n ? rows : await act.rowsOf(c.grid, row, { part: true });
   const candidates = [];
   for (const line of (await like.all()).slice(0, 10)) {
     const link = line.getByRole('rowheader').getByRole('link').first();
@@ -663,8 +663,8 @@ async function move(s, { row, to, timeout = 15_000 }) {
 async function open(s, { row, timeout = 30_000 }) {
   await display(s, { display: 'Split View', timeout });
   const pane = nav.splitPane(s.page); // in main or not by app
-  const recordId = idOf(await (await act.resolve(pane, { row, role: 'link', timeout: 10_000 })).getAttribute('href'));
-  await act.click(pane, { row, role: 'link', timeout: 10_000 });
+  const recordId = idOf(await (await act.resolve(pane, { row, partRow: true, role: 'link', timeout: 10_000 })).getAttribute('href'));
+  await act.click(pane, { row, partRow: true, role: 'link', timeout: 10_000 });
   await confirmSplit(s, recordId, timeout);
   return { recordId, url: s.page.url() };
 }

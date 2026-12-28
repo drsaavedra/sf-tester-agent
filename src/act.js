@@ -79,15 +79,26 @@ async function near(asked, find) {
   return out;
 }
 
-// The rows holding the text, by text content or by innerText with spaces collapsed, the text the error's rows print:
-// a text across two cells ("Todo 60") is tab-joined there, while textContent runs the cells together. No wait.
-// An SVG row has no innerText (R12); only a lost page is forgiven, so a page error is not ROW_NOT_FOUND.
-async function rowsOf(scope, row, byRole = (at, r) => at.getByRole(r)) {
+// The rows where the text is a whole cell or cells side by side ("Todo 60"), or a line of a cell (a hidden "Edit Name"
+// is its own line): "BK-1" is not BK-10. part: rows that only hold it. No wait; a page error is thrown, not "no row".
+async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = false } = {}) {
   const m = `${(marks += 1)}`;
-  const want = row.replace(/\s+/g, ' ').trim().toLowerCase();
-  await byRole(scope, 'row').evaluateAll((els, [t, k]) => els.forEach((e) => (e.innerText || '').replace(/\s+/g, ' ').toLowerCase().includes(t) && e.setAttribute('data-sf-ui-row', k)), [want, m])
+  const want = row.replace(/\s+/g, ' ').trim();
+  await byRole(scope, 'row').evaluateAll((els, [t, k, any]) => els.forEach((e) => {
+    const cells = [...e.children].filter((c) => c.matches('td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]'));
+    const lines = (cells.length ? cells : [e]).flatMap((c) => (c.innerText || '').split(/[\t\n]/)).map((l) => l.replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
+    if (!lines.join(' ').includes(t)) return;
+    const whole = any || lines.some((_, i) => { let run = ''; return lines.slice(i).some((l) => (run += run ? ` ${l}` : l) === t); });
+    e.setAttribute('data-sf-ui-row', whole ? k : `not ${k}`);
+  }), [want.toLowerCase(), m, part])
     .catch((e) => { if (!lost(e)) throw e; });
-  return byRole(scope, 'row').filter({ hasText: row }).or(scope.locator(`[data-sf-ui-row="${m}"]`));
+  const rows = byRole(scope, 'row');
+  const marked = scope.locator(`[data-sf-ui-row="${m}"]`);
+  if (part) return rows.filter({ hasText: row }).or(marked);
+  // innerText reads no shadow root and no SVG: there an element that is the text stands for its cell.
+  const page = typeof scope.page === 'function' ? scope.page() : scope; // a `has` locator is matched inside the row
+  const text = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s+')}\\s*$`, 'i');
+  return rows.filter({ has: page.getByText(text) }).and(scope.locator(`:not([data-sf-ui-row="not ${m}"])`)).or(marked);
 }
 
 // getByRole that, with includeHidden, also reaches an aria-hidden area, whose hidden text joins a name: a required box
@@ -103,7 +114,7 @@ const rolesOf = (includeHidden) => (at, r, opts) => {
 // The one element with that role and name (or, for an element with no role, that exact text), in the row and the
 // cell under the column header when named. includeHidden also reaches what an open modal hides, if it renders; it is
 // the default in a dialog modal.find marked hiddenBy (an Aura template page hides its own dialogs, F-fixtures-26).
-async function resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
+async function resolve(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
   if (name == null && text == null && !row) throw new SfUiError('BAD_ARGS', 'give a name ("" for an unnamed icon button), a text, or a row for a role alone');
   const byRole = rolesOf(includeHidden);
@@ -112,13 +123,14 @@ async function resolve(scope, { name, role, text, row, column, nth, timeout, inc
     let rows;
     let count = 0;
     for (const end = Date.now() + timeout; ; await new Promise((r) => setTimeout(r, 100))) {
-      rows = await rowsOf(scope, row, byRole);
+      rows = await rowsOf(scope, row, { byRole, part: partRow });
       if ((count = await rows.count()) || Date.now() >= end) break;
     }
     if (count !== 1) {
-      const texts = (await rows.allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
+      const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
+      const texts = (await held.allInnerTexts()).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
       const of = await byRole(scope, 'row').count(); // 0 of 0 is no table yet, 0 of 40 a wrong text
-      throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"`, { row, rows: texts,
+      throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}`, { row, rows: texts,
         ...(!count && { near: await near(row, (re) => byRole(scope, 'row').filter({ hasText: re })), snapshot: await snapshot(scope) }) });
     }
     within = rows;
@@ -233,8 +245,8 @@ async function toasts(page, { timeout = 5_000 } = {}) {
   return raised(page);
 }
 
-async function click(scope, { name, role = 'button', text, row, column, nth, download = false, timeout = 10_000 } = {}) {
-  const target = await resolve(scope, { name, role, text, row, column, nth, timeout });
+async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, timeout = 10_000 } = {}) {
+  const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
   // A press the element took but a release it never saw fires no click on it: the page moved it mid-click.
   // The click scrolls the element into view first, so the box is read after that scroll, not before it. A re-render

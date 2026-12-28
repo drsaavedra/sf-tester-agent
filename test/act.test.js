@@ -31,9 +31,9 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     await m.waitFor({ state: 'hidden' });
   });
 
-  await t.test('row text in more than one row is refused with the rows it matched', async () => {
+  await t.test('row text that is only part of a name is refused with the rows that hold it', async () => {
     await assert.rejects(act.click(await list(), { name: 'Show Actions', row: 'sf-ui row 1' }),
-      (e) => e.code === 'AMBIGUOUS_ROW' && e.evidence.rows.length > 1);
+      (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.rows.length > 1);
   });
 
   await t.test('a name that is not there fails with a snapshot of what is', async () => {
@@ -1294,11 +1294,60 @@ test('row text that crosses a cell boundary finds its one row, no org', { timeou
   await act.click(page, { role: 'checkbox', row: 'Todo 60', timeout: 1_000 });
   assert.deepEqual(await checked(), [false, true, false]);
   await act.hover(page, { role: 'checkbox', row: 'todo  60', timeout: 1_000 }); // case and spaces as before
-  await act.click(page, { role: 'checkbox', row: 'Item 2Todo', timeout: 1_000 }); // the cells run together still match
-  assert.deepEqual(await checked(), [false, false, false]);
-  await assert.rejects(act.click(page, { role: 'checkbox', row: 'Todo 6', timeout: 500 }),
-    (e) => e.code === 'AMBIGUOUS_ROW' && /2 of 3 rows/.test(e.message) && e.evidence.rows[1] === 'Item 2 Todo 60');
-  await assert.rejects(act.click(page, { role: 'checkbox', row: 'Todo 61', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND');
+  await act.click(page, { role: 'checkbox', row: 'Todo 6', timeout: 1_000 }); // each cell whole: not the row of 60
+  assert.deepEqual(await checked(), [true, true, false]);
+  await assert.rejects(act.click(page, { role: 'checkbox', row: '60', timeout: 500 }),
+    (e) => e.code === 'AMBIGUOUS_ROW' && /2 of 3 rows/.test(e.message) && e.evidence.rows[0] === 'Item 2 Todo 60');
+  // Cells run together, half a cell at either end, and a text no row holds.
+  for (const row of ['Item 2Todo', 'odo 60', '2 Todo', 'Todo 61', '60 (']) await assert.rejects(act.click(page, { role: 'checkbox', row, timeout: 300 }), (e) => e.code === 'ROW_NOT_FOUND', row);
+  assert.deepEqual(await checked(), [true, true, false]);
+});
+
+// No org: "BK-1" pressed Cancel on BK-10 when only that row showed. A row is found by the whole text of a cell (F).
+test('row text that is only part of a cell finds no row and lists the rows that hold it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const show = (...cells) => page.setContent(`<table>${cells.map((c, i) => `<tr><td>${c}</td><td>x</td><td><button onclick="window.hit = ${i}">Cancel</button></td></tr>`).join('')}</table>`);
+  const press = (row) => act.click(page, { name: 'Cancel', row, timeout: 500 }).then(() => page.evaluate(() => window.hit), (e) => e);
+  await show('BK-10');
+  const e = await press('BK-1');
+  assert.equal(e.code, 'ROW_NOT_FOUND', String(e));
+  assert.match(e.message, /0 of 1 rows contain "BK-1" as a whole cell; 1 hold it as part of one/);
+  assert.deepEqual(e.evidence.rows, ['BK-10 x Cancel']);
+  assert.equal(await page.evaluate(() => window.hit), undefined, 'nothing was pressed');
+  await show('BK-10', 'BK-1');
+  assert.equal(await press('bk-1'), 1, 'the exact cell beside a longer one, in any case');
+  // One element of a cell's line is not the cell; the whole line is.
+  await show('<span>BK-1</span> <span>(old)</span>');
+  assert.equal((await press('BK-1')).code, 'ROW_NOT_FOUND');
+  assert.equal(await press('BK-1 (old)'), 0);
+  // Visually hidden text beside the value (an inline edit pencil) is a line of its own.
+  await show('BK-1<span style="position:absolute;width:1px;height:1px;overflow:hidden">Edit Name</span>');
+  assert.equal(await press('BK-1'), 0);
+  await show(...Array.from({ length: 12 }, (_, i) => `BK-1${i}`));
+  assert.equal((await press('BK-1')).evidence.rows.length, 10);
+});
+
+// No org: innerText is empty over a native shadow root, where the org's list view keeps the name link.
+test('row text in a cell\'s shadow root finds its row, whole only, and again after the row is drawn anew, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<table></table>');
+  await page.evaluate(() => {
+    window.draw = () => {
+      document.querySelector('table').innerHTML = '<tr><th><x-name></x-name></th><td><button onclick="window.hit = true">Cancel</button></td></tr>';
+      document.querySelector('x-name').attachShadow({ mode: 'open' }).innerHTML = '<a href="#">SMOKE  TEST 10</a><button>Edit Name</button>';
+    };
+    window.draw();
+  });
+  for (const row of ['SMOKE TEST 1', 'TEST 10']) await assert.rejects(act.click(page, { name: 'Cancel', row, timeout: 300 }), (e) => e.code === 'ROW_NOT_FOUND', row);
+  const button = await act.resolve(page, { name: 'Cancel', role: 'button', row: 'smoke test 10', timeout: 1_000 });
+  await page.evaluate(() => window.draw());
+  await button.click({ timeout: 1_000 });
+  assert.equal(await page.evaluate(() => window.hit), true);
+  // In an iframe too (a report), aimed as scopeOf aims.
+  await page.setContent('<iframe srcdoc="<table><tr><td>BK-10</td></tr><tr><td>BK-1</td><td><input type=checkbox></td></tr></table>"></iframe>');
+  const body = page.locator('iframe').contentFrame().locator('body');
+  await act.click(body, { role: 'checkbox', row: 'BK-1', timeout: 2_000 });
+  assert.equal(await body.getByRole('checkbox').isChecked(), true);
 });
 
 // No org: an SVG row has no innerText; it no longer stops the marking, so a text across two cells after it is found (R12).
@@ -1309,7 +1358,7 @@ test('an SVG row before a table row does not stop the row text across cells, no 
   await act.click(page, { role: 'checkbox', row: 'Todo 60', timeout: 1_000 });
   assert.equal(await page.$eval('input', (e) => e.checked), true);
   // A page error in the marking is that error, not ROW_NOT_FOUND with no cause.
-  await page.$eval('tr', (e) => Object.defineProperty(e, 'innerText', { get() { throw new Error('row read broke'); } }));
+  await page.$eval('td', (e) => Object.defineProperty(e, 'innerText', { get() { throw new Error('row read broke'); } }));
   await assert.rejects(act.click(page, { role: 'checkbox', row: 'Todo 60', timeout: 500 }), /row read broke/);
 });
 
@@ -1324,10 +1373,10 @@ test('with includeHidden, a name the page shows finds its element, no org', { ti
   const { layer } = require('..');
   const hidden = { timeout: 1_000, includeHidden: true };
   const at = (o) => act.resolve(page, { ...hidden, ...o }).then((l) => l.evaluate((e) => e.localName));
-  assert.equal(await at({ role: 'link', name: 'Email two@example.com', row: 'two@example.com', column: 'SFUIC Email' }), 'a');
+  assert.equal(await at({ role: 'link', name: 'Email two@example.com', row: 'Email two@example.com', column: 'SFUIC Email' }), 'a');
   assert.equal(await at({ role: 'textbox', name: 'Name' }), 'input');
   assert.equal(await at({ role: 'button', name: 'Behind' }), 'button', 'an aria-hidden area still resolves');
-  assert.equal((await layer.onTop(page, { text: '$250.00', row: 'two@example.com', column: 'SFUIC Amount', timeout: 1_000 })).visible, 1);
+  assert.equal((await layer.onTop(page, { text: '$250.00', row: 'Email two@example.com', column: 'SFUIC Amount', timeout: 1_000 })).visible, 1);
   await assert.rejects(act.resolve(page, { ...hidden, role: 'textbox', name: 'Nam' }), (e) => e.code === 'NOT_FOUND'); // still exact
 });
 
