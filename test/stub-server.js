@@ -54,7 +54,7 @@ lib.validity.read = async (s, limit, alias, withPage = true) => {
 lib.validity.readParts = async (s, limit, alias, withPage) => ({ read: await lib.validity.read(s, limit, alias, withPage), unread: JSON.parse(process.env.STUB_READ_UNREAD || '[]') });
 const readParts = lib.validity.readParts;
 lib.validity.readParts = async (...a) => { const out = await readParts(...a); return { ...out, read: Object.keys(out.read || {}).length ? out.read : null }; }; // as the real read: null when empty
-lib.session.end = async (s) => { if (s.alias === 'noquit') throw new Error('stub: Chrome would not quit'); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
+lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000); if (s.alias === 'noquit') throw new Error('stub: Chrome would not quit'); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
 // held.json writes held.json.started, then answers once the test writes held.json.go.

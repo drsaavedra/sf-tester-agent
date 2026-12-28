@@ -811,23 +811,26 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
     // A start that names no session can come from another tester, so it never closes a browser of another user or org, live or still starting.
     if (!asked && held && (live || !was) && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
-    await close(id);
-    const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
-    await Promise.all(idle.map((e) => reap(e.id)));
-    checks.sweep(ledgers, sessions, IDLE_MS, id); // not the id being started: its browser is between close and launch
-    // At the cap, the session idle longest past CAP_IDLE_MS (a tester that ended without sf_end) gives way first.
-    if (sessions.size >= MAX_SESSIONS) {
-      const stale = [...sessions.values()].filter((e) => e.id !== 'default' && e.s && !e.busy && Date.now() - e.used > CAP_IDLE_MS).sort((x, y) => x.used - y.used)[0];
-      if (stale) await reap(stale.id);
-    }
-    if (sessions.size >= MAX_SESSIONS) {
-      const open = [...sessions.values()].map((e) => ({ session: e.id, ...(e.busy ? { busy: true } : { idleS: Math.round((Date.now() - e.used) / 1000) }) })); // used is a busy call's start
-      throw new lib.SfUiError('TOO_MANY_SESSIONS', `${MAX_SESSIONS} sessions are open (${open.map((o) => o.session).join(', ')}); sf_end one, or raise SF_TESTER_MAX_SESSIONS`, { max: MAX_SESSIONS, open });
-    }
     const entry = { id, org, user, s: null, form: null, rec: null, used: Date.now() };
-    sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
-    sw.mark('close'); // ending this id's last session and any idle ones
+    const others = () => [...sessions.values()].filter((e) => e !== entry);
+    const closed = close(id);
+    if (held) sessions.set(id, entry); // the old browser can take long to close, and no other start may take the id meanwhile
     try {
+      await closed;
+      const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
+      await Promise.all(idle.map((e) => reap(e.id)));
+      checks.sweep(ledgers, sessions, IDLE_MS, id); // not the id being started: its browser is between close and launch
+      // At the cap, the session idle longest past CAP_IDLE_MS (a tester that ended without sf_end) gives way first.
+      if (others().length >= MAX_SESSIONS) {
+        const stale = [...sessions.values()].filter((e) => e.id !== 'default' && e.s && !e.busy && Date.now() - e.used > CAP_IDLE_MS).sort((x, y) => x.used - y.used)[0];
+        if (stale) await reap(stale.id);
+      }
+      if (others().length >= MAX_SESSIONS) {
+        const open = others().map((e) => ({ session: e.id, ...(e.busy ? { busy: true } : { idleS: Math.round((Date.now() - e.used) / 1000) }) })); // used is a busy call's start
+        throw new lib.SfUiError('TOO_MANY_SESSIONS', `${MAX_SESSIONS} sessions are open (${open.map((o) => o.session).join(', ')}); sf_end one, or raise SF_TESTER_MAX_SESSIONS`, { max: MAX_SESSIONS, open });
+      }
+      if (!held) sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
+      sw.mark('close'); // ending this id's last session and any idle ones
       const creds = await lib.session.fromAlias(org);
       sw.mark('auth');
       state.token = creds.accessToken; // the call's own entry: a first start has no session to redact by yet
