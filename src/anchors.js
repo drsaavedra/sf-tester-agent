@@ -8,9 +8,10 @@ module.exports = Object.freeze({
   pageError: 'flexipage-error', // in no page object; measured on the fixture org
   recordHome: 'one-record-home-flexipage2', // global/recordHomeTemplateDesktop.utam.json
   recordAction: 'one-record-action-flexipage', // the New dialog's page host; in no page object, measured on sfui-pool-3
-  // in no page object; measured on a scratch org: a console app's tabs, and the list panel beside them (compact when shown)
+  // in no page object; measured on a scratch org: a console app's tabs, and the list panel beside a selected one
+  // (with none selected the panel is the open list's own Split View)
   consoleTabs: '.oneConsoleTabset',
-  consolePanel: '.oneConsoleTabset .navexSplitViewWrapper.compact',
+  consolePanel: '.oneConsoleTabset:has(.oneConsoleTab.active) .navexSplitViewWrapper.compact',
   // in no page object; measured on a scratch org: a New form in a console app's tab, and a component that overrides one
   formTab: '.oneConsoleTab .oneRecordActionWrapper:not(.isModal, .overridePresent)',
   overrideForm: '.oneRecordActionWrapper.overridePresent',

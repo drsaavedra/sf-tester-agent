@@ -31,6 +31,7 @@ function counts(text) {
 
 // The open list's names, its list-info and its parts on the page.
 async function context(s) {
+  if (s.panelList) throw new SfUiError('LIST_IN_PANEL', `${s.panelList.title} shows in the console's side panel: ${nav.PANEL_WAY}`, { url: s.page.url() });
   const { objectApiName, listView } = listOf(s.page.url());
   const info = await nav.listInfo(s, objectApiName, listView);
   const main = s.page.getByRole('main');
@@ -757,12 +758,13 @@ async function move(s, { row, to, timeout = 15_000 }) {
   return { recordId, field, from: before[field].displayValue ?? before[field].value, to, ...(dependencies && { dependencies }) };
 }
 
-// Opens a record from the split view's list pane; the record page must show it beside the pane. A console's side panel
-// is that pane while a record tab is open: the URL is the tab's, so no list is read from it and no display is set.
+// Opens a record from the split view's list pane, or a console's side panel when the list was opened there; the record
+// page must show it beside the pane.
 async function open(s, { row, timeout = 30_000 }) {
-  const beside = (s.listInPanel || !/\/lightning\/o\/|[?&]sv=/.test(s.page.url())) && (await nav.consolePanel(s.page).isVisible());
-  if (!beside) await display(s, { display: 'Split View', timeout });
-  const pane = beside ? nav.splitPane(nav.consolePanel(s.page)) : nav.splitPane(s.page); // in main or not by app
+  const at = s.panelList;
+  if (!at) await display(s, { display: 'Split View', timeout });
+  else if (!(await at.panel.isVisible())) throw new SfUiError('NOT_ON_LIST', `the console's side panel no longer shows ${at.title}: open the list again with sf_open_list`, { url: s.page.url() });
+  const pane = at ? nav.splitPane(at.panel) : nav.mainPane(s.page); // in main or not by app
   const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
     // The pane draws 50 rows and the next ones on a scroll.
     const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
