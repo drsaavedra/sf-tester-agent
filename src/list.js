@@ -74,7 +74,7 @@ async function until(read, ok, { timeout, code, message }) {
 const statusOf = async (c) => counts(await c.status.innerText({ timeout: 10_000 }));
 const idOf = (href) => nav.recordIdOf(href || '');
 const PAGE = 50; // the rows of one server page
-// The record ids of the rows drawn, in page order, and below: the last of them is still out of view, under a scroll.
+// The record ids of the rows drawn, in page order (the first page of them), and below: the last of them is still out of view, under a scroll.
 // Lightning draws a batch by the window's height (22 rows at 956 px) and the next one only when the user scrolls down.
 async function drawn(c) {
   const { hrefs, below } = await c.grid.getByRole('rowheader').getByRole('link').evaluateAll((as) => {
@@ -84,9 +84,9 @@ async function drawn(c) {
     const bottom = (el) => el.getBoundingClientRect().bottom;
     return { hrefs: as.map((a) => a.getAttribute('href')), below: !!n && bottom(as.at(-1)) > bottom(n) };
   });
-  return { ids: hrefs.map(idOf), below };
+  return { ids: hrefs.map(idOf).slice(0, PAGE), below, links: hrefs.length };
 }
-const gridIds = async (c) => (await drawn(c)).ids.slice(0, PAGE);
+const gridIds = async (c) => (await drawn(c)).ids;
 // The ids the server lists for this list view, sorted and searched as given, first page.
 async function serverIds(c, { sortBy, searchTerm } = {}) {
   const q = new URLSearchParams({ pageSize: String(PAGE), ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
@@ -101,8 +101,7 @@ const sortOf = (c) => (c.info.orderedByInfo || []).map((o) => `${o.isAscending ?
 
 // The grid beside the server's page, with the status line's count when only part of that page is drawn.
 async function compare(c, server) {
-  const { ids, below } = await drawn(c);
-  const grid = ids.slice(0, PAGE);
+  const { ids: grid, below } = await drawn(c);
   return { grid, server, ...(grid.length < server.length && { below, ...(below && { status: await statusOf(c) }) }) };
 }
 // Every row of the server's page in its order; or its first rows, the last one out of view, while the status line counts
@@ -221,7 +220,7 @@ async function rowOf(c, row, timeout = 10_000) {
     const link = line.getByRole('rowheader').getByRole('link').first();
     if (await link.count()) candidates.push({ recordId: await idIn(line), name: (await link.textContent()).trim(), row: act.cut((await line.innerText()).replace(/\s+/g, ' ').trim(), 120) });
   }
-  const part = n ? '' : await undrawn(c, (await drawn(c)).ids.length, 'rows', 'search for it, or sf_hover the last one to draw more');
+  const part = n ? '' : await undrawn(c, (await drawn(c)).links, 'rows', 'search for it, or sf_hover the last one to draw more');
   throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', n ? `${n} rows are named "${row}": give the record Id`
     : `no row ${part && 'drawn '}is named "${row}"${part}${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
     ...(!candidates.length && { near: await act.near(row, (re) => c.grid.getByRole('row').filter({ hasText: re })), snapshot: await act.snapshot(c.grid) }) });
