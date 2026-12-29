@@ -203,7 +203,8 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
     const [ownShown, panelShown] = [await own.isVisible(), await drawn.isVisible()];
     // The page's own location, read after the list: page.url() can lag it, and name the object asked for a moment longer.
     const [path, view] = await s.page.evaluate(() => [window.location.pathname, new URLSearchParams(window.location.search).get('filterName')]);
-    // A home's URL names no view or any: it is main's unless the panel lists the object.
+    // A home's URL names no view or any: it is main's unless the panel lists the object. A full panel has its list button
+    // once it holds that list: before that the page can still show what it showed last (measured).
     if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && (await s.page.locator(A.consoleMain).count())
       && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return { ...more };
     if (panelShown) bareAt ??= Date.now() + TABS_MS;

@@ -1711,6 +1711,10 @@ test('a console\'s main counts only for the list asked for, and never through th
   const table = (label, row) => `<h1>Things</h1><table role="grid" aria-label="${label}"><tr><td>${row}</td></tr></table>`;
   const at = (view) => `/lightning/o/Thing__c/list?filterName=${view}`;
   // The open tab shows another view of the object, as a Table or a Kanban: the panel shows the one asked for.
+  // The first instant of a load: the asked URL and a full wrapper with no list view button, beside the last tab's list.
+  const s = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Recently Viewed', rows: ROW, main: others, tabAt: 800, mainAt: 0 })}<script>const w = document.querySelector('.compact'); const b = w.querySelector('button');
+    w.className = 'full navexSplitViewWrapper'; b.remove(); setTimeout(() => { w.className = 'compact navexSplitViewWrapper'; w.append(b); }, 700)</script>`);
+  assert.equal((await nav.openList(s, 'Thing__c', undefined, { timeout: 5_000 })).consolePanel, true);
   for (const [view, title, main] of [[undefined, 'Recently Viewed', table('Mine', 'Mine row')], ['All', 'All', '<h2>New (2)</h2>']]) {
     const s = await page(t, consolePage({ url: at('Mine'), title, rows: ROW, main }));
     assert.match(await (await nav.openList(s, 'Thing__c', view, { timeout: 4_000 })).ariaSnapshot(), /SMOKE TEST A/, title);

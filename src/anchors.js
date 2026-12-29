@@ -13,7 +13,7 @@ module.exports = Object.freeze({
   consoleTabs: '.oneConsoleTabset',
   consolePanel: '.oneConsoleTabset .navexSplitViewWrapper.compact',
   consoleBeside: '.oneConsoleTabset:has(.oneConsoleTab.active) .navexSplitViewWrapper.compact',
-  consoleMain: '.oneConsoleTab.active, .oneConsoleTabset .navexSplitViewWrapper.full',
+  consoleMain: '.oneConsoleTab.active, .oneConsoleTabset .navexSplitViewWrapper.full:has(button:has-text("Select a List View: "))',
   // in no page object; measured on a scratch org: a New form in a console app's tab, and a component that overrides one
   formTab: '.oneConsoleTab .oneRecordActionWrapper:not(.isModal, .overridePresent)',
   overrideForm: '.oneRecordActionWrapper.overridePresent',
