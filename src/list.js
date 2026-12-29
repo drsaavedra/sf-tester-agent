@@ -99,10 +99,15 @@ const searchOf = (c) => c.main.getByRole('searchbox', { name: 'Search this list.
 const termOf = async (c) => ((await c.main.getByRole('searchbox', { name: 'Search this list...' }).count()) ? searchOf(c) : undefined);
 const sortOf = (c) => (c.info.orderedByInfo || []).map((o) => `${o.isAscending ? '' : '-'}${o.fieldApiName}`).join(',') || undefined;
 
+// How many rows the page has loaded, drawn or not. A status line that cannot be read now (a re-render) gives no count.
+async function loadedOf(c) {
+  const text = await c.status.innerText({ timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return ''; });
+  return counts(text);
+}
 // The grid beside the server's page, with the status line's count when only part of that page is drawn.
 async function compare(c, server) {
   const { ids: grid, below } = await drawn(c);
-  return { grid, server, ...(grid.length < server.length && { below, ...(below && { status: await statusOf(c) }) }) };
+  return { grid, server, ...(grid.length < server.length && { below, ...(below && { status: await loadedOf(c) }) }) };
 }
 // Every row of the server's page in its order; or its first rows, the last one out of view, while the status line counts
 // the rest as loaded (it counts only the ticked rows when there are any).
@@ -115,7 +120,8 @@ function agrees({ grid, server, below, status }) {
 function differs({ grid, server, below, status }) {
   const i = grid.findIndex((id, k) => id !== server[k]);
   if (i >= 0) return `row ${i + 1} differs`;
-  return below ? `the status line counts ${status.items}${status.more ? '+' : ''}` : 'the list did not draw the rest';
+  if (!below) return 'the list did not draw the rest';
+  return status.items === null ? 'the status line gives no count' : `the status line counts ${status.items}${status.more ? '+' : ''}`;
 }
 // serverRows only when the page has drawn fewer than the server's page: the rows past them are not checked.
 const rowsOut = ({ grid, server }) => ({ rows: grid.length, ...(grid.length < server.length && { serverRows: server.length }) });
@@ -200,7 +206,7 @@ const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('l
 
 // What a miss must say when the status line counts more than the page drew: the row can be one the user scrolls to.
 async function undrawn(c, n, what, next) {
-  const { items, more } = (await c.status.count()) ? await statusOf(c) : {};
+  const { items, more } = await loadedOf(c);
   return more || items > n ? `; the page drew ${n} of ${items}${more ? '+' : ''} ${what}: ${next}` : '';
 }
 

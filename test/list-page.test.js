@@ -1479,6 +1479,14 @@ test('sort fails a long list whose status line does not count the rows not drawn
   await assert.rejects(sortLong(await longList(t, { n: 32, status: '50+ items' })), mismatch(/the status line counts 50\+\)/), 'rows of a wider list');
 });
 
+test('a status line gone during the wait is read again: the sort passes once it is back, and ends LIST_MISMATCH when it is not', { timeout: 60_000 }, async (t) => {
+  const back = await longList(t);
+  await back.page.evaluate(() => { const st = document.querySelector('[role=status]'); const main = st.parentElement; st.remove(); setTimeout(() => main.prepend(st), 2_000); });
+  assert.equal((await list.ACTIONS.sort[0](back, { column: 'Kind', timeout: 6_000 })).rows, 22);
+  await back.page.evaluate(() => document.querySelector('[role=status]').remove());
+  await assert.rejects(list.ACTIONS.sort[0](back, { column: 'Kind', timeout: 2_500 }), mismatch(/the status line gives no count/));
+});
+
 test('search passes a result longer than the rows drawn and fails one out of order', { timeout: 30_000 }, async (t) => {
   assert.deepEqual(await searchList(await longList(t)), { text: 'probe', items: 50, more: true, rows: 22, serverRows: 50 });
   await assert.rejects(searchList(await longList(t, { rows: upTo(22).reverse() })), (e) => e.code === 'SEARCH_NOT_APPLIED' && /row 1 differs/.test(e.message));
