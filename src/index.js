@@ -15,6 +15,7 @@ module.exports = {
   navmap: require('./navmap'),
   modal: require('./modal'),
   layer: require('./layer'),
+  drag: require('./drag'),
   apex: require('./apex'),
   fit: require('./fit'),
   assert: require('./assert'),

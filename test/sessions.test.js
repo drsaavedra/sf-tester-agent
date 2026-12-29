@@ -837,7 +837,7 @@ test('sf_scenario without a session is BAD_ARGS while a named session is open, e
 test('a page tool without a session is BAD_ARGS while a named session is open', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub', budget: 20 }, 10_000);
-  const tries = [['sf_click', { name: 'Go' }], ['sf_api', { path: '/created' }], ['sf_run_route', { steps: [{ tool: 'sf_click', args: { name: 'Go' } }] }]];
+  const tries = [['sf_click', { name: 'Go' }], ['sf_drag', { text: 'Go', to: { text: 'Done' } }], ['sf_api', { path: '/created' }], ['sf_run_route', { steps: [{ tool: 'sf_click', args: { name: 'Go' } }] }]];
   for (const [name, args] of tries) assert.equal((await call(name, args, 10_000)).isError, false, `control: ${name} takes the default session while it is the only one`);
   const named = (await call('sf_start', { org: 'other', session: 'new' }, 10_000)).body.session;
   for (const [name, args] of tries) {
@@ -851,9 +851,9 @@ test('a page tool without a session is BAD_ARGS while a named session is open', 
   for (const [name, args] of [['sf_combinations', {}], ['sf_verify_checks', { org: 'stub', checksFile: '/abs/ok.json' }]]) assert.equal((await call(name, args, 10_000)).isError, false, name);
   await call('sf_end', { session: named }, 10_000);
   assert.equal((await call('sf_click', { name: 'Go' }, 10_000)).isError, false, 'the default session is the only one again');
-  // 3 calls before, 3 that named default and a whoami, the verify and 1 after: a refused call is not charged to the default session.
+  // 4 calls before, 4 that named default and a whoami, the verify and 1 after: a refused call is not charged to the default session.
   const end = (await call('sf_end', {}, 10_000)).body;
-  assert.equal(end.calls.used, 9);
+  assert.equal(end.calls.used, 11);
   assert.equal(end.improvements, undefined, 'nor is it an error for the default session to account for');
 });
 
@@ -918,6 +918,13 @@ test('a call past the budget is BUDGET_SPENT, while sf_scenario and sf_end still
   assert.equal((await call('sf_scenario', { end: 's', result: 'FAIL', reason: 'not tested: budget spent', session: 'default' }, 10_000)).isError, false);
   const end = await call('sf_end', {}, 10_000);
   assert.deepEqual([end.isError, end.body.calls, 'improvements' in end.body], [false, { used: 2, budget: 2 }, false], JSON.stringify(end.body));
+});
+
+test('a drag past the budget is BUDGET_SPENT', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub', budget: 1 }, 10_000);
+  const drag = () => call('sf_drag', { text: 'Card', by: { x: 5 } }, 10_000);
+  assert.deepEqual([(await drag()).isError, (await drag()).body.code], [false, 'BUDGET_SPENT']);
 });
 
 test('a restart keeps the budget, counts as a call and is refused once it is spent', { timeout: 30_000 }, async (t) => {
@@ -1145,6 +1152,10 @@ test('a toast raised before a page open does not match a wait after it', { timeo
   assert.ok((await call('sf_click', { name: 'Nowhere' }, 10_000)).isError, 'the click failed');
   const left = await wait();
   assert.equal(left.body.code, 'TIMEOUT', JSON.stringify(left.body));
+  // So does a drag.
+  await call('sf_press', { key: 'Toast' }, 10_000);
+  assert.equal((await call('sf_drag', { text: 'Card', by: { x: 5 } }, 10_000)).isError, false);
+  assert.equal((await wait()).body.code, 'TIMEOUT', 'the toast of before the drag is gone');
   // A fill clears too; a look between an action and its wait does not.
   await call('sf_press', { key: 'Toast' }, 10_000);
   await call('sf_toasts', {}, 10_000);

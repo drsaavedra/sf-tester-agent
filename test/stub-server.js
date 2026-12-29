@@ -104,6 +104,8 @@ lib.lwc.locate = async (s, recordId, lwcApiName) => {
 let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
+// A drag answers with what it was given.
+lib.drag.drag = async (page, { source, to, by }) => ({ dragged: { source, to, by }, [lib.AT]: { released: new Date().toISOString() } });
 lib.act.fill = async () => {};
 // STUB_APEX: the calls sf_apex reads, each [sent, got] in characters; sent below 0 puts the token after that many.
 // STUB_APEX_STOPS: a file that gets a line for each stop.

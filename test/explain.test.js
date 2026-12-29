@@ -201,7 +201,7 @@ test('a save that changes no value fails its route step, and a direct save says 
   assert.deepEqual([code, evidence.failedAt, evidence.code, evidence.error], ['ROUTE_STEP_FAILED', 1, 'SAVE_UNCHANGED', 'SAVE_UNCHANGED: the record already held every value set (Amount__c), so this save proves nothing'], JSON.stringify(evidence));
   assert.deepEqual([evidence.evidence.recordId, evidence.done.length], ['a0SAME', 1]);
   // A click or a key on the open form can change a box the form does not track, so the save is not called unchanged.
-  for (const step of [{ tool: 'sf_click', args: { name: 'Done' } }, { tool: 'sf_press', args: { key: 'Space' } }]) {
+  for (const step of [{ tool: 'sf_click', args: { name: 'Done' } }, { tool: 'sf_drag', args: { name: 'Done', by: { x: 1 } } }, { tool: 'sf_press', args: { key: 'Space' } }]) {
     const r = await route(step);
     assert.deepEqual([r.isError, r.body.steps?.length], [undefined, 4], JSON.stringify(r.body));
   }

@@ -88,6 +88,10 @@ test('every tool has exactly one class: a new tool is classed in src/tool-limits
   assert.deepEqual([...classed].sort(), [...tools].sort());
 });
 
+test('a drag can save through the page, so it has the class and the tools line of a click', () => {
+  for (const t of ['sf_click', 'sf_drag']) assert.deepEqual([CLASSES.uiWrite.includes(t), testerTools.includes(t), NOT_A_STEP.includes(t), LOOKS.includes(t)], [true, true, false, false], t);
+});
+
 test('a route step cannot reach a tool outside the tester\'s tools line, nor a tool that records the run', () => {
   assert.deepEqual(tools.filter((t) => !testerTools.includes(t) && !NOT_A_STEP.includes(t)), []);
   assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_improvements', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);

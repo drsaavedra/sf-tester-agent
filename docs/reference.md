@@ -1150,6 +1150,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_lwc_read` | `readSideEffect` | Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. |
 | `sf_upload_file` | `uiWrite` | Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would ... |
 | `sf_click` | `uiWrite` | Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. |
+| `sf_drag` | `uiWrite` | Drag an element, aimed as sf_click aims, with the mouse: to another element (to), or by an offset in px (by: a column divider, aimed as the slider "<column> column width"). |
 | `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label; a slider takes a number, by its arrow keys when it listens for nothing else (a column divider). |
 | `sf_press` | `uiWrite` | Press a key on whatever has focus ... |
 | `sf_on_top` | `readSideEffect` | Stacking and clipping check on a target ... |

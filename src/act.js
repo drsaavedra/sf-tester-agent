@@ -526,7 +526,7 @@ async function setSlider(box, value, { label, timeout, ...evidence }) {
     await page.keyboard.press(back); // where it was
     const near = from + Math.floor((want - from) / step) * step;
     const can = [near, near + step].filter((n) => n >= Number(start.min || 0) && n <= Number(start.max || 100));
-    refuse(`moves by ${Math.abs(step)} a key from ${from}, so it cannot hold ${want}: give ${can.join(' or ')}`, from);
+    refuse(`moves by ${Math.abs(step)} a key from ${from}, so it cannot hold ${want}: give ${can.join(' or ')}, or drag it with sf_drag`, from);
   }
   for (let i = 0; i < presses && Date.now() < end; i += 1) await page.keyboard.press(key);
   if (!(await shows(taken, 1_000))) refuse(`holds ${got} after its arrow keys, not ${want}`, got);

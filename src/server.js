@@ -1211,6 +1211,21 @@ tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), focus: z.boolean().optional(), ...aim, ...where },
   async ({ name, role, text, focus, row, column, nth, ...at }) => lib.act.hover(await scopeOf(need(), at), { name, role, text, focus, row, column, nth }));
 
+tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to another element (to), or by an offset in px (by: a column divider, aimed as the slider "<column> column width"). Returns what the drag did: moved and resized in px, or changed: content (the source\'s or the target\'s place holds something else), page (only text elsewhere changed: read it) or url; dropped says whether the page took an HTML5 drop. It reads the page, not the server: check a saved value with sf_assert_field. DRAG_NO_EFFECT: nothing came of the drag, and the message says how far it got. DRAG_BLOCKED: the source or the target is covered, disabled or off the page, and nothing was dragged. To move a Kanban card, sf_list move also confirms the save.',
+  {
+    name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), ...aim, ...where,
+    to: z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['inModal', z.boolean().optional()]]))).strict().optional()
+      .describe('the element to drop on, aimed with the same keys; looked for where the source is unless it names a place of its own'),
+    by: z.object({ x: z.number().optional(), y: z.number().optional() }).strict().optional().describe('px right (x) and down (y)'),
+  },
+  async ({ name, role, text, row, column, nth, to, by, ...at }) => {
+    const scope = await scopeOf(need(), at);
+    const { lwcApiName, flexiPageApiName, inModal, frame, ...target } = to || {};
+    const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, flexiPageApiName, inModal, frame }) : scope;
+    if (state.form) state.form.touched = true; // as a click
+    return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
+  });
+
 tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it.',
   { width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160).optional().describe('default: the current height') },
   async (size) => ({ viewport: await lib.session.resize(need(), size) }));
@@ -1231,7 +1246,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     return expect ? checks.expectReading(out, expect) : out;
   });
 
-tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
+tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
 tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
