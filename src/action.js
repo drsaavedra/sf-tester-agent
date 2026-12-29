@@ -27,7 +27,7 @@ async function arrived(page, url) {
 const MORE = /^Show (\d+ )?more actions$/;
 
 // Presses the action labelled `label` on the open record page, from its button or the overflow menu.
-async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_000 } = {}) {
+async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_000, pressing = () => {} } = {}) {
   const bar = s.page.locator(A.highlights);
   const button = bar.getByRole('button', { name: label, exact: true });
   const more = bar.getByRole('button', { name: MORE });
@@ -44,6 +44,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       const url = s.page.url();
       await arm(s.page);
       await armToasts(s.page); // a toast the page raised before this click is not the action's
+      pressing();
       try {
         return await button.click({ timeout: 2_000 });
       } catch (e) {
@@ -69,7 +70,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
     await more.click();
     const item = s.page.getByRole('menuitem', { name: label, exact: true });
     await item.or(button).first().waitFor({ timeout: 5_000 }).catch(() => {});
-    if (await item.count()) { await armToasts(s.page); return item.click(); }
+    if (await item.count()) { await armToasts(s.page); pressing(); return item.click(); }
     if (!(await button.count())) throw none(await s.page.getByRole('menuitem').allInnerTexts());
     if (Date.now() > end) throw new SfUiError('TIMEOUT', `${label} kept moving between its button and the menu for ${settle} ms`, { recordId, label });
     await s.page.keyboard.press('Escape'); // the button came back: close the menu and press it
@@ -77,7 +78,8 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
 }
 
 // Opens a record action by API name (SfUiProbe__c.Bump, Edit) and returns the dialog it opens, null when the action
-// navigates instead (Printable View), or { toasts } when it only raised toasts or downloaded a file. Edit opens "Edit <name>", not "Edit".
+// navigates instead (Printable View), or { toasts } when it raised toasts, downloaded a file or opened a window that
+// shows nothing yet. Edit opens "Edit <name>", not "Edit".
 async function launch(s, recordId, apiName, { timeout = 15_000, settle = 2_000 } = {}) {
   const actions = await discover.actions(s, recordId); // it opens the record
   const found = actions.find((a) => a.apiName === apiName);
@@ -86,16 +88,16 @@ async function launch(s, recordId, apiName, { timeout = 15_000, settle = 2_000 }
   if (twins.length > 1) throw new SfUiError('AMBIGUOUS', `${twins.length} actions are labelled ${found.label}, so the page cannot tell them apart`, { label: found.label, actions: twins.map((a) => a.apiName) });
   const { page } = s;
   const url = page.url();
-  const beside = windows.opens(s);
-  await press(s, found.label, { recordId }); // it arms the toasts at its click
-  // Wait for a dialog or the first toast; after a toast, a dialog gets `settle` more. No dialog counts as navigation
+  let beside;
+  await press(s, found.label, { recordId, pressing: () => { beside = windows.opens(s); } }); // it arms the toasts at its click
+  // Wait for a dialog or the first toast; after a toast or a window (an earlier click's can come late), a dialog gets `settle` more. No dialog counts as navigation
   // only when the page moved or a window opened, which ends the wait; done is a toast (a headless action) or a download.
   // 0 mid-navigation; any other error (a closed page) is thrown at once.
   const shown = () => s.page.getByRole('dialog').locator('visible=true').count().catch((e) => { if (/context was destroyed/i.test(e.message)) return 0; throw e; });
   const end = Date.now() + timeout;
   while (!(await shown()) && !raised(s.page).length && !beside() && Date.now() < end) await new Promise((ok) => { setTimeout(ok, 100); });
   if (await shown()) return modal.find(s, { timeout: Math.max(1_000, end - Date.now()), body: true });
-  if (raised(s.page).length) {
+  if (raised(s.page).length || beside()) {
     const dialog = await modal.open(s, { timeout: settle, body: true });
     if (dialog) return dialog;
   }

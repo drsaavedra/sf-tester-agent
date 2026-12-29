@@ -100,6 +100,9 @@ test('a window its opener writes counts, and a tab that is only a download does 
   await new Promise((ok) => { setTimeout(ok, 1_200); });
   const own = await call('sf_click', { role: 'link', name: 'Open file', download: true });
   assert.deepEqual([own.download?.name, own.downloaded], ['a.txt', ['b.txt']], 'the file its own click started');
+  await call('sf_click', { name: 'Slow export' }); // its server sends the file after the next press
+  const after = await call('sf_click', { name: 'Own export', download: true });
+  assert.deepEqual([after.download?.name, after.downloaded], ['a.txt', ['b.txt']], JSON.stringify(after));
   await call('sf_click', { name: 'Write one' });
   assert.equal(await heading(call), 'Written');
 });
@@ -306,6 +309,31 @@ test('a window that hangs holds a wait 1 s past its end at most', async () => {
   assert.equal(await Promise.race([waited, new Promise((ok) => { setTimeout(ok, 2_500, 'still waiting'); })]), 'TIMEOUT');
 });
 
+test('a slow window goes in under one that opened after it, and is not said to be in front', async () => {
+  const page = (url, says) => ({ url: () => url, isClosed: () => false, title: async () => url, evaluate: async (fn) => !/window\.closed/.test(fn) && says(), viewportSize: () => null });
+  let ready;
+  const [first, slow, quick] = [page('first', () => false), page('slow', () => ready), page('quick', () => true)];
+  slow.url = () => (ready ? 'slow' : '');
+  const s = { windows: [first], page: first, opening: new Map(), arriving: [{ page: slow, n: 1, at: Date.now() - 6_000 }, { page: quick, n: 2, at: Date.now() }], opened: [], left: [], files: [], prompts: [] };
+  await window.settle(s);
+  assert.deepEqual([s.page, await window.take(s)], [quick, { window: { url: 'quick', title: 'quick' }, windowPending: true }]);
+  ready = true;
+  await window.settle(s);
+  assert.deepEqual([s.page, await window.take(s)], [quick, { windowsUnder: [{ url: 'slow', title: 'slow' }] }]);
+});
+
+test('a window Playwright never names does not take the place of the next one', async () => {
+  const heard = {};
+  const s = { page: { on: () => {}, viewportSize: () => null }, context: { pages: () => [], on: (name, run) => { (heard[name] ??= []).push(run); } }, browser: { newBrowserCDPSession: async () => ({ on: (name, run) => { heard[name] = run; }, send: async () => {} }) } };
+  await window.track(s);
+  s.opening.set('another person\'s', Date.now() - 6_000);
+  assert.equal((await window.take(s)).windowPending, undefined);
+  heard['Target.targetCreated']({ targetInfo: { type: 'page', targetId: 'ours' } });
+  assert.equal((await window.take(s)).windowPending, true, 'Chrome made it, and Playwright names it later');
+  for (const run of heard.page) run({ on: () => {}, once: () => {} });
+  assert.deepEqual([...s.opening.keys()], []);
+});
+
 });
 
 test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {
@@ -397,6 +425,16 @@ test('a tool that opens a page lets the file of an empty tab arrive before it cl
   assert.equal(tab.closed, true);
 });
 
+test('a click for a download closes the empty tab the file came through, tracked or not', { timeout: 30_000 }, async (t) => {
+  const browser = await chromium.launch({ channel: session.browserChannel(), headless: true });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.route('**/*', (r) => (/file/.test(r.request().url()) ? r.fulfill({ body: 'x', headers: { 'content-disposition': 'attachment; filename="a.txt"' } })
+    : r.fulfill({ contentType: 'text/html', body: `<button onclick="const f = window.open(''); setTimeout(() => { f.location = '/file'; }, 100)">Blank file</button>` })));
+  const page = await context.newPage();
+  await page.goto('http://org.test/');
+  assert.equal((await act.click(page, { name: 'Blank file', download: true })).download.name, 'a.txt');
+  assert.equal(context.pages().length, 1);
 });
 
 // A first page and a window over it, which record what is asked of them; every read of the first answers body.

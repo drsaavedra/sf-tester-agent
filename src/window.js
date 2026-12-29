@@ -1,7 +1,7 @@
 'use strict';
 
 // The windows a page opens and the browser prompts it raises, kept on the session. A window becomes s.page only in
-// settle, which the server runs around each tool call: a swap in the middle of one would act on two pages.
+// settle, which the server runs around each tool call, and launch and mass once their dialog did not come.
 const wait = require('./wait');
 
 // How long a call waits for a window: until it shows its page (a cold Printable View took 3.8 s on a scratch org), until
@@ -28,12 +28,13 @@ function downloads(context) {
   return lists.get(context);
 }
 
-// The download a click starts, and takes it off the list; undefined with none in time.
-async function download(context, run, timeout) {
-  const list = downloads(context);
-  const had = new Set(list);
+// The download a click on page starts, taken off the list: through that page or a tab opened since, as a slow file of an
+// earlier click comes through its own. undefined with none in time.
+async function download(page, run, timeout) {
+  const list = downloads(page.context());
+  const [had, older] = [new Set(list), new Set(page.context().pages())];
   await run();
-  const found = () => list.findIndex((d) => !had.has(d));
+  const found = () => list.findIndex((d) => !had.has(d) && (d.page() === page || !older.has(d.page())));
   for (const end = Date.now() + timeout; found() < 0 && Date.now() < end;) await tick();
   return found() < 0 ? undefined : list.splice(found(), 1)[0];
 }
@@ -47,8 +48,9 @@ async function track(s) {
   await cdp.send('Target.setDiscoverTargets', { discover: true });
   s.opening.clear(); // the targets there before
   s.context.on('page', (page) => {
+    for (const [id, at] of s.opening) if (Date.now() - at > OPEN_MS) s.opening.delete(id); // never named: not of this context
     s.opening.delete([...s.opening.keys()][0]);
-    const w = { page, at: Date.now() };
+    const w = { page, at: Date.now(), n: (s.named += 1) };
     page.once('download', (d) => { w.download = d; });
     s.arriving.push(w);
   });
@@ -119,6 +121,7 @@ async function settle(s, { timeout = LOAD_MS } = {}) {
       }
       s.arriving.splice(s.arriving.indexOf(w), 1);
       if (seen) {
+        rank.set(w.page, w.n);
         s.windows.push(w.page);
         s.windows.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)); // a slow one goes in under a newer one
         const now = base(s).viewportSize();
@@ -196,4 +199,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, download, track, settle, take, facts, opens, front, base, home, resize, watching, answering };
+module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, home, resize, watching, answering };

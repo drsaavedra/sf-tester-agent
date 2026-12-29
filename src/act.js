@@ -339,7 +339,7 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   if (pressing) { await target.click({ trial: true, timeout, force: under }); pressing(); } // the wait to be clickable comes before the press
   // A click that closed its own window can end as an error: Playwright's log says whether the press was sent.
   const go = () => target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
-  const saved = download ? await savedDownload(await windows.download(target.page().context(), go, timeout), { name, text }) : await go();
+  const saved = download ? await savedDownload(await windows.download(target.page(), go, timeout), { name, text, page: target.page() }) : await go();
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {
     if (!e.isConnected) return null;
@@ -365,12 +365,13 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
 }
 
 // The file a click started downloading, saved under the system temp folder: its name, path and size.
-async function savedDownload(d, { name, text }) {
+async function savedDownload(d, { name, text, page }) {
   if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
   const fs = require('node:fs');
   const path = require('node:path');
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-download-')), d.suggestedFilename());
   await d.saveAs(file);
+  if (d.page() !== page && windows.blank(d.page())) await d.page().close().catch(() => {}); // the tab it came through
   return { name: d.suggestedFilename(), path: file, bytes: fs.statSync(file).size };
 }
 

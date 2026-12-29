@@ -199,6 +199,15 @@ test('mass takes a window its button opens as the page it opened, and no window 
   assert.equal(s.page, list1);
   await list1.evaluate(() => { window.open('').document.write('<main>Late</main>'); });
   await assert.rejects(list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Refresh', timeout: 1_000 }), { code: 'ACTION_NOT_OPENED' });
+  await window.home(s);
+  const setting = (run) => list1.evaluate((js) => { document.querySelectorAll('button').forEach((b) => { if (b.textContent === 'Refresh') b.setAttribute('onclick', js); }); }, run);
+  await setting("window.open(''); setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Asks>Sure?</div>'), 800)");
+  assert.match((await list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Refresh' })).dialog, /Sure/, 'its dialog draws after a window opened');
+  await window.home(s);
+  await list1.evaluate(() => document.querySelector('[role=dialog]').remove());
+  await setting("window.open('')");
+  const empty = await list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Refresh' });
+  assert.deepEqual([empty.selected, 'url' in empty, (await window.take(s)).windowPending], [1, false, true], 'a window that shows nothing is not the page it opened');
 });
 
 // A Task list header counts its overflow ("Show 3 more actions"); mass finds the button in it as in "Show more actions".

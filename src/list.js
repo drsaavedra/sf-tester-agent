@@ -526,17 +526,21 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
   const before = page.url();
   const dialogs = () => s.page.getByRole('dialog').locator('visible=true').count();
   const had = await dialogs();
-  const beside = windows.opens(s);
+  let beside;
+  const pressing = () => { beside = windows.opens(s); };
   const direct = c.main.getByRole('button', { name: button, exact: true });
-  if (await direct.count()) await act.click(c.main, { name: button });
+  if (await direct.count()) await act.click(c.main, { name: button, pressing });
   else {
     await act.click(c.main, { name: MORE });
-    await act.click(s.page, { role: 'menuitem', name: button });
+    await act.click(s.page, { role: 'menuitem', name: button, pressing });
   }
-  const opened = await until(async () => ({ dialogs: await dialogs(), url: s.page.url() }), (x) => x.dialogs > had || x.url !== before || beside(),
+  const look = async () => ({ dialogs: await dialogs(), url: s.page.url() });
+  let opened = await until(look, (x) => x.dialogs > had || x.url !== before || beside(),
     { timeout, code: 'ACTION_NOT_OPENED', message: () => `${button} opened no dialog and no page` }).catch((e) => {
     throw Object.assign(e, { evidence: { button, url: s.page.url(), toasts: act.raised(s.page), dialogsBefore: had } });
   });
+  // A window can be an earlier click's that came late: a dialog gets 2 s more.
+  for (const end = Date.now() + 2_000; beside() && opened.dialogs <= had && Date.now() < end; opened = await look()) await new Promise((ok) => { setTimeout(ok, 100); });
   if (opened.dialogs > had) {
     // A dialog the page hides (aria-hidden) has an empty snapshot: its text and the hider instead, as sf_modal (R9).
     const r = await modal.read(await modal.find(s, { timeout, body: true }), act.snapshot);
