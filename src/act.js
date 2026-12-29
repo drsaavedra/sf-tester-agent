@@ -159,8 +159,7 @@ async function resolve(scope, aim) {
     while (!done && Date.now() < end && !next) {
       await Promise.race([look.catch(() => {}), new Promise((ok) => { setTimeout(ok, 250); })]);
       const newest = !done && (await scope.newest());
-      // The same dialog, at a place that a closed one shifted, is looked for again as well.
-      if (newest && !((await scope.count()) && (await newest.evaluate((e, h) => e === h, held, { timeout: 1_000 }).catch(() => true)))) next = newest;
+      if (newest && !(await newest.evaluate((e, h) => e === h, held, { timeout: 1_000 }).catch(() => true))) next = newest;
     }
     await held?.dispose();
     if (!next || done) return look;

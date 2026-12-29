@@ -659,8 +659,15 @@ test('a step in the newest dialog follows it when another replaces it or closes 
   const late = await start(box('Alert', 'Read me', false) + box('Form', '<p>Loading</p>', false));
   await page.evaluate(() => { setTimeout(() => { document.querySelector('[aria-label=Form]').innerHTML = '<button>Cancel</button>'; }, 700); });
   await timed(() => act.click(late, { name: 'Cancel', timeout: 5_000 }));
+  // The first of two closed: the second is still the dialog that was found.
+  await page.setContent(box('Alert', 'Read me', false) + box('Form', 'Loading', false));
+  const second = await modal.find({ page }, { timeout: 2_000 });
+  await page.evaluate(() => document.querySelector('[role=dialog]').remove());
+  assert.equal(await second.getAttribute('aria-label', { timeout: 1_000 }), 'Form');
   // gone stays with the dialog the wait began in: a panel that opens over it does not make its text gone.
-  const saving = await start(box('Form', 'Working'), box('Form', 'Working') + box('Panel', 'Pick'));
+  await page.setContent(box('Form', 'Working'));
+  const saving = await modal.find({ page }, { timeout: 2_000 });
+  await page.evaluate((h) => document.body.insertAdjacentHTML('beforeend', h), box('Panel', 'Pick'));
   await assert.rejects(act.waitFor(saving, { text: 'Working', gone: true, timeout: 1_500 }), { code: 'TIMEOUT' });
   // Control: nothing replaced it, so a miss is still a miss, read from it.
   await page.setContent(box('Only', '<button>Save</button>'));

@@ -24,16 +24,18 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   // A shown non-modal dialog beside a hidden aria-modal one is a utility panel and loses (D8, F-fixtures-26); one that
   // takes the mouse over it (the Quick Text panel, a duplicate alert over a New form, measured) is the newest layer.
   const modal = (hidden) => s.page.locator('[aria-modal="true"]').and(role(hidden)).locator('visible=true');
-  let dialog = any.last();
+  let dialog;
   const shown = role(false).locator('visible=true');
   for (const l of [modal(false), shown, modal(true), shown]) {
     if (!(await l.count())) continue;
     if (l === shown && (await modal(true).count()) && !(await l.last().evaluate(over, await modal(true).last().elementHandle({ timeout: left() }), { timeout: left() }))) continue;
-    // Held by its place in `any`: a locator of shown dialogs loses it when the page hides it a moment later (R9).
-    const at = await any.evaluateAll((els, h) => els.indexOf(h), await l.last().elementHandle({ timeout: left() }));
-    if (at >= 0) dialog = any.nth(at);
+    dialog = l.last();
     break;
   }
+  // Held by a mark on it: a locator of shown dialogs loses it when the page hides it a moment later (R9), and its place
+  // among them shifts when an earlier one closes before the click.
+  const held = await (dialog || any.last()).evaluate((e, m) => { if (!e.hasAttribute('data-sf-ui-dialog')) e.setAttribute('data-sf-ui-dialog', m); return e.getAttribute('data-sf-ui-dialog'); }, `d${Date.now()}${Math.random().toString(36).slice(2)}`, { timeout: left() });
+  dialog = s.page.locator(`[data-sf-ui-dialog="${held}"]`);
   // body, for a caller that reads the dialog at once: its frame and footer (Submit, Next) show before its body, so wait
   // for the body to hold text or a field and no empty group, returning it either way. Steps inside wait on their own.
   while (body && !(await dialog.evaluate(drawn, null, { timeout: left() }).catch((e) => { if (/has been closed/.test(e.message)) throw e; return false; })) && Date.now() < until) {
