@@ -22,8 +22,12 @@ const ROLE = { Picklist: 'combobox', ComboBox: 'combobox', Reference: 'combobox'
 // listboxes; a required group's name is prefixed "required".
 const GROUP = ['DateTime', 'MultiPicklist'];
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// An Aura picklist (a Task's Status) is an <a role=combobox> named by its label and its value: "Priority Normal".
-// ponytail: a second Aura picklist whose label starts with this one's and a space matches too.
+// An Aura picklist (a Task's Status) is an <a role=combobox> named by its label and its value: "Priority Normal". One
+// whose longer label starts the same ("Priority Reason None") is another picklist.
+const auraName = (f, { label }) => {
+  const longer = (f.model?.fields || []).filter((x) => x.dataType === 'Picklist' && x.label.startsWith(`${label} `));
+  return new RegExp(`^${esc(label)} ${longer.map((x) => `(?!${esc(x.label.slice(label.length + 1))}( |$))`).join('')}`);
+};
 const groupOf = (f, label) => f.scope.getByRole('group', { name: new RegExp(`^(required)?${esc(label)}$`) });
 const COORDINATE = /__(Latitude|Longitude)__s$/; // its box is a text one, which parses no number
 const locate = (f, field) => {
@@ -32,7 +36,7 @@ const locate = (f, field) => {
   if (part && field.itemLabel) return groupOf(f, field.itemLabel).getByRole('textbox', { name: part[1], exact: true });
   if (GROUP.includes(field.dataType)) return groupOf(f, field.label);
   const exact = f.scope.getByRole(field.role || ROLE[field.dataType] || 'textbox', { name: field.label, exact: true });
-  return field.dataType === 'Picklist' ? exact.or(f.scope.getByRole('combobox', { name: new RegExp(`^${esc(field.label)} `) }).and(f.scope.locator('a'))) : exact;
+  return field.dataType === 'Picklist' ? exact.or(f.scope.getByRole('combobox', { name: auraName(f, field) }).and(f.scope.locator('a'))) : exact;
 };
 
 // A caller that names the form model it expects (pageLayout, dynamicForms) is refused another one, so a route
@@ -638,11 +642,11 @@ async function shownIn(f, field) {
 }
 
 // sf_fill on a box of the open form: the one editable field its label names joins the set, so a left save checks it.
-function filled(f, label, value) {
+// tag: the box's element, as act.fill gives it.
+function filled(f, label, value, tag) {
   const editable = f.model.fields.filter((x) => x.editable);
   const named = editable.filter((x) => x.label === label);
-  // An Aura picklist's name holds its value too ("Kind Todo"), as locate finds it.
-  const hits = named.length ? named : editable.filter((x) => x.dataType === 'Picklist' && label.startsWith(`${x.label} `));
+  const hits = named.length || tag !== 'a' ? named : editable.filter((x) => x.dataType === 'Picklist' && auraName(f, x).test(label));
   if (hits.length === 1) (f.set ||= {})[hits[0].apiName] = { value, kind: hits[0].dataType, rich: false };
   else (f.unmatched ||= []).push({ label, why: `sf_fill typed into "${label}", which names ${hits.length ? 'more than one editable field' : 'no editable field'} of the form` });
 }

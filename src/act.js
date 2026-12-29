@@ -475,7 +475,8 @@ async function within(page, ms, check) {
   }
 }
 
-// Replaces the box's text the way typing would, firing the input and change events components listen to.
+// Replaces the box's text the way typing would, firing the input and change events components listen to, and gives the
+// tag of what it filled: an Aura picklist is a link.
 async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
   let box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
     // lightning-input-rich-text renders its textbox only once the area under its toolbar is clicked. It ignores row and
@@ -555,6 +556,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   const [got, rich] = await boxValue(box);
   readBack(String(value ?? ''), got, { rich, label: name ?? role, name: asText, value });
   if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name: asText, value, timeout });
+  return tag;
 }
 
 // Most sliders take a number as an input and a change event. One that shows another number after them (aria-valuenow: a
