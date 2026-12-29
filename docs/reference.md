@@ -16,7 +16,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
-- [All tools](#all-tools): the 52 tools with their safety class, and the `sf_start` parameters
+- [All tools](#all-tools): the 51 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Tests](#tests)
@@ -1105,7 +1105,7 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 ## All tools
 
-The server has 52 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
+The server has 51 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
 
 The safety class says what a tool can do to the org and the disk. The classes are defined in [tool-guidelines.md](tool-guidelines.md):
 
@@ -1162,7 +1162,6 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_apex` | `read` | Record the Apex calls the page makes: start, read what was logged so far, or stop. |
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
-| `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
 | `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
@@ -1322,7 +1321,6 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `SF_CORE_LOAD_FAILED` | 1 | `session.js` | the sf CLI's @salesforce/core did not load on Node v{node}: {e.message}. {next} |
 | `SORT_NOT_APPLIED` | 2 | `list.js` | the {column} header shows {sorted}, not {direction} |
 | `SOURCE_MISMATCH` | 1 | `form.js` | the form comes from {model.source}, not {source} |
-| `STALE_BUILD` | 1 | `deploy.js` | {lwcApiName} does not render "{marker}" even with the cache disabled |
 | `STALE_ROUTE` | 1 | `server.js` | changed since this route was saved: {...}. Remap it: find the route again (sf_map_feature, sf_route) and run that; {next} |
 | `START_FAILED` | 1 | `replay.js` | sf_start {org}: {started.text} |
 | `START_TIMEOUT` | 2 | `server.js`, `session.js` | the start deadline left under {...} s to open {app} |

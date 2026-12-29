@@ -71,8 +71,6 @@ require('../src/access').run = async ({ org, checksFile, project }) => {
   const red = /red\.json$/.test(checksFile ?? '');
   return { verdict: red ? 'red' : 'green', exit: Number(red), lines: [`${red ? 'FAIL' : 'PASS'} ${org} ${checksFile ?? project}`] };
 };
-// A build check that fails, so a test can record a failed check with no org.
-lib.deploy.verifyLive = async (s, recordId, lwcApiName, marker) => { throw new lib.SfUiError('STALE_BUILD', 'stub', { recordId, lwcApiName, marker }); };
 
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const slowFound = deferred();
@@ -210,8 +208,6 @@ if (process.env.STUB_SAVES) {
   require('../src/list').run = async (s, action, { row, rows }) => ({ action, ...(rows ? { recordIds: rows } : { recordId: row }) });
 }
 lib.session.pageErrors = async () => ({ errors: [] }); // sf_page_errors finds none
-const realVerifyLive = lib.deploy.verifyLive; // sf_verify_live finds the marker live, any other is STALE_BUILD as before
-lib.deploy.verifyLive = async (s, recordId, lwcApiName, marker, o) => marker === 'live' || realVerifyLive(s, recordId, lwcApiName, marker, o);
 lib.discover.actions = async () => []; // the real one opens the record page; the stub opens none
 lib.assert.fieldValue = async () => ({}); // sf_assert_field passes
 lib.discover.formModel = async () => ({ fields: [] }); // the New form: the layout, no page

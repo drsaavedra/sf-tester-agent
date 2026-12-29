@@ -56,11 +56,6 @@ test('a wait met only by an error toast, through a condition with no type, is we
   assert.deepEqual(met([{ toast: 'saved' }, { text: 'Done' }], { index: 1, text: 'Done' }), strong);
 });
 
-test('sf_verify_live records the marker, false on STALE_BUILD', () => {
-  assert.deepEqual(checks.map('sf_verify_live', { marker: 'v2' }, { live: true }), { tool: 'sf_verify_live', oracle: 'rendered', target: {}, expected: 'v2', actual: true, pass: true });
-  assert.equal(checks.map('sf_verify_live', { marker: 'v2' }, null, fail('STALE_BUILD', {})).actual, false);
-});
-
 test('an error that is not the check outcome, and a tool that does not check, record nothing', () => {
   for (const code of ['NO_SESSION', 'BAD_ARGS', 'RECORD_UNAVAILABLE', 'VALUE_MISMATCH']) assert.equal(checks.map('sf_assert_field', {}, null, fail(code, {})), null, code);
   assert.equal(checks.map('sf_wait', { text: 'x' }, null, fail('NO_SESSION')), null);
@@ -70,7 +65,7 @@ test('an error that is not the check outcome, and a tool that does not check, re
 
 test('a raw Playwright TimeoutError records nothing on any of the checking tools', () => {
   const raw = Object.assign(new Error('Timeout 5000ms exceeded'), { name: 'TimeoutError' });
-  const args = { sf_assert_field: {}, sf_api: { expect: { path: 'a', equals: 1 } }, sf_wait: { text: 'x' }, sf_verify_live: { marker: 'm' } };
+  const args = { sf_assert_field: {}, sf_api: { expect: { path: 'a', equals: 1 } }, sf_wait: { text: 'x' } };
   for (const [tool, a] of Object.entries(args)) assert.equal(checks.map(tool, a, null, raw), null, tool);
 });
 
@@ -330,14 +325,12 @@ test('a tester FAIL stands over passing checks, and a PASS with no checks is sti
 });
 
 // A check is what it looked at as well as what it expected: a pass on another field must not hide a fail.
-test('a pass on another field, record, path or marker does not hide a failed check', () => {
+test('a pass on another field, record or path does not hide a failed check', () => {
   const field = (recordId, f, bad) => checks.map('sf_assert_field', { recordId, field: f, expected: true }, bad ? null : { api: true, ui: true }, bad && fail('FIELD_VALUE_MISMATCH', { api: false }));
   assert.equal(ended({ A: 'positive' }, [field('001', 'X', true), field('001', 'Y')], 'A', 'PASS').verdict, 'FAIL');
   assert.equal(ended({ A: 'positive' }, [field('001', 'X', true), field('002', 'X')], 'A', 'PASS').verdict, 'FAIL');
   const api = (path, bad) => checks.map('sf_api', { path, expect: { path: 'a', equals: 1 } }, bad ? null : { a: 1 }, bad && fail('VALUE_MISMATCH', { actual: 2 }));
   assert.equal(ended({ A: 'positive' }, [api('/p1', true), api('/p2')], 'A', 'PASS').verdict, 'FAIL');
-  const live = (recordId, bad) => checks.map('sf_verify_live', { recordId, lwcApiName: 'c', marker: 'v2' }, bad ? null : { live: true }, bad && fail('STALE_BUILD', {}));
-  assert.equal(ended({ A: 'positive' }, [live('001', true), live('002')], 'A', 'PASS').verdict, 'FAIL');
 });
 
 test('a retry of the same field with a longer timeout is still the same check', () => {

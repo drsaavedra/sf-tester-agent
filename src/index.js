@@ -18,7 +18,6 @@ module.exports = {
   apex: require('./apex'),
   fit: require('./fit'),
   assert: require('./assert'),
-  deploy: require('./deploy'),
   wait: require('./wait'),
   watch: require('./watch'),
   validity: require('./validity'),

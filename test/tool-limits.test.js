@@ -62,13 +62,6 @@ test('sf_api refuses before it needs a session, so the check cannot be skipped',
   assert.equal((await answer('sf_api', { path: '/query?q=x', as: 'admin' })).code, 'NO_SESSION', 'control: a read reaches the session check');
 });
 
-test('sf_verify_live refuses a blank marker before it needs a session', { timeout: 30_000 }, async () => {
-  const r = await client.callTool({ name: 'sf_verify_live', arguments: { recordId: '001x', lwcApiName: 'p', marker: ' ' } });
-  assert.doesNotMatch(r.content[0].text, /NO_SESSION/);
-  assert.match(r.content[0].text, /marker/);
-  assert.equal((await answer('sf_verify_live', { recordId: '001x', lwcApiName: 'p', marker: 'V21' })).code, 'NO_SESSION', 'control: a marker with a word reaches the session check');
-});
-
 test('sf_verify_checks takes an absolute check file and a ref that is no git option, before it reads the org', { timeout: 30_000 }, async () => {
   assert.equal((await answer('sf_verify_checks', { org: 'no-such-alias', checksFile: 'verify-checks.json' })).code, 'BAD_ARGS');
   assert.equal((await answer('sf_verify_checks', { org: 'no-such-alias', checksFile: '/nowhere/verify-checks.json', since: '--output=/tmp/x' })).code, 'BAD_ARGS');
@@ -133,8 +126,6 @@ test('sf_run_route refuses those steps before anything runs, and lets a step thr
   assert.equal((await plan({ tool: 'sf_open_record', args: { recordId: '001/edit' } })).code, 'BAD_ARGS');
   assert.equal((await plan({ tool: 'sf_create_record', args: { objectApiName: '../x' } })).code, 'BAD_ARGS');
   assert.equal((await plan({ tool: 'sf_screenshot', args: { path: '/tmp/a.txt' } })).code, 'BAD_ARGS');
-  assert.equal((await plan({ tool: 'sf_verify_live', args: { recordId: '001x', lwcApiName: 'p', marker: ' \n ' } })).code, 'BAD_ARGS', 'a blank marker');
-  assert.equal((await plan({ tool: 'sf_verify_live', args: { recordId: '001x', lwcApiName: 'p', marker: ' V21 ' } })).evidence.code, 'NO_SESSION', 'control: a marker with a word starts');
   assert.equal((await plan({ tool: 'sf_api', args: { path: '/ui-api/records/{{step0.recordId}}' } })).evidence.code, 'NO_SESSION', 'control: the route starts');
   assert.equal((await plan({ tool: 'sf_api', args: { path: '{{step0.url}}' } })).evidence.code, 'NO_SESSION', 'a value only a run can fill is left to the step');
 });

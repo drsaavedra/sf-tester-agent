@@ -6,7 +6,7 @@ const CLASSES = {
   read: ['sf_whoami', 'sf_object_context', 'sf_toasts', 'sf_viewport', 'sf_modal', 'sf_apex', 'sf_page_errors', 'sf_page_snapshot', 'sf_map_feature', 'sf_route',
     'sf_combinations', 'sf_improvements', 'sf_cancel', 'sf_end', 'sf_set_fields'],
   // These open a record page or an object home, directly or to reach a component.
-  readSideEffect: ['sf_actions', 'sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_verify_live', 'sf_assert_field',
+  readSideEffect: ['sf_actions', 'sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_assert_field',
     'sf_edit_record', 'sf_edit_inline', 'sf_create_record', 'sf_on_top', 'sf_hover', 'sf_measure', 'sf_wait', 'sf_watch'],
   login: ['sf_start', 'sf_login_as'],
   // sf_fill: a component that saves on change saves what it types.
@@ -35,8 +35,8 @@ const NO_PAGE = [...NOT_A_STEP.filter((t) => !['sf_run_route', 'sf_end'].include
 // opens no page is NO_ENTRY.
 const ENTRY = ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_edit_record'];
 
-// These always reload the record page from a recordId (nav.openRecord), sf_assert_field not with via api; sf_lwc_read and
-// sf_verify_live reuse an open page (lwc.js locate), so they are not entries.
+// These always reload the record page from a recordId (nav.openRecord), sf_assert_field not with via api; sf_lwc_read
+// reuses an open page (lwc.js locate), so it is not an entry.
 const PAGE_OPENERS = ['sf_form_model', 'sf_assert_field', 'sf_actions'];
 
 // Looks: steps that change nothing on the page or the session, so a route can leave out the ones before its page opens;

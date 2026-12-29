@@ -320,7 +320,6 @@ test('an sf_assert_field in the page and sf_actions are entries; a component rea
   assert.deepEqual(await entry('Reads the New form', ['sf_form_model', { objectApiName: 'Stub__c', mode: 'Create' }]), { saved: false, reason: 'NO_ENTRY' }); // no recordId: no page opened
   // A component read reuses an open page, so a route starting with one would replay on a page it never opened.
   assert.deepEqual(await entry('Reads a component', ['sf_lwc_read', { ...id, lwcApiName: 'long' }]), { saved: false, reason: 'NO_ENTRY' });
-  assert.deepEqual(await entry('Verifies live', ['sf_verify_live', { ...id, lwcApiName: 'long', marker: 'live' }]), { saved: false, reason: 'NO_ENTRY' });
   assert.equal((await entry('Asserts in the page', ['sf_assert_field', { ...id, field: 'Name', expected: 'x', via: 'ui' }])).saved, true);
   assert.equal((await entry('Asserts both', ['sf_assert_field', { ...id, field: 'Name', expected: 'x' }])).saved, true);
   assert.equal((await entry('Reads a record form', ['sf_form_model', { recordId: '001000000000STB', mode: 'Edit' }])).saved, true);

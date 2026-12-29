@@ -87,7 +87,7 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   }
 });
 
-// No org: stub-server.js makes sf_verify_live fail, so sf_verify_live records a failed STALE_BUILD check.
+// No org: the stub answers /string with 'abc', so an expect of another value records a failed check.
 test('a plan\'s kind reaches end: a positive scenario with a failed check is FAIL over a PASS', { timeout: 30_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-scenario-verdict', version: '0' });
   await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
@@ -99,8 +99,8 @@ test('a plan\'s kind reaches end: a positive scenario with a failed check is FAI
   await call('sf_scenario', { plan: [{ title: 'P', kind: 'positive' }, { title: 'N', kind: 'negative' }] });
   for (const [title, verdict] of [['P', 'FAIL'], ['N', 'PASS']]) {
     await call('sf_scenario', { start: title });
-    const w = await call('sf_verify_live', { recordId: 'a', lwcApiName: 'c', marker: 'm' });
-    assert.equal(w.body.code, 'STALE_BUILD', JSON.stringify(w.body));
+    const w = await call('sf_api', { path: '/string', expect: { path: 'result', equals: 'other' } });
+    assert.equal(w.body.code, 'VALUE_MISMATCH', JSON.stringify(w.body));
     const end = await call('sf_scenario', { end: title, result: 'PASS' });
     assert.deepEqual([end.body.verdict, end.body.checks.length, 'overruled' in end.body], [verdict, 1, verdict === 'FAIL'], JSON.stringify(end.body));
     // A cause comes only with a red, after its verdict.
