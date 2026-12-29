@@ -1900,11 +1900,12 @@ test('fill moves a slider by its arrow keys when a typed value does not, and fai
     const add = (label, tag, attrs, keys) => {
       const e = document.createElement(tag);
       for (const [k, v] of Object.entries({ 'aria-label': label, 'aria-valuenow': 400, 'aria-valuemin': 60, 'aria-valuemax': 900, tabindex: -1, ...attrs })) e.setAttribute(k, v);
-      if (keys) e.addEventListener('keydown', (k) => { const by = { ArrowRight: 10, ArrowLeft: -10 }[k.key]; if (!by) return; k.preventDefault(); const n = Number(e.getAttribute('aria-valuenow')) + by; e.setAttribute('aria-valuenow', n); e.value = n; });
+      if (keys) e.addEventListener('keydown', (k) => { const by = { ArrowRight: 10, ArrowLeft: -10 }[k.key]; if (!by) return; k.preventDefault(); const n = Number(keys === 'value' ? e.value : e.getAttribute('aria-valuenow')) + by; e.setAttribute('aria-valuenow', n); e.value = n; });
       document.querySelector('main').append(e);
     };
     const range = { type: 'range', min: 60, max: 900, value: 400 };
     add('Width', 'input', range, true);
+    add('Own', 'input', range, 'value'); // its keys count from the box, where a typed number must not stay
     add('Dead', 'input', range, false);
     add('Knob', 'div', { role: 'slider' }, true);
   });
@@ -1912,6 +1913,8 @@ test('fill moves a slider by its arrow keys when a typed value does not, and fai
   const fill = (name, value) => act.fill(page, { role: 'slider', name, value });
   await fill('Width', '450');
   assert.deepEqual(await now('Width'), ['450', '450']);
+  await fill('Own', '450');
+  assert.deepEqual(await now('Own'), ['450', '450']);
   await fill('Knob', '350');
   assert.equal((await now('Knob'))[0], '350');
   await assert.rejects(fill('Width', '455'), (e) => e.code === 'VALUE_NOT_SET' && /moves by 10 a key from 450.*give 450 or 460.*It holds 450 now/.test(e.message));

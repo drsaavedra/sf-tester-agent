@@ -221,10 +221,10 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
       if (refused) break;
     }
   } catch (e) {
-    // The drop opened another page, or the page is gone.
-    if (!act.lost(e) || page.isClosed()) throw e;
+    // The drop opened another page. One that closed or loaded itself again keeps its address, and is an error.
+    if (!act.lost(e)) throw e;
     await page.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
-    if (page.isClosed() || page.url() === url) throw e;
+    if (page.url() === url) throw e;
     effect = { url: page.url() };
   }
   if (effect) return { ...(seen.dropped && { dropped: true }), ...effect, [AT]: { released } };
