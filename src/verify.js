@@ -12,7 +12,7 @@ const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
 const { scanGates } = require('./gate');
-const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED } = require('./cascade');
+const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, under: filesUnder, readIn, keyList } = require('./cascade');
 const ranlog = require('./cascade-log');
 const { esc } = require('./xml');
 const { under, within } = require('./select');
@@ -308,9 +308,12 @@ function badChecks(file, proj = null, mapped = true) {
 function changes(files, proj, covers = new Set()) {
   const items = new Map();
   const other = new Set();
+  // The changed classes the branch holds now, checked or not: one gone by the time a validate starts would run the org's copy.
+  const live = new Set();
   for (const f of files) {
     const it = itemOf(f, proj);
     if (!it) continue;
+    if (it.type === 'classes' && classFile(proj, classOf(it.key), '.cls')) live.add(classOf(it.key));
     // A file the diff deletes is gone from the branch, whatever the org still holds.
     it.deleted = !fs.existsSync(path.join(proj.root, f));
     if (SUPPORTED.has(it.type)) items.set(it.key, [...(items.get(it.key) || []), it]); else other.add(it.key);
@@ -331,7 +334,7 @@ function changes(files, proj, covers = new Set()) {
   }
   // A component moved between package directories has one path deleted and one added: gone only if every path is.
   const gone = new Set([...items].filter(([, v]) => v.every((x) => x.deleted)).map(([k]) => k));
-  return { items, other: [...other], gone };
+  return { items, other: [...other], gone, live };
 }
 
 // The cover keys a check reads: a field only where pageRequired names it, a permission set only where the persona holds it.
@@ -705,7 +708,7 @@ async function soapReport(sf, { s, dir, signal, tests, cas }) {
   try { out = parse(await sf(['project', 'convert', 'source', '--source-dir', 'force-app', '--output-dir', 'mdapi', '--json'], { cwd: dir, signal })); } catch (e) { throw signal?.aborted ? e : new Error(`convert failed: ${String(e.message).slice(0, 300)}`); }
   if (out.status !== 0) throw new Error(`convert failed: ${`${out.name || ''} ${out.message || ''}`.trim()}`);
   const md = path.join(dir, 'mdapi');
-  const files = Object.fromEntries(walk(md).map((f) => [f.split(path.sep).join('/'), readIn(path.join(md, f))]));
+  const files = Object.fromEntries(filesUnder(md).map((f) => [path.relative(md, f).split(path.sep).join('/'), readIn(f)]));
   try { return await ranlog.validate({ s, files, tests, signal, post: cas.post, sleep: cas.sleep }); } catch (e) { throw noAnswer(e, signal); }
 }
 
@@ -764,7 +767,7 @@ const REAL = "real records and their sharing, a real user's role and groups";
 const NOT_CHECKED = { grants: "a save, Apex class access, the page layer, record sharing, a real user's role and groups", record: `Apex class access, the page layer, ${REAL}`,
   apex: `Apex class access (runAs ignores it: pair a classAccess check), the page layer, ${REAL}`, flow: `flow access, Apex class access, the page layer, ${REAL}` };
 // Every selected record and apex check's cases in one validate: one deploy, one report.
-async function runRecords(checks, { s, api, proj, sf, org, since, items, files = [], signal, cascade: cas, time = {} }) {
+async function runRecords(checks, { s, api, proj, sf, org, since, items, live = new Set(), files = [], signal, cascade: cas, time = {} }) {
   // A flow check becomes an apex check, or a result of its own when verify cannot run that flow.
   const early = [];
   const notes = new Map();
@@ -797,6 +800,13 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
     const apiVersion = s.orgApiVersion;
     // Every changed class goes in with the branch's tests that name one, so the repo's own tests supply the coverage.
     const carry = carriedClasses(proj, files);
+    const sent = [...items.values()].flat().filter((x) => !x.deleted && ['fields', 'validationRules', 'flows'].includes(x.type));
+    // Gone from its place since the run read the diff: the org's old copy would answer for it, so no check here has a verdict.
+    const left = [...[...live].filter((n) => !carry.live.includes(n)).map((n) => `classes/${n}`), ...sent.filter((x) => !fs.existsSync(path.join(proj.root, x.file))).map((x) => x.key)];
+    if (left.length) {
+      const all = validate(methods, { err: `${left.join(', ')} moved or was deleted while verify ran, so the org's copy would answer: run verify again` });
+      return [...early, ...[...methods].map(([m, { check, name }]) => ({ check, name, ...all.get(m) }))];
+    }
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
     // Under since, every changed file's key: a group file is not a SUPPORTED item, so items alone would drop it.
@@ -805,7 +815,7 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, files =
       const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
       for (const n of lost) notes.set(c.id, `${notes.get(c.id)}; ${n}'s group members could not be read (${sets.missed.get(n)}), so runAs used the org's copy of them`);
     }
-    payload(dir, { ...proj, apiVersion }, apex, [...[...items.values()].flat().filter((x) => !x.deleted && (['fields', 'validationRules'].includes(x.type) || (x.type === 'flows' && ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))))), ...sets.files, ...classes]);
+    payload(dir, { ...proj, apiVersion }, apex, [...sent.filter((x) => x.type !== 'flows' || ((p) => p.shape || p.carry)(flowPlan(readIn(path.join(proj.root, x.file), 'utf8')))), ...sets.files, ...classes]);
     const tests = ['SfTesterVerifyTest', ...carry.tests];
     const report = cas ? () => soapReport(sf, { s, dir, signal, tests, cas }) : () => sfReport(sf, { org, dir, signal, tests });
     let rep;
@@ -919,34 +929,54 @@ function resolveCI(proj, rel, all = false) {
 }
 const branchFile = (proj, rel) => { const f = resolveCI(proj, rel); return f ? readIn(f, 'utf8') : null; };
 const branchField = (proj, object, field) => branchFile(proj, `objects/${object}/fields/${field}.field-meta.xml`);
-// Every file under a folder, as paths relative to it; a link to a file is kept, a dead, looping or folder link skipped,
-// and .git and node_modules not walked, as the cascade walks.
-const walk = (base, rel = '') => fs.readdirSync(path.join(base, rel), { withFileTypes: true }).flatMap((e) => { const r = path.join(rel, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : walk(base, r)) : e.isFile() || (e.isSymbolicLink() && linkedFile(path.join(base, r))) ? [r] : []; });
-// A file by name anywhere under a package's folder (classes, flows): the exact name wins over a differently cased one.
-const nestedFile = (proj, folder, name, ext) => {
-  for (const d of proj.dirs) for (const pre of rootsOf(proj, d)) {
-    const base = path.join(proj.root, pre, folder);
-    const all = fs.existsSync(base) ? walk(base).map((f) => [f, path.basename(f)]) : [];
-    const hit = all.find(([, b]) => b === `${name}${ext}`) ?? all.find(([, b]) => b.toLowerCase() === `${name}${ext}`.toLowerCase());
-    if (hit) return path.join(base, hit[0]);
-  }
-  return null;
-};
+// A package folder's files (classes, flows), kept until a path in it is gone, a miss is looked up after a wait, or the carry
+// scan starts: a run loads its own proj, so the index hangs on it.
+const nested = new WeakMap();
+const MISS_MS = 2000; // a miss sooner than this after the last walk is believed: a map names many classes no project holds
+function nestedFiles(proj, folder) {
+  const kept = nested.get(proj) ?? {};
+  if (kept[folder]) return kept[folder];
+  nested.set(proj, kept);
+  let walked, bases, at;
+  const again = () => { walked = new Map(); bases = folders(proj, folder); at = performance.now(); };
+  again();
+  const index = (base) => {
+    if (!walked.has(base)) {
+      const all = filesUnder(base).map((f) => [path.basename(f), f]).reverse(); // a Map keeps the last of a key
+      walked.set(base, { exact: new Map(all), folded: new Map(all.map(([b, f]) => [b.toLowerCase(), f])) });
+      at = performance.now();
+    }
+    return walked.get(base);
+  };
+  // The first folder that has it, where the exact name wins over a differently cased one and the first in the walk over a later one.
+  const look = (b) => { for (const base of bases) { const { exact, folded } = index(base); const f = exact.get(b) ?? folded.get(b.toLowerCase()); if (f) return f; } return null; };
+  // A run waits minutes on the org, so a file can move or come under it: one gone from its path is looked for again.
+  const find = (b) => { const f = look(b); if (f ? fs.existsSync(f) : performance.now() - at < MISS_MS) return f; again(); return look(b); };
+  return kept[folder] = { find, names: () => new Set(bases.flatMap((base) => [...index(base).exact.keys()])) };
+}
+const nestedFile = (proj, folder, name, ext) => nestedFiles(proj, folder).find(`${name}${ext}`);
 const classFile = (proj, name, ext) => nestedFile(proj, 'classes', name, ext);
 // A flow's XML by name in flows/ or a subfolder of it, as the cascade scan finds it.
 const flowXml = (proj, name) => { const f = nestedFile(proj, 'flows', name, '.flow-meta.xml'); return f ? readIn(f, 'utf8') : null; };
 const branchDir = (proj, rel) => resolveCI(proj, rel) !== null;
 // The branch's changed classes, and the @IsTest classes whose source names one.
-// ponytail: reads every class on the branch per run; index the names once if a repo's classes folder gets slow.
+// With no class left to name, no class is read.
 function carriedClasses(proj, files) {
+  delete nested.get(proj)?.classes; // walked again here, so what the run carries is the branch as it is now
+  const changed = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x?.type === 'classes').map((x) => classOf(x.key)))];
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  const { find, names } = nestedFiles(proj, 'classes');
   // A class the branch deletes is not carried, and pulls in no test.
-  const live = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x?.type === 'classes').map((x) => classOf(x.key)))].filter((n) => classFile(proj, n, '.cls'));
-  const names = new Set(proj.dirs.flatMap((d) => rootsOf(proj, d).flatMap((pre) => { const base = path.join(proj.root, pre, 'classes'); return fs.existsSync(base) ? walk(base).filter((f) => f.endsWith('.cls')).map((f) => path.basename(f, '.cls')) : []; })));
-  const tests = [...names].filter((n) => {
-    const src = strip(readIn(classFile(proj, n, '.cls'), 'utf8'));
-    return /@IsTest\b/i.test(src) && live.some((c) => new RegExp(`\\b${c}\\b`, 'i').test(src));
-  }).sort();
+  const live = changed.filter((n) => find(`${n}.cls`));
+  if (!live.length) return { live, tests: [] };
+  const named = live.map((c) => new RegExp(`\\b${c}\\b`, 'i'));
+  const key = keyList();
+  const tests = [...names()].filter((b) => b.endsWith('.cls')).filter((b) => {
+    const f = find(b);
+    if (!f) return false; // deleted since the walk
+    const src = strip(readIn(f, 'utf8', key));
+    return /@IsTest\b/i.test(src) && named.some((re) => re.test(src));
+  }).map((b) => path.basename(b, '.cls')).sort();
   return { live, tests };
 }
 // A field file that makes the field required: required true, or a master-detail, as the org's describe says.
@@ -1245,7 +1275,8 @@ const noFlow = (sets) => `sf_login_as runs no login flow, so its session may not
 async function grantedBy(ctx, granted, from, p = '', none) {
   const { proj } = ctx;
   // The branch's set files as [name, xml], read once per run.
-  ctx.branchSets ??= resolveCI(proj, 'permissionsets', true).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.permissionset-meta.xml')).map((f) => [f.slice(0, -'.permissionset-meta.xml'.length), readIn(path.join(d, f), 'utf8')]));
+  const key = ctx.branchSets ? undefined : keyList();
+  ctx.branchSets ??= resolveCI(proj, 'permissionsets', true).flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.permissionset-meta.xml')).map((f) => [f.slice(0, -'.permissionset-meta.xml'.length), readIn(path.join(d, f), 'utf8', key)]));
   const mine = ctx.branchSets.filter(([, xml]) => granted(xml)).map(([n]) => n);
   if (mine.length) return `granted by: ${mine.join(', ')} (branch)`;
   if (!from) return none;
@@ -2382,6 +2413,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   let items = new Map();
   let other = [];
   let gone = new Set();
+  let live = new Set();
   let files = [];
   // The item keys the static map named, and its flows' labels, for the --cascade diff.
   let mapped = null;
@@ -2404,7 +2436,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       }
       keysOf(need);
     }
-    ({ items, other, gone } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
+    ({ items, other, gone, live } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
     log(`since ${a.since}, ${files.length} files changed`);
     if (other.length) log(`not checkable yet: ${other.join(', ')}`);
     if (files.some((f) => /(^|\/)profiles\//.test(f))) log('note: the layout a profile gets and its class access are read from the org, so a changed layoutAssignments or classAccesses is checked against the old profile');
@@ -2497,7 +2529,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
       results.push(r);
