@@ -667,6 +667,19 @@ test('a step in the newest dialog follows it when another replaces it or closes 
   await assert.rejects(act.click(await modal.find({ page }, { timeout: 2_000 }), { name: 'Send', timeout: 1_000 }), (e) => e.code === 'NOT_FOUND' && /Save/.test(e.evidence.snapshot));
 });
 
+test('a checkbox under the box its own label draws is clicked there, and one under another layer is refused, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const html = (layer) => `<label for="c" style="position:relative;display:block;width:24px;height:24px"><input id="c" type="checkbox" style="position:absolute;margin:0;width:24px;height:24px">
+    <span style="position:relative;display:block;width:24px;height:24px;background:#ccc"></span><span style="position:absolute;width:1px;height:1px;overflow:hidden">My task</span></label>${layer}`;
+  await page.setContent(html(''));
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true);
+  await page.setContent(html('<div style="position:fixed;inset:0"></div>'));
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  assert.equal(await page.locator('#c').isChecked(), false);
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });

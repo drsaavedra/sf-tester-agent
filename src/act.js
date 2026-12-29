@@ -318,8 +318,16 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     const r = e.getBoundingClientRect();
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   });
+  // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label draws, which is
+  // what a user clicks: that element takes the click. Any other layer over it still refuses the click.
+  const drawn = (await el.evaluateHandle((e) => {
+    if (e.localName !== 'input' || !/^(checkbox|radio)$/.test(e.type)) return null;
+    const r = e.getBoundingClientRect();
+    const hit = e.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return hit !== e && [...(e.labels || [])].some((l) => l.contains(hit)) ? hit : null;
+  })).asElement();
   const downloading = download && downloadFrom(target.page(), timeout);
-  await target.click({ timeout });
+  await (drawn || target).click({ timeout });
   const saved = download && (await savedDownload(await downloading, { name, text }));
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate((e) => {
