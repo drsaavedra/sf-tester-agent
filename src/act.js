@@ -5,6 +5,7 @@
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
 const { SfUiError, AT } = require('./errors');
 const { composed } = require('./composed');
+const { ask } = require('./wait');
 const windows = require('./window');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
@@ -438,42 +439,67 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
   return { [AT]: { hovered: new Date().toISOString() } };
 }
 
-// Keys the browser takes before the page: sent to the page here, they do nothing (26 pressed on a scratch org).
+// Keys the browser takes: back and forward, reload, and its tabs. Sent to the page here they go nowhere (26 pressed on a scratch org).
 const GO_KEY = /^((alt|meta)\+arrow|meta\+bracket)(left|right)$/;
 const RELOAD_KEY = /^((shift\+|control\+)?f5|(meta|control)\+(shift\+)?r)$/;
 const TAB_KEY = /^((meta|control)\+(shift\+)?[tnw]|control\+(shift\+)?tab)$/;
-// In a text field these edit it: a caret move by word or line, and on a Mac two letters swapped or a line down.
-const FIELD_KEY = /^((alt|meta)\+arrow(left|right)|control\+[tn])$/;
-// Whether the focus is in a text box, through shadow roots and iframes.
-async function typing(frame) {
+// In a text box these edit it: a caret move by word or line, and on a Mac two letters swapped or a line down.
+const TEXT_KEY = process.platform === 'darwin' ? /^((alt|meta)\+arrow(left|right)|control\+[tn])$/ : /^(alt|meta)\+arrow(left|right)$/;
+const keyOf = (key) => {
+  const parts = key.toLowerCase().split('+').map((k) => ({ controlormeta: 'meta', '[': 'bracketleft', ']': 'bracketright' }[k] ?? k.replace(/^key(?=.$)/, '')));
+  return [...parts.slice(0, -1).sort(), parts.at(-1)].join('+');
+};
+// No page hears these from a browser. edits: a text box takes the key; before a route runs, one that could is let by.
+function refuseTabKey(key, edits = TEXT_KEY.test(keyOf(key))) {
+  if (TAB_KEY.test(keyOf(key)) && !edits) throw new SfUiError('BAD_ARGS', `${key} opens, closes or changes a browser tab, which no page hears; a click that opens a window moves the session to it, and sf_go back leaves it`, { key });
+}
+// The frame that has the focus, through shadow roots and iframes, and whether a text box in it has it.
+async function focused(frame) {
   const el = (await frame.evaluateHandle(() => {
     let at = document.activeElement;
     while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
     return at;
   })).asElement();
   const inner = el && await el.contentFrame();
-  return inner ? typing(inner) : !!el && el.evaluate((e) => e.isContentEditable || e.matches('input, textarea'));
+  return inner ? focused(inner) : { frame, typing: !!el && await el.evaluate((e) => e.isContentEditable
+    || e.matches('textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=file], [type=range], [type=color], [type=image])')) };
 }
-async function refuseBrowserKey(page, key) {
-  const parts = key.toLowerCase().split('+').map((k) => ({ controlormeta: 'meta', '[': 'bracketleft', ']': 'bracketright' }[k] ?? k.replace(/^key(?=.$)/, '')));
-  const k = [...parts.slice(0, -1).sort(), parts.at(-1)].join('+');
-  const next = GO_KEY.test(k) ? (/left$/.test(k) ? 'sf_go back goes back' : 'no tool goes forward: open the page again') : RELOAD_KEY.test(k) ? 'sf_go reload loads the page again'
-    : TAB_KEY.test(k) && 'the session has one window in front: a click that opens one moves to it, and sf_go back closes it';
-  if (!next) return;
-  if (!FIELD_KEY.test(k) || !(await typing(page))) throw new SfUiError('BAD_ARGS', `${key} is a key of the browser, not of the page, and does nothing here; ${next}`, { key });
+// Whether the page took a key: a handler stopped it, or the DOM, the focus or the URL changed. undefined when the page cannot say.
+async function took(frame, send) {
+  await frame.evaluate(() => {
+    const active = () => { let at = document.activeElement; while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement; return at; };
+    const [at, url] = [active(), location.href];
+    const seen = { changed: false };
+    const watch = new MutationObserver(() => { seen.changed = true; });
+    const roots = (n) => [n, ...[...n.querySelectorAll('*')].filter((c) => c.shadowRoot).flatMap((c) => roots(c.shadowRoot))];
+    for (const n of roots(document)) watch.observe(n, { subtree: true, childList: true, attributes: true, characterData: true });
+    const hear = (e) => { seen.event = e; };
+    addEventListener('keydown', hear, true);
+    window.__sfUiTook = () => { watch.disconnect(); removeEventListener('keydown', hear, true); return !!seen.event?.defaultPrevented || seen.changed || active() !== at || location.href !== url; };
+  });
+  await send();
+  await new Promise((r) => { setTimeout(r, 150); }); // a component draws after its handler
+  return ask(frame, () => window.__sfUiTook?.());
 }
 
 // A key (Tab, Enter, Escape, Shift+Tab) on whatever has focus: leaves a box that reads its value on change, confirms,
 // or closes a dropdown. It starts a new toast window, as a click does, so a save by Enter reads only its own.
 async function press(page, { key }) {
-  await refuseBrowserKey(page, key);
+  const k = keyOf(key);
+  const browsers = GO_KEY.test(k) || RELOAD_KEY.test(k);
+  const { frame, typing } = browsers || TAB_KEY.test(k) ? await focused(page) : {};
+  const edits = typing && TEXT_KEY.test(k);
+  refuseTabKey(key, !!edits);
   await armToasts(page);
   const sent = !page.isClosed?.();
-  await page.keyboard.press(key).catch((e) => {
+  const send = () => page.keyboard.press(key).catch((e) => {
     if (sent && page.isClosed?.()) return; // the key closed its own window
     throw /Unknown key/.test(e.message) ? new SfUiError('BAD_ARGS', `unknown key "${key}"; use names like Tab, Enter, Escape, ArrowDown, Shift+Tab`, { key }) : e;
   });
-  return { [AT]: { pressed: new Date().toISOString() } };
+  const taken = !browsers || edits ? !(await send()) : await took(frame, send);
+  const next = !browsers ? '' : RELOAD_KEY.test(k) ? 'sf_go reload loads the page again' : /left$/.test(k) ? 'sf_go back goes back' : 'no tool goes forward: open the page again';
+  if (taken === false) throw new SfUiError('BAD_ARGS', `nothing on the page took ${key}: no handler stopped it, and the page, the focus and the URL are as before; ${next}`, { key });
+  return { ...(taken !== true && { warning: `the page does not say whether anything on it took ${key}; ${next}` }), [AT]: { pressed: new Date().toISOString() } };
 }
 
 // A Rich Text Area's group: one of that name that holds a toolbar. form's shownOf counts it, openRich opens it (R13).
@@ -888,4 +914,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

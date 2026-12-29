@@ -78,8 +78,8 @@ test('sf_open_record opens a report in its frame, and another tool names it inst
   const call = await server(t);
   const r = await call('sf_open_record', { recordId: '00O000000000001' });
   assert.deepEqual([r.objectApiName, r.frame, /Total Records 3/.test(r.snapshot)], ['Report', 'iframe[title="Analytics"]', true], JSON.stringify(r));
-  for (const args of [{ recordId: '00O000000000009', name: 'x' }]) {
-    const other = await call('sf_click', args); 
+  for (const args of [{ recordId: r.recordId, name: 'Drill in', role: 'link' }, { recordId: '00O000000000009', name: 'x' }]) {
+    const other = await call('sf_click', args); // the open report and another one
     assert.deepEqual([other.code, /sf_open_record/.test(other.message)], ['BAD_ARGS', true], JSON.stringify(other));
   }
   await call('sf_click', { role: 'link', name: 'Drill in', frame: r.frame });
@@ -114,18 +114,37 @@ test('back never goes to the pages of the login', async () => {
   }
 });
 
-test('sf_press refuses a key the browser takes, but not one that edits the text box in focus', { timeout: 60_000 }, async (t) => {
+test('sf_press sends a back or reload key and says when nothing took it, and refuses a tab key', { timeout: 60_000 }, async (t) => {
   const call = await server(t);
   await call('sf_open_tab', { tab: 'First' });
   for (const key of ['Alt+ArrowLeft', 'Meta+[', 'Meta+BracketLeft', 'Meta+ArrowLeft', 'F5', 'Meta+r', 'Control+Shift+R', 'ControlOrMeta+KeyR']) {
     const r = await call('sf_press', { key });
     assert.deepEqual([r.code, /sf_go (back|reload)/.test(r.message)], ['BAD_ARGS', true], `${key} ${JSON.stringify(r)}`);
   }
-  for (const key of ['Meta+t', 'Control+w', 'Meta+Shift+t', 'Control+Tab']) assert.equal((await call('sf_press', { key })).code, 'BAD_ARGS', key);
+  for (const key of ['Meta+t', 'Control+w', 'Meta+Shift+t', 'Control+Tab', 'Control+n']) assert.equal((await call('sf_press', { key })).code, 'BAD_ARGS', key);
   for (const key of ['Tab', 'Shift+Tab', 'ArrowLeft', 'Meta+a', 'Escape']) assert.equal((await call('sf_press', { key })).ok, true, key);
+  for (const name of ['Stops keys', 'Marks keys']) {
+    await call('sf_click', { name });
+    assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).ok, true, name);
+  }
   await call('sf_click', { name: 'Inner', frame: 'iframe[title="inner"]' });
   assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).code, 'BAD_ARGS', 'focus on a button in an iframe');
+  await call('sf_click', { role: 'checkbox', name: 'Tick' });
+  assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).code, 'BAD_ARGS', 'a checkbox is no text box');
   await call('sf_click', { role: 'textbox', name: 'Note' });
   assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).ok, true);
+  assert.equal((await call('sf_press', { key: 'Control+t' })).code, process.platform === 'darwin' ? undefined : 'BAD_ARGS');
   assert.equal((await call('sf_press', { key: 'Meta+r' })).code, 'BAD_ARGS');
 });
+
+test('a key nothing took does not count as a change to the open form', { timeout: 30_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_edit_record', { recordId: '001000000000001' });
+  await call('sf_press', { key: 'F5' });
+  assert.equal((await call('sf_save')).touched, false);
+  await call('sf_edit_record', { recordId: '001000000000001' });
+  await call('sf_press', { key: 'Enter' });
+  assert.equal((await call('sf_save')).touched, true);
+});
+
