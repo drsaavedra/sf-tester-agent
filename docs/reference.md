@@ -1256,8 +1256,9 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
 | `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
-| `DRAG_BLOCKED` | 3 | `drag.js` | the {end} "{name}" takes no drag: {why}. Nothing was dragged |
+| `DRAG_BLOCKED` | 2 | `drag.js` | the {end} "{name}" takes no drag: {why}. Nothing was dragged |
 | `DRAG_NO_EFFECT` | 1 | `drag.js` | "{name}" was dragged and nothing came of it: {why} |
+| `DRAG_STOPPED` | 1 | `drag.js` | "{name}" was pressed, then the drag stopped: {why}. Escape was pressed and the mouse released at {x}, {y}: {...} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
 | `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
@@ -1367,9 +1368,12 @@ Some codes have cases that their message in the table does not show:
   of the server (maximum 50), when it is more than `rows`. `countHidden` shows that ticked rows hid the number of rows in the list, thus that number had no check.
 - `ROW_NOT_FOUND` from `sf_click`, `sf_drag`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
-- `DRAG_NO_EFFECT`: the message tells how far the drag got. If the browser started an HTML5 drag, only a `drop` event is a result.
-  `saw` in the evidence gives the text that changed. A result with no error is not a proof that the page accepted the drop: read `source`,
-  `target` and `elsewhere`, because a page can take a drop and refuse it with a message.
+- `DRAG_NO_EFFECT`: the message tells how far the drag got, and `saw` in the evidence gives the text that changed. After a `drop` event,
+  each change on the page is a result. Without one, only a change at the source or at the target is a result. If the browser started an
+  HTML5 drag, the source must then stand in a different place, and the result has `dropped: false`. A result with no error is not a proof
+  that the page accepted the drop: read `source`, `target` and `elsewhere`, because a page can take a drop and refuse it with a message.
+- `DRAG_STOPPED`: the tool pressed the mouse, then the target left the page or a second one appeared. The page got a press and a release,
+  thus it can have changed: read `saw` and the page before you drag again. `DRAG_BLOCKED` always occurs before the press.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
   different, the call fails before the save. The tool drops a currency sign, a percent sign and the marks between thousands (`$1,500.5` is `1500.5`). A number with a decimal comma (`1500,5` or `0,500`) or with other text (`1.5k`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
