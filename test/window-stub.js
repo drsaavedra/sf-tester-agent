@@ -34,6 +34,8 @@ lib.session.fromAlias = async () => ({});
 lib.session.loginAsEnabled = async () => ({ loginAs: true });
 lib.form.editRecord = async (s) => ({ page: s.page, missing: [], model: { source: 'pageLayout', fields: [] } });
 lib.form.cancel = async () => {};
+lib.discover.renderedPage = async () => 'Order_Record_Page';
+lib.discover.lwcOnPage = async () => null;
 const ACTIONS = { Print: "window.open('/second')", Export: "window.open('/file')", Quick: "setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Quick><button>Go</button></div>'), 1000)" };
 lib.discover.actions = async (s, id) => { await lib.nav.openRecord(s, id); await new Promise((ok) => { setTimeout(ok, 700); }); return Object.keys(ACTIONS).map((apiName) => ({ apiName, label: apiName })); };
 lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.goto(`${s.origin}/lightning/r/Account/${id}/view`); return { objectApiName: 'Account' }; };

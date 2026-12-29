@@ -141,8 +141,11 @@ async function take(s) {
   const [opened, left, files, prompts] = [s.opened.splice(0), s.left.splice(0), s.files.splice(0), s.prompts.splice(0)];
   const pages = await Promise.all(opened.filter((p) => s.windows.includes(p)).map(async (page) => ({ url: page.url(), title: await wait.within(page.title(), 1_000, '') })));
   return { ...(pages.length && { window: pages.at(-1) }), ...(pages.length > 1 && { windowsUnder: pages.slice(0, -1) }), ...(files.length && { downloaded: files.map((d) => d.suggestedFilename()) }),
-    ...(left.length && { windowClosed: left, page: s.page.url() }), ...(prompts.length && { prompts }) };
+    ...(left.length && { windowClosed: left, front: s.page.url() }), ...(prompts.length && { prompts }) };
 }
+
+// The keys take gives, as a result or an error carries them.
+const facts = (out) => Object.fromEntries(['window', 'windowsUnder', 'downloaded', 'windowClosed', 'front', 'prompts'].filter((k) => out?.[k]).map((k) => [k, out[k]]));
 
 // The first window, which has Lightning when a later one is a Classic page.
 const base = (s) => (s.windows && open(s)[0]) || s.page;
@@ -174,4 +177,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, download, track, settle, take, opens, front, base, home, resize, watching, answering };
+module.exports = { LOAD_MS, download, track, settle, take, facts, opens, front, base, home, resize, watching, answering };

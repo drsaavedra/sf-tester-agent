@@ -759,12 +759,15 @@ async function saveRun(led, title, steps, weak, from) {
 
 // What a session's end hands back: sf_end, and the end of a last scenario that closes the session.
 async function endOf(id) {
+  const { s } = sessions.get(id) ?? {};
+  if (s?.windows) await lib.window.settle(s, { timeout: 0 });
+  const held = s?.windows && !s.page.isClosed() ? await lib.window.take(s) : {}; // what no result told yet
   await close(id);
-  if (sessions.has(id)) return {}; // started again while the browser quit: the ledger is that run's now
+  if (sessions.has(id)) return held; // started again while the browser quit: the ledger is that run's now
   const led = ledgers.get(id);
   const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
   ledgers.delete(id);
-  return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
+  return { ...out, ...(led?.budget !== undefined && { calls: { used: led.calls, budget: led.budget } }), ...held };
 }
 // Why a scenario that just ended needs its session still, as what to do next: look again, try again, or save its route by hand.
 // Any other reason, an org read that failed too, can pass by hand; a catalogue file that cannot be read or written fails there again.
@@ -1207,7 +1210,7 @@ tool('sf_upload_file', 'Give files to the one file input in a component (recordI
 // Narrowing shared by the tools that aim at one element: the table row with some text, the cell under a header.
 const aim = { row: z.string().optional().describe('the whole text of a cell, or of cells side by side, in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };
 
-tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list over the page returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nA window it opens becomes the page every tool works on: any result can carry window (url, title) for one that just opened, late ones too, or windowClosed and the page now in front; a tool that opens a page closes it. prompts lists each browser prompt (alert, confirm, prompt, leave the page) with its text and the answer it got: Cancel, or Leave, when answer gives none.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
+tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list over the page returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nA window it opens becomes the page every tool works on: any result can carry window (url, title) for one that just opened, late ones too, windowsUnder it, or windowClosed and the url now in front; a tool that opens a page closes it, one that names the record under it goes back to it. downloaded names each file that came down. prompts lists each browser prompt (alert, confirm, prompt, leave the page) with its text and the answer it got: Cancel, or Leave, when answer gives none.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
   { answer: z.union([z.boolean(), z.string()]).optional().describe('for the browser prompts from this press until this call returns: true OK or Leave, false Cancel or Stay, a text to type in a prompt() before OK; NO_PROMPT when none shows'), name: z.string().optional(), role: z.string().optional().describe('ARIA role, default button (menuitem, link, tab, checkbox...)'), text: z.string().optional().describe('exact text, in place of role and name, for an element the snapshot shows only as text'), download: z.boolean().optional().describe('the click starts a file download: save it and return its name, path and bytes'), ...aim, ...where },
   async ({ name, role, text, row, column, nth, download, answer, ...at }) => {
     const scope = await scopeOf(need(), at);
@@ -1561,7 +1564,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       }
       const url = state.s?.page.url();
       opened ||= isEntry({ tool: name, args }) || url !== start || reuses(name, args, url);
-      done.push({ tool: name, ...(last?.[lib.AT] && { at: last[lib.AT] }), ...(last?.window && { window: last.window }), ...(last?.prompts && { prompts: last.prompts }) });
+      done.push({ tool: name, ...(last?.[lib.AT] && { at: last[lib.AT] }), ...lib.window.facts(last) });
       last = wrap(last);
       results.push(last);
       stepMs.push(Math.round(performance.now() - began));

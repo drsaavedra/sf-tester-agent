@@ -35,7 +35,7 @@ test('a link to a new window puts every tool in it, and its own Close button goe
   await call('sf_click', { name: 'Toast' });
   assert.equal((await call('sf_toasts')).toasts?.[0]?.title, 'Raised', 'toasts are heard in the new window');
   const closed = await call('sf_click', { name: 'Close me' });
-  assert.deepEqual([closed.windowClosed, closed.page], [['http://org.test/second'], 'http://org.test/lightning/n/First'], JSON.stringify(closed));
+  assert.deepEqual([closed.windowClosed, closed.front], [['http://org.test/second'], 'http://org.test/lightning/n/First'], JSON.stringify(closed));
   assert.equal(await heading(call), 'First');
 });
 
@@ -46,7 +46,7 @@ test('settle waits for a window that says it is closed before Playwright hears i
   const [, ms] = await timed(() => window.settle(s));
   assert.ok(ms < 1_000, `a window Playwright never names held it ${ms} ms`);
   assert.equal(s.page, first);
-  assert.deepEqual(await window.take(s), { windowClosed: ['second'], page: 'first' });
+  assert.deepEqual(await window.take(s), { windowClosed: ['second'], front: 'first' });
 });
 
 test('a window that closes itself between two calls leaves the session on its opener', { timeout: 60_000 }, async (t) => {
@@ -161,6 +161,9 @@ test('a route reports the window and the prompts of each step', { timeout: 60_00
   const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, { tool: 'sf_click', args: { name: 'Ask confirm' } },
     { tool: 'sf_click', args: { role: 'link', name: 'Open second' } }, { tool: 'sf_wait', args: { text: 'Close soon' } }] });
   assert.deepEqual([r.steps?.[1].prompts?.[0].answer, r.steps?.[2].window?.title], ['Cancel', 'Second title'], JSON.stringify(r));
+  const all = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, { tool: 'sf_click', args: { name: 'Open two' } }, { tool: 'sf_open_tab', args: { tab: 'First' } },
+    { tool: 'sf_click', args: { role: 'link', name: 'Open file' } }, { tool: 'sf_wait', args: { text: 'First' } }] });
+  assert.deepEqual([all.steps?.[1].windowsUnder?.length, all.steps?.[2].windowClosed?.length, all.steps?.[2].front, all.steps?.[3].downloaded], [1, 2, 'http://org.test/lightning/n/First', ['a.txt']], JSON.stringify(all));
 });
 
 test('a form under a window is not saved or cancelled from the window, and is there again after it', { timeout: 60_000 }, async (t) => {
@@ -315,4 +318,15 @@ test('sf_launch_action goes on in the window its action opens, and only then say
   await call('sf_click', { name: 'Open late' }); // its window comes while the launch opens the record
   const quick = await launch('Quick');
   assert.match(JSON.stringify(quick), /button.*Go/, 'its dialog');
+});
+
+test('an error keeps its own evidence beside the window facts, and sf_end tells what no result told', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { recordId: '001000000000001', role: 'link', name: 'Open second' });
+  const r = await call('sf_lwc_read', { recordId: '001000000000001', lwcApiName: 'orderLine' }); // it closes the window, then finds no component
+  assert.deepEqual([r.evidence?.page, r.evidence?.front], ['Order_Record_Page', 'http://org.test/lightning/r/Account/001000000000001/view'], JSON.stringify(r));
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Ask late' });
+  await new Promise((ok) => { setTimeout(ok, 1_200); });
+  assert.deepEqual((await call('sf_end')).prompts?.map((p) => p.message), ['Still there?']);
 });
