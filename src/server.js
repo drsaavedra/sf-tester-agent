@@ -1162,9 +1162,9 @@ const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, fra
   return (await lib.layer.oneFrame(scope, frame, 20_000)).contentFrame().locator('body');
 };
 
-tool('sf_upload_file', 'Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would; presses Done on the Upload Files dialog, waiting for it however late once the uploader sends its request; at.fileSet and at.done say when. Throws NO_SINGLE_FILE_INPUT, and UPLOAD_FAILED when the dialog shows an alert or not every file uploaded (count, alerts; it closes the dialog once the page has finished opening it, so the page stays usable, and closed says whether it did; viewport says whether the page behind was seen hidden first).',
-  { paths: z.array(z.string()).describe('absolute file paths'), ...where },
-  async ({ paths, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths));
+tool('sf_upload_file', 'Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would, or to the one name or nth picks; presses Done on the Upload Files dialog, waiting for it however late once the uploader sends its request; at.fileSet and at.done say when. Throws NO_SINGLE_FILE_INPUT (inputs lists their names), and UPLOAD_FAILED when the dialog shows an alert or not every file uploaded (count, alerts; it closes the dialog once the page has finished opening it, so the page stays usable, and closed says whether it did; viewport says whether the page behind was seen hidden first).',
+  { paths: z.array(z.string()).describe('absolute file paths'), name: z.string().optional().describe('the input\'s label or accessible name'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several inputs, or of several with that name'), ...where },
+  async ({ paths, name, nth, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths, { name, nth }));
 
 // Narrowing shared by the tools that aim at one element: the table row with some text, the cell under a header.
 const aim = { row: z.string().optional().describe('the whole text of a cell, or of cells side by side, in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };

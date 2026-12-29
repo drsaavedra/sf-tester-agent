@@ -79,6 +79,16 @@ test('files', { skip, timeout: 300_000 }, async (t) => {
     await files.upload(s, host, pngFile('sf-ui-bare'));
     await host.getByText('Got file sf-ui-bare.png').waitFor({ timeout: 15_000 });
   });
+
+  await t.test('upload picks one of two lightning-inputs by its label, and the other stays empty', async () => {
+    await s.page.goto(`${s.origin}/lightning/cmp/c__sfUiTwoFiles`);
+    const host = s.page.locator('c-sf-ui-two-files');
+    const e = await files.upload(s, host, pngFile('sf-ui-none')).then(() => null, (x) => x);
+    assert.deepEqual([e?.code, e?.evidence.inputs], ['NO_SINGLE_FILE_INPUT', ['Contract', 'Invoice']], String(e));
+    await files.upload(s, host, pngFile('sf-ui-invoice'), { name: 'Invoice' });
+    await host.getByText('Invoice file sf-ui-invoice.png').waitFor({ timeout: 15_000 });
+    assert.equal(await host.getByText(/^Contract file/).count(), 0);
+  });
 });
 
 // No org: an Upload Files dialog with no Done button times out after the file was set, and says when it was set.
@@ -189,4 +199,36 @@ test('an upload whose dialog counts fewer files stored than sent throws UPLOAD_F
   const p = await page(t, uploader(`<div role="dialog" aria-label="Upload Files"><span>1 of 2 files uploaded</span><button ${closes}>Done</button></div>`, 500));
   const e = await files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 10_000 }).then(() => null, (x) => x);
   assert.deepEqual([e?.code, e?.evidence.count, e?.evidence.closed], ['UPLOAD_FAILED', '1 of 2 files uploaded', true], String(e));
+});
+
+// No org: which of several inputs a name or nth picks. Contract is named as lightning-input names one, in two parts.
+const SEVERAL = `<span id="l1">Contract</span><label id="z1" for="a"><div>Upload Files</div><div>Or drop files</div></label>
+  <input type="file" id="a" aria-labelledby="l1 z1"><label for="b">Photo</label><input type="file" id="b">
+  <input type="file" id="c" aria-label="Photo"><input type="file" id="d">`;
+const holding = (p) => p.locator('input').evaluateAll((els) => els.filter((e) => e.files.length).map((e) => e.id));
+
+test('an upload picks its input by label, by accessible name or by nth, in page order', { timeout: 90_000 }, async (t) => {
+  const p = await localPage(t);
+  for (const [aim, id] of [[{ name: 'Contract' }, 'a'], [{ name: 'Contract Upload Files Or drop files' }, 'a'], [{ name: 'Photo', nth: 2 }, 'c'], [{ nth: 2 }, 'b'], [{ name: 'Choose File' }, 'd']]) {
+    await p.setContent(SEVERAL);
+    await files.upload({ page: p }, p.locator('body'), [__filename], aim);
+    assert.deepEqual(await holding(p), [id], JSON.stringify(aim));
+  }
+});
+
+test('an upload that names no one input lists the names there, and sets no file', { timeout: 90_000 }, async (t) => {
+  const p = await localPage(t);
+  await p.setContent(SEVERAL);
+  const inputs = ['Contract', 'Photo', 'Photo', 'Choose File'];
+  for (const [aim, code, count, says] of [
+    [{}, 'NO_SINGLE_FILE_INPUT', 4, /found 4: "Contract", "Photo", "Photo", "Choose File"; give name or nth/],
+    [{ name: 'Photo' }, 'AMBIGUOUS', 2, /2 file inputs named "Photo"; in the scope: "Contract"/],
+    [{ name: 'photo' }, 'NOT_FOUND', 0, /0 file inputs named "photo"; in the scope: "Contract"/],
+    [{ name: 'Photo', nth: 3 }, 'NOT_FOUND', 2, /2 file inputs named "Photo", so no number 3/],
+  ]) {
+    const e = await files.upload({ page: p }, p.locator('body'), [__filename], aim).then(() => null, (x) => x);
+    assert.deepEqual([e?.code, e?.evidence?.count, e?.evidence?.inputs], [code, count, inputs], `${JSON.stringify(aim)}: ${e}`);
+    assert.match(e.message, says);
+  }
+  assert.deepEqual(await holding(p), []);
 });

@@ -1,7 +1,7 @@
 'use strict';
 
-// Files go in the way the OS file picker hands them over: set on the one file input inside a scope (a
-// component host, a modal, a related list), hidden or not, so the component's own upload handling runs.
+// Files go in the way the OS file picker hands them over: set on one file input inside a scope (a component
+// host, a modal, a related list), hidden or not, so the component's own upload handling runs.
 // ponytail: drop-only zones with no file input (an ondrop handler alone) are not reached.
 const { SfUiError, AT } = require('./errors');
 const { requireEnglish } = require('./session');
@@ -9,12 +9,31 @@ const { armToasts } = require('./act');
 
 const UPLOAD_REQUEST = /FileUploadAction|\/chatter\/handlers\/file\/body/;
 
-async function upload(s, scope, paths, { timeout = 60_000 } = {}) {
+// Each input's name as its label shows it: lightning-input names its own label first, then the drop zone's text;
+// with no label the browser's own button text is the name. LWC refuses getElementById on a shadow root.
+const labels = (inputs) => inputs.evaluateAll((els) => els.map((el) => {
+  const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && el.getRootNode().querySelector(`[id="${CSS.escape(id)}"]`)?.textContent);
+  return [...by, el.getAttribute('aria-label'), el.labels?.[0]?.textContent].map((x) => (x || '').replace(/\s+/g, ' ').trim()).find(Boolean) || 'Choose File';
+}));
+
+// The one file input the call means: the only one, the one with that label or accessible name, or the nth of them.
+async function pick(scope, { name, nth, wait = 10_000 }) {
+  const inputs = scope.locator('input[type=file]');
+  let all = inputs;
+  // Playwright gives a file input the role button.
+  if (name != null) all = inputs.and(scope.getByRole('button', { name, exact: true, includeHidden: true }).or(scope.getByLabel(name, { exact: true })));
+  await all.first().waitFor({ state: 'attached', timeout: wait }).catch(() => {}); // lists render late
+  const count = await all.count();
+  if (nth ? count >= nth : count === 1) return nth ? all.nth(nth - 1) : all;
+  const here = await labels(inputs);
+  const list = here.map((x) => `"${x}"`).join(', ');
+  if (name == null && !nth) throw new SfUiError('NO_SINGLE_FILE_INPUT', `expected one file input in the scope, found ${count}${count ? `: ${list}; give name or nth` : ''}`, { count, inputs: here });
+  throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} file inputs${name == null ? '' : ` named "${name}"`}${count && nth ? `, so no number ${nth}` : ''}; in the scope: ${list || 'none'}`, { name, nth, count, inputs: here });
+}
+
+async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
   await requireEnglish(s);
-  const input = scope.locator('input[type=file]');
-  await input.first().waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {}); // lists render late
-  const count = await input.count();
-  if (count !== 1) throw new SfUiError('NO_SINGLE_FILE_INPUT', `expected one file input in the scope, found ${count}`, { count });
+  const input = await pick(scope, { name, nth });
   await armToasts(s.page); // the toasts an upload raises, not the last click's, so a wait after it sees only these
   // The uploader asks for its config, then posts the file: either says a dialog is coming, however late (16 s seen on a busy org).
   // Heard from the click on, and counted up to 5 s after the file is set, however long the chooser took.
