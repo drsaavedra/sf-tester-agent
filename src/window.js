@@ -69,6 +69,9 @@ async function shows(w, ms) {
   return (!blank(page) && Date.now() - at > (w.mute ? OPEN_MS : LOAD_MS)) || undefined;
 }
 
+// sf_viewport holds in every window, and after one closes.
+const resize = (s) => Promise.all(open(s).map((page) => wait.within(page.setViewportSize(s.size), 1_000)));
+
 // Puts the session on the window in front: the newest that opened, else the one under a window that closed. A window that
 // shows nothing in its time stays in arriving, so a later call finds what it shows then.
 async function settle(s, { timeout = LOAD_MS } = {}) {
@@ -87,7 +90,7 @@ async function settle(s, { timeout = LOAD_MS } = {}) {
       s.arriving.splice(s.arriving.indexOf(w), 1);
       if (seen) {
         s.windows.push(w.page);
-        if (s.size) await wait.within(w.page.setViewportSize(s.size), 1_000); // sf_viewport holds for the session
+        if (s.size) await resize(s);
         s.opened.push(w.page);
       } else if (w.download) {
         w.download.path().catch(() => {}).finally(() => w.page.close().catch(() => {}));
@@ -149,4 +152,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, track, settle, take, front, base, home, watching, answering };
+module.exports = { LOAD_MS, track, settle, take, front, base, home, resize, watching, answering };

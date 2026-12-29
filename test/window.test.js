@@ -105,6 +105,18 @@ test('a resize holds in a window, and a watch is read on the page it started on'
   await call('sf_click', { role: 'link', name: 'Open second' });
   assert.equal((await call('sf_measure', { selector: 'h1' })).viewport.width, 640);
   assert.equal((await call('sf_watch', { action: 'stop' })).samples?.[0].text, 'First');
+  await call('sf_viewport', { width: 800, height: 500 });
+  await call('sf_click', { name: 'Close me' });
+  assert.equal((await call('sf_measure', { selector: 'h1' })).viewport.width, 800, 'a resize in a window holds on the page under it');
+});
+
+test('the size a route sets on its first page is sf_viewport\'s, else that page\'s own, never a popup\'s', () => {
+  const page = (width) => ({ isClosed: () => false, viewportSize: () => ({ width, height: 400 }) });
+  const s = { windows: [page(1000), page(600)] };
+  s.page = s.windows[1];
+  assert.equal(session.viewportOf(s).width, 1000);
+  s.size = { width: 700, height: 400 };
+  assert.equal(session.viewportOf(s).width, 700);
 });
 
 test('a prompt with no answer gets Cancel and is reported, late ones by the next call', { timeout: 60_000 }, async (t) => {
