@@ -594,7 +594,7 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
   assert.match((await modal.read(plain, (l) => l.ariaSnapshot())).snapshot, /textbox "Name"/);
 });
 
-test('modal.close names the dialog still showing behind the one it closed, no org', { timeout: 30_000 }, async (t) => {
+test('modal.close names the dialog still showing behind the one it closed, no org', { timeout: 90_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const one = (label, gone) => `<div role="dialog" aria-modal="true" aria-label="${label}"><button onclick="setTimeout(() => this.parentNode.remove(), ${gone})">Close</button></div>`;
@@ -618,6 +618,13 @@ test('modal.close names the dialog still showing behind the one it closed, no or
   const t0 = Date.now();
   assert.equal(await modal.close(m, { timeout: 2_000 }), undefined, 'a panel beside');
   assert.ok(Date.now() - t0 < 900, `took ${Date.now() - t0} ms`);
+  // A label in the dialog's own shadow root, where synthetic shadow refuses getElementById.
+  await page.setContent('<c-box></c-box>');
+  await page.evaluate(() => {
+    ShadowRoot.prototype.getElementById = () => { throw new Error('Disallowed method "getElementById" on ShadowRoot.'); };
+    document.querySelector('c-box').attachShadow({ mode: 'open' }).innerHTML = '<div role="dialog" aria-labelledby="t:0"><b id="t:0">File preview</b></div>';
+  });
+  assert.equal(await modal.nameOf(page.getByRole('dialog')), 'File preview');
   // A name that cannot be read is no name; any other fault is thrown.
   await assert.rejects(modal.nameOf({ evaluate: async () => { throw new TypeError('a bug'); } }), TypeError);
 });

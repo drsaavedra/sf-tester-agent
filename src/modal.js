@@ -88,9 +88,10 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return null; });
 }
 
-// What a user calls a dialog: its label, else its heading, else the start of its text.
+// What a user calls a dialog: its label, else its heading, else the start of its text. querySelector: synthetic shadow
+// throws on a shadow root's getElementById.
 const nameOf = (dialog) => dialog.evaluate((d) => (d.getAttribute('aria-label')
-  || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => d.getRootNode().getElementById?.(id)?.textContent.trim()).filter(Boolean).join(' ')
+  || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => id && d.getRootNode().querySelector(`[id="${id}"]`)?.textContent.trim()).filter(Boolean).join(' ')
   || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 })
   .catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }).then((n) => n || 'a dialog with no name');
 
