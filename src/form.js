@@ -204,8 +204,14 @@ async function formOf(s, recordId, model, open) {
 
 // Navigation closes the edit dialog, so a form object can outlive it; say so instead of waiting on nothing.
 const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open`, { recordId: f.recordId });
+// The form's own tab in a console, when another one is selected: the form is there, and its tab brings it back.
+async function behind(f) {
+  const tab = f.marked && (await f.marked.evaluateAll((els) => [...document.querySelectorAll('[role=tab][aria-selected="false"]')]
+    .find((t) => els.some((el) => document.getElementById(t.getAttribute('aria-controls'))?.contains(el)))?.title));
+  return tab && new SfUiError('FORM_BEHIND', `the form for ${f.recordId || 'the new record'} is in the tab "${tab}", behind the one that shows: press it with sf_click role tab, then go on`, { recordId: f.recordId, tab });
+}
 async function stillOpen(f) {
-  if (!(await isOpen(f))) throw gone(f);
+  if (!(await isOpen(f))) throw (await behind(f)) || gone(f);
   await uncovered(f);
 }
 
@@ -1058,6 +1064,9 @@ async function cancel(f) {
   if (!(await isOpen(f))) { // navigation closed it; a form left in its place (Save & New's next New) is not cancelled
     const dialogs = await others(f, f.s.page.getByRole('button', { name: 'Save', exact: true }));
     if (dialogs.length) throw new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open; the form on screen is the dialog ${dialogs.map((d) => `"${d}"`).join(', ')}, which this tool did not open`, { recordId: f.recordId, dialogs });
+    const back = await behind(f);
+    if (back) throw back;
+    if (await f.s.page.locator(A.formTab).filter({ visible: true }).count()) throw new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open; the console tab on screen holds a form this tool did not open`, { recordId: f.recordId });
     return;
   }
   await uncovered(f);

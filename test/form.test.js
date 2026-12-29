@@ -683,6 +683,26 @@ test('createRecord takes the form its press opened, never a form or an override 
   }
 });
 
+test('a form behind another console tab says which tab to press, and cancel sees a form left in a tab, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  consoleStubs(t, ['Master']);
+  const fields = formTab('', '<input aria-label="Thing Name"><button>Save</button>');
+  await page.setContent(`<div role="tab" title="New Thing" aria-selected="true" aria-controls="t1">New Thing</div>${consoleTab(`<button ${swap(fields)}>New</button>`).replace('<section', '<section id="t1"')}`);
+  const f = await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 3_000 });
+  const show = (on) => page.evaluate((v) => { document.getElementById('t1').hidden = !v; document.querySelector('[role=tab]').setAttribute('aria-selected', v); }, on);
+  await show(false);
+  const behind = (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === 'New Thing';
+  await assert.rejects(form.setFields(f, { Name: 'x' }), behind);
+  await assert.rejects(form.cancel(f), behind);
+  await show(true);
+  await form.setFields(f, { Name: 'x' });
+  await page.locator('#t1').evaluate((e, html) => { e.innerHTML = html; }, formTab('', '<button>Next</button>')); // Save & New: the next New starts at its picker
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED' && /console tab/.test(e.message));
+  await page.locator('#t1').evaluate((e) => { e.innerHTML = ''; });
+  await form.cancel(f); // control: nothing left
+});
+
 test('editRecord returns a component that overrides Edit at once, and takes a standard dialog, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
