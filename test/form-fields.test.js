@@ -681,6 +681,25 @@ test('a save that stays on the record names an unmatched sf_fill label, no org',
   assert.deepEqual([r.outcome, r.values.checked, r.values.notChecked], ['saved', ['WhoId'], unmatched]);
 });
 
+// An Aura picklist is a link whose name holds its value, so sf_fill names it "Priority Normal": the save checks it still.
+test('a save checks an Aura picklist that sf_fill set by its full name, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<div role="dialog"><span id="l">Priority</span><a href="#" role="combobox" id="b" aria-labelledby="l b">High</a><button onclick="history.pushState({}, \'\', \'/lightning/o/Task/home\'); this.parentNode.remove()">Save</button></div>' }));
+  const rec = (at, Priority) => ({ fields: { SystemModstamp: { value: at }, LastModifiedById: { value: '005000000000001AAA' }, Priority: { value: Priority } } });
+  const rows = [rec('2026-11-12T06:04:54.000+0000', 'Normal'), rec('2026-11-12T06:04:58.000+0000', 'Normal')];
+  t.mock.method(api, 'call', async (s, path) => (path.includes('object-info') ? { fields: {} } : rows.shift()));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const field = (apiName, label, dataType) => ({ apiName, label, dataType, editable: true });
+  const f = { scope: page.getByRole('dialog'), s: { page, tokenUserId: '005000000000001AAA' }, recordId: id, model: { fields: [field('Priority', 'Priority', 'Picklist'), field('Subject', 'Subject', 'String')], objectApiName: 'Task' } };
+  form.filled(f, 'Subject line', 'x'); // a text box's name holds no value
+  assert.deepEqual([f.set, f.unmatched.length], [undefined, 1]);
+  delete f.unmatched;
+  form.filled(f, 'Priority Normal', 'High');
+  await assert.rejects(form.save(f), (e) => e.code === 'SAVE_UNCONFIRMED' && assert.deepEqual(e.evidence.values.mismatched, [{ apiName: 'Priority', typed: 'High', stored: 'Normal' }]) === undefined);
+});
+
 // No org: a save that stays whose record does not hold the value names its object, so explain can scan the field's writers.
 test('a save that stays on the record and does not hold the value names its object, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');

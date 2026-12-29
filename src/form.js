@@ -639,7 +639,10 @@ async function shownIn(f, field) {
 
 // sf_fill on a box of the open form: the one editable field its label names joins the set, so a left save checks it.
 function filled(f, label, value) {
-  const hits = f.model.fields.filter((x) => x.editable && x.label === label);
+  const editable = f.model.fields.filter((x) => x.editable);
+  const named = editable.filter((x) => x.label === label);
+  // An Aura picklist's name holds its value too ("Kind Todo"), as locate finds it.
+  const hits = named.length ? named : editable.filter((x) => x.dataType === 'Picklist' && label.startsWith(`${x.label} `));
   if (hits.length === 1) (f.set ||= {})[hits[0].apiName] = { value, kind: hits[0].dataType, rich: false };
   else (f.unmatched ||= []).push({ label, why: `sf_fill typed into "${label}", which names ${hits.length ? 'more than one editable field' : 'no editable field'} of the form` });
 }

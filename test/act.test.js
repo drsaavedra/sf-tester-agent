@@ -815,6 +815,13 @@ test('fill picks an option in an Aura picklist, whose name holds its value, no o
   await act.fill(m, { role: 'combobox', name: 'Kind Todo', value: 'Done', timeout: 2_000 });
   assert.equal(await page.locator('#box').innerText(), 'Done');
   await assert.rejects(act.fill(m, { role: 'combobox', name: 'Kind Done', value: 'Never', timeout: 1_000 }), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Todo,Done');
+  // The same in an iframe.
+  const html = (await page.content()).replace('>Done</a>', '>Todo</a>');
+  await page.setContent('<iframe style="width:400px;height:300px"></iframe>');
+  await page.locator('iframe').evaluate((f, h) => { f.srcdoc = h; }, html);
+  const inside = page.locator('iframe').contentFrame().locator('body');
+  await act.fill(inside, { role: 'combobox', name: 'Kind Todo', value: 'Done', timeout: 2_000 });
+  assert.equal(await inside.locator('#box').innerText(), 'Done');
 });
 
 test('near gives the name that holds all that was asked before ones that share a word, no org', { timeout: 30_000 }, async (t) => {

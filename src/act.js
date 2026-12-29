@@ -238,11 +238,15 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     return !!shown;
   }, [mark, !!text]);
   if (!hidden) return target;
-  // Found in the target's own frame: page.locator searches only the main one, so a mark in an iframe matched nothing.
+  return inFrameOf(target, `[data-sf-ui-for="${mark}"]`);
+}
+
+// Found in the target's own frame: page.locator searches only the main one, so a mark in an iframe matched nothing.
+async function inFrameOf(target, css) {
   const handle = await target.elementHandle();
   const frame = await handle.ownerFrame();
   await handle.dispose();
-  return frame.locator(`[data-sf-ui-for="${mark}"]`);
+  return frame.locator(css);
 }
 
 // Every document gets a force:showToast listener before Aura loads, sending each toast to a list in Node, so a reload
@@ -524,7 +528,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     if (tag === 'a') { // its name holds its value ("Kind Todo"), so it is held by a mark through the pick
       const mark = `${(marks += 1)}`;
       await box.evaluate((e, m) => e.setAttribute('data-sf-ui-fill', m), mark, { timeout });
-      box = page.locator(`[data-sf-ui-fill="${mark}"]`);
+      box = await inFrameOf(box, `[data-sf-ui-fill="${mark}"]`);
     }
     // setPicklist names the box apiName, as form does; every sf_fill error names it name.
     await setPicklist({ scope: scope.now || scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
