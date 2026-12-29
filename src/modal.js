@@ -15,9 +15,10 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). includeHidden: a stacked panel on an Aura
   // template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
   const any = s.page.getByRole('dialog', { includeHidden: true }).or(s.page.getByRole('alertdialog', { includeHidden: true })).locator('visible=true');
+  const read = (loc, m) => loc.evaluateAll(newest, m).catch((e) => { if (!lost(e)) throw e; }); // a navigation took it: looked for again
   for (;;) {
     await any.last().waitFor({ state: 'visible', timeout: floored(until) });
-    const mark = (await any.evaluateAll(newest, `d${Date.now()}${Math.random().toString(36).slice(2)}`))?.mark;
+    const mark = (await read(any, `d${Date.now()}${Math.random().toString(36).slice(2)}`))?.mark;
     if (!mark) continue; // closed since the wait
     // Held by a mark on it: a locator of shown dialogs loses it when the page hides it a moment later (R9), and its place
     // among them shifts when an earlier one closes before the click.
@@ -27,14 +28,13 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
     while (body && !(await dialog.evaluate(drawn, null, { timeout: floored(until) }).catch((e) => { if (/has been closed/.test(e.message)) throw e; return false; })) && Date.now() < until) {
       await new Promise((ok) => { setTimeout(ok, 100); });
     }
-    const now = await dialog.evaluateAll(newest, mark);
+    const now = await read(dialog, mark);
     if (!now) continue; // closed while its body drew
     // Marks the dialog so act.resolve reaches inside it and read gives its text: its accessibility snapshot is empty.
     if (now.hiddenBy) dialog.hiddenBy = now.hiddenBy;
-    // One dialog can replace or cover another while a step looks in it: act.js then asks for the newer one. A navigation
-    // during that look is none.
+    // One dialog can replace or cover another while a step looks in it: act.js then asks for the newer one.
     dialog.mark = mark;
-    dialog.newer = () => open(s, { timeout: 0 }).then((d) => (d && d.mark !== mark ? d : null), (e) => { if (s.page.isClosed() || !lost(e)) throw e; return null; });
+    dialog.newer = () => open(s, { timeout: 0 }).then((d) => (d && d.mark !== mark ? d : null));
     return dialog;
   }
 }

@@ -714,14 +714,18 @@ test('a step in a dialog outlives a navigation, and a fill works in the dialog i
     r.fulfill({ contentType: 'text/html', body: n < 10 ? `${dialog('Saving')}<script>setTimeout(() => location.replace('/${n + 1}'), 60)</script>` : dialog('Done') }); });
   await page.goto('https://nav.test/0');
   await act.waitFor(await modal.find({ page }, { timeout: 2_000 }), { text: 'Done', timeout: 10_000 });
-  // Each time the read itself is cut by a navigation: no newer dialog, not an error. A closed page is still one.
+  // A read that a navigation cuts is made again, not an error: the first look, and the look for a newer dialog.
   await page.setContent(dialog('Saving'));
   const held = await modal.find({ page }, { timeout: 2_000 });
-  const role = page.getByRole;
-  const cut = () => { throw new Error('locator.evaluateAll: Execution context was destroyed, most likely because of a navigation'); };
-  page.getByRole = cut;
+  const locators = Object.getPrototypeOf(page.locator('a'));
+  const cutOnce = (message) => { const m = t.mock.method(locators, 'evaluateAll', async () => { m.mock.restore(); throw new Error(message); }); };
+  const swapped = 'locator.evaluateAll: Execution context was destroyed, most likely because of a navigation';
+  cutOnce(swapped);
   assert.equal(await held.newer(), null);
-  page.getByRole = role;
+  cutOnce(swapped);
+  assert.equal((await modal.find({ page }, { timeout: 2_000 })).mark, held.mark);
+  cutOnce('a bug');
+  await assert.rejects(held.newer(), /a bug/);
   // The second dialog holds a Rich Text Area not opened yet, then a picklist while the page hides it: both are found in it.
   const swap = async (first, second) => {
     await page.setContent(`<main id="m">${dialog(first)}</main>`);
