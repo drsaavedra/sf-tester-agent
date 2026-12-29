@@ -173,7 +173,6 @@ function map(tool, args, out, err) {
     const failed = got.errors || got.recordId ? { seen: got.seen ?? null, ...pick(got, ['errors', 'recordId', 'gone', 'records', 'toasts', 'dialog']) } : got.seen ?? got;
     return make(['select', 'open'].includes(action) ? 'rendered' : 'server', action, pass ? got : failed, { action, ...pick(aim, ['row', 'rows', 'column', 'direction', 'text', 'noRow', 'value', 'field', 'operator', 'to', 'owner']) });
   }
-  return make('rendered', args.marker, pass, pick(args, ['recordId', 'lwcApiName']));
 }
 
 module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
