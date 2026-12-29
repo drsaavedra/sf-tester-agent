@@ -763,6 +763,25 @@ test('a click that opens a menu no attribute ties to its button returns it as op
   assert.equal(await opened('Show Actions'), '- menu:\n - menuitem "Edit"\n - menuitem "Delete"');
   assert.equal(await opened('Show Navigation Menu'), '- menu:\n - menuitem "Home"', 'a button that declares nothing');
   assert.equal(await opened('Dead'), undefined, 'a button that says it opens a menu and opens none');
+  // Page content the click draws (a dual listbox) is no popup; a list that is a layer, by itself or in its box, is.
+  const list = (at, style) => `<div ${at}><div role="listbox" aria-label="Available" ${style}><div role="option">One</div></div></div>`;
+  const after = async (html, says = '') => {
+    await page.setContent(`<button ${says}>Go</button>`);
+    await page.evaluate((h) => { document.querySelector('button').onclick = () => document.body.insertAdjacentHTML('beforeend', h); }, html);
+    const t0 = Date.now();
+    return [await opened('Go'), Date.now() - t0];
+  };
+  assert.equal((await after(`<div role="dialog" style="position:fixed"><p>Pick</p>${list('', '')}</div>`))[0], undefined, 'a list in what the click drew');
+  for (const layer of [list('style="position:absolute"', ''), list('', 'style="position:fixed"')]) assert.match((await after(layer))[0] ?? '', /listbox "Available"/);
+  // A button that says it opens a menu and opens a dialog, or closes its own menu, costs no 2 s.
+  const [none, ms] = await after('<div role="dialog">Filters</div>', 'aria-haspopup="true"');
+  assert.deepEqual([none, ms < 1_500], [undefined, true], `took ${ms} ms`);
+  const [shut, shutMs] = await after('', 'aria-haspopup="true" aria-expanded="true"');
+  assert.deepEqual([shut, shutMs < 1_500], [undefined, true], `took ${shutMs} ms`);
+  // A click that closes its page while the menu is waited for worked.
+  await page.setContent('<button aria-haspopup="true" onclick="setTimeout(() => window.shut(), 300)">Go</button>');
+  await page.exposeFunction('shut', () => page.close());
+  assert.equal(await opened('Go'), undefined);
 });
 
 test('fill picks an option in an Aura picklist, whose name holds its value, no org', { timeout: 30_000 }, async (t) => {

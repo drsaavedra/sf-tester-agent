@@ -357,7 +357,7 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
-  const opened = after && (await openedBy(el, target.page(), popups));
+  const opened = after && (await openedBy(el, target.page(), popups).catch((e) => { if (!lost(e)) throw e; })); // the click may close its page
   return { ...(opened && { opened }), ...(saved && { download: saved }), [AT]: { clicked } };
 }
 
@@ -378,18 +378,19 @@ async function savedDownload(d, { name, text }) {
   return { name: d.suggestedFilename(), path: file, bytes: fs.statSync(file).size };
 }
 
-// The menus and lists shown before a click, marked, and whether the control says it opens one (and is not open now).
-const POPUPS = '[role=menu], [role=listbox]';
+// The menus, lists and dialogs shown before a click, marked, and whether the control says it opens a menu or a list (and
+// is not open now).
+const [POPUPS, DIALOGS] = ['[role=menu], [role=listbox]', '[role=dialog], [role=alertdialog]'];
 async function popupsOf(el, page) {
   const mark = `p${(marks += 1)}`;
-  await page.locator(POPUPS).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
+  await page.locator(`${POPUPS}, ${DIALOGS}`).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
   const says = await el.evaluate((e) => !/^(false|dialog)?$/.test(e.getAttribute('aria-haspopup') || '') && e.getAttribute('aria-expanded') !== 'true').catch(() => false);
   return { mark, says };
 }
 
 // The popup an expanded control names in aria-controls (a menu, a listbox), which may render outside main and the
 // dialog, so no snapshot shows it; its own snapshot, once it shows (up to 2 s). Aura menus and row menus name none: then
-// the menu that was not shown before, once it holds an item (a row menu draws 0.6 s late, a tab's says Loading first).
+// the layer that was not shown before, once it holds an item (a row menu draws 0.6 s late, a tab's says Loading first).
 async function openedBy(el, page, { mark: before, says }) {
   const mark = `o${(marks += 1)}`;
   const found = await el.evaluate((e, m) => {
@@ -398,11 +399,15 @@ async function openedBy(el, page, { mark: before, says }) {
     pop?.setAttribute('data-sf-ui-opened', m);
     return !!pop;
   }, mark).catch(() => false);
-  const item = page.locator('[role^=menuitem], [role=option], [role=treeitem]').locator('visible=true');
-  const pop = found ? page.locator(`[data-sf-ui-opened="${mark}"]`)
-    : page.locator(POPUPS).and(page.locator(`:not([data-sf-ui-shown="${before}"])`)).filter({ has: item }).locator('visible=true').last();
-  if (found || says) await pop.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => {});
-  return (await pop.isVisible()) ? cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500) : undefined;
+  const fresh = (css) => page.locator(css).and(page.locator(`:not([data-sf-ui-shown="${before}"])`)).locator('visible=true');
+  const item = page.locator('[role^=menuitem], [role=option]').locator('visible=true');
+  const pop = (found ? page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true') : fresh(POPUPS).filter({ has: item })).last();
+  for (const end = Date.now() + (found || says ? 2_000 : 0); ; await page.waitForTimeout(100)) {
+    // A list that is no layer over the page (a dual listbox the click drew) is content: marked, as if shown before.
+    await fresh('[role=listbox]').evaluateAll((els, m) => els.filter((e) => ![e, e.parentElement].some((n) => n && /absolute|fixed/.test(getComputedStyle(n).position))).forEach((e) => e.setAttribute('data-sf-ui-shown', m)), before);
+    if (await pop.count()) return cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500);
+    if (Date.now() >= end || (await fresh(DIALOGS).count())) return undefined;
+  }
 }
 
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a
