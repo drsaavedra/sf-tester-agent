@@ -56,7 +56,10 @@ function over(d, form) {
   if (x < f.left || x > f.right || y < f.top || y > f.bottom) return false;
   let at = document.elementFromPoint(x, y);
   for (let in_; at?.shadowRoot && (in_ = at.shadowRoot.elementFromPoint(x, y)) && in_ !== at;) at = in_;
-  for (let n = at; n; n = n.assignedSlot || n.parentNode || n.host) if (n === d) return true;
+  // The composed parent, as in hider.
+  const tree = document.createTreeWalker(document);
+  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+  for (let n = at; n; n = up(n)) if (n === d) return true;
   return false;
 }
 

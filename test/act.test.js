@@ -634,6 +634,10 @@ test('modal.find takes a non-modal panel painted over the form it hid, not one u
   const found = async (z) => { await page.setContent(pageOf(z)); return (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'); };
   assert.equal(await found(3), 'Quick Text', 'over the form');
   assert.equal(await found(1), 'New Task', 'under the form');
+  // Synthetic shadow answers an Aura node's parentNode with one far above the real one.
+  await page.setContent(pageOf(3).replace('Pick', '<p style="margin:0;height:200px">Pick</p>'));
+  await page.evaluate(() => Object.defineProperty(document.querySelector('p'), 'parentNode', { get: () => document.body }));
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Quick Text', 'an Aura panel');
 });
 
 test('a step in the newest dialog follows it when another replaces it or closes before it, no org', { timeout: 60_000 }, async (t) => {
