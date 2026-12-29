@@ -494,6 +494,12 @@ test('open finds the split view row through act.resolve: no row ROW_NOT_FOUND, t
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/rows contain "nobody"$/));
   await s.page.evaluate(() => { document.querySelector('[role=status]').textContent = '50+ items'; });
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/rows contain "nobody"; the page drew 2 of 50\+ rows: sf_hover the last one/));
+  await s.page.evaluate(() => { document.querySelector('[role=status]').textContent = '3 items'; document.querySelector('table').insertAdjacentHTML('afterbegin', '<thead><tr><th role="columnheader">Name</th></tr></thead>'); });
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/the page drew 2 of 3 rows/), 'a header row is not a row drawn');
+  let infos = 0;
+  stub(t, async () => { if ((infos += 1) > 1) throw Object.assign(new Error('API_ERROR 503'), { code: 'API_ERROR' }); return INFO; });
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), (e) => miss(/rows contain "nobody"$/)(e) && e.evidence.hint === 'API_ERROR 503' && !!e.evidence.snapshot, 'the miss outlives a hint that fails');
+  stub(t);
   // It writes nothing, so a text in the row is enough: the link is pressed, and no record page follows here.
   await s.page.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.hit = a.textContent; })));
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'be 10', timeout: 500 }), { code: 'RECORD_NOT_SHOWN' });

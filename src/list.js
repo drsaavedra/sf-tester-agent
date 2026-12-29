@@ -211,7 +211,7 @@ function rowsNamed(c, row) {
 const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('link').first().getAttribute('href'));
 
 // Every data row, and every card, though it has no name link or cannot be moved.
-const rowsDrawn = (c) => c.grid.getByRole('row').filter({ hasNot: c.s.page.getByRole('columnheader') }).count();
+const rowsDrawn = (c, grid = c.grid) => grid.getByRole('row').filter({ hasNot: c.s.page.getByRole('columnheader') }).count();
 const cardsDrawn = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.locator('a[href*="/lightning/r/"]') }).count();
 // What a miss must say when the page counts more rows than it drew, or gives no count: the row can be one the user
 // scrolls to.
@@ -746,7 +746,8 @@ async function open(s, { row, timeout = 30_000 }) {
   const pane = nav.splitPane(s.page); // in main or not by app
   const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
     // The pane draws 50 rows and the next ones on a scroll.
-    if (e.code === 'ROW_NOT_FOUND') e.message += await undrawn(await context(s), await pane.getByRole('row').count(), 'rows', 'sf_hover the last one to draw more');
+    const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
+    if (e.code === 'ROW_NOT_FOUND') await context(s).then(hint).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hint: x.message }; });
     throw e;
   });
   const recordId = idOf(await link.getAttribute('href'));
