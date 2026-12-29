@@ -779,7 +779,10 @@ async function open(s, { row, timeout = 30_000 }) {
     if (e.code === 'ROW_NOT_FOUND') await (at ? hint({ s, status: panel.getByRole('status') }) : context(s).then(hint)).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hintUnread: x.message }; });
     throw e;
   });
-  const recordId = idOf(await link.getAttribute('href'));
+  // A Recently Viewed panel can keep rows whose links hold no id (measured): the row's checkbox does.
+  const id = await link.evaluate((a) => [a.getAttribute('href'), a.closest('[role=row]')?.querySelector('input[type=checkbox]')?.id]);
+  const recordId = idOf(id[0]) || /__(\w{18})$/.exec(id[1])?.[1];
+  if (!recordId) throw new SfUiError('RECORD_NOT_SHOWN', `the row "${row}" holds no record id, so what it opens cannot be checked: press it with sf_click`, { row, url: s.page.url() });
   await act.click(pane, { row, partRow: true, role: 'link', timeout: 10_000 });
   await confirmSplit(s, recordId, timeout, pane);
   if (own) await nav.hold(s, { objectApiName: own.objectApiName, view: own.info.label, ...(await nav.titled(s, panel)) });

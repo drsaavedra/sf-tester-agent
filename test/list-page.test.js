@@ -1611,15 +1611,13 @@ const consolePage = ({ url, title, plural = 'Things', main = '', rows = '', empt
   <div class="split-left"><div class="compact navexSplitViewWrapper"><h1><span>${plural}</span> <span>${title}</span></h1><button>Select a List View: ${plural}</button>
   <ul role="grid" aria-label="Select an item from this list to open it." ${rows ? '' : 'hidden'}>${rows}</ul>${rows ? '' : `<p>${empty}</p>`}</div></div>
   <div role="main"><section class="oneConsoleTab active"></section></div></div>
-  <script>const late = document.querySelector('a[data-href]');
-  const at = ${JSON.stringify(url)};
+  <script>const at = ${JSON.stringify(url)};
   const tabAt = ${tabAt};
   const list = at.includes('/o/'); // a list tab's URL comes with the tab; a record tab's goes by /lightning and comes later
   const [tab, section] = [document.querySelector('[role=tab]'), document.querySelector('section')];
   if (tabAt !== 0) { tab.remove(); section.classList.remove('active'); }
   setTimeout(() => { if (!list) history.replaceState(null, '', '/lightning'); }, 50);
   setTimeout(() => { section.innerHTML = ${JSON.stringify(main)}; }, ${mainAt});
-  setTimeout(() => { if (late) late.href = late.dataset.href; }, 900);
   if (tabAt !== null) {
     setTimeout(() => { document.querySelector('.oneConsoleTabset').prepend(tab); section.classList.add('active'); }, tabAt);
     setTimeout(() => { tab.textContent = 'Restored'; if (list) history.replaceState(null, '', at); }, tabAt + 300);
@@ -1642,12 +1640,10 @@ test('sf_open_list in a console app takes the side panel that shows the list, ne
     assert.match(got.warning, /side panel/);
     assert.equal(await s.page.getByRole('tab').innerText(), 'Restored', 'the open tab is restored before the panel is handed out');
   }
-  // The panel is handed out once the tab's own URL is back and its rows' links hold their ids.
-  const late = await page(t, consolePage({ url: RECORD, title: 'All', rows: ROW }));
+  // The panel is handed out once the tab's own URL is back, though its rows' links never hold their ids (measured).
+  const late = await page(t, consolePage({ url: RECORD, title: 'All', rows: ROW.replace(/href="[^"]*"/, 'href="javascript: void();"') }));
   await nav.openList(late, 'Thing__c', 'All', { timeout: 4_000 });
   assert.equal(await late.page.evaluate(() => window.location.pathname), RECORD);
-  const linked = await page(t, consolePage({ url: RECORD, title: 'All', rows: ROW.replace('href=', 'data-href=') }));
-  assert.match(await (await nav.openList(linked, 'Thing__c', 'All', { timeout: 4_000 })).ariaSnapshot(), new RegExp(`/lightning/r/${ID}/view`));
   for (const empty of ['No items to display.', "You haven't viewed any Things recently."]) {
     const s = await page(t, consolePage({ url: RECORD, title: 'Recently Viewed', empty }));
     assert.equal((await nav.openList(s, 'Thing__c', undefined, { timeout: 4_000 })).consolePanel, true, empty);
@@ -1711,14 +1707,14 @@ test('a console\'s main counts only for the list asked for, and never through th
   const table = (label, row) => `<h1>Things</h1><table role="grid" aria-label="${label}"><tr><td>${row}</td></tr></table>`;
   const at = (view) => `/lightning/o/Thing__c/list?filterName=${view}`;
   // The open tab shows another view of the object, as a Table or a Kanban: the panel shows the one asked for.
-  // The first instant of a load: the asked URL and a full wrapper with no list view button, beside the last tab's list.
-  const s = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Recently Viewed', rows: ROW, main: others, tabAt: 800, mainAt: 0 })}<script>const w = document.querySelector('.compact'); const b = w.querySelector('button');
-    w.className = 'full navexSplitViewWrapper'; b.remove(); setTimeout(() => { w.className = 'compact navexSplitViewWrapper'; w.append(b); }, 700)</script>`);
-  assert.equal((await nav.openList(s, 'Thing__c', undefined, { timeout: 5_000 })).consolePanel, true);
   for (const [view, title, main] of [[undefined, 'Recently Viewed', table('Mine', 'Mine row')], ['All', 'All', '<h2>New (2)</h2>']]) {
     const s = await page(t, consolePage({ url: at('Mine'), title, rows: ROW, main }));
     assert.match(await (await nav.openList(s, 'Thing__c', view, { timeout: 4_000 })).ariaSnapshot(), /SMOKE TEST A/, title);
   }
+  // The first instant of a load: the asked URL and a full wrapper with no list view button, beside the last tab's list.
+  const s = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Recently Viewed', rows: ROW, main: others, tabAt: 800, mainAt: 0 })}<script>const w = document.querySelector('.compact'); const b = w.querySelector('button');
+    w.className = 'full navexSplitViewWrapper'; b.remove(); setTimeout(() => { w.className = 'compact navexSplitViewWrapper'; w.append(b); }, 700)</script>`);
+  assert.equal((await nav.openList(s, 'Thing__c', undefined, { timeout: 5_000 })).consolePanel, true);
   // Another object's panel, with rows or empty, is not the asked list's Split View while its own tab still loads.
   for (const rows of ['<li role="row">Panel row</li>', '']) {
     const s = await page(t, consolePage({ url: at('All'), title: 'Mine', plural: 'Accounts', rows, tabAt: 1_000, mainAt: 2_000, main: table('All', 'Tab row') }));
@@ -1800,6 +1796,11 @@ test('sf_list open on a console\'s own list as Split View goes on from the panel
   await s.page.evaluate(() => history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=All'));
   assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 0' })).recordId, ID);
   assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 1' })).recordId, ID2);
+  // A row whose link holds no id: its checkbox does.
+  await s.page.locator('a').first().evaluate((a, id) => { a.setAttribute('onclick', a.getAttribute('onclick').replace("this.getAttribute('href')", JSON.stringify(a.getAttribute('href')))); a.setAttribute('href', 'javascript: void();'); a.insertAdjacentHTML('beforebegin', `<input type="checkbox" id="23:0__${id}">`); }, ID);
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 0' })).recordId, ID);
+  await s.page.locator('input').evaluate((e) => e.remove());
+  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST 0' }), (e) => e.code === 'RECORD_NOT_SHOWN' && /no record id/.test(e.message));
   await assert.rejects(list.run(s, 'delete', { row: 'SMOKE TEST 1' }), (e) => e.code === 'LIST_IN_PANEL' && /Things All/.test(e.message));
   await assert.rejects(list.run(s, 'open', { row: 'nobody' }), (e) => e.code === 'ROW_NOT_FOUND' && /drew 2 rows/.test(e.message) && !e.evidence.hintUnread);
   await s.page.locator('h1 span').last().evaluate((e) => { e.textContent = 'Mine'; }); // the user picks another list in the panel

@@ -186,8 +186,7 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
   const { labelPlural: plural } = await api.call(s, `/ui-api/object-info/${objectApiName}`).catch((e) => { if (e.evidence?.status !== 400) throw e; return {}; });
   const ofObject = consolePanel(s.page).filter({ has: s.page.getByRole('button', { name: `Select a List View: ${plural}`, exact: true }) });
   const panel = ofObject.filter({ has: s.page.getByRole('heading', { level: 1, name: label && `${plural} ${label}`, exact: true }) });
-  // Its rows' links get their record ids a moment after the rows.
-  const drawn = splitPane(panel).locator('a[href*="/lightning/r/"]').or(panel.getByText(/^(No items to display\.|You haven't viewed any .+ recently\.)$/)).filter({ visible: true }).first();
+  const drawn = splitPane(panel).getByRole('row').or(panel.getByText(/^(No items to display\.|You haven't viewed any .+ recently\.)$/)).filter({ visible: true }).first();
   const own = Object.values(displays(s.page, label)).reduce((a, b) => a.or(b)).or(failed).first();
   // A console can stay blank, with no tab and an empty panel, however long one waits; a reload draws it (measured).
   let blankAt = Date.now() + BLANK_MS;
