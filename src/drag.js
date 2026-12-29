@@ -30,24 +30,34 @@ async function middle(h, page) {
   const [x, y] = [mid(shown.left, shown.right, b.x - rect.x, width), mid(shown.top, shown.bottom, b.y - rect.y, height)];
   return x == null || y == null ? null : { x, y };
 }
-const show = async (h, page) => { await h.evaluate((e) => e.scrollIntoViewIfNeeded()); return middle(h, page); };
+// One that is gone or hidden does not scroll, and has no middle. Playwright's scroll jumps, also on a page that scrolls smoothly.
+const show = async (h, page) => { await h.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => {}); return middle(h, page); };
+// A lookup that found nothing; two matches or a closed page are errors of their own.
+const gone = (e) => { if (/NOT_FOUND$/.test(e.code) || e.name === 'TimeoutError') return null; throw e; };
 
 // Playwright's own checks of a click, with no click: visible, still, enabled, and on top at the point the mouse goes to.
 // Gives that point, read again after them, since they scroll an element clear of a fixed header.
 async function ready(at, end, aim, timeout) {
-  const h = await at.elementHandle({ timeout });
   const page = at.page();
-  const from = await show(h, page);
-  const [b, edge] = from ? [await h.boundingBox(), await h.evaluate((e) => ({ x: e.clientLeft, y: e.clientTop }))] : [];
-  await at.click({ trial: true, timeout, ...(b && { position: { x: from.x - b.x - edge.x, y: from.y - b.y - edge.y } }) }).catch((e) => {
-    if (e.name !== 'TimeoutError') throw e;
-    const over = e.message.match(/(<[^\n]*>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200);
-    const reason = over ? 'covered' : /not enabled/.test(e.message) ? 'disabled' : /outside of the viewport/.test(e.message) ? 'offPage' : 'notShown';
+  const blocked = (reason, over) => {
     const why = { covered: `it is covered by ${over}`, disabled: 'it is disabled', offPage: 'it is off the page', notShown: 'it does not show, or does not stay still' }[reason];
     throw new SfUiError('DRAG_BLOCKED', `the ${end} ${label(aim)} takes no drag: ${why}. Nothing was dragged`, { end, reason, ...aim, name: asText(aim.name), over });
-  });
-  const now = b && (await h.boundingBox());
-  return { h, point: now ? { x: now.x + from.x - b.x, y: now.y + from.y - b.y } : await middle(h, page) };
+  };
+  // Once more when the page drew the element again during the checks, which leaves this handle with no box.
+  for (const until = Date.now() + timeout; ;) {
+    const h = await at.elementHandle({ timeout });
+    const from = await show(h, page);
+    const b = from && (await h.boundingBox());
+    const edge = b && (await h.evaluate((e) => ({ x: e.clientLeft, y: e.clientTop })));
+    await at.click({ trial: true, timeout, ...(b && { position: { x: from.x - b.x - edge.x, y: from.y - b.y - edge.y } }) }).catch((e) => {
+      if (e.name !== 'TimeoutError') throw e;
+      const over = e.message.match(/(<[^\n]*>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200);
+      blocked(over ? 'covered' : /not enabled/.test(e.message) ? 'disabled' : /outside of the viewport/.test(e.message) ? 'offPage' : 'notShown', over);
+    });
+    const now = b && (await h.boundingBox());
+    if (now) return { h, point: { x: now.x + from.x - b.x, y: now.y + from.y - b.y } };
+    if (Date.now() >= until) blocked('notShown');
+  }
 }
 
 // A column divider is named on a hidden slider, and the handle beside it is what the mouse drags.
@@ -77,7 +87,7 @@ function look(source, { target, keep }) {
     const index = (n) => (holder && holder !== n ? elements(holder).indexOf(n) : -1);
     const path = [];
     for (let n = holder; n && n !== document.body; n = up(n)) if (n.nodeType === 1) { let p = up(n); if (p?.nodeType === 11) p = up(p); path.unshift(p ? elements(p).indexOf(n) : -1); }
-    Object.assign(keep, { places, holder, path, count: holder && elements(holder).length, at: { source: index(places.source), target: index(places.target) }, parent: up(source), home: up(places.source) });
+    Object.assign(keep, { places, holder, path, count: holder && elements(holder).length, at: { source: index(places.source), target: index(places.target) }, parent: up(source), home: up(places.source), boxes: new Map() });
   }
   // A place that the page drew again is the child at its index, when its holder (found by its path when it is new too) has as
   // many as before. A source that left its holder leaves no place.
@@ -104,14 +114,21 @@ function look(source, { target, keep }) {
     if (/^(img|svg)$/.test(n.localName) || n.getAttribute('role') === 'img') add(`[${image(n)}]`, here);
     kids(n).forEach((k) => walk(k, here));
   }(document.body, 'elsewhere'));
-  // What the page itself sets to place the source or what carries it. Only its box moving is the layout around it.
-  const own = [];
-  for (let n = source; n && n !== keep.holder; n = up(n)) {
-    if (n.nodeType === 1) { const c = getComputedStyle(n); own.push(['left', 'top', 'transform', 'translate', 'gridArea', 'order'].map((k) => c[k]).join()); }
-  }
-  if (!keep.first) Object.assign(keep, { first: list, own: own.join(';') });
+  // The source, what carries it, and their siblings, by their boxes. One that shifted alone was placed by the page; one that
+  // shifted as a sibling or an ancestor did was pushed by the layout or carried.
+  const line = [];
+  for (let n = source; n && n !== document.body; n = up(n)) if (n.nodeType === 1) line.push([n, elements(up(n) || n).filter((x) => x !== n)]);
+  const boxOf = (n) => { const b = n.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); };
+  if (!keep.first) { for (const x of line.flat(2)) keep.boxes.set(x, boxOf(x)); Object.assign(keep, { first: list, sibs: elements(up(source)) }); }
+  const shift = (n, [i, k]) => { const [a, b] = [keep.boxes.get(n), boxOf(n)]; return a && (a[2] || a[3]) && (b[2] || b[3]) ? `${b[i] - a[i]},${b[k] - a[k]}` : null; };
+  const alone = (n, near, at) => { const d = shift(n, at); return d != null && d !== '0,0' && !near.some((x) => shift(x, at) === d); };
+  // The source left its parent, or stands elsewhere among the siblings that are still there.
+  const still = (all) => { const both = all.filter((n) => keep.sibs.includes(n) && up(n) === keep.parent); return both.indexOf(source); };
+  out.sorted = !out.gone && (up(source) !== keep.parent || still(keep.sibs) !== still(elements(keep.parent)));
+  out.placed = !out.gone && line.some(([n, near], j) => alone(n, near.concat(line.slice(j + 1).map(([x]) => x)), [0, 1]));
+  out.resized = !out.gone && alone(source, line[0][1], [2, 3]);
   const saw = {};
-  const cut = (all) => { const s = all.map((x) => x.t).join(' | '); return s.length > 150 ? `${s.slice(0, 150)}...` : s; };
+  const cut = (all) => all.slice(0, 20).map(({ t }) => (t.length > 80 ? `${t.slice(0, 80)}...` : t)).join(' | ') + (all.length > 20 ? ` | and ${all.length - 20} more` : '');
   const [lost, gained] = [[], []];
   for (const zone of ['source', 'target', 'elsewhere']) {
     const left = list.filter((x) => x.zone === zone);
@@ -121,15 +138,13 @@ function look(source, { target, keep }) {
     gained.push(...left);
   }
   // The same texts in another order (a sorted list): the texts from the first one that stands elsewhere.
-  const [was, is] = [keep.first.filter((x) => !lost.includes(x)), list.filter((x) => !gained.includes(x))];
-  const i = is.findIndex((x, k) => x.t !== was[k]?.t);
-  if (i >= 0) saw.order = cut(is.slice(i));
+  const i = lost.length || gained.length ? -1 : list.findIndex((x, k) => x.t !== keep.first[k].t);
+  if (i >= 0) saw.order = cut(list.slice(i));
   out.saw = Object.keys(saw).length ? saw : null;
-  out.placed = !out.gone && (up(source) === keep.parent ? own.join(';') !== keep.own : !out.saw);
   return out;
 }
 
-// What the drag did, or null. By an offset, the element itself must move, resize or hold another value; onto a target, any change counts and is named.
+// What the drag did, or null. By an offset, the element itself must move, resize or hold another value; onto a target, what changed is named.
 function effectOf(before, now, by, seen) {
   const d = (k) => Math.round(now.box[k] - before.box[k]);
   const moved = { x: d('x'), y: d('y') };
@@ -140,27 +155,34 @@ function effectOf(before, now, by, seen) {
     const along = (by.x && (moved.x || d('width'))) || (by.y && (moved.y || d('height')));
     return along || now.saw?.source ? { ...(along && { moved, ...size }), ...(now.saw?.source && { source: now.saw.source }) } : null;
   }
-  if (seen.started && !seen.dropped) return null;
-  const placed = now.placed && (moved.x || moved.y) ? { moved } : null;
-  return now.saw || placed ? { ...placed, ...now.saw } : null;
+  // With no drop event, only a change of the source or at an end counts, and an HTML5 drag must have left the source in another place.
+  const own = now.sorted || now.placed || now.resized || now.saw?.source || now.saw?.target;
+  if (!(seen.dropped ? own || now.saw : seen.started ? now.sorted : own)) return null;
+  const px = !now.sorted || !now.saw; // one that changed place says it in words
+  return { ...(px && (now.sorted || now.placed) && { moved }), ...(px && now.resized && size), ...now.saw };
 }
 
 async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10_000 }) {
   check({ to, by });
-  const aimed = async (at, { role = 'button', ...aim }) => handleOf(await act.resolve(at, { role, ...aim, timeout }));
+  const aimed = async (at, { role = 'button', ...aim }, ms = timeout) => handleOf(await act.resolve(at, { role, ...aim, timeout: ms }));
   const source = await aimed(scope, from);
   const target = to && (await aimed(toScope, to));
   const page = source.page();
   const { mouse } = page;
-  let { h: src, point: start } = await ready(source, 'source', from, timeout);
-  let { h: dst, point: rest } = target ? await ready(target, 'target', to, timeout) : {};
-  if (dst && (await src.ownerFrame()) !== (await dst.ownerFrame())) throw new SfUiError('BAD_ARGS', 'the source and the target are in different frames', { to });
+  // The source last, so that the way to the target leaves it neither off the page nor under a fixed header.
+  let dst = target && (await ready(target, 'target', to, timeout)).h;
+  const { h: held, point: start } = await ready(source, 'source', from, timeout);
+  let src = held;
+  const frame = await src.ownerFrame();
+  if (dst && frame !== (await dst.ownerFrame())) throw new SfUiError('BAD_ARGS', 'the source and the target are in different frames', { to });
   // The mouse waits where it will release, so a hover style is in both readings.
-  if (dst) { await mouse.move(rest.x, rest.y); await page.waitForTimeout(200); }
+  const rest = dst && (await middle(dst, page));
+  if (rest) { await mouse.move(rest.x, rest.y); await page.waitForTimeout(200); }
   const keep = await src.evaluateHandle(() => ({}));
   const see = () => src.evaluate(look, { target: dst, keep });
   const before = await see();
-  const url = page.url();
+  const was = [frame, page].map((x) => x.url());
+  const went = () => [frame, page].map((x) => x.url()).find((x, i) => x !== was[i]); // the frame's own address, or the page's
   // A dragstart that the page cancels begins no HTML5 drag: the page then follows the mouse itself.
   const events = await src.evaluateHandle(() => {
     const seen = {};
@@ -169,8 +191,6 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
     return seen;
   });
   await act.armToasts(page);
-  // Again right before the press: the target's own check can have scrolled the source under a fixed header.
-  if (dst) start = (await ready(source, 'source', from, timeout)).point;
   const offset = by && { x: start.x + (by.x || 0), y: start.y + (by.y || 0) };
   // Past the window's edge the page stops hearing the mouse, so the drag would end part way.
   const room = page.viewportSize();
@@ -181,35 +201,44 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
   const over = async () => {
     let at = await show(dst, page);
     if (!at) {
-      dst = await aimed(toScope, to).then((found) => found.elementHandle({ timeout })).catch(() => null);
+      dst = await aimed(toScope, to).then((found) => found.elementHandle({ timeout })).catch(gone);
       at = dst && (await show(dst, page));
     }
-    if (!at) throw new SfUiError('DRAG_BLOCKED', `the target ${label(to)} left the page during the drag, so there was nothing to drop on`, { end: 'target', reason: 'gone', ...to, name: asText(to.name) });
+    if (!at) throw new Error(`the target ${label(to)} left the page`);
     return at;
   };
+  let last = start; // where the mouse is
+  const move = async (at, steps) => { await mouse.move(at.x, at.y, { steps }); last = at; };
   await mouse.move(start.x, start.y);
   await mouse.down();
-  let released;
+  let released, stopped;
   try {
-    await mouse.move(start.x + (by ? Math.sign(by.x || 0) : 1) * 5, start.y + (by ? Math.sign(by.y || 0) : 1) * 5, { steps: 2 });
-    const end = dst ? await over() : offset;
-    await mouse.move(end.x, end.y, { steps: STEPS });
+    await move({ x: start.x + (by ? Math.sign(by.x || 0) : 1) * 5, y: start.y + (by ? Math.sign(by.y || 0) : 1) * 5 }, 2);
+    await move(dst ? await over() : offset, STEPS);
     await page.waitForTimeout(100); // a page that follows the mouse once a frame catches up
-    if (dst) { const at = await over(); await mouse.move(at.x, at.y); } // drawn again or scrolled on the way, it gets its own dragover
+    if (dst) await move(await over()); // drawn again or scrolled on the way, it gets its own dragover
+  } catch (e) {
+    stopped = e;
+    await page.keyboard.press('Escape').catch(() => {}); // so the release drops nothing
   } finally {
     await mouse.up();
     released = new Date().toISOString();
+  }
+  if (stopped) {
+    await page.waitForTimeout(SETTLE_MS);
+    const { saw } = await see();
+    throw Object.assign(new SfUiError('DRAG_STOPPED', `${label(from)} was pressed, then the drag stopped: ${stopped.message.split('\n')[0]}. Escape was pressed and the mouse released at ${Math.round(last.x)}, ${Math.round(last.y)}: ${saw ? 'read saw for what changed' : 'nothing on the page changed'}`, { ...from, name: asText(from.name), to, at: last, ...(saw && { saw }) }), { [AT]: { released } });
   }
   let [now, effect, seen] = [before, null, {}];
   const again = async () => {
     seen = await events.evaluate((s) => ({ started: Boolean(s.start && !s.start.defaultPrevented), dropped: Boolean(s.dropped) }));
     now = await see();
     if (by && now.gone) { // drawn again: measured where its aim finds it now
-      const h = await act.resolve(scope, { role: 'button', ...from, timeout: 500 }).then(handleOf).then((at) => at.elementHandle({ timeout: 500 })).catch((e) => { if (act.lost(e)) throw e; return null; });
+      const h = await aimed(scope, from, 500).then((at) => at.elementHandle({ timeout: 500 })).catch(gone);
       if (h) { src = h; now = await see(); }
     }
     effect = effectOf(before, now, by, seen);
-    if (page.url() !== url) effect = { ...effect, url: page.url() };
+    if (went()) effect = { ...effect, url: went() };
   };
   try {
     for (const until = Date.now() + 5_000; Date.now() < until && !effect;) {
@@ -223,15 +252,15 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
   } catch (e) {
     // The drop opened another page. One that closed or loaded itself again keeps its address, and is an error.
     if (!act.lost(e)) throw e;
-    await page.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
-    if (page.url() === url) throw e;
-    effect = { url: page.url() };
+    await frame.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
+    if (!went()) throw e;
+    effect = { url: went() };
   }
-  if (effect) return { ...(seen.dropped && { dropped: true }), ...effect, [AT]: { released } };
+  if (effect) return { ...(seen.started && { dropped: seen.dropped }), ...effect, [AT]: { released } };
   const why = by ? (now.gone ? 'the page drew it again, and nothing there has that aim now' : `it did not move or change size along ${px(by)}`)
     : seen.dropped ? 'the page took the drop event, but nothing on it changed'
       : seen.started ? 'the drag began, but the target did not accept the drop (no drop event)'
-        : 'no HTML5 drag began, and nothing on the page changed: aim at the part that is draggable';
+        : 'no HTML5 drag began, and nothing at the source or the target changed: aim at the part that is draggable';
   throw new SfUiError('DRAG_NO_EFFECT', `${label(from)} was dragged and nothing came of it: ${why}`, { ...from, name: asText(from.name), to, by, ...seen, ...(now.saw && { saw: now.saw }), toasts: act.raised(page), before: before.box, after: now.box });
 }
 
