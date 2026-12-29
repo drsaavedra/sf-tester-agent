@@ -80,7 +80,8 @@ async function editRecord(s, recordId, { timeout = 30_000, actionTimeout = 10_00
 
 // The New form for an object, from the Create layout of the record type chosen, or from the record page the dialog
 // follows when that page is Dynamic Forms (measured: it shows the page's fields).
-async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } = {}) {
+const createRecord = (s, ...args) => nav.tellReload(s, () => openNew(s, ...args));
+async function openNew(s, objectApiName, { recordType, timeout = 30_000 } = {}) {
   nav.segment(objectApiName);
   // Refused from object-info before any page: no create access, or a record type to choose that the caller did not name.
   const info = await api.call(s, `/ui-api/object-info/${objectApiName}`);
@@ -147,7 +148,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   const recordTypeId = recordType != null ? types.find((r) => r.name === recordType).recordTypeId : undefined;
   const flexiPageApiName = await discover.renderedPage(s, { create: objectApiName });
   const model = await discover.formModel(s, null, { mode: 'Create', objectApiName, recordTypeId, flexiPageApiName });
-  return Object.assign(await formOf(s, null, model, host), home?.reloaded && { reloaded: true });
+  return formOf(s, null, model, host);
 }
 
 // Inline edit: a view field's pencil ("Edit <label>") turns the detail panel into a form with a footer Save.

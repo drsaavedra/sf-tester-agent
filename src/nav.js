@@ -166,9 +166,17 @@ async function titled(s, panel) {
   return { title, panel: panel.filter({ has: s.page.getByRole('heading', { level: 1, name: title, exact: true }) }) };
 }
 const PANEL_WAY = 'there sf_list takes only open. For its other actions, hide the panel with sf_click "Split view mode", then open the list again';
+// A console whose blank page was loaded a second time says so with whatever the call ends in, its error too.
+async function tellReload(s, call) {
+  s.reloaded = false;
+  try {
+    const got = await call();
+    return s.reloaded ? Object.assign(got, { reloaded: true }) : got;
+  } catch (e) { throw s.reloaded ? Object.assign(e, { evidence: { ...e.evidence, reloaded: true } }) : e; }
+}
 const TABS_MS = 5_000; // a console brings back its tabs up to 2 s after its panel drew (measured), and has none after that
 const BLANK_MS = 8_000; // a console drew its panel or a tab 1 to 3 s after its page loaded
-// Where a console shows the asked list: { panel }, or no panel when main does (or no console is open). Main can hold
+// A console's side panel when it shows the asked list, or null when main does (or no console is open). Main can hold
 // another list beside the panel, so it counts only while the URL names the one asked for (listViews: its names).
 async function inConsolePanel(s, objectApiName, label, timeout, home, listViews) {
   const end = Date.now() + timeout;
@@ -179,7 +187,7 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
   const tabs = s.page.locator(A.consoleTabs);
   // Attached: a console with no open tab has an empty main, and a collapsed panel does not show.
   await main.or(failed).filter({ visible: true }).or(tabs).first().waitFor({ state: 'attached', timeout });
-  if (!(await tabs.count())) return {};
+  if (!(await tabs.count())) return null;
   const at = { objectApiName, view: label, title: `${objectApiName} ${label || 'home'}` };
   await hold(s, at); // before a read or a wait below can fail
   // An object the UI API does not serve answers 400 (Dashboard) and has no label to match a panel by: main decides.
@@ -193,25 +201,26 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
   let bareAt;
   for (; Date.now() < end; await s.page.waitForTimeout(250)) {
     await requireEnglish(s); // the panel is found by its English label
-    if (custom === true) return {};
-    if (Date.now() > blankAt && !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count())) {
+    const blank = !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count());
+    if (custom === true && !blank) return null;
+    if (blank && Date.now() > blankAt) {
       await s.page.reload({ timeout: Math.max(1, end - Date.now()) });
       blankAt = Infinity; // once
+      s.reloaded = true;
     }
-    const more = blankAt === Infinity && { reloaded: true };
     const [ownShown, panelShown] = [await own.isVisible(), await drawn.isVisible()];
     // The page's own location, read after the list: page.url() can lag it, and name the object asked for a moment longer.
     const [path, view] = await s.page.evaluate(() => [window.location.pathname, new URLSearchParams(window.location.search).get('filterName')]);
     // A home's URL names no view or any: it is main's unless the panel lists the object. A full panel has its list button
     // once it holds that list: before that the page can still show what it showed last (measured).
     if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && (await s.page.locator(A.consoleMain).count())
-      && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return { ...more };
+      && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return null;
     if (panelShown) bareAt ??= Date.now() + TABS_MS;
     // Until its tabs are restored, first at /lightning, a press in the panel can open behind them (measured).
     if (panelShown && ((await tabs.getByRole('tab').count()) ? path !== '/lightning' && !(await tabs.getByRole('tab', { name: 'Loading...', selected: true }).count()) : Date.now() > bareAt)) {
       Object.assign(at, await titled(s, panel));
       at.view = at.title.slice(plural.length + 1);
-      return { ...more, panel: at.panel };
+      return at.panel;
     }
   }
   throw new SfUiError('LIST_UNAVAILABLE', `the console showed ${objectApiName} ${label || 'home'} neither in a tab nor in its side panel within ${timeout} ms`, { objectApiName, url: s.page.url(), ...(home && homeUnread(s, home, custom)) });
@@ -219,7 +228,8 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
 
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
 // A list-info 404 falls back to the one view that pickName finds (name any case, label, name after ns__).
-async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
+const openList = (s, ...args) => tellReload(s, () => goToList(s, ...args));
+async function goToList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
   segment(objectApiName);
   const typed = listViewApiName;
   let info, warning;
@@ -242,11 +252,10 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
   const end = Date.now() + timeout;
   const views = info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id];
-  const { panel, reloaded } = await inConsolePanel(s, objectApiName, info && info.label, timeout, home, views);
+  const panel = await inConsolePanel(s, objectApiName, info && info.label, timeout, home, views);
   const main = panel || await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, Math.max(1, end - Date.now()), info && info.label, views, home);
   if (panel) Object.assign(main, { consolePanel: true, warning: `the list shows in the console's side panel, beside the open tab, whose url this is: ${PANEL_WAY}` });
   else s.panelList = null;
-  if (reloaded) main.reloaded = true;
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
 }
@@ -490,4 +499,4 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-module.exports = { SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
+module.exports = { SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };

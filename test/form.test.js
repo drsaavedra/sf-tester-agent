@@ -676,12 +676,17 @@ test('createRecord takes the form its press opened, never a form or an override 
   const fresh = formTab('', '<input aria-label="Thing Name" id="fresh"><button>Save</button>');
   for (const kind of ['', 'overridePresent']) {
     consoleStubs(t, ['Master']);
-    t.mock.method(nav, 'openList', async () => ({ reloaded: true }));
+    t.mock.method(nav, 'openList', async (s) => { s.reloaded = true; });
     const open = `onclick="setTimeout(() => { document.querySelector('.old').hidden = true; document.querySelector('.new').innerHTML = ${JSON.stringify(fresh).replace(/"/g, '&quot;')}; }, 700)"`;
     await page.setContent(`<div class="oneConsoleTabset"><div role="main"><button ${open}>New</button><section class="oneConsoleTab old">${formTab(kind, '<input aria-label="Thing Name"><button>Save</button>')}</section><section class="oneConsoleTab new"></section></div></div>`);
     const f = await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 5_000 });
     assert.equal(await f.scope.locator('#fresh').count(), 1, kind || 'form');
     assert.equal(f.reloaded, true);
+    // A blank page loaded twice is told with an override, and with an error, too.
+    await page.setContent(consoleTab(`<button ${swap(formTab('overridePresent', '<input aria-label="Own">'))}>New</button>`));
+    assert.deepEqual((({ customForm, reloaded }) => [customForm, reloaded])(await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 5_000 })), [true, true]);
+    await page.setContent(consoleTab('no New'));
+    await assert.rejects(form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 1_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.reloaded === true);
     t.mock.restoreAll();
   }
 });

@@ -1666,13 +1666,13 @@ test('sf_open_list in a console app with no open tab takes the side panel once n
   }
 });
 
-test('sf_open_list reloads a console that stays blank, once, and says so, no org', { timeout: 90_000 }, async (t) => {
+test('sf_open_list reloads a console that stays blank, once, and says so, no org', { timeout: 120_000 }, async (t) => {
   consoleApi(t);
   const p = await localPage(t);
   let [loads, draws, wrapper] = [0, 2, 'compact'];
   // A blank console: its app name, no tab, and a panel that is empty or collapsed.
   const blank = () => `<div class="oneConsoleTabset" style="height:0"><h1>My Console</h1><div class="split-left"><div class="${wrapper} navexSplitViewWrapper"></div></div><div role="main"></div></div>`;
-  const drawn = consolePage({ url: RECORD, title: 'All', rows: ROW });
+  let drawn = consolePage({ url: RECORD, title: 'All', rows: ROW });
   await p.route(`${ORIGIN}/**`, (r) => { loads += 1; return r.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${loads >= draws ? drawn : blank()}</body>` }); });
   const s = { page: p, origin: ORIGIN };
   for (wrapper of ['compact', 'collapsed']) {
@@ -1683,8 +1683,14 @@ test('sf_open_list reloads a console that stays blank, once, and says so, no org
   [loads, draws] = [0, 1];
   assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, undefined);
   [loads, draws] = [0, 9]; // control: a console blank after its reload too ends coded, with no second reload
-  await assert.rejects(nav.openList(s, 'Thing__c', 'All', { timeout: 18_000 }), { code: 'LIST_UNAVAILABLE' });
+  await assert.rejects(nav.openList(s, 'Thing__c', 'All', { timeout: 18_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.reloaded === true);
   assert.equal(loads, 2);
+  // An object home that is a custom page is reloaded and told so too.
+  t.mock.restoreAll();
+  consoleApi(t, async (path) => (/describe/.test(path) ? overrides(['Tab']) : undefined));
+  [loads, draws, drawn] = [0, 2, consolePage({ url: '/lightning/o/Thing__c/home', title: 'Mine', plural: 'Accounts', main: '<h1>My home</h1><button>Go</button>' })];
+  const custom = await nav.openList({ page: p, origin: ORIGIN }, 'Thing__c', undefined, { timeout: 15_000 });
+  assert.deepEqual([custom.customHome, custom.reloaded, loads], [true, true, 2]);
 });
 
 test('sf_open_list in a console app takes main for a list or a page that opens as a tab of its own, no org', { timeout: 60_000 }, async (t) => {
