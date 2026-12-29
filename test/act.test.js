@@ -698,6 +698,18 @@ test('a click that opens a menu no attribute ties to its button returns it as op
   assert.equal(await opened('Dead'), undefined, 'a button that says it opens a menu and opens none');
 });
 
+test('fill picks an option in an Aura picklist, whose name holds its value, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(`<div role="dialog" aria-label="Mark Done"><span id="l">Kind</span><a href="#" role="combobox" id="box" aria-labelledby="l box" aria-controls="pop" aria-expanded="false"
+      onclick="document.getElementById('pop').hidden = false; return false">Todo</a></div>
+    <div id="pop" hidden><ul role="listbox">${['Todo', 'Done'].map((v) => `<li role="option" onclick="document.getElementById('box').textContent = '${v}'; document.getElementById('pop').hidden = true">${v}</li>`).join('')}</ul></div>`);
+  const m = await modal.find({ page }, { timeout: 2_000 });
+  await act.fill(m, { role: 'combobox', name: 'Kind Todo', value: 'Done', timeout: 2_000 });
+  assert.equal(await page.locator('#box').innerText(), 'Done');
+  await assert.rejects(act.fill(m, { role: 'combobox', name: 'Kind Done', value: 'Never', timeout: 1_000 }), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Todo,Done');
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });

@@ -457,7 +457,7 @@ async function within(page, ms, check) {
 
 // Replaces the box's text the way typing would, firing the input and change events components listen to.
 async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
-  const box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
+  let box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
     // lightning-input-rich-text renders its textbox only once the area under its toolbar is clicked. It ignores row and
     // column and adds one textbox, so only a plain miss opens it; with an nth past 1 something already matched.
     if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope, name, { timeout }))) throw e;
@@ -498,8 +498,9 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   const kept = (e) => { if (e.name !== 'TimeoutError') throw e; return seen; };
   if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(kept)));
   const { kind, tag, combo, slider, off, readOnly, holds, clear } = seen;
-  // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
-  const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
+  // A combobox that takes no text (a lightning-combobox button, an Aura picklist's link, a read-only input) opens and
+  // picks an option.
+  const dropdown = combo && (['button', 'a'].includes(tag) || (tag === 'input' && readOnly));
   if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
   if (slider) return setSlider(box, value, { label: name ?? role, timeout, name: asText, value });
   // An empty box holds nothing to clear, so a neighbour's "Remove Selected" bulk button is not its clear button.
@@ -513,6 +514,11 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
   } else if (dropdown) {
+    if (tag === 'a') { // its name holds its value ("Kind Todo"), so it is held by a mark through the pick
+      const mark = `${(marks += 1)}`;
+      await box.evaluate((e, m) => e.setAttribute('data-sf-ui-fill', m), mark, { timeout });
+      box = page.locator(`[data-sf-ui-fill="${mark}"]`);
+    }
     // setPicklist names the box apiName, as form does; every sf_fill error names it name.
     await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
       .catch((e) => { if (e instanceof SfUiError && 'apiName' in e.evidence) { const { apiName, ...rest } = e.evidence; e.evidence = { name: apiName, ...rest }; } throw e; });
