@@ -82,12 +82,10 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return null; });
 }
 
-// What a user calls a dialog: its label, else its heading, else the start of its text. querySelector: synthetic shadow
-// throws on a shadow root's getElementById.
-const nameOf = (dialog) => dialog.evaluate((d) => (d.getAttribute('aria-label')
-  || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => id && d.getRootNode().querySelector(`[id="${id}"]`)?.textContent.trim()).filter(Boolean).join(' ')
-  || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 })
-  .catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }).then((n) => n || 'a dialog with no name');
+// The dialog's name (composed.js labelOf), or NO_NAME, as for one that went.
+const NO_NAME = 'a dialog with no name';
+const nameOf = (dialog) => dialog.evaluate(composed((d) => labelOf(d)), null, { timeout: 1_000 })
+  .catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }).then((n) => n || NO_NAME);
 
 // The button that closes an error popover of Salesforce's own; form.js closes a save's with it too.
 const CLOSE_ERROR = 'Close error dialog';
@@ -120,4 +118,4 @@ async function close(dialog, { timeout = 30_000 } = {}) {
   return next ? { behind: await nameOf(next) } : undefined;
 }
 
-module.exports = { find, open, close, read, nameOf, CLOSE_ERROR };
+module.exports = { find, open, close, read, nameOf, NO_NAME, CLOSE_ERROR };
