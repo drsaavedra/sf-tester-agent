@@ -594,6 +594,19 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
   assert.match((await modal.read(plain, (l) => l.ariaSnapshot())).snapshot, /textbox "Name"/);
 });
 
+test('modal.close names the dialog still showing behind the one it closed, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const one = (label, gone) => `<div role="dialog" aria-modal="true" aria-label="${label}"><button onclick="setTimeout(() => this.parentNode.remove(), ${gone})">Close</button></div>`;
+  await page.setContent(one('File one', 0) + one('File two', 0));
+  const close = async () => modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 2_000 });
+  assert.deepEqual(await close(), { behind: 'File one' });
+  assert.equal(await close(), undefined, 'none behind');
+  // A dialog's own outer frame, gone a moment after it, is not another dialog.
+  await page.setContent('<div role="dialog" aria-label="Frame">File<div role="dialog" aria-label="Player"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector(\'[role=dialog]\').remove(), 300)">Close</button></div></div>');
+  assert.equal(await close(), undefined, 'its own frame');
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });

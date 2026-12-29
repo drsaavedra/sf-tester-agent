@@ -75,11 +75,21 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return null; });
 }
 
+// What a user calls a dialog: its label, else its heading, else the start of its text.
+const nameOf = (dialog) => dialog.evaluate((d) => (d.getAttribute('aria-label')
+  || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => d.getRootNode().getElementById?.(id)?.textContent.trim()).filter(Boolean).join(' ')
+  || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 }).catch(() => '');
+
+// Closes the dialog and answers behind, the name of one still showing: a page can stack several (ten file previews, measured).
 async function close(dialog, { timeout = 30_000 } = {}) {
-  await requireEnglish({ page: dialog.page() });
+  const page = dialog.page();
+  await requireEnglish({ page });
   const handle = await dialog.elementHandle();
   await dialog.getByRole('button', { name: /^(Close|Cancel and close|Cancel)$/, includeHidden: Boolean(dialog.hiddenBy) }).first().click({ timeout });
   await handle.waitForElementState('hidden', { timeout });
+  let next;
+  for (const end = Date.now() + 1_000; (next = await open({ page }, { timeout: 0 })) && Date.now() < end;) await page.waitForTimeout(100); // its own frame may fade a moment longer
+  return next ? { behind: await nameOf(next) } : undefined;
 }
 
 module.exports = { find, open, close, read };
