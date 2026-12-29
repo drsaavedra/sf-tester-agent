@@ -23,13 +23,12 @@ jobs:
         run: npm ci
       - name: Install the Salesforce CLI
         run: npm install --global @salesforce/cli@2.154.4
-      # The validation org is also the Dev Hub that creates the scratch org.
+      # The validation org is also the Dev Hub that creates the scratch org. Only the Dev Hub is masked: the scratch org
+      # lasts one day.
       - name: Log in to the Dev Hub
         env:
           AUTH_URL: ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
-        run: |
-          if [ -z "$AUTH_URL" ]; then echo "Set the SF_TESTER_VALIDATION_AUTH_URL secret (sf org auth show-sfdx-auth-url)"; exit 1; fi
-          printf '%s' "$AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin - --alias devhub
+        run: .github/login-org.sh devhub
       - name: Create a scratch org on the preview release
         id: create
         working-directory: test/fixture

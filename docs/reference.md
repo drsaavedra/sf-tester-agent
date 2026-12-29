@@ -1016,7 +1016,9 @@ jobs:
       - run: npm ci --prefix sf-tester
       - run: npm install -g @salesforce/cli
       - run: echo "${{ secrets.SFDX_AUTH_URL }}" > auth.txt
-      - run: sf org login sfdx-url --sfdx-url-file auth.txt --alias ci
+      # The login prints the org's username and Id. A failed route can still show its address in the log and in
+      # replay.xml. For a public repo, copy the login, scrub and upload steps of this repo's replay-routes job instead.
+      - run: sf org login sfdx-url --sfdx-url-file auth.txt --alias ci > /dev/null
       - run: rm auth.txt
       - run: node sf-tester/src/cli.js replay --org ci --junit replay.xml
       - uses: actions/upload-artifact@v4
