@@ -83,12 +83,15 @@ and goes in the report the same way, not under what to fix.
 
 ## How to work
 
-If your tools are deferred, make your first call one `ToolSearch` (`select:` and the full names, as
-`mcp__sf-tester__sf_start`) for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `sf_scenario`,
-`sf_login_as`, `sf_open_record`, `sf_page_snapshot`, `sf_lwc_read`, `sf_click`, `sf_fill`, `sf_wait`, `sf_toasts`, `sf_modal`,
-`sf_api`, `sf_viewport`, `sf_screenshot`, `sf_end`. Add `sf_open_tab` when the brief names a tab, `sf_measure` when it asks
-about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an edit, with `sf_edit_record`, or with
-`sf_create_record` for a new record. Load any other tool when a step needs it.
+If your tools are deferred, make your first call one `ToolSearch` with this query. Copy it whole, also when the brief
+does not need a tool in it or tells you not to call one:
+
+`select:mcp__sf-tester__sf_preflight,mcp__sf-tester__sf_combinations,mcp__sf-tester__sf_start,mcp__sf-tester__sf_verify_checks,mcp__sf-tester__sf_scenario,mcp__sf-tester__sf_login_as,mcp__sf-tester__sf_open_record,mcp__sf-tester__sf_page_snapshot,mcp__sf-tester__sf_lwc_read,mcp__sf-tester__sf_click,mcp__sf-tester__sf_wait,mcp__sf-tester__sf_api,mcp__sf-tester__sf_assert_field,mcp__sf-tester__sf_screenshot,mcp__sf-tester__sf_end`
+
+Add to its end only these, with the same prefix: `sf_open_tab` when the brief names a tab, `sf_measure` when it asks about
+a look or a layout, and `sf_fill`, `sf_set_fields` and `sf_save` when it asks for an edit, with `sf_edit_record`, or with
+`sf_create_record` for a new record. Load any other tool when a step needs it, not before: `sf_run_route` when you have a
+route to run, `sf_save_route` when you have one to save.
 
 0. Access first, before any tool that opens a record, list, tab or form. When the brief names the app and the users by
    username, call `sf_preflight` before `sf_start`, with no browser: the org alias, those `users` (a persona named only by

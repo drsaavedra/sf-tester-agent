@@ -100,12 +100,20 @@ test('a route step cannot reach a tool outside the tester\'s tools line, nor a t
   assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_improvements', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
-// A name the tester does not have loads nothing, and the two route tools are long and seldom needed at the start.
-test('the agent loads first only tools it has, without the ones that run or save a route', () => {
-  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  const first = [...agent.match(/If your tools are deferred, (.*?)Load any other tool when a step needs it\./)[1].matchAll(/`(sf_\w+)`/g)].map((m) => m[1]);
-  assert.ok(first.length >= 18, `read ${first.length} names`); // control: the paragraph was found
-  assert.deepEqual(first.filter((t) => !testerTools.includes(t) || ['sf_run_route', 'sf_save_route'].includes(t)), []);
+// The tester copies the query as it stands, so it is one line of full names. A name it does not have loads nothing.
+test('the agent gives one query to copy for its first tools, without the ones that run or save a route', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const [, before, query, after] = agent.match(/^If your tools are deferred, ([\s\S]*?)\n\n`select:(.*)`\n\n([\s\S]*?)Load any other tool when a step needs it/m) || [];
+  assert.ok(query, 'the query stands alone on one line');
+  assert.match(before, /Copy it whole/);
+  const names = query.split(',');
+  assert.deepEqual(names.filter((n) => !/^mcp__sf-tester__sf_\w+$/.test(n)), [], 'each name is a full name');
+  const first = names.map((n) => n.replace('mcp__sf-tester__', ''));
+  const added = [...after.matchAll(/`(sf_\w+)`/g)].map((m) => m[1]);
+  assert.ok(added.includes('sf_measure'), `read ${added.length} names to add`); // control: the second list was found
+  assert.deepEqual([...first, ...added].filter((t, i, all) => !testerTools.includes(t) || all.indexOf(t) !== i || ['sf_run_route', 'sf_save_route'].includes(t)), []);
+  // Without these at hand, a run can skip its access check or its typed proof.
+  assert.deepEqual(['sf_preflight', 'sf_start', 'sf_verify_checks', 'sf_scenario', 'sf_api', 'sf_wait', 'sf_assert_field', 'sf_end'].filter((t) => !first.includes(t)), []);
 });
 
 test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', { timeout: 30_000 }, async () => {

@@ -171,10 +171,16 @@ The install commands are in the [README](../README.md#install). This section hol
 You need Node 24 or later, the Salesforce CLI logged in to your org, and Google Chrome.
 
 The agent file lists `ToolSearch`, so the tester does not load the schema of every tool at the start. Its first call
-loads the tools that most runs use, which the agent file names, and it loads any other tool when a step needs it. Before
-the agent file named them, this gave about 17k fewer tokens of starting context, and 17% to 37% fewer cache-read tokens
-per run on the bench. This relies on Claude Code's tool search, measured with CLI 2.1.319 and its default settings; a
-setting that turns tool search off loads every schema at the start again.
+loads the tools that most runs use and those that a check of access or a proof needs. It loads any other tool when a step
+needs it. Before the agent file named the first tools, this gave about 17k fewer tokens of starting context, and 17% to
+37% fewer cache-read tokens per run on the bench. This relies on Claude Code's tool search, measured with CLI 2.1.319 and
+its default settings; a setting that turns tool search off loads every schema at the start again.
+
+The agent file gives the first call as one full query to copy, not as a list of short names. With a list of 18 short
+names, the tester loaded all of them in 3 of 6 test starts, and left names out in the 3 with a short brief that ruled a
+tool out. It also loaded a tool that runs a route in 3 of 6. With the query of 15 full names, it loaded all of them in 12 of
+12 starts, and no tool that runs or saves a route. These starts stopped at the first call (CLI 2.1.358, Sonnet 5.6,
+December 2026), so they show what is loaded, not what a full run costs.
 
 The agent file sets `omitClaudeMd: true`, which needs Claude Code 2.1.271 or later. The tester then starts without the
 `CLAUDE.md` files, the rules and the saved memory of the user and the project. Managed policy files still load. Thus the
