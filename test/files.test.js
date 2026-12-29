@@ -8,8 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { lwc, files, api, act, modal, AT } = require('..');
-const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
+const { lwc, files, api, act, modal, nav, AT } = require('..');
+const { auth, env, skip, account, probe, localPage, startSession } = require('./helpers');
 const A = require('../src/anchors');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -88,6 +88,29 @@ test('files', { skip, timeout: 300_000 }, async (t) => {
     await files.upload(s, host, pngFile('sf-ui-invoice'), { name: 'Invoice' });
     await host.getByText('Invoice file sf-ui-invoice.png').waitFor({ timeout: 15_000 });
     assert.equal(await host.getByText(/^Contract file/).count(), 0);
+  });
+
+  await t.test('upload finds both inputs of two components on one record page, and picks one by name', async () => {
+    const tabbed = await lwc.scope(s, id, 'sfUiTabbed');
+    const e = await files.upload(s, s.page, pngFile('sf-ui-none')).then(() => null, (x) => x);
+    assert.deepEqual([e?.code, [...(e?.evidence.inputs || [])].sort()], ['NO_SINGLE_FILE_INPUT', ['Attach', 'Choose File']], String(e));
+    await files.upload(s, s.page, pngFile('sf-ui-page'), { name: 'Choose File' });
+    await tabbed.getByText('Got file sf-ui-page.png').waitFor({ timeout: 15_000 });
+  });
+
+  await t.test('upload into Notes & Attachments that holds a file links the next ones, from the record page and from View All', async () => {
+    let acct;
+    const linked = async () => (await query(`SELECT ContentDocumentId, ContentDocument.Title FROM ContentDocumentLink WHERE LinkedEntityId = '${acct}'`)).map((l) => [l.ContentDocument.Title, l.ContentDocumentId]);
+    t.after(async () => { for (const [, doc] of await linked()) await api.call(s, `/sobjects/ContentDocument/${doc}`, { method: 'DELETE', as: 'admin' }); }); // before the account's own delete, which drops the links
+    acct = await account(s, t);
+    await lwc.onRecord(s, acct);
+    await files.upload(s, s.page, pngFile('sf-ui-na-1'));
+    await s.page.reload();
+    await s.page.getByRole('button', { name: 'Upload Files', exact: true }).waitFor({ timeout: 30_000 });
+    assert.equal((await files.upload(s, s.page, pngFile('sf-ui-na-2'))).dialog, true);
+    await nav.openRelatedList(s, acct, 'CombinedAttachments');
+    assert.equal((await files.upload(s, s.page, pngFile('sf-ui-na-3'))).dialog, true);
+    assert.deepEqual((await linked()).map(([title]) => title).sort(), ['sf-ui-na-1', 'sf-ui-na-2', 'sf-ui-na-3']);
   });
 });
 
@@ -231,4 +254,62 @@ test('an upload that names no one input lists the names there, and sets no file'
     assert.match(e.message, says);
   }
   assert.deepEqual(await holding(p), []);
+});
+
+// No org: like Notes & Attachments, an Upload Files link that opens the picker on an input no page holds, and stores what it takes.
+const stores = `const dialog = () => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="Upload Files">1 of 1 file uploaded<button onclick="this.parentNode.remove()">Done</button></div>');
+  const pickFiles = (store) => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => { window.took = i.files[0].name; if (store) dialog(); }; i.click(); };`;
+const listOf = (body, store = true) => `<script>${stores}</script><a role="button" href="#" onclick="event.preventDefault(); pickFiles(${store})">Upload Files</a>${body}`;
+const zone = (style) => `<div style="${style}"><label for="z">Upload Files Or drop files</label><input type="file" id="z" onchange="dialog()"></div>`;
+const other = '<label for="o">Contract</label><input type="file" id="o">';
+const listPage = async (t, html, path = 'lightning/r/Account/001/view') => {
+  const p = await page(t, html);
+  await p.goto(`https://sf.test/${path}`);
+  return p;
+};
+const took = (p) => p.evaluate(() => window.took ?? null);
+const upload = (p, aim) => files.upload({ page: p }, p, [__filename], aim).then((r) => r, (x) => x);
+
+test('an upload into a list that hides its drop zone, or has none, goes through its Upload Files button', { timeout: 60_000 }, async (t) => {
+  for (const [html, path] of [[zone('display: none')], ['', 'lightning/r/Account/001/related/CombinedAttachments/view']]) {
+    const p = await listPage(t, listOf(html), path);
+    const start = Date.now();
+    const r = await upload(p);
+    assert.deepEqual([r.dialog, await took(p), await p.getByRole('dialog').count()], [true, 'files.test.js', 0], String(r));
+    assert.ok(Date.now() - start < 5_000, `no wait for an input: ${Date.now() - start} ms`);
+  }
+});
+
+test('an upload with one file input on the page takes it, not the Upload Files button beside it, late or not', { timeout: 60_000 }, async (t) => {
+  const p = await listPage(t, listOf(zone('')));
+  assert.equal((await upload(p)).dialog, true);
+  assert.deepEqual([await holding(p), await took(p)], [['z'], null]);
+  const late = await listPage(t, listOf(`<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(other)}), 1500)</script>`));
+  await upload(late);
+  assert.deepEqual([await holding(late), await took(late)], [['o'], null]);
+});
+
+test('an input beside a list that hides its drop zone needs a name, and Upload Files is one', { timeout: 60_000 }, async (t) => {
+  const p = await listPage(t, listOf(zone('display: none') + other));
+  const e = await upload(p);
+  assert.deepEqual([e.code, e.evidence?.inputs, await took(p), await holding(p)], ['NO_SINGLE_FILE_INPUT', ['Upload Files', 'Contract'], null, []], String(e));
+  assert.equal((await upload(p, { name: 'Upload Files' })).dialog, true);
+  assert.deepEqual([await took(p), await holding(p)], ['files.test.js', []]);
+});
+
+test('an Upload Files button that opens no dialog for the file is UPLOAD_FAILED, not ok', { timeout: 30_000 }, async (t) => {
+  const p = await listPage(t, listOf('', false), 'lightning/r/Account/001/related/CombinedAttachments/view');
+  const e = await upload(p);
+  assert.equal(await took(p), 'files.test.js', 'the control: the picker gave the file');
+  assert.equal(e.code, 'UPLOAD_FAILED', JSON.stringify(e));
+  assert.deepEqual(Object.keys(e[AT]), ['fileSet']);
+});
+
+test('a Files list with only Add Files answers at once with the way in', { timeout: 30_000 }, async (t) => {
+  const p = await listPage(t, '<a role="button" href="#">Add Files</a>', 'lightning/r/Account/001/related/AttachedContentDocuments/view');
+  const start = Date.now();
+  const e = await upload(p);
+  assert.equal(e.code, 'NO_SINGLE_FILE_INPUT', String(e));
+  assert.match(e.message, /sf_click "Add Files", then sf_upload_file with inModal/);
+  assert.ok(Date.now() - start < 5_000, `${Date.now() - start} ms`);
 });

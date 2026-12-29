@@ -9,31 +9,45 @@ const { armToasts } = require('./act');
 
 const UPLOAD_REQUEST = /FileUploadAction|\/chatter\/handlers\/file\/body/;
 
-// Each input's name as its label shows it: lightning-input names its own label first, then the drop zone's text;
-// with no label the browser's own button text is the name. LWC refuses getElementById on a shadow root.
-const labels = (inputs) => inputs.evaluateAll((els) => els.map((el) => {
+// Each place a file goes in, with its name as its label shows it: lightning-input names its own label first, then the drop
+// zone's text; with no label the browser's own button text. LWC refuses getElementById on a shadow root.
+const reader = (el) => {
+  if (el.localName !== 'input') return { input: false, shown: true, name: el.textContent.trim() };
   const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && el.getRootNode().querySelector(`[id="${CSS.escape(id)}"]`)?.textContent);
-  return [...by, el.getAttribute('aria-label'), el.labels?.[0]?.textContent].map((x) => (x || '').replace(/\s+/g, ' ').trim()).find(Boolean) || 'Choose File';
-}));
+  const name = [...by, el.getAttribute('aria-label'), el.labels?.[0]?.textContent].map((x) => (x || '').replace(/\s+/g, ' ').trim()).find(Boolean) || 'Choose File';
+  return { input: true, shown: !el.labels?.[0] || el.labels[0].getClientRects().length > 0, name };
+};
+// One by one: evaluateAll on an or() of locators gives nothing in a page where LWC patches the DOM. A match gone since the count is left out.
+const read = async (all) => (await Promise.all((await all.all()).map((at) => at.evaluate(reader, null, { timeout: 2_000 }).then((x) => ({ ...x, at }), () => null)))).filter(Boolean);
 
-// The one file input the call means: the only one, the one with that label or accessible name, or the nth of them.
-async function pick(scope, { name, nth, wait = 10_000 }) {
+// Where the call means: the one file input, the one with that label or accessible name, or the nth. A related list that holds
+// a file hides its drop zone, and its View All page has none: there it is the Upload Files button, which opens the picker too.
+async function pick(s, scope, { name, nth, wait = 10_000 }) {
   const inputs = scope.locator('input[type=file]');
-  let all = inputs;
+  const add = scope.getByRole('button', { name: 'Add Files', exact: true });
+  const all = inputs.or(scope.getByRole('button', { name: 'Upload Files', exact: true }));
   // Playwright gives a file input the role button.
-  if (name != null) all = inputs.and(scope.getByRole('button', { name, exact: true, includeHidden: true }).or(scope.getByLabel(name, { exact: true })));
-  await all.first().waitFor({ state: 'attached', timeout: wait }).catch(() => {}); // lists render late
-  const count = await all.count();
-  if (nth ? count >= nth : count === 1) return nth ? all.nth(nth - 1) : all;
-  const here = await labels(inputs);
+  const named = name == null ? all : all.and(scope.getByRole('button', { name, exact: true, includeHidden: true }).or(scope.getByLabel(name, { exact: true })));
+  // Lists render late. On a whole page an input can come after a list's button, so there only an input ends the wait.
+  const whole = scope === s.page && !/\/related\/\w+\/view/.test(s.page.url());
+  await (name != null ? named : whole ? inputs : all.or(add)).first().waitFor({ state: 'attached', timeout: wait }).catch(() => {});
+  const found = await read(named);
+  const shown = found.filter((x) => x.shown);
+  const only = found.filter((x) => x.input);
+  const adds = await add.count();
+  if (name == null && !nth && only.length === 1 && (only[0].shown || (shown.length === 0 && !adds))) return { input: inputs };
+  if (nth ? shown.length >= nth : shown.length === 1) { const x = shown[(nth || 1) - 1]; return x.input ? { input: x.at } : { button: x.at }; }
+  const here = (await read(all)).filter((x) => x.shown).map((x) => x.name);
+  const count = shown.length;
   const list = here.map((x) => `"${x}"`).join(', ');
-  if (name == null && !nth) throw new SfUiError('NO_SINGLE_FILE_INPUT', `expected one file input in the scope, found ${count}${count ? `: ${list}; give name or nth` : ''}`, { count, inputs: here });
-  throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} file inputs${name == null ? '' : ` named "${name}"`}${count && nth ? `, so no number ${nth}` : ''}; in the scope: ${list || 'none'}`, { name, nth, count, inputs: here });
+  const way = !here.length && adds ? '; this Files list takes one through its dialog: sf_click "Add Files", then sf_upload_file with inModal' : '';
+  if (name == null && !nth) throw new SfUiError('NO_SINGLE_FILE_INPUT', `expected one file input in the scope, found ${count}${count ? `: ${list}; give name or nth` : way}`, { count, inputs: here });
+  throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} file inputs${name == null ? '' : ` named "${name}"`}${count && nth ? `, so no number ${nth}` : ''}; in the scope: ${list || 'none'}${way}`, { name, nth, count, inputs: here });
 }
 
 async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
   await requireEnglish(s);
-  const input = await pick(scope, { name, nth });
+  const { input, button } = await pick(s, scope, { name, nth });
   await armToasts(s.page); // the toasts an upload raises, not the last click's, so a wait after it sees only these
   // The uploader asks for its config, then posts the file: either says a dialog is coming, however late (16 s seen on a busy org).
   // Heard from the click on, and counted up to 5 s after the file is set, however long the chooser took.
@@ -46,7 +60,7 @@ async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
   try {
     // Setting the input directly left the file unlinked to the record in 3 of 6 runs; a click on its label
     // and the file chooser linked 8 of 8. ponytail: an input with no label falls back to the direct set.
-    const label = (await input.evaluateHandle((el) => (el.labels && el.labels[0]) || null)).asElement();
+    const label = button || (await input.evaluateHandle((el) => (el.labels && el.labels[0]) || null)).asElement();
     if (label) {
       const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout }), label.click()]);
       await chooser.setFiles(paths);
@@ -59,7 +73,11 @@ async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
   } finally {
     s.page.off('request', heard); // also when the chooser never opened
   }
-  if (!shown && !sent) return { dialog: false, [AT]: at };
+  if (!shown && !sent) {
+    // An input holds its file; a button keeps none, so with no dialog nothing says that the file went anywhere.
+    if (button) throw Object.assign(new SfUiError('UPLOAD_FAILED', 'Upload Files took the file, but no Upload Files dialog opened, so nothing shows it was stored', { count: null, alerts: [], closed: false }), { [AT]: at });
+    return { dialog: false, [AT]: at };
+  }
   try {
     // Done turns on once every file is stored; a failed file shows an alert and a Got It button instead.
     const done = dialog.getByRole('button', { name: 'Done', exact: true, disabled: false });
