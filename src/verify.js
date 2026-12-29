@@ -2344,7 +2344,7 @@ async function main(a, o = {}) {
     return 2;
   }
 }
-// counts gets the last line's numbers, so a caller reads how many checks passed without parsing a line.
+// counts gets the last line's numbers, and each result with the check that asked it, so a caller parses no line.
 async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
@@ -2568,7 +2568,9 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     // Where the run's time went, before the counts so the counts stay the last line. total also holds what no stage names.
     time.report = Math.round(performance.now() - tReport);
     log(timeLine(time, Math.round(performance.now() - began)));
-    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass') });
+    // A generated check shares its id with others of its apex check, so its class tells it apart.
+    const askedBy = (r) => generated.find((g) => g.id === r.check && g.class === r.name) ?? file.checks.find((c) => c.id === r.check);
+    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass'), rows: results.filter((r) => !r.aside).map((r) => ({ status: r.status, evidence: r.evidence, line: fmt(r), check: askedBy(r) })) });
     log(`${mappedKeys ? 'mapped' : 'changed'} ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
   }
   // Nothing ran is never green, unless --only or a deletion left a covered item with nothing to run, which was printed.

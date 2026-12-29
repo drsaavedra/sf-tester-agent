@@ -1401,10 +1401,20 @@ Some codes have cases that their message in the table does not show:
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
 `sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what
-`sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check overruled the
+`sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check on the page overruled the
 result, when no check proves the PASS, when the route was not saved but can be saved by hand, when the call was cancelled, or when the
 session was started again during the call. It is also `false` when the browser closed, or `sf_end` ran, during the call. `stillOpen` gives the reason and what to do. When closing the browser fails, `closed` is also `false`. That session has
 no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
+
+`sf_scenario` `end` also reads the last answer of each access check that `sf_verify_checks` ran on the session, for the org of the
+session. It finds the checks by the `requirement`: the text in the plan and the text in the check must be the same, but case, spaces,
+quotes and a full stop at the end do not count.
+
+- A `[verified]` FAIL line changes a PASS to a FAIL, for a positive and for a negative scenario. `end` returns the line in `access`, with
+  `overruled: true`.
+- A `[predicted]` FAIL line does not change the verdict. `end` returns it in `accessWarning`.
+- A `[verified]` PASS of the same check removes its FAIL. The same check has the same `id`, `requirement`, `persona` and `expect`.
+- `sf_end` returns in `access` each FAIL line whose requirement no ended scenario had.
 
 A route that `end` saves does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
 

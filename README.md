@@ -225,7 +225,7 @@ Placeholders and remaps: [First run, then every push](docs/reference.md#first-ru
 
 I trust an agent's test only when it shows its work, so code holds the agent to evidence. Each verdict maps to a status from named ISTQB syllabi: [Verdicts](docs/testing-fundamentals.md#verdicts).
 
-- **Code decides the verdict.** On a positive scenario, one failed typed check makes it FAIL whatever the agent said, with `overruled: true`.
+- **Code decides the verdict.** On a positive scenario, one failed typed check makes it FAIL whatever the agent said, with `overruled: true`. An access check the org itself failed does the same to any scenario of its requirement.
 - **A PASS needs a check that could fail:** a saved value read back, a shown text, a record field, or a measured size. A screenshot, a toast or a component read is evidence, never a check. Nor is a value copied from the same run.
 - **It doesn't work around a block.** In one run, all 3 exploring testers changed a record until a hidden tab showed, and reported PASS. With a rule that a coded error is the finding, the next day all 3 named the visibility rule and reported FAIL ([measured](bench/README.md#other-measurements-the-readme-quotes)).
 - **It can't fix what it tests.** It has no shell and no edit tools, so it can't deploy or change code. A tester that can fix the build can also hide what's wrong with it.

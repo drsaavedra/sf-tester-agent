@@ -107,3 +107,27 @@ test('a plan\'s kind reaches end: a positive scenario with a failed check is FAI
     assert.deepEqual(end.body.explain, verdict === 'FAIL' ? ['NO CAUSE: searched 0'] : undefined, JSON.stringify(end.body));
   }
 });
+
+test('a failed access check of the session fails the scenario of its requirement, and an unmatched one comes back at the close', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-scenario-access', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const check = (id, requirement, status, evidence = 'verified') => ({ id, requirement, persona: { profile: 'Rep' }, expect: { edit: true }, stub: { status, evidence, line: `${status} ${id}` } });
+  const verify = (checks, org = 'stub') => call('sf_verify_checks', { org, project: '/p', checks });
+  const passing = { path: '/string', expect: { path: 'result', equals: 'abc' } };
+  const scenario = async (title, more) => { await call('sf_scenario', { start: title }); await call('sf_api', passing); return call('sf_scenario', { end: title, result: 'PASS', ...more }); };
+  await call('sf_start', { org: 'stub' });
+  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive', requirement: 'Reps edit' }, { title: 'B', kind: 'positive', requirement: 'Reps read' }] });
+  const answer = await verify([check('other-org', 'Reps read', 'fail')], 'elsewhere');
+  assert.equal(answer.verdict, 'red', 'control: the check on the other org failed');
+  const first = await verify([check('edit', 'Reps edit', 'fail'), check('extra', 'Reps delete', 'fail')]);
+  assert.deepEqual([first.verdict, 'rows' in first], ['red', false]);
+  const denied = await scenario('A');
+  assert.deepEqual([denied.verdict, denied.overruled, denied.access, 'explain' in denied], ['FAIL', true, ['fail edit'], false], JSON.stringify(denied));
+  assert.equal((await scenario('B')).verdict, 'PASS', 'another org\'s check, and another requirement\'s, fail nothing here');
+  await verify([check('edit', 'Reps edit', 'pass')]);
+  assert.equal((await scenario('A')).verdict, 'PASS', 'the same check passed');
+  await verify([check('edit', 'Reps edit', 'fail')]);
+  const last = await scenario('A', { close: true });
+  assert.deepEqual([last.verdict, last.access, last.closed.access], ['FAIL', ['fail edit'], ['fail extra']], JSON.stringify(last));
+});

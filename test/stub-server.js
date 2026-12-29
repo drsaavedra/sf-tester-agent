@@ -58,7 +58,13 @@ lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000)
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
 // held.json writes held.json.started, then answers once the test writes held.json.go.
-require('../src/access').run = async ({ org, checksFile, project }) => {
+// Inline checks: each gives one row with the status, evidence and line its stub key holds, as verify gives them.
+require('../src/access').run = async ({ org, checksFile, project, checks }, { rows } = {}) => {
+  if (checks?.[0]?.stub) {
+    rows?.(checks.map((check) => ({ check, ...check.stub })));
+    const red = checks.some((c) => c.stub.status === 'fail');
+    return { verdict: red ? 'red' : 'green', exit: Number(red), lines: checks.map((c) => c.stub.line) };
+  }
   if (/slow\.json$/.test(checksFile ?? '')) await new Promise((r) => setTimeout(r, 1000));
   if (/held\.json$/.test(checksFile ?? '')) {
     const fs = require('node:fs');

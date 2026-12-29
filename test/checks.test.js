@@ -461,3 +461,60 @@ test('at reads a dotted path and gives undefined where nothing is', () => {
   assert.equal(checks.at({ a: null }, 'a.0.b'), undefined);
   assert.deepEqual(checks.LAYOUT, ['sf_measure', 'sf_on_top']);
 });
+
+// Access checks: a row is one answer of verify, with the check that asked it.
+const REQ = 'Reps can edit the amount';
+const asked = (more) => ({ id: 'edit', kind: 'grants', requirement: REQ, persona: { profile: 'Rep', permissionSets: ['B', 'A'] }, expect: { edit: true }, field: 'Amount', ...more });
+const row = (status, evidence = 'verified', more = {}) => ({ status, evidence, line: `${status} [${evidence}]`, check: asked(more) });
+const access = (runs, { kind = 'positive', result = 'PASS', requirement = REQ, records = [] } = {}) => {
+  const led = checks.ledger(new Map(), 'default');
+  led.kinds.set('A', kind);
+  led.plan = { A: { requirement } };
+  for (const rows of runs) checks.noteAccess(led, rows);
+  checks.begin(led, 'A');
+  records.forEach((r) => checks.record(led.checks, r));
+  const { verdict, overruled, access: failed, accessWarning } = checks.finish(led, 'A', result);
+  return { verdict, overruled, failed, accessWarning, left: checks.drain(led)?.access };
+};
+const stands = { verdict: 'PASS', overruled: undefined, failed: undefined, accessWarning: undefined, left: undefined };
+const denied = { ...stands, verdict: 'FAIL', overruled: true, failed: ['fail [verified]'] };
+
+test('a verified access fail makes a PASS on its requirement a FAIL, a negative scenario\'s too', () => {
+  assert.deepEqual(access([[row('fail')]]), denied);
+  assert.deepEqual(access([[row('fail')]], { kind: 'negative' }), denied);
+  assert.deepEqual(access([[row('fail')]], { requirement: ` "reps can  edit\nthe Amount." ` }), denied, 'case, spaces, quotes and a full stop are no difference');
+  assert.deepEqual(access([[row('pass')]]), stands, 'control: a pass changes nothing');
+  assert.deepEqual(access([[row('fail')]], { result: 'FAIL' }), { ...stands, verdict: 'FAIL' }, 'a FAIL needs no second reason');
+  assert.deepEqual(access([[row('error')]]), stands, 'an ERROR is no answer');
+});
+
+test('a predicted access fail warns, and the PASS stands', () => {
+  assert.deepEqual(access([[row('fail', 'predicted')]]), { ...stands, accessWarning: ['fail [predicted]'] });
+});
+
+test('a failed access check of another requirement is handed back at the close', () => {
+  assert.deepEqual(access([[row('fail')]], { requirement: 'Reps can read the amount' }), { ...stands, left: ['fail [verified]'] });
+  assert.deepEqual(access([[row('fail', 'verified', { requirement: undefined })]]), { ...stands, left: ['fail [verified]'] }, 'a check that names none');
+});
+
+test('only the same access check with a verified pass clears its fail', () => {
+  const after = (...a) => access([[row('fail')], [row(...a)]]).verdict;
+  assert.equal(after('pass'), 'PASS');
+  assert.equal(after('pass', 'verified', { persona: { profile: 'Rep', permissionSets: ['A', 'B'] } }), 'PASS', 'the order of the sets is no difference');
+  assert.equal(after('pass', 'verified', { field: 'Amount__c' }), 'PASS', 'what it reads was corrected');
+  assert.equal(after('pass', 'predicted'), 'FAIL');
+  assert.equal(after('fail', 'predicted'), 'FAIL', 'a predicted fail does not soften a verified one');
+  assert.equal(after('error'), 'FAIL');
+  assert.equal(after('pass', 'verified', { id: 'other' }), 'FAIL');
+  assert.equal(after('pass', 'verified', { persona: { profile: 'Admin', permissionSets: ['A', 'B'] } }), 'FAIL', 'another profile');
+  assert.equal(after('pass', 'verified', { persona: { profile: 'Rep', permissionSets: ['A'] } }), 'FAIL', 'another set');
+  assert.equal(after('pass', 'verified', { expect: { edit: false } }), 'FAIL', 'the expectation was turned round');
+  assert.equal(after('pass', 'verified', { requirement: 'Reps can read' }), 'FAIL');
+  const cased = (saves, status) => [row(status, 'verified', { expect: undefined, cases: [{ name: 'a', expect: { saves } }] })];
+  assert.equal(access([cased(true, 'fail'), cased(true, 'pass')]).verdict, 'PASS');
+  assert.equal(access([cased(true, 'fail'), cased(false, 'pass')]).verdict, 'FAIL', 'the expectation of a case was turned round');
+  const made = (name, status) => row(status, 'verified', { id: 'run/classAccess', class: name });
+  assert.equal(access([[made('One', 'fail')], [made('Two', 'pass')]]).verdict, 'FAIL', 'two checks verify made share an id');
+  const half = [{ ...row('pass') }, { ...row('error') }];
+  assert.equal(access([[row('fail')], half]).verdict, 'FAIL', 'one case with no answer');
+});

@@ -2171,7 +2171,10 @@ test('verify runs grants object and field checks in the record validate, verifie
     return seen.length === 1 ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c1_0', 'c1_1'], { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
   };
   // The org answers whether SfUi_Probe, which has no branch file, is a group whose member sets go in.
-  const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: org().api });
+  let rows;
+  const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: org().api, counts: (c) => { rows = c.rows; } });
+  assert.deepEqual(rows.map((x) => [x.check.id, x.check.requirement, x.check.expect?.delete, x.status, x.evidence]), [['g1', 'req g1', false, 'pass', 'verified'], ['g1', 'req g1', false, 'fail', 'verified'], ['count-rule', 'req count-rule', undefined, 'pass', 'verified'], ['count-rule', 'req count-rule', undefined, 'pass', 'verified']], 'each answer with the check that asked it');
+  assert.ok(rows.every((x) => r.out.includes(x.line)), 'its line as printed');
   assert.equal(seen.filter((s) => s.args[2] === 'validate').length, 1, 'one validate for both kinds');
   assert.ok(seen[0].src.includes('static String denied('));
   assert.ok(r.out.includes("PASS g1 create SfUiProbe__c (the persona's describe under runAs; not checked: a save, Apex class access, the page layer, record sharing, a real user's role and groups) [verified]"), r.out.join('\n'));
@@ -2888,7 +2891,9 @@ test('an apex check that covers an @AuraEnabled class also gets a generated clas
   // A persona the class is not granted to fails the generated check, naming the check and the requirement.
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', AURA);
-  const denied = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS }).api, sf });
+  let rows;
+  const denied = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS }).api, sf, counts: (c) => { rows = c.rows; } });
+  assert.deepEqual(rows.filter((x) => x.status === 'fail').map((x) => [x.check?.id, x.check?.class, x.check?.requirement]), [['probe-ping/classAccess', 'SfUiProbeController', 'req probe-ping']], 'its row holds the check verify made');
   assert.ok(denied.out.some((l) => /^FAIL probe-ping\/classAccess SfUiProbeController .* cannot call SfUiProbeController \(.*\(requirement: req probe-ping\)$/.test(l)), denied.out.join('\n'));
   assert.equal(denied.code, 1);
   assert.equal((await once([apex('probe-ping')], 'public class SfUiProbeController { public static String ping(Id i) { return null; } }')).out.at(-1), 'changed 0, covered 0, uncovered 0, ran 2, passed 2, failed 0', 'a plain class: none');
@@ -3932,7 +3937,7 @@ test('verify reports its counts, and takes parsed checks with their project root
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
   const got = [];
   const r = await gov(p, undefined, [], { counts: (c) => got.push(c) });
-  assert.deepEqual(got, [{ ran: 2, passed: 1 }], r.out.join('\n'));
+  assert.deepEqual(got.map((c) => [c.ran, c.passed, c.rows.map((x) => x.status)]), [[2, 1, ['handoff', 'pass']]], r.out.join('\n'));
   // No file: the parsed checks and the root give the same lines and counts, and the caller's checks are not written on.
   fs.rmSync(p.file);
   const before = JSON.stringify(checks);
@@ -3941,7 +3946,8 @@ test('verify reports its counts, and takes parsed checks with their project root
   const code = await verify.main({ org: 'x', checks, project: p.dir }, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), api: govApi(org({ grantedBy: [] })), sf: async () => assert.fail('no sf'), counts: (c) => parsed.push(c) });
   const notTime = (ls) => ls.filter((l) => !l.startsWith('time: '));
   assert.equal(code, 0, out.join('\n'));
-  assert.deepEqual([notTime(out), parsed], [notTime(r.out), got]);
+  const numbers = (cs) => cs.map((c) => ({ ...c, rows: c.rows.map(({ check, ...x }) => x) })); // the checks differ in covers, on purpose
+  assert.deepEqual([notTime(out), numbers(parsed)], [notTime(r.out), numbers(got)]);
   assert.equal(JSON.stringify(checks), before);
 });
 

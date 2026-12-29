@@ -95,6 +95,13 @@ test('the exit code is the verdict, and verify\'s lines come back', { timeout: 3
   assert.deepEqual(await run({ org: 'o', checksFile: FILE }, { main: stub(2, { problems: [usage] }).main }), { verdict: 'not run', exit: 2, lines: [], problems: ['p is a production org'] });
 });
 
+test('the rows verify counted go to the caller that asks, never into the answer', { timeout: 30_000 }, async () => {
+  const main = async (a, o) => { o.counts({ ran: 1, passed: 1, rows: [{ status: 'pass' }] }); return 0; };
+  let rows;
+  assert.deepEqual(await run({ org: 'o', checksFile: FILE }, { main, rows: (r) => { rows = r; } }), { verdict: 'green', exit: 0, lines: [] });
+  assert.deepEqual(rows, [{ status: 'pass' }]);
+});
+
 test('nothing checked comes from verify\'s count of passes, never from a PASS in its lines', { timeout: 30_000 }, async () => {
   assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['changed 0, covered 0, uncovered 0, ran 0, passed 0, failed 0'], passed: 0 }).main })).verdict, 'nothing checked', 'checked 0');
   assert.equal((await run({ org: 'o', checksFile: FILE }, { main: stub(0, { lines: ['PASS a/b'], passed: 0 }).main })).verdict, 'nothing checked', 'a PASS line, checked 0');

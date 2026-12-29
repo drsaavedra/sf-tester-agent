@@ -52,6 +52,30 @@ function begin(led, title) {
   led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }
+// A requirement as both sides send it: case, runs of space, and quotes or a full stop around it are no difference.
+const words = (t) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/^["'\u201c\u2018 ]+|["'\u201d\u2019. ]+$/g, '');
+// The same access check: its id, requirement, persona and what it expects. What it reads can be corrected under these.
+const accessKey = (c) => JSON.stringify([c.id, words(c.requirement), c.persona?.profile, [...(c.persona?.permissionSets ?? [])].sort(), c.expect, c.cases?.map((k) => k.expect), c.id.includes('/') && c.class]);
+// The access checks that failed last, kept for the session. A predicted answer never replaces or clears a verified fail.
+function noteAccess(led, rows) {
+  const ran = new Map();
+  for (const r of rows) if (r.check) { const k = accessKey(r.check); ran.set(k, [...(ran.get(k) ?? []), r]); }
+  led.access ??= new Map();
+  for (const [key, all] of ran) {
+    const old = led.access.get(key);
+    const fails = all.filter((r) => r.status === 'fail');
+    const proven = fails.filter((r) => r.evidence === 'verified');
+    if (proven.length || (fails.length && !old?.verified)) led.access.set(key, { requirement: all[0].check.requirement, verified: !!proven.length, lines: (proven.length ? proven : fails).map((r) => r.line), met: old?.met });
+    else if (all.every((r) => r.status === 'pass') && (!old?.verified || all.some((r) => r.evidence === 'verified'))) led.access.delete(key);
+  }
+}
+// The failed access checks of the scenario's requirement. met: a scenario had it, so the session's close does not list it.
+function accessOf(led, title) {
+  const want = words(led.plan?.[title]?.requirement ?? title);
+  const hit = [...(led.access?.values() ?? [])].filter((f) => words(f.requirement) === want);
+  for (const f of hit) f.met = true;
+  return (verified) => hit.filter((f) => f.verified === verified).flatMap((f) => f.lines);
+}
 // Ending a title that is not open is loud: another scenario open is BAD_ARGS naming it; with none open it returns
 // stray records if there are any, else refuses, so an end sent to the wrong session is not read as a weak pass.
 function finish(led, title, result) {
@@ -63,9 +87,14 @@ function finish(led, title, result) {
   const checks = led.checks;
   // gen moves: a verify that ran across a scenario is not the run's access check (one still open is refused by open).
   Object.assign(led, { checks: [], open: null, gen: led.gen + 1, used: Date.now() });
-  const verdict = decide(checks, led.kinds.get(title), result);
+  const page = decide(checks, led.kinds.get(title), result);
+  // A verified access fail stands over a PASS, a negative scenario's too; a predicted one only warns.
+  const failed = accessOf(led, title);
+  const access = page === 'PASS' ? failed(true) : [];
+  const verdict = access.length ? 'FAIL' : page;
+  const warned = verdict === 'PASS' ? failed(false) : [];
   // unplanned: no plan on this session named the title (a recovered session starts with none), so it was judged as positive.
-  return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };
+  return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(access.length && { access }), ...(warned.length && { accessWarning: warned }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };
 }
 // A positive scenario (also one no plan named) fails when the last record of any check is a fail, so a retried wait that passed
 // stands; a negative keeps the tester's result, since an expected failure is its pass.
@@ -76,9 +105,11 @@ function decide(checks, kind, result) {
 // The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
 const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c])).values()];
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
-// the run's improvements. Nothing at all when none of those has anything.
+// the run's improvements, and the failed access checks no ended scenario had. Nothing at all when none has anything.
 function drain(led) {
+  const access = [...(led?.access?.values() ?? [])].filter((f) => !f.met).flatMap((f) => f.lines);
   const out = {
+    ...(access.length && { access }),
     ...((led?.checks.length || led?.open) && { checks: led.checks, ...(led.open && { open: led.open }) }),
     ...((led?.recorded || led?.errors.length) && { improvements: { recorded: led.recorded, errors: led.errors, ...(led.dropped && { dropped: led.dropped }) } }),
   };
@@ -175,4 +206,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
+module.exports = { noteAccess, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
