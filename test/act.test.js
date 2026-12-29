@@ -1988,6 +1988,49 @@ test('a slider that refuses a value ends as it was, and an end, a decimal, a rig
   assert.deepEqual(await both(), ['60', '60']);
 });
 
+test('a slider with no number is refused before any key, and its way back is short and read at its end', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto('data:text/html,<main></main>');
+  // lag: ms a key takes to show. cap: where it stops.
+  const knob = (o) => page.evaluate(({ now, max = 1_000, cap = max, lag = 0 }) => {
+    const e = document.createElement('div');
+    for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': 'S', 'aria-valuemin': 0, 'aria-valuemax': max, tabindex: 0, ...(now != null && { 'aria-valuenow': now }) })) e.setAttribute(k, v);
+    e.style.cssText = 'width:20px;height:20px';
+    window.keys = 0;
+    let held = Number(now);
+    e.addEventListener('keydown', (k) => { window.keys += 1; const by = { ArrowRight: 1, ArrowLeft: -1 }[k.key]; if (!by) return; held = Math.min(cap, Math.max(0, held + by)); const v = held; setTimeout(() => e.setAttribute('aria-valuenow', v), lag); });
+    document.querySelector('main').replaceChildren(e);
+  }, o);
+  const refused = async (value, re, got, more) => {
+    const start = Date.now();
+    await assert.rejects(act.fill(page, { role: 'slider', name: 'S', value, ...more }), (e) => { assert.equal(e.code, 'VALUE_NOT_SET', e.stack); assert.match(e.message, re); if (got !== undefined) assert.equal(e.evidence.got, got); return true; });
+    return Date.now() - start;
+  };
+  for (const now of [null, '50%', '']) {
+    await knob({ now });
+    await refused('60', /shows no number/, now);
+    assert.equal(await page.evaluate(() => window.keys), 0, `${now}: no key was pressed`);
+  }
+  // 300 keys there, and 300 back at 150 ms each: the way back ends after 3 s, and the message has the number it shows then.
+  await knob({ now: 0, cap: 300, lag: 150 });
+  const ms = await refused('900', /held 300 after its arrow keys, not 900\. It holds \d+ now, not the 0 it held before$/, undefined, { timeout: 30_000 });
+  const e = await act.fill(page, { role: 'slider', name: 'S', value: '2000' }).then(() => null, (x) => x);
+  assert.ok(ms < 20_000 && e.evidence.got > 200 && e.evidence.got < 300, `${ms} ms, ${e.evidence.got}`);
+  // An input that writes its aria-valuenow a moment late has gone back, though it still shows the number it held.
+  const range = (attrs, script = '') => page.evaluate(([a, s]) => { document.querySelector('main').innerHTML = `<input type="range" aria-label="S" ${a}>`; const e = document.querySelector('input'); new Function('e', s)(e); }, [attrs, script]);
+  await range('value="40" aria-valuenow="40"', "e.addEventListener('input', () => { if (e.value > 60) e.value = 60; setTimeout(() => e.setAttribute('aria-valuenow', e.value), 300); });");
+  await refused('90', /held 60 when given 90\. It holds 40 now$/, 40);
+  // Its own number stands in for an aria-valuenow that is none.
+  await range('value="40" aria-valuenow="40%"');
+  await act.fill(page, { role: 'slider', name: 'S', value: '60' });
+  assert.equal(await page.getByRole('slider').inputValue(), '60');
+  // Off the step: the numbers beside it that the input does take.
+  for (const [attrs, value, re] of [['value="5" step="10"', '20', /takes no "20": the nearest it takes are 15 and 25\./], ['value="5" step="10"', '98', /the nearest it takes is 95\./], ['value="0.2" min="0" max="1" step="0.1"', '0.75', /are 0\.7 and 0\.8\./]]) {
+    await range(attrs);
+    await refused(value, re, Number(attrs.match(/value="([^"]+)/)[1]));
+  }
+});
+
 // No org (F-flow-1, F-flow-2, F-fixtures-6): a Lightning date, time or number box parses its text only on blur, so text
 // it then drops reads back as typed. Stand-ins hold the component's value as LWC does, set by the input's blur.
 test('fill leaves a Lightning date, time or number box and is VALUE_NOT_SET when the component kept no value, no org', { timeout: 30_000 }, async (t) => {

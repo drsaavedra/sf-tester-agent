@@ -491,29 +491,36 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
 }
 
 // Most sliders take a number as an input and a change event. One that shows another number after them (aria-valuenow: a
-// column divider has no such listener), or is no input at all, is moved by its arrow keys. A refusal puts it back first.
+// column divider has no such listener), or is no input at all, is moved by its arrow keys. A refusal says what the slider
+// then holds: its first value, or how far the way back came in BACK_MS.
 const MAX_PRESSES = 1_000;
+const BACK_MS = 3_000;
 async function setSlider(box, value, { label, timeout, ...evidence }) {
   const page = box.page();
   const want = Number(value);
   const same = (a, b) => Math.abs(a - b) < 1e-6; // a component that adds its steps up shows 0.7999999999999999
   // holds: what a range input makes of the number (cut to its ends, set to a step), asked of a copy.
   const read = () => box.evaluate((e, v) => {
-    const [input, said] = [e.localName === 'input', e.getAttribute('aria-valuenow')];
+    const [input, text] = [e.localName === 'input', e.getAttribute('aria-valuenow')];
+    const said = Boolean(text?.trim()) && Number.isFinite(Number(text));
     const copy = input ? e.cloneNode() : {}; // its step counts from its value attribute when it has no min
-    copy.value = v;
-    return { input, now: Number(said ?? e.value), said: said != null, old: e.value, holds: Number(copy.value), step: e.step,
+    const takes = (n) => { copy.value = n; return Number(copy.value); };
+    const near = [-1, 0, 1].map((i) => takes(Number(v) + i * (Number(e.step) || 1)));
+    return { input, text, now: said ? Number(text) : input ? Number(e.value) : NaN, said, old: e.value, holds: takes(v), step: e.step,
+      near: [Math.max(...near.filter((n) => n < v)), Math.min(...near.filter((n) => n > v))].filter(Number.isFinite),
       min: Number(e.min || e.getAttribute('aria-valuemin') || 0), max: Number(e.max || e.getAttribute('aria-valuemax') || 100) };
   }, String(want), { timeout });
   const start = await read();
   const refuse = async (why, typed) => {
-    const end = await read();
-    const [was, got] = typed ? [Number(start.old), Number(end.old)] : [start.now, end.now];
+    const held = (r) => (typed ? Number(r.old) : r.now);
+    const was = held(start);
+    let got;
+    await within(page, 1_000, async () => same(got = held(await read()), was)); // a component can write its number late
     throw new SfUiError('VALUE_NOT_SET', `${label} ${why}. It holds ${got} now${same(got, was) ? '' : `, not the ${was} it held before`}`, { ...evidence, want: String(value), got, min: start.min, max: start.max });
   };
-  if (`${value ?? ''}`.trim() === '' || Number.isNaN(want) || want < start.min || want > start.max || !same(start.holds, want)) {
-    await refuse(`takes a number from ${start.min} to ${start.max}${start.step ? ` in steps of ${start.step}` : ''}, not "${value}"`);
-  }
+  if (Number.isNaN(start.now)) throw new SfUiError('VALUE_NOT_SET', `${label} shows no number to move from (aria-valuenow: ${JSON.stringify(start.text)}), so no key was pressed: drag it with sf_drag`, { ...evidence, want: String(value), got: start.text });
+  if (`${value ?? ''}`.trim() === '' || Number.isNaN(want) || want < start.min || want > start.max) await refuse(`takes a number from ${start.min} to ${start.max}, not "${value}"`);
+  if (!same(start.holds, want)) await refuse(`takes no "${value}": the nearest it takes ${start.near.length > 1 ? 'are' : 'is'} ${start.near.join(' and ')}`);
   let got = start.now;
   const shows = (n, ms) => within(page, ms, async () => same(got = (await read()).now, n));
   const type = (n) => box.fill(String(n), { timeout });
@@ -534,7 +541,7 @@ async function setSlider(box, value, { label, timeout, ...evidence }) {
   const from = got;
   // The first key goes to the side with more room, so it moves a whole step; the other one, when a right-to-left page is at its end.
   let [key, back] = start.max - from >= from - start.min ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
-  const moves = async (k) => { await page.keyboard.press(k); return within(page, 1_000, async () => !same(got = (await read()).now, from)); };
+  const moves = async (k) => { await page.keyboard.press(k); return within(page, 1_000, async () => Math.abs((got = (await read()).now) - from) >= 1e-6); };
   if (!(await moves(key))) {
     [key, back] = [back, key];
     if (!(await moves(key))) {
@@ -559,9 +566,10 @@ async function setSlider(box, value, { label, timeout, ...evidence }) {
   const presses = whole ? Math.abs(Math.round(count)) : Math.ceil(Math.abs(count)); // the last one to an end can be short
   const on = count >= 0 ? key : back;
   let done = 0;
-  // Back towards the first value, read after each key: until it shows it, passes it or stops.
+  // Back towards the first value, read after each key: until it shows it, passes it, stops, or the time is over.
   const reset = async () => {
-    for (let last = NaN; !same(got, from) && !same(got, last) && !((last - from) * (got - from) < 0);) {
+    const until = Date.now() + BACK_MS;
+    for (let last = NaN; Date.now() < until && !same(got, from) && !same(got, last) && !((last - from) * (got - from) < 0);) {
       last = got;
       await page.keyboard.press((from > got) === (step > 0) ? key : back);
       await within(page, 1_000, async () => !same(got = (await read()).now, last));
