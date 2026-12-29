@@ -1,0 +1,61 @@
+'use strict';
+
+// sf_go and the browser's keys, through the MCP server on a real Chrome and a stub site: no org.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+const { connectClient } = require('./helpers');
+
+async function server(t) {
+  const client = new Client({ name: 'go-test', version: '0' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-go-'));
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'window-stub.js'), path.join(__dirname, '..', 'src', 'server.js')],
+    env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'improvements.jsonl'), SF_TESTER_COMBINATIONS: path.join(dir, 'routes.json') } }));
+  const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
+  await call('sf_start', { org: 'stub', saveRoutes: false });
+  return call;
+}
+
+test('sf_go opens a flow once it has drawn, with its record, and reads only its main', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_go', { to: 'flow', name: 'Good_Flow', recordId: '001000000000001' });
+  assert.equal(r.url, 'http://org.test/lightning/flow/Good_Flow?flow__recordId=001000000000001', JSON.stringify(r));
+  assert.match(r.snapshot, /heading "Step"/);
+  assert.doesNotMatch(r.snapshot, /Header/);
+  const none = await call('sf_go', { to: 'flow', name: 'No_Flow' });
+  assert.equal(none.code, 'PLACE_UNAVAILABLE', JSON.stringify(none));
+  assert.equal((await call('sf_go', { to: 'component', name: 'myCard', recordId: '001000000000001' })).url, 'http://org.test/lightning/cmp/c__myCard?c__recordId=001000000000001');
+});
+
+test('sf_go takes no URL: a name and a record id are one path segment, and only a place that takes them', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  for (const args of [{ to: 'flow', name: '../../setup' }, { to: 'flow', name: 'Good_Flow?x=1' }, { to: 'flow', name: 'Good_Flow', recordId: '001&retURL=x' }, { to: 'component', name: 'a/b' },
+    { to: 'flow' }, { to: 'home', name: 'x' }, { to: 'home', recordId: '001000000000001' }, { to: 'back', name: 'x' }]) {
+    assert.equal((await call('sf_go', args)).code, 'BAD_ARGS', JSON.stringify(args));
+  }
+});
+
+test('back with nowhere to go is an error; back inside a page waits for the page it returns to', { timeout: 90_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_go', { to: 'home' });
+  assert.equal((await call('sf_go', { to: 'back' })).code, 'NOTHING_BACK');
+  await call('sf_click', { name: 'Go inside' });
+  const r = await call('sf_go', { to: 'back' });
+  assert.deepEqual([r.url, /Home again/.test(r.snapshot)], ['http://org.test/lightning/page/home', true], JSON.stringify(r));
+  await call('sf_click', { role: 'heading', name: 'Home again' });
+  assert.match((await call('sf_go', { to: 'reload' })).snapshot, /Go inside/, 'reload loads the page again');
+});
+
+test('back in a window a click opened closes it, and the page under it is as it was', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_fill', { name: 'Note', value: 'kept' });
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  const r = await call('sf_go', { to: 'back' });
+  assert.deepEqual([r.url, r.windowClosed], ['http://org.test/lightning/n/First', ['http://org.test/second']], JSON.stringify(r));
+  assert.match(r.snapshot, /textbox "Note"[^\n]*: kept/);
+});

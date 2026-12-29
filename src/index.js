@@ -3,6 +3,7 @@
 module.exports = {
   session: require('./session'),
   nav: require('./nav'),
+  go: require('./go'),
   api: require('./api'),
   discover: require('./discover'),
   form: require('./form'),

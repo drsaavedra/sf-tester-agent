@@ -16,7 +16,7 @@ const { keyed } = checks;
 const { explain } = require('./explain');
 const { UNHELD } = require('./explain/field');
 const { gather } = require('./explain/gather');
-const { CLASSES, NOT_CAPTURED, NO_PAGE, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
+const { CLASSES, NOT_CAPTURED, NO_PAGE, opensPage, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
 // Sessions by id, each with its browser (s), open form and Apex recorder. A call with no session input uses
 // 'default', as before ids existed; sf_start with session "new" opens another, so testers can run in parallel.
@@ -162,7 +162,7 @@ const ERROR_CHARS = 2000;
 const codeOf = (e) => e instanceof lib.SfUiError ? e.code : e.name === 'TimeoutError' ? 'LOCATOR_TIMEOUT' : 'UNEXPECTED';
 // A step that succeeded joins its session's steps, so a scenario that passes can be saved as a route. A call the client
 // cancelled, one that outlived its scenario's reset, or one on a session with no plan (a CLI replay) adds nothing.
-const isEntry = (x) => ENTRY.includes(x.tool) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
+const isEntry = (x) => opensPage(x) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
 // A step given the record the page shows reuses that page; a look (sf_whoami) or an API-only assert never does.
 const reuses = (name, args, url) => !!url && lib.nav.isId(args.recordId) && args.via !== 'api' && !LOOKS.includes(name) && lib.nav.showsRecord(url, args.recordId);
 // The username an alias or username names, lower case as Salesforce compares them; undefined when the alias cannot be read.
@@ -207,6 +207,8 @@ const captured = (name, run) => async (args, extra = {}) => {
     && !(readsRecords(name, args) && !args.expect); // step 8's list of the run's records, read before the last scenario ends, is no step of it
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
+  // Back to a page no entry of this run may name; one it closed a window over is the page it was.
+  if (led && name === 'sf_go' && lib.go.MOVES.includes(args.to)) Object.assign(led, { readings: [] }, args.to === 'back' && !out.windowClosed && { lastEntry: undefined, lost: true });
   if (recorded) {
     const own = stored(name, args);
     const since = name === 'sf_wait' ? led.waits.get(waitKey(args)) : undefined;
@@ -670,7 +672,7 @@ async function saveRun(led, title, steps, weak, from) {
     // (sf_open_record for a page opener); one that opens its own after a step that is not a look stays NO_ENTRY.
     // Only a step that moves the page counts (a page opener on the kept record does not); a first step that opens it needs none.
     const kept = from?.tool === 'sf_open_record' ? String(from.args.recordId).slice(0, 15) : undefined;
-    const moves = (x) => isEntry(x) && (ENTRY.includes(x.tool) || String(x.args.recordId).slice(0, 15) !== kept);
+    const moves = (x) => isEntry(x) && (opensPage(x) || String(x.args.recordId).slice(0, 15) !== kept);
     if (from && rest[0] && !isEntry(rest[0]) && !rest.some(moves)) rest.unshift({ ...from, weak: true });
     const later = rest.map((y) => strings(y.args));
     // The first sf_api that returned each id is the one the swap points at, so a later read of the same id would replay for nothing.
@@ -1058,6 +1060,15 @@ tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName
 tool('sf_open_related_list', 'Open a record\'s related list by relationship name (Contacts, Things__r). Returns the main area snapshot. Throws LIST_UNAVAILABLE.',
   { recordId: z.string(), relationship: z.string() },
   async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
+
+tool('sf_go', 'Go where no other tool goes. back: the page before, as the browser\'s Back does, or out of a window a click opened (it closes); NOTHING_BACK on the session\'s first page. reload: load the page again. Or a page: home, chatter, flow (a screen flow run on its own page, name its API name, recordId its recordId input) or component (one with its own URL, name its API name; recordId arrives as the c__recordId state). Returns url and snapshot once drawn; PLACE_UNAVAILABLE with the page\'s own words when it does not open.',
+  { to: z.enum(lib.go.TO), name: z.string().min(1).optional().describe('flow or component: its API name'), recordId: z.string().optional().describe('flow or component: the record to give it') },
+  async ({ to, name, recordId }) => {
+    await lib.go.go(need(), { to, name, recordId });
+    const url = state.s.page.url();
+    const shown = lib.nav.recordIdOf(url);
+    return { url, ...(shown && { recordId: shown }), snapshot: await snapshot(await lib.act.mainOf(state.s.page)) };
+  });
 
 // sf_list: one tool for the actions on an open list view (src/list.js), each confirmed by a second signal.
 const list = require('./list');

@@ -3,7 +3,7 @@
 // Preloaded into server.js (node -r) for the window and prompt tests: a real Chrome on a site served from here, no org.
 const lib = require('..');
 
-const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
+const FIRST = `<main><h1>First</h1><input aria-label="Note"><iframe title="inner" srcdoc="<button>Inner</button>"></iframe><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
   <button onclick="setTimeout(() => window.open('/second'), 1500)">Open late</button>
   <button onclick="setTimeout(() => window.open('/second'), 600); setTimeout(() => say('Export done'), 2500)">Export</button>
   <button onclick="window.open('/second'); window.open('/third')">Open two</button><button onclick="window.open('/second', '', 'width=500,height=400')">Open sized</button><button onclick="setTimeout(() => console.log('close me'), 500)">Close all</button>
@@ -23,6 +23,11 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
   <button onclick="alert('Noted'); say('noted')">Ask alert</button>
   <span style="position:relative"><input type="checkbox" id="agree" style="width:16px;height:16px;margin:0" onclick="say('agree ' + confirm('Agree?'))"><label for="agree"><span style="position:absolute;left:0;top:0;width:16px;height:16px;background:#ccc"></span>Agree</label></span><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const PAGES = {
+  '/lightning/page/home': `<main><h1>Home</h1><button onclick="history.pushState({}, '', '/lightning/r/X/001'); document.querySelector('main').innerHTML = '<h1>Record</h1>'">Go inside</button></main>
+    <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Home again</h1>'; }, 500));</script>`,
+  '/lightning/flow/Good_Flow': '<div role="main"><article role="main" id="f">Loading</article></div><p>Header</p><script>setTimeout(() => { f.innerHTML = "<h1>Step</h1><p>one</p>"; }, 2_500)</script>',
+  '/lightning/flow/No_Flow': '<main>Flow "No_Flow" is not found or doesn\'t have an active version. Contact your admin for more information.</main>',
+  '/lightning/cmp/c__myCard': '<main><h1>Card</h1></main>',
   '/lightning/n/First': FIRST,
   '/lightning/r/Account/001000000000002/view': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',

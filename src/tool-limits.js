@@ -10,7 +10,8 @@ const CLASSES = {
     'sf_edit_record', 'sf_edit_inline', 'sf_create_record', 'sf_on_top', 'sf_hover', 'sf_measure', 'sf_wait', 'sf_watch'],
   login: ['sf_start', 'sf_login_as'],
   // sf_fill: a component that saves on change saves what it types.
-  uiWrite: ['sf_save', 'sf_click', 'sf_drag', 'sf_press', 'sf_upload_file', 'sf_launch_action', 'sf_list', 'sf_fill'],
+  // sf_go: a flow runs as its page opens, and can save before its first screen.
+  uiWrite: ['sf_save', 'sf_click', 'sf_drag', 'sf_press', 'sf_upload_file', 'sf_launch_action', 'sf_list', 'sf_fill', 'sf_go'],
   // sf_verify_checks also runs a check-only validate as the persona: its Apex rolls back, the org keeps the deploy's status.
   // sf_preflight reads the Login As policy through readMetadata too, as sf_login_as does.
   apiRead: ['sf_api', 'sf_verify_checks', 'sf_preflight'],
@@ -33,7 +34,9 @@ const NO_PAGE = [...NOT_A_STEP.filter((t) => !['sf_run_route', 'sf_end'].include
 
 // The steps that land on a page by themselves, so a route can start with one; a route whose first step that is not a look
 // opens no page is NO_ENTRY.
-const ENTRY = ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_edit_record'];
+const ENTRY = ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_edit_record', 'sf_go'];
+// Not to go back or to reload, which depend on the page before them.
+const opensPage = (x) => ENTRY.includes(x.tool) && !(x.tool === 'sf_go' && ['back', 'reload'].includes(x.args.to));
 
 // These always reload the record page from a recordId (nav.openRecord), sf_assert_field not with via api; sf_lwc_read
 // reuses an open page (lwc.js locate), so it is not an entry.
@@ -43,4 +46,4 @@ const PAGE_OPENERS = ['sf_form_model', 'sf_assert_field', 'sf_actions'];
 // sf_apex, sf_viewport and the form tools are classed read too, but a later step depends on them, so they are never dropped.
 const LOOKS = ['sf_whoami', 'sf_object_context', 'sf_toasts', 'sf_page_errors', 'sf_page_snapshot', 'sf_api'];
 
-module.exports = { CLASSES, NOT_A_STEP, NOT_CAPTURED, NO_PAGE, ENTRY, PAGE_OPENERS, LOOKS };
+module.exports = { CLASSES, NOT_A_STEP, NOT_CAPTURED, NO_PAGE, ENTRY, opensPage, PAGE_OPENERS, LOOKS };

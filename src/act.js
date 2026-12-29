@@ -11,7 +11,9 @@ const windows = require('./window');
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
 async function mainOf(page) {
   const main = page.getByRole('main');
-  return (await main.count()) === 1 ? main : page.locator('body');
+  const n = await main.count();
+  // A flow's own page has a main inside the main.
+  return n === 1 || (n > 1 && await main.evaluateAll((els) => els.every((el) => els[0].contains(el)))) ? main.first() : page.locator('body');
 }
 // A cut snapshot says so: on a large page the target often sits past the cut.
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut at ${max} of ${text.length} characters]` : text);

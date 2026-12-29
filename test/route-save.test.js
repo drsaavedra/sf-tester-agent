@@ -145,6 +145,16 @@ test('a scenario that starts on the page the last one left saves a route that op
   const next = await run(call, 'After', 'PASS', [click, ['sf_api', check]]);
   assert.deepEqual(saved().at(-1).route[0], opened, JSON.stringify(next.body)); // Opens later left SfUi_Vf open
 });
+test('sf_go to a page is a route entry; back and reload are not, and back leaves a page no route can open', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const flow = { tool: 'sf_go', args: { to: 'flow', name: 'My_Flow' } };
+  assert.equal((await run(call, 'Runs a flow', 'PASS', [[flow.tool, flow.args], ['sf_api', check]])).body.route.saved, true);
+  assert.deepEqual(saved()[0].route[0], flow);
+  assert.equal((await run(call, 'Reloads it', 'PASS', [['sf_go', { to: 'reload' }], ['sf_api', check]])).body.route.saved, true);
+  assert.deepEqual(saved()[1].route.slice(0, 2), [flow, { tool: 'sf_go', args: { to: 'reload' } }], 'the page it reloads is opened first');
+  await run(call, 'Goes back', 'FAIL', [['sf_go', { to: 'back' }]]);
+  assert.deepEqual((await run(call, 'After back', 'PASS', [click, ['sf_api', check]])).body.route, { saved: false, reason: 'NO_ENTRY' });
+});
 test('a check on the kept record keeps the carry; one on another record is NO_ENTRY', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };

@@ -1163,6 +1163,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_open_related_list` | `readSideEffect` | Open a record's related list by relationship name (Contacts, Things__r). |
 | `sf_list` | `uiWrite` | Act on the list view sf_open_list opened, as a user does; each action is confirmed apart from its click, from the server where it can. |
 | `sf_search` | `readSideEffect` | Global search from the header box, as a user types it. |
+| `sf_go` | `uiWrite` | Go where no other tool goes ... |
 | `sf_actions` | `readSideEffect` | Open the record page and list the actions it offers this user (Edit, Delete, quick actions): apiName, label, type. |
 | `sf_launch_action` | `uiWrite` | Open a record action by API name (from sf_actions), from its button or the "Show more actions" menu ("Show N more actions" on a Task) ... |
 | `sf_form_model` | `readSideEffect` | The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. |

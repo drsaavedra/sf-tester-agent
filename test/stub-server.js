@@ -186,6 +186,7 @@ lib.session.openApp = async (s, name) => {
   return app.developerName === 'SfUi_Console' ? { ...app, warning: 'stub warning' } : app; // as openApp returns a name that is also a label
 };
 // Tabs: openTab runs for real against a page where only SfUi_Vf exists; the page's url shows which name it navigated to.
+lib.go.go = async () => {};
 const realOpenTab = lib.nav.openTab;
 lib.nav.openTab = (s, tab, opts) => {
   if (process.env.STUB_PUSHSTATE) s.page.emit?.('framenavigated', s.page.mainFrame?.()); // Lightning rewrites the URL in place: no page load
