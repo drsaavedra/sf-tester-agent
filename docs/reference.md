@@ -864,7 +864,8 @@ checked 2, passed 1, failed 1, skipped 0, 2 routes wait for a person
 ```
 
 A step that saves a form must change the record. An `sf_save` that is blocked, is in conflict or changes no value fails the
-route (`SAVE_BLOCKED`, `SAVE_CONFLICT` or `SAVE_UNCHANGED`). See [Error codes](#error-codes).
+route (`SAVE_BLOCKED`, `SAVE_CONFLICT` or `SAVE_UNCHANGED`). A duplicate alert does not fail the route when the next step is
+an `sf_save`. If it is a different step, or there is none, the route fails with `SAVE_BLOCKED`. See [Error codes](#error-codes).
 
 A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
 the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a
@@ -1239,7 +1240,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 
 | Code | Places | Thrown in | Message |
 |---|---|---|---|
-| `ACTION_NOT_AVAILABLE` | 7 | `action.js`, `form.js`, `nav.js` | no {label} action on this record as this user |
+| `ACTION_NOT_AVAILABLE` | 8 | `action.js`, `form.js`, `modal.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
 | `AMBIGUOUS` | 15 | `act.js`, `action.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
@@ -1352,7 +1353,7 @@ An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw P
 Some codes have cases that their message in the table does not show:
 
 - `SAVE_BLOCKED`, `SAVE_CONFLICT` and `SAVE_UNCHANGED` occur only for an `sf_save` step of `sf_run_route`, thus in a replay too. A direct
-  `sf_save` does not fail in these cases: it returns `outcome` `blocked` or `conflict`, or `saved` with `unchanged`, which lists the
+  `sf_save` does not fail in these cases: it returns `outcome` `blocked`, `conflict` or `duplicate`, or `saved` with `unchanged`, which lists the
   fields. The tool gives `unchanged` only when it is sure. If an `sf_click`, an `sf_drag`, or an `sf_press` of a key other than Tab, occurred while the form was open, it does not.
 - `RECORD_NOT_SHOWN` from `sf_list` `search`: no row shows. `ROW_STILL_SHOWN` from `sf_list` `search` with `noRow: true`: a row shows.
   The search index can be late, thus the tool first waits for the server to give the expected answer. If the server gives it, the tool searches one more time.
@@ -1389,10 +1390,12 @@ Some codes have cases that their message in the table does not show:
 - `sf_save` after a block: the close of the error dialogs stops at the save timeout, counted from the Save click. A
   block that shows late gets one more close step of 5 s, or of the timeout when it is shorter. Thus a blocked save ends
   at about the timeout plus 5 s, not at two times the timeout.
-- `FORM_COVERED` from `sf_save` on a create: a duplicate rule alert opened over the New dialog. Lightning sets
-  `aria-hidden` on the New dialog when the alert opens. When the tool finds the dialog hidden but its form still shows,
-  `sf_save` waits up to 2 s for a dialog to open over the form. An alert that opens later than that gives
-  `CREATE_UNCONFIRMED`.
+- `FORM_COVERED` from `sf_save`: a dialog that the tool does not close opened over the form. Lightning sets `aria-hidden` on
+  the form when a dialog opens over it. When the tool finds the form hidden but it still shows, `sf_save` waits up to 2 s
+  for that dialog. On a create, a dialog that opens later than that gives `CREATE_UNCONFIRMED`.
+- `outcome: "duplicate"` from `sf_save` is not an error. A duplicate rule that lets the user save showed its alert, and the
+  tool closed it. A panel that is open beside the alert, for example a utility panel, does not change this answer. A create
+  that stored its record while an alert opened is `saved`, with the text of the alert in `pageErrors`.
 - `FIELD_NOT_EDITABLE` from `sf_set_fields`: a picklist box that is disabled (`disabled` or `aria-disabled`), for
   example a dependent picklist whose controlling field is empty. The tool gives the error after about 0.5 s, with `disabled: true` in
   its evidence, and `controllerName` when the field has a controlling field. The tool waits up to 0.5 s for the box to
