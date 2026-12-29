@@ -661,6 +661,9 @@ test('createRecord returns a component that overrides New at once, with its snap
     assert.match(got.next, /sf_fill/);
   }
   assert.match((await run(['Master'], undefined, late, standard)).snapshot, /textbox/);
+  // A dialog that the component draws, or that holds it, is the component's own.
+  const modal = `<section role="dialog" class="slds-modal"><h2>My Modal</h2>${box}</section>`;
+  for (const own of [formTab('overridePresent', modal), `<div role="dialog">${custom}</div>`]) assert.equal((await run(['Master'], undefined, own, standard)).customForm, true, own);
   const dialog = formTab('overridePresent', `<p>Opening</p>${after('<div role=dialog><input aria-label=Thing><button>Save</button></div>', 'document.body')}`);
   const f = await run(['Master'], undefined, dialog, standard);
   assert.equal(f.customForm, undefined, 'the standard dialog over the override is the form');

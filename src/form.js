@@ -50,10 +50,12 @@ function expectSource(model, source) {
 // A console can bring back a form or an override left in a tab: one there before the press is not what it opens.
 const OLD = 'data-sf-tester-before';
 const markOld = (s) => s.page.locator(`${A.formTab}, ${A.overrideForm}`).evaluateAll((els, m) => els.forEach((el) => el.setAttribute(m, '')), OLD);
-// Where a form with that footer button opens: a dialog, or for a New in a console app a tab of its own (measured).
+// Where a form with that footer button opens: a dialog, or for a New in a console app a tab of its own (measured). A dialog
+// inside an override, or around one, is the component's own.
 const hostOf = (s, name) => {
   const has = s.page.getByRole('button', { name, exact: true });
-  return s.page.getByRole('dialog').filter({ has }).or(s.page.locator(`${A.formTab}:not([${OLD}])`).filter({ has }));
+  const standard = s.page.getByRole('dialog').and(s.page.locator(`:not(${A.overrideForm} *)`)).filter({ hasNot: s.page.locator(A.overrideForm) });
+  return standard.filter({ has }).or(s.page.locator(`${A.formTab}:not([${OLD}])`).filter({ has }));
 };
 // Waits for it and returns { host }, or { custom } for a component that overrides the action, with its snapshot: that opens
 // as a page, no standard form. One that opens the standard dialog itself shows under it, so the dialog wins.
