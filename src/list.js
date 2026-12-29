@@ -213,11 +213,11 @@ const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('l
 // Every data row, and every card, though it has no name link or cannot be moved.
 const rowsDrawn = (c) => c.grid.getByRole('row').filter({ hasNot: c.s.page.getByRole('columnheader') }).count();
 const cardsDrawn = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.locator('a[href*="/lightning/r/"]') }).count();
-// What a miss must say when the page counts more rows than it drew, or its count is hidden: the row can be one the user
+// What a miss must say when the page counts more rows than it drew, or gives no count: the row can be one the user
 // scrolls to.
 async function undrawn(c, n, what, next) {
-  const { items, more, hidden } = await loadedOf(c);
-  if (hidden) return `; the page drew ${n} ${what}, and the ticked rows hide how many there are: ${next}`;
+  const { items, more } = await loadedOf(c);
+  if (items === null) return `; the page drew ${n} ${what} and gives no count of them all: ${next}`;
   return more || items > n ? `; the page drew ${n} of ${items}${more ? '+' : ''} ${what}: ${next}` : '';
 }
 

@@ -1504,7 +1504,7 @@ test('select of a drawn row and then one not drawn says that the second may not 
   const both = (s) => list.ACTIONS.select[0](s, { rows: ['probe 1', 'probe 30'], timeout: 1_000 });
   await assert.rejects(both(await longList(t, { n: 32 })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 of 32 rows/.test(e.message));
   await assert.rejects(both(await longList(t, { rows: upTo(50).filter((id) => id !== idAt(30)).concat(idAt(51)) })), (e) => /the page drew 50 of 50\+ rows/.test(e.message), 'the whole first page is drawn, and there is more');
-  await assert.rejects(both(await longList(t, { n: 32, box: false })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 rows, and the ticked rows hide how many there are: search/.test(e.message));
+  await assert.rejects(both(await longList(t, { n: 32, box: false })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 rows and gives no count of them all: search/.test(e.message));
 });
 
 test('search passes a result longer than the rows drawn and fails one out of order', { timeout: 30_000 }, async (t) => {
@@ -1518,6 +1518,7 @@ test('a row the page has not drawn is not reported as absent from the list', { t
   await assert.rejects(select(await longList(t, { n: 32 }), 'probe 30'), missed(/no row drawn is named "probe 30"; the page drew 22 of 32 rows: search for it, or sf_hover the last one/));
   await assert.rejects(select(await longList(t), 'probe 60'), missed(/drew 22 of 50\+ rows/));
   await assert.rejects(select(await longList(t, { n: 22 }), 'probe 30'), missed(/no row is named "probe 30"$/), 'every row is drawn');
+  await assert.rejects(select(await longList(t, { status: '' }), 'probe 60'), missed(/no row drawn is named "probe 60"; the page drew 22 rows and gives no count of them all: search/), 'a blank status line');
   const noLink = await longList(t, { n: 5, rows: upTo(5) });
   await noLink.page.evaluate(() => document.querySelector('tbody a').replaceWith('no link'));
   await assert.rejects(select(noLink, 'probe 30'), missed(/no row is named "probe 30"$/), 'a row with no name link is drawn too');
