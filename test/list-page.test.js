@@ -1567,3 +1567,11 @@ test('a name that a record not drawn holds too is AMBIGUOUS_ROW before anything 
   await assert.rejects(list.ACTIONS.move[0](board, { row: 'probe 5', to: 'x', timeout: 1_000 }), { code: 'AMBIGUOUS_ROW' }, 'the count is not back yet after the Refresh');
   assert.equal(await board.page.evaluate(() => window.hit), undefined);
 });
+
+// On an org the grid and its links sit in shadow roots, the scroller outside them.
+test('sort reads a long list whose grid is in a shadow root', { timeout: 30_000 }, async (t) => {
+  const s = await longList(t);
+  await s.page.evaluate(() => { const table = document.querySelector('table'); const host = document.createElement('div'); table.replaceWith(host); host.attachShadow({ mode: 'open' }).append(table);
+    window.sorted = () => table.querySelector('#h').setAttribute('aria-sort', 'ascending'); table.querySelector('#h button').setAttribute('onclick', 'sorted()'); });
+  assert.deepEqual([(await sortLong(s)).rows, (await sortLong(s)).serverRows], [22, 50]);
+});
