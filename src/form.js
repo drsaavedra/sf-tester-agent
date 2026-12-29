@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot, cut, within } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot, cut, marked, within } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -751,7 +751,7 @@ async function save(f, { timeout = 30_000 } = {}) {
   if (await conflict.isVisible()) {
     // A read that fails is an error here: an empty snapshot would tell the tester nothing of what to choose.
     const dialog = await conflict.ariaSnapshot().catch((e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', 'another save changed the record: the dialog Choose values to keep is open and nothing is written yet, but it could not be read', { recordId: f.recordId, url: page.url(), toasts: raised(page) }) : e; });
-    return { outcome: 'conflict', snapshot: cut(dialog, 6000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
+    return { outcome: 'conflict', snapshot: await marked(conflict, cut(dialog, 6000)), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
   // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
   // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it.

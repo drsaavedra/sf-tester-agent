@@ -678,15 +678,16 @@ test('a save that another save overtook gives the conflict dialog, says where it
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
   await page.goto(`https://x.lightning.force.com/lightning/r/Account/${id}/view`);
   t.mock.method(api, 'call', async () => ({ fields: { SystemModstamp: { value: '1' }, LastModifiedById: { value: '005' } } }));
-  const save = async (values) => {
+  const save = async (values, over = '') => {
     const text = Array.from({ length: values }, (_, i) => `<p>Your value ${i} beside the value of the other user</p>`).join('');
     await page.setContent(`<div role="dialog" id="edit"><button onclick="document.getElementById('keep').hidden = false">Save</button></div>
-      <div role="dialog" id="keep" aria-label="Choose values to keep" hidden>${text}</div>`);
+      <div role="dialog" id="keep" aria-label="Choose values to keep" hidden><div style="position:relative">${text}${over}</div></div>`);
     return form.save({ scope: page.locator('#edit'), s: { page, tokenUserId: '005' }, model: { fields: [], objectApiName: 'Account' }, recordId: id, set: {} });
   };
   const small = await save(2);
   assert.equal(small.outcome, 'conflict');
   assert.match(small.snapshot, /Your value 1 beside the value of the other user$/);
+  assert.match((await save(2, '<div style="position:absolute;inset:0;background:#fff"></div>')).snapshot, /\n- covered: "Your value 0 beside/);
   assert.match((await save(300)).snapshot, /\n\[cut at 6000 of \d+ characters\]$/);
   const { ariaSnapshot } = Object.getPrototypeOf(page.locator('main'));
   t.after(() => { Object.getPrototypeOf(page.locator('main')).ariaSnapshot = ariaSnapshot; });
