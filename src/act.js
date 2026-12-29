@@ -149,26 +149,22 @@ const rolesOf = (includeHidden) => (at, r, opts) => {
 // cell under the column header when named. includeHidden also reaches what an open modal hides, if it renders; it is
 // the default in a dialog modal.find marked hiddenBy (an Aura template page hides its own dialogs, F-fixtures-26).
 async function resolve(scope, aim) {
-  // Finding presses nothing, so a look in a dialog that another one replaced or covers starts over in that one. The scope
-  // keeps it as now, for the later steps of the call.
+  // Finding presses nothing, so a look that missed, or whose element went between two reads of it, is made again until the
+  // time is up, in the newer dialog once one replaced or covers this one. The scope keeps that one as now, for later steps.
   for (const end = Date.now() + aim.timeout; ;) {
-    try { return await resolveIn(scope.now || scope, { ...aim, timeout: Math.max(1, end - Date.now()) }); } catch (e) {
-      if (!e.newer) throw e;
-      scope.now = e.newer;
-    }
-  }
-}
-
-// Waits up to timeout for loc to show; in a dialog it ends early, throwing the newer dialog, once there is one.
-async function shows(loc, { newer }, timeout) {
-  for (const end = Date.now() + timeout; ;) {
+    const at = scope.now || scope;
     const left = Math.max(1, end - Date.now());
-    if (await loc.waitFor({ timeout: newer ? Math.min(left, 250) : left }).then(() => true, () => !newer || Date.now() >= end)) return;
-    const next = await newer();
-    if (next) throw Object.assign(new Error('a newer dialog'), { newer: next });
+    const found = await resolveIn(at, { ...aim, timeout: at.newer ? Math.min(left, 250) : left }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return { miss: () => { throw e; } }; });
+    if (!found.miss) return found;
+    const next = await at.newer?.();
+    if (next) scope.now = next;
+    else if (Date.now() >= end) return found.miss();
   }
 }
 
+const READ = { timeout: 1_000 }; // a read of an element just found: one gone since then ends the look, not the call
+
+// One look: the element, or miss, which throws what was there. Two or more, or an nth past those there, is no wait.
 async function resolveIn(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
   if (name == null && text == null && !row) throw new SfUiError('BAD_ARGS', 'give a name ("" for an unnamed icon button), a text, or a row for a role alone');
@@ -180,16 +176,16 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     for (const end = Date.now() + timeout; ; await new Promise((r) => setTimeout(r, 100))) {
       rows = await rowsOf(scope, row, { byRole, part: partRow });
       if ((count = await rows.count()) || Date.now() >= end) break;
-      const next = await scope.newer?.();
-      if (next) throw Object.assign(new Error('a newer dialog'), { newer: next });
     }
-    if (count !== 1) {
+    const miss = async () => {
       const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
       const texts = (count ? await held.allInnerTexts() : held.held).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
       const of = await byRole(scope, 'row').count(); // 0 of 0 is no table yet, 0 of 40 a wrong text
       throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}`, { row, rows: texts,
         ...(!count && { near: await near(row, (re) => byRole(scope, 'row').filter({ hasText: re })), snapshot: await snapshot(scope) }) });
-    }
+    };
+    if (count > 1) await miss();
+    if (!count) return { miss };
     within = rows;
   }
   if (column) {
@@ -201,17 +197,18 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
         const t = el.closest('table,[role=grid],[role=treegrid],[role=table]');
         t?.setAttribute('data-sf-ui-table', k);
         return !!t;
-      }, m);
+      }, m, READ);
       if (table) headers = scope.locator(`[data-sf-ui-table="${m}"]`);
     }
     const header = await resolveIn(headers, { name: column, role: 'columnheader', timeout, includeHidden });
-    const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1);
+    if (header.miss) return header;
+    const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1, null, READ);
     within = (row ? within : byRole(scope, 'row')).locator(`:scope > :nth-child(${at})`);
   }
   let all = text ? within.getByText(text, { exact: true }).locator('visible=true') : byRole(within, role, { name, exact: true });
   // Under a column, the scoped cell can be the target itself (role cell, gridcell, rowheader), not only what it holds.
   if (column && !text) all = all.or(within.and(byRole(scope, role, { name, exact: true })));
-  await shows(all.first(), scope, timeout);
+  await all.first().waitFor({ timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   let count = await all.count();
   if (text && !count) {
     // A label that holds a hidden child (a CSS hover card) has the child's text in its own: match the text it shows.
@@ -219,14 +216,16 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     count = await within.getByText(text).locator('visible=true').evaluateAll((els, [t, k]) => els.filter((e) => e.innerText.replace(/\s+/g, ' ').trim() === t && !e.setAttribute('data-sf-ui-text', k)).length, [`${text}`.replace(/\s+/g, ' ').trim(), m]);
     if (count) all = within.locator(`[data-sf-ui-text="${m}"]`);
   }
-  if (nth ? count < nth : count !== 1) {
+  const miss = async () => {
     const what = text ? `elements with text "${text}"` : `${role}s${name == null ? '' : ` named "${name}"`}`;
     const where = `${row ? ` in the row with "${row}"` : ''}${column ? ` under "${column}"` : ''}`;
     const like = !count && (await near(text ?? name, (re) => (text ? within.getByText(re).locator('visible=true') : byRole(within, role, { name: re }))));
     // A column with no row is one cell per row, which ariaSnapshot refuses, so the snapshot is then the scope's.
     // An nth past the matches is not there: NOT_FOUND, even when some match.
     throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} ${what}${where}${count && nth ? `, so no number ${nth}` : ''}`, { role, name: name instanceof RegExp ? String(name) : name, text, row, column, nth, count, ...(like && { near: like }), snapshot: await snapshot(row ? within : scope) });
-  }
+  };
+  if (!count) return { miss };
+  if (nth ? count < nth : count > 1) await miss();
   // nth (1-based, page order) picks one of several same-named elements that no table row tells apart.
   const target = nth ? all.nth(nth - 1) : all;
   // Visually hidden text (an icon's alternative text) stands for its composed parent, and a hidden input (an SLDS radio
@@ -237,14 +236,14 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     const shown = byText ? el.parentElement || el.getRootNode().host : [...(el.labels || [])].find((l) => l.getBoundingClientRect().width > 1);
     shown?.setAttribute('data-sf-ui-for', m);
     return !!shown;
-  }, [mark, !!text]);
+  }, [mark, !!text], READ);
   if (!hidden) return target;
   return inFrameOf(target, `[data-sf-ui-for="${mark}"]`);
 }
 
 // Found in the target's own frame: page.locator searches only the main one, so a mark in an iframe matched nothing.
 async function inFrameOf(target, css) {
-  const handle = await target.elementHandle();
+  const handle = await target.elementHandle(READ);
   const frame = await handle.ownerFrame();
   await handle.dispose();
   return frame.locator(css);

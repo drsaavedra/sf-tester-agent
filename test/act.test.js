@@ -745,6 +745,40 @@ test('a step in a dialog outlives a navigation, and a fill works in the dialog i
   await assert.rejects(held.newer(), /been closed/);
 });
 
+test('a dialog replaced after its target was found, or while its header loads, is left for the new one, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const dialog = (body) => `<div role="dialog" aria-modal="true" aria-label="Form">${body}</div>`;
+  const draw = (body) => page.evaluate((h) => { document.getElementById('m').innerHTML = h; }, dialog(body));
+  const start = async (body) => { await page.setContent(`<main id="m">${dialog(body)}</main>`); return modal.find({ page }, { timeout: 2_000 }); };
+  const pressed = async (m, aim) => { const t0 = Date.now(); await act.click(m, { ...aim, timeout: 5_000 }); assert.ok(Date.now() - t0 < 4_000, `took ${Date.now() - t0} ms`); return page.evaluate(() => document.body.dataset.pressed); };
+  const save = '<p>New</p><button onclick="document.body.dataset.pressed = this.previousElementSibling.textContent">Save</button>';
+  await t.test('replaced right after the one Save was counted', async () => {
+    const m = await start(save.replace('New', 'Old'));
+    const { count } = m;
+    const mock = t.mock.method(Object.getPrototypeOf(m), 'count', async function counted() { const n = await count.call(this); mock.mock.restore(); await draw('Loading'); setTimeout(() => draw(save).catch(() => {}), 300); return n; });
+    assert.equal(await pressed(m, { name: 'Save' }), 'New');
+  });
+  // Its row shows and its header does not yet: the next dialog holds both, with the columns the other way round.
+  const [act_, item] = ['<td><button onclick="document.body.dataset.pressed = \'row\'">Edit</button></td>', '<td>Item One</td>'];
+  await t.test('replaced while its header loads', async () => {
+    const m = await start(`<table><tr>${act_}${item}</tr></table>`);
+    setTimeout(() => draw(`<table><tr><th scope="col">Item</th><th scope="col">Act</th></tr><tr>${item}${act_}</tr></table>`).catch(() => {}), 500);
+    assert.equal(await pressed(m, { name: 'Edit', row: 'Item One', column: 'Act' }), 'row');
+  });
+  const t0 = Date.now(); // control: a header that never comes is NOT_FOUND within the time given
+  await assert.rejects(act.click(await start(`<table><tr>${act_}${item}</tr></table>`), { name: 'Edit', row: 'Item One', column: 'Act', timeout: 1_000 }), (e) => e.code === 'NOT_FOUND' && /columnheaders named "Act"/.test(e.message));
+  assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
+  await t.test('replaced while its body draws', async () => {
+    await start('<button>Close</button>');
+    setTimeout(() => draw('<button>Close</button>').then(() => setTimeout(() => page.evaluate(() => { document.querySelector('[role=dialog]').innerHTML = '<label>Name <input></label>'; }).catch(() => {}), 600)), 500);
+    const t1 = Date.now();
+    const drawn = await modal.find({ page }, { timeout: 5_000, body: true });
+    assert.equal(await drawn.locator('input').count(), 1, 'the body of the new one');
+    assert.ok(Date.now() - t1 < 3_000, `took ${Date.now() - t1} ms`);
+  });
+});
+
 test('a checkbox under the box its own label draws is clicked there, and one under another layer is refused, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
