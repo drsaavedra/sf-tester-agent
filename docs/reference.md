@@ -865,7 +865,9 @@ checked 2, passed 1, failed 1, skipped 0, 2 routes wait for a person
 
 A step that saves a form must change the record. An `sf_save` that is blocked, is in conflict or changes no value fails the
 route (`SAVE_BLOCKED`, `SAVE_CONFLICT` or `SAVE_UNCHANGED`). A duplicate alert does not fail the route when the next step is
-an `sf_save`. If it is a different step, or there is none, the route fails with `SAVE_BLOCKED`. See [Error codes](#error-codes).
+an `sf_save`. If it is a different step, or there is none, the route fails with `SAVE_BLOCKED`. If no alert shows on a replay,
+the first `sf_save` stores the record. Then the second one does not run, and its entry in `steps` says so in `skipped`. See
+[Error codes](#error-codes).
 
 A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
 the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a

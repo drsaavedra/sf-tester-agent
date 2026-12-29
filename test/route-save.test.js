@@ -2167,6 +2167,7 @@ test('end save: a blocked save that was put right is left out, and it or any oth
     ['Put right', [create, set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
     ['Put right by a fill', [create, set('block'), save, ['sf_fill', { name: 'Reason', value: 'x' }], save], ['sf_create_record', 'sf_set_fields', 'sf_fill', 'sf_save', 'sf_api']],
     ['Put right at the second try', [create, set('block'), save, ['sf_page_errors', {}], set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_page_errors', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
+    ['Put right, then past a duplicate alert', [create, set('block'), save, set('duplicate'), save, save], ['sf_create_record', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_save', 'sf_api']],
   ]) {
     const out = await saves(title, calls);
     // The block can be what the scenario proves, and the route no longer tries it: a person decides.
@@ -2194,7 +2195,13 @@ test('end save: a blocked save that was put right is left out, and it or any oth
   const { route } = JSON.parse(fs.readFileSync(file, 'utf8')).combinations.find((c) => c.id === past.id);
   const replay = await call('sf_run_route', { steps: route });
   assert.equal(replay.isError, false, JSON.stringify(replay.body));
-  const [step] = [{ tool: 'sf_save' }];
+  assert.equal(replay.body.steps.some((x) => x.skipped), false, 'the save past the alert runs');
+  // With the similar record gone the first save saves, and no form is left for the second: skipped, and the step says so.
+  // A later step still reads the record's id from it.
+  const [step, ok] = [{ tool: 'sf_save' }, { tool: 'sf_set_fields', args: { values: { Name: 'ok' } } }];
+  const gone = await call('sf_run_route', { steps: [route[0], ok, step, step, { tool: 'sf_edit_record', args: { recordId: '{{step3.recordId}}' } }] });
+  assert.equal(gone.isError, false, JSON.stringify(gone.body));
+  assert.deepEqual(gone.body.steps.map((x) => !!x.skipped), [false, false, false, true, false]);
   const alone = await call('sf_run_route', { steps: [...route.slice(0, 3), { tool: 'sf_page_errors' }, step] });
   assert.deepEqual([alone.body.evidence?.failedAt, alone.body.evidence?.code], [2, 'SAVE_BLOCKED'], JSON.stringify(alone.body));
   assert.match(alone.body.evidence.error, /a duplicate alert showed and the next step is no sf_save/);
