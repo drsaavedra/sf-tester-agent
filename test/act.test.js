@@ -710,6 +710,16 @@ test('fill picks an option in an Aura picklist, whose name holds its value, no o
   await assert.rejects(act.fill(m, { role: 'combobox', name: 'Kind Done', value: 'Never', timeout: 1_000 }), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Todo,Done');
 });
 
+test('near gives the name that holds all that was asked before ones that share a word, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(`${[1, 2, 3, 4, 5, 6].map((i) => `<button>SFUIC Aura ${i}</button><p>SFUIC line ${i}</p>`).join('')}<button>SFUIC Aura (Menu) SFUIC Aura (Menu)</button><p>SFUIC Step Three - Not Started</p>`);
+  const nearOf = (aim) => act.click(page, { ...aim, timeout: 300 }).then(() => null, (e) => e.evidence.near.map((n) => n.name));
+  const menu = await nearOf({ name: 'SFUIC Aura (Menu)' });
+  assert.deepEqual([menu[0], menu.length], ['button "SFUIC Aura (Menu) SFUIC Aura (Menu)"', 5]);
+  assert.match((await nearOf({ text: 'SFUIC Step Three' }))[0], /SFUIC Step Three - Not Started/);
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
@@ -850,12 +860,12 @@ test('near lists an element once however many asked words match it', { timeout: 
   const row = await act.click(page, { name: '', row: 'Attachment Missing', timeout: 500 }).then(() => null, (x) => x);
   assert.deepEqual([button?.code, row?.code], ['NOT_FOUND', 'ROW_NOT_FOUND'], `${button} ${row}`);
   assert.deepEqual([button.evidence.near.map((n) => n.name), row.evidence.near.map((n) => n.name)], [['button "Save Order"'], ['row "Item One Attachment":']]);
-  // A word asked twice, in any case, is searched once.
+  // The whole text, then each word: one asked twice, in any case, is searched once.
   const searched = [];
   const none = { first: () => ({ waitFor: async () => {} }), count: async () => 0, all: async () => [] };
   const stub = { ariaSnapshot: async () => '', getByRole: (r, o) => { if (o.name instanceof RegExp) searched.push(o.name.source); return none; } };
   await assert.rejects(act.click(stub, { name: 'Order ORDER order', timeout: 0 }), { code: 'NOT_FOUND' });
-  assert.deepEqual(searched, ['order']);
+  assert.deepEqual(searched, ['Order\\s+ORDER\\s+order', 'order']);
 });
 
 // No org: near names the three innermost of four custom hosts, and a hidden text is not a near match.

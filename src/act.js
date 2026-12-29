@@ -47,12 +47,14 @@ const snapshot = async (loc, max = 3000) => {
   return marked(at, cut(await ariaOf(at, { timeout: 5_000 }).catch(() => ''), max));
 };
 
-// On a miss, what the asked words do match (longest word first, five at most) and the custom components each sits
+// On a miss, what the asked words do match (all of them together, then the longest word first, five at most) and the custom components each sits
 // in, so a wrong name or a cut snapshot still leads to the right name and lwcApiName.
 let marks = 0;
 
 async function near(asked, find) {
-  const words = [...new Set(`${asked ?? ''}`.toLowerCase().split(/\W+/).filter((w) => w.length > 2))].sort((a, b) => b.length - a.length);
+  // The whole of what was asked goes first: a name that holds it ("Step Three - Not Started") is the best match.
+  const whole = `${asked ?? ''}`.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('\\s+');
+  const words = [...new Set([whole.includes('\\s+') ? whole : '', ...`${asked ?? ''}`.toLowerCase().split(/\W+/).filter((w) => w.length > 2).sort((a, b) => b.length - a.length)])].filter(Boolean);
   const out = [];
   const call = `n${(marks += 1)}:`;
   const end = Date.now() + 3_000; // the whole search, however many stale matches it skips (one element's two 1 s reads may overrun it by up to about 2 s)
