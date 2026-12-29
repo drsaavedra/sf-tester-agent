@@ -434,7 +434,10 @@ test('a Filters toggle that reads pressed with no panel is waited out, then the 
 test('confirmSplit fails without the record\'s highlights or without the split pane, each alone', { timeout: 30_000 }, async (t) => {
   stub(t);
   const at = `${ORIGIN}/lightning/r/SfUiProbe__c/${ID}/view`;
-  for (const [body, ok] of [[`<div role="main"><records-highlights2>h</records-highlights2></div>${SPLIT_PANE}`, true], [`<div role="main"></div>${SPLIT_PANE}`, false], ['<div role="main"><records-highlights2>h</records-highlights2></div>', false]]) {
+  for (const [body, ok] of [[`<div role="main"><records-highlights2>h</records-highlights2></div>${SPLIT_PANE}`, true],
+    // A console keeps the record opened before in the page, in its own hidden tab.
+    [`<div role="main"><records-highlights2 style="display:none">old</records-highlights2><records-highlights2>h</records-highlights2></div>${SPLIT_PANE}`, true],
+    [`<div role="main"><records-highlights2 style="display:none">old</records-highlights2></div>${SPLIT_PANE}`, false], [`<div role="main"></div>${SPLIT_PANE}`, false], ['<div role="main"><records-highlights2>h</records-highlights2></div>', false]]) {
     const s = await page(t, body);
     await s.page.goto(at);
     if (ok) await list.confirmSplit(s, ID, 500);
@@ -1651,4 +1654,15 @@ test('sf_open_list in a console app takes main for a list that opens as a tab of
   const got = await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
   assert.match(await got.ariaSnapshot(), /Tab row/);
   assert.equal(got.warning, undefined);
+});
+
+test('sf_list open takes the row of a console\'s side panel while a record tab is open, no org', { timeout: 40_000 }, async (t) => {
+  consoleApi(t);
+  const link = `<li role="row"><a href="/lightning/r/${ID}/view" onclick="event.preventDefault(); history.replaceState(null, '', '/lightning/r/Thing__c/${ID}/view'); document.querySelector('[role=main]').innerHTML = '<records-highlights2>SMOKE TEST A</records-highlights2>'">SMOKE TEST A</a></li>`;
+  for (const [url, main] of [['/lightning/r/Thing__c/a03000000000002AAA/view', ''], ['/lightning/o/Account/list', others]]) {
+    const s = await page(t, consolePage({ url, title: 'All', main, rows: link }));
+    await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
+    await s.page.waitForURL(`**${url}`);
+    assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST A' })).recordId, ID);
+  }
 });

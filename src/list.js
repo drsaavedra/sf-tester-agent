@@ -757,10 +757,12 @@ async function move(s, { row, to, timeout = 15_000 }) {
   return { recordId, field, from: before[field].displayValue ?? before[field].value, to, ...(dependencies && { dependencies }) };
 }
 
-// Opens a record from the split view's list pane; the record page must show it beside the pane.
+// Opens a record from the split view's list pane; the record page must show it beside the pane. A console's side panel
+// is that pane while a record tab is open: the URL is the tab's, so no list is read from it and no display is set.
 async function open(s, { row, timeout = 30_000 }) {
-  await display(s, { display: 'Split View', timeout });
-  const pane = nav.splitPane(s.page); // in main or not by app
+  const beside = (s.listInPanel || !/\/lightning\/o\/|[?&]sv=/.test(s.page.url())) && (await nav.consolePanel(s.page).isVisible());
+  if (!beside) await display(s, { display: 'Split View', timeout });
+  const pane = beside ? nav.splitPane(nav.consolePanel(s.page)) : nav.splitPane(s.page); // in main or not by app
   const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
     // The pane draws 50 rows and the next ones on a scroll.
     const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
@@ -774,7 +776,7 @@ async function open(s, { row, timeout = 30_000 }) {
 }
 // The record page shows that record, its highlights loaded, with the split view's list still beside it.
 const confirmSplit = (s, recordId, timeout) => until(async () => nav.showsRecord(s.page.url(), recordId)
-  && (await s.page.getByRole('main').locator(A.highlights).first().isVisible()) && (await nav.splitPane(s.page).isVisible()),
+  && (await s.page.getByRole('main').locator(A.highlights).filter({ visible: true }).count()) > 0 && (await nav.splitPane(s.page).isVisible()),
 Boolean, { timeout, code: 'RECORD_NOT_SHOWN', message: () => `${recordId} is not open beside the split view list` });
 
 // Each action: its function, the arguments it needs and the ones it may take; any other is BAD_ARGS, never ignored.

@@ -200,6 +200,7 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
   const end = Date.now() + timeout;
   const panel = home && (await home.answer) === true ? null : await inConsolePanel(s, objectApiName, info && info.label, timeout);
+  s.listInPanel = !!panel; // sf_list open acts on the list opened last, not on the open tab's
   const main = panel || await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, Math.max(1, end - Date.now()), info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], home);
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
