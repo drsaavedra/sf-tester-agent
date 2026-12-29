@@ -737,7 +737,12 @@ async function move(s, { row, to, timeout = 15_000 }) {
 async function open(s, { row, timeout = 30_000 }) {
   await display(s, { display: 'Split View', timeout });
   const pane = nav.splitPane(s.page); // in main or not by app
-  const recordId = idOf(await (await act.resolve(pane, { row, partRow: true, role: 'link', timeout: 10_000 })).getAttribute('href'));
+  const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
+    // The pane draws 50 rows and the next ones on a scroll.
+    if (e.code === 'ROW_NOT_FOUND') e.message += await undrawn(await context(s), await pane.getByRole('row').count(), 'rows', 'sf_hover the last one to draw more');
+    throw e;
+  });
+  const recordId = idOf(await link.getAttribute('href'));
   await act.click(pane, { row, partRow: true, role: 'link', timeout: 10_000 });
   await confirmSplit(s, recordId, timeout);
   return { recordId, url: s.page.url() };

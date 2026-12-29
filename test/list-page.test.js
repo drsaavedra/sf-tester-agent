@@ -490,7 +490,10 @@ test('open finds the split view row through act.resolve: no row ROW_NOT_FOUND, t
   const s = await page(t, `<div role="main">${STATUS}<h3>No record selected</h3></div><table role="grid" aria-label="${nav.SPLIT}">${r('probe 1')}${r('probe 10')}</table>`);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'probe 1', timeout: 500 }), { code: 'AMBIGUOUS_ROW' });
-  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), { code: 'ROW_NOT_FOUND' });
+  const miss = (re) => (e) => e.code === 'ROW_NOT_FOUND' && re.test(e.message);
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/rows contain "nobody"$/));
+  await s.page.evaluate(() => { document.querySelector('[role=status]').textContent = '50+ items'; });
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/rows contain "nobody"; the page drew 2 of 50\+ rows: sf_hover the last one/));
   // It writes nothing, so a text in the row is enough: the link is pressed, and no record page follows here.
   await s.page.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.hit = a.textContent; })));
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'be 10', timeout: 500 }), { code: 'RECORD_NOT_SHOWN' });
