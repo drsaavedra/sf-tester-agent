@@ -1791,7 +1791,7 @@ test('an end-save placeholder whose name the catalogue holds with another value 
   const quoted = (await run(call, 'Quoted', 'PASS', [open, ['sf_api', { path: '/echo/a0X5g000007QuOtEAF/q=Name%3D%27SQ00000007%27/SQ000000071' }], ['sf_api', check]])).body.route;
   const qh = idOf('Quoted').split('@')[0].slice(-6);
   assert.deepEqual([quoted.placeholders?.map((h) => h.placeholder), quoted.literals], [[`{{stubId_${qh}}}`, '{{stubName}}'], undefined], JSON.stringify(quoted));
-  assert.doesNotMatch(JSON.stringify(saved().at(-1).route), /step0/, 'a place that shows a record did not make it');
+  assert.equal(saved().at(-1).route[1].args.path, `/echo/{{stubId_${qh}}}/q=Name%3D%27{{stubName}}%27/SQ000000071`);
 });
 
 test('an end-save hashed placeholder name the catalogue holds with another value is not reused: it gets a number', { timeout: 30_000 }, async (t) => {
