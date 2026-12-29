@@ -173,12 +173,15 @@
 </screens>
 <screens>
 <name>S3_Files</name>
-<label>SFUIC Screens 3: files and board</label>
+<label>SFUIC Screens 3: files</label>
 <locationX>0</locationX>
 <locationY>0</locationY>
 <allowBack>true</allowBack>
 <allowFinish>true</allowFinish>
 <allowPause>true</allowPause>
+<connector>
+<targetReference>S3_Board</targetReference>
+</connector>
 <fields>
 <name>FileUpload_Label</name>
 <fieldText>&lt;p&gt;&lt;b&gt;Flow: File Upload&lt;/b&gt;&lt;/p&gt;</fieldText>
@@ -192,6 +195,12 @@
 <name>label</name>
 <value>
 <stringValue>SFUIC File Upload</stringValue>
+</value>
+</inputParameters>
+<inputParameters>
+<name>recordId</name>
+<value>
+<elementReference>$User.Id</elementReference>
 </value>
 </inputParameters>
 <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
@@ -213,10 +222,28 @@
 <stringValue>SFUIC File Upload Enhanced</stringValue>
 </value>
 </inputParameters>
+<inputParameters>
+<name>recordId</name>
+<value>
+<elementReference>$User.Id</elementReference>
+</value>
+</inputParameters>
 <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
 <isRequired>true</isRequired>
 <storeOutputAutomatically>true</storeOutputAutomatically>
 </fields>
+<pausedText>&lt;p&gt;SFUIC flow paused&lt;/p&gt;</pausedText>
+<showFooter>true</showFooter>
+<showHeader>true</showHeader>
+</screens>
+<screens>
+<name>S3_Board</name>
+<label>SFUIC Screens 3: board</label>
+<locationX>0</locationX>
+<locationY>0</locationY>
+<allowBack>true</allowBack>
+<allowFinish>true</allowFinish>
+<allowPause>true</allowPause>
 <fields>
 <name>Kanban_Label</name>
 <fieldText>&lt;p&gt;&lt;b&gt;Flow: Kanban Board (Beta)&lt;/b&gt;&lt;/p&gt;</fieldText>
@@ -230,6 +257,18 @@
 </dataTypeMappings>
 <extensionName>flowruntime:kanbanBoard</extensionName>
 <fieldType>ComponentInstance</fieldType>
+<inputParameters>
+<name>kanbanLabel</name>
+<value>
+<stringValue>SFUIC Board</stringValue>
+</value>
+</inputParameters>
+<inputParameters>
+<name>kanbanSourceCollection</name>
+<value>
+<elementReference>Get_Shapes</elementReference>
+</value>
+</inputParameters>
 <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
 <isRequired>true</isRequired>
 <storeOutputAutomatically>true</storeOutputAutomatically>
