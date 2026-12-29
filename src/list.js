@@ -199,6 +199,12 @@ function rowsNamed(c, row) {
 }
 const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('link').first().getAttribute('href'));
 
+// What a miss must say when the status line counts more than the page drew: the row can be one the user scrolls to.
+async function undrawn(c, n, what, next) {
+  const { items, more } = (await c.status.count()) ? await statusOf(c) : {};
+  return more || items > n ? `; the page drew ${n} of ${items}${more ? '+' : ''} ${what}: ${next}` : '';
+}
+
 // The one row of that name or Id, and its record id. Refused with the candidates: the rows of that name, or else those
 // that only hold the text.
 async function rowOf(c, row, timeout = 10_000) {
@@ -215,8 +221,9 @@ async function rowOf(c, row, timeout = 10_000) {
     const link = line.getByRole('rowheader').getByRole('link').first();
     if (await link.count()) candidates.push({ recordId: await idIn(line), name: (await link.textContent()).trim(), row: act.cut((await line.innerText()).replace(/\s+/g, ' ').trim(), 120) });
   }
+  const part = n ? '' : await undrawn(c, (await drawn(c)).ids.length, 'rows', 'search for it, or sf_hover the last one to draw more');
   throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', n ? `${n} rows are named "${row}": give the record Id`
-    : `no row is named "${row}"${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
+    : `no row ${part && 'drawn '}is named "${row}"${part}${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
     ...(!candidates.length && { near: await act.near(row, (re) => c.grid.getByRole('row').filter({ hasText: re })), snapshot: await act.snapshot(c.grid) }) });
 }
 const tick = (line) => act.click(line, { role: 'checkbox', name: /^/ }); // named by position ("Select Item 2"): any name
@@ -680,7 +687,9 @@ async function move(s, { row, to, timeout = 15_000 }) {
   await act.click(c.main, { name: 'Refresh' });
   await card.first().waitFor({ timeout }).catch(() => {}); // a miss is counted below
   const n = await card.count();
-  if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards are named "${row}" (a card is named in full)`, { row, snapshot: await act.snapshot(c.main) });
+  // Kanban drops a search, and the Refresh above drops the cards a scroll drew: only the sort order reaches further.
+  const part = n ? '' : await undrawn(c, await c.main.getByRole('button', { name: /^Change column for / }).count(), 'cards', 'sort the Table so that it comes first');
+  if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards ${part && 'drawn '}are named "${row}" (a card is named in full)${part}`, { row, snapshot: await act.snapshot(c.main) });
   const recordId = idOf(await card.getByRole('link').first().getAttribute('href'));
   const picklists = await picklistsOf(c);
   const before = await readPicklists(c, recordId, picklists);

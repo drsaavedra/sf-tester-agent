@@ -1483,3 +1483,14 @@ test('search passes a result longer than the rows drawn and fails one out of ord
   assert.deepEqual(await searchList(await longList(t)), { text: 'probe', items: 50, more: true, rows: 22, serverRows: 50 });
   await assert.rejects(searchList(await longList(t, { rows: upTo(22).reverse() })), (e) => e.code === 'SEARCH_NOT_APPLIED' && /row 1 differs/.test(e.message));
 });
+
+test('a row the page has not drawn is not reported as absent from the list', { timeout: 60_000 }, async (t) => {
+  const select = (s, row) => list.ACTIONS.select[0](s, { rows: [row], timeout: 500 });
+  const missed = (re) => (e) => e.code === 'ROW_NOT_FOUND' && re.test(e.message);
+  await assert.rejects(select(await longList(t, { n: 32 }), 'probe 30'), missed(/no row drawn is named "probe 30"; the page drew 22 of 32 rows: search for it, or sf_hover the last one/));
+  await assert.rejects(select(await longList(t), 'probe 60'), missed(/drew 22 of 50\+ rows/));
+  await assert.rejects(select(await longList(t, { n: 22 }), 'probe 30'), missed(/no row is named "probe 30"$/), 'every row is drawn');
+  const board = async (status) => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li></ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
+  await assert.rejects(list.ACTIONS.move[0](await board('2 items'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards drawn are named "probe 2".*drew 1 of 2 cards: sort the Table/));
+  await assert.rejects(list.ACTIONS.move[0](await board('1 item'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards are named "probe 2" \(a card is named in full\)$/));
+});
