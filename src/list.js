@@ -644,8 +644,9 @@ async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
 async function filtered(c, field, operator, value, n, timeout) {
   const info = await confirmFilters(c, field, operator, value, n, timeout);
   const want = { sortBy: sortOf(c), searchTerm: await termOf(c) };
-  // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh on a mismatch.
-  if (!agrees(await compare(c, await serverIds(c, want)))) await act.click(c.main, { name: 'Refresh' });
+  // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh unless the
+  // whole page is drawn and matches, since old rows can begin as the filtered ones do.
+  if (!same(await gridIds(c), await serverIds(c, want))) await act.click(c.main, { name: 'Refresh' });
   const seen = await confirmRows({ ...c, info }, { ...want, timeout, what: 'the filtered list' });
   return { field, value, filters: (info.filteredByInfo || []).length, ...rowsOut(seen) };
 }

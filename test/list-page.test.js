@@ -1433,9 +1433,9 @@ test('sf_open_list with a list view named never reads the overrides, whatever th
 // 598 px scroller and the next 22 on a scroll to its end. rows: the ids drawn; more: false draws no more; spacer: px of blank.
 const idAt = (i) => `a03${String(i).padStart(12, '0')}AAA`;
 const upTo = (n) => Array.from({ length: n }, (_, i) => idAt(i + 1));
-const longList = async (t, { n = 68, rows = upTo(22), status = n > 50 ? '50+ items' : `${n} items`, more = true, spacer = 0, box = true } = {}) => {
+const longList = async (t, { n = 68, rows = upTo(22), status = n > 50 ? '50+ items' : `${n} items`, more = true, spacer = 0, box = true, extra = '' } = {}) => {
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: upTo(Math.min(n, 50)).map((id) => ({ id })) } : INFO));
-  const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><input type="search" aria-label="Search this list...">
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div>${extra}<button onclick="window.refreshes = (window.refreshes || 0) + 1">Refresh</button><input type="search" aria-label="Search this list...">
 <div id="view" style="height:598px;overflow-y:auto"><table role="grid" aria-label="All" style="border-spacing:0"><thead style="position:sticky;top:0"><tr><th role="columnheader" aria-label="Kind" aria-sort="none" id="h">
 <button onclick="document.getElementById('h').setAttribute('aria-sort', 'ascending')">Sort by: Kind</button></th><td>${box ? `<input type="checkbox" aria-label="Select ${Math.min(n, 50)} items">` : ''}</td></tr></thead><tbody></tbody></table><div style="height:${spacer}px"></div></div></div>
 <script>const all = ${JSON.stringify(upTo(n))}; const view = document.getElementById('view');
@@ -1517,4 +1517,24 @@ test('a row the page has not drawn is not reported as absent from the list', { t
   const board = async (status) => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li></ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
   await assert.rejects(list.ACTIONS.move[0](await board('2 items'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards drawn are named "probe 2".*drew 1 of 2 cards: sort the Table/));
   await assert.rejects(list.ACTIONS.move[0](await board('1 item'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards are named "probe 2" \(a card is named in full\)$/));
+});
+
+// The grid keeps its old rows after the panel's Save, and the first 22 are the filtered list's too: only Refresh shows that.
+test('filter and removeFilter on a long list press Refresh once, though the old rows drawn begin as the new ones do', { timeout: 60_000 }, async (t) => {
+  const option = (x) => `<div role="option" tabindex="0">${x}</div>`;
+  const panel = `<button aria-pressed="true">Filters</button><button onclick="document.querySelector('[role=dialog]').hidden = false">Add Filter</button>
+<button onclick="window.touched = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.touched">Save</button>
+<div role="dialog" aria-label="Edit Filter" hidden><div role="combobox" tabindex="0" aria-label="Field">Kind</div>${option('Kind')}<div role="combobox" tabindex="0" aria-label="Operator">equals</div>${option('equals')}
+<input aria-label="Value"><button onclick="window.touched = true; this.parentElement.hidden = true">Save</button></div>`;
+  for (const action of ['filter', 'removeFilter']) {
+    const s = await longList(t, { extra: panel });
+    const KIND = [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }];
+    stub(t, async (_s, p) => {
+      const saved = Boolean(await s.page.evaluate(() => window.saved));
+      if (p.startsWith('/ui-api/list-records')) return { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) };
+      return { ...INFO, filteredByInfo: saved === (action === 'filter') ? KIND : [] };
+    });
+    const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 3_000 });
+    assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => window.refreshes)], [action, 22, 50, 1]);
+  }
 });
