@@ -814,6 +814,15 @@ test('a checkbox under the box its own label draws is clicked there, and one und
     new MutationObserver((_, o) => { o.disconnect(); l.outerHTML = l.outerHTML; }).observe(document.querySelector('[role=menu]'), { attributes: true }); });
   await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
   assert.equal(await page.locator('#c').isChecked(), true, 'the redrawn one');
+  // A layer that opens in that same moment is not the label's own, so it takes no press.
+  await page.setContent(html('<div role="menu">Menu</div>'));
+  await page.evaluate(() => { new MutationObserver((_, o) => { o.disconnect(); document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;inset:0" onclick="document.body.dataset.taken = 1">Delete</button>'); }).observe(document.querySelector('[role=menu]'), { attributes: true }); });
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  assert.equal(await page.evaluate(() => document.body.dataset.taken), undefined, 'the layer was not pressed');
+  // A page that stops every click before the label hears it: the release on the label is no miss.
+  await page.setContent(html(''));
+  await page.evaluate(() => { window.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); }, true); });
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
   // Gone from the page by the look: its root is no document. The press then finds it covered, not a raw error.
   await page.setContent(html(''));
   await page.evaluate(() => { document.getElementById('c').getRootNode = () => document.createElement('i'); });

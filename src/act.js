@@ -308,6 +308,7 @@ async function toasts(page, { timeout = 5_000 } = {}) {
 async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, timeout = 10_000 } = {}) {
   const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
+  const popups = await popupsOf(target, target.page());
   // A press the element took but a release it never saw fires no click on it: the page moved it mid-click.
   // The click scrolls the element into view first, so the box is read after that scroll, not before it. A re-render
   // (a Path after a save) can replace it while the scroll waits for it to stop moving: then it is found again, once.
@@ -319,7 +320,8 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     if (tries > 1 || !/not attached/i.test(err.message)) throw err;
   }
   // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label draws, which is
-  // what a user clicks: under says so, and the press goes there. Any other layer over it still refuses the click.
+  // what a user clicks: under says so, and the press goes there. Any other layer over it still refuses the click, so this
+  // is the last read before the press.
   const { under, ...before } = await el.evaluate((e) => {
     e.__sfUiClicked = false;
     e.__sfUiReleased = false; // a release the element saw: a handler that stops the click is no miss
@@ -332,7 +334,6 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
     return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
-  const popups = await popupsOf(el, target.page());
   const downloading = download && downloadFrom(target.page(), timeout);
   await target.click({ timeout, force: under }); // force: at its centre, whatever takes the press there
   const saved = download && (await savedDownload(await downloading, { name, text }));
@@ -380,13 +381,13 @@ async function savedDownload(d, { name, text }) {
 // The menus, lists and dialogs shown before a click, and the boxes that hold its control, marked, and whether the control
 // says it opens a menu or a list (and is not open now).
 const [POPUPS, DIALOGS] = ['[role=menu], [role=listbox]', '[role=dialog], [role=alertdialog]'];
-async function popupsOf(el, page) {
+async function popupsOf(target, page) {
   const mark = `p${(marks += 1)}`;
   await page.locator(`${POPUPS}, ${DIALOGS}`).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
-  const says = await el.evaluate(composed((e, m) => {
+  const says = await target.evaluate(composed((e, m) => {
     for (const n of chain(e)) n.__sfUiHolds = m;
     return !/^(false|dialog)?$/.test(e.getAttribute('aria-haspopup') || '') && e.getAttribute('aria-expanded') !== 'true';
-  }), mark).catch(() => false);
+  }), mark, READ).catch(() => false);
   return { mark, says };
 }
 
