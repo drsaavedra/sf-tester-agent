@@ -91,15 +91,20 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
 // What a user calls a dialog: its label, else its heading, else the start of its text.
 const nameOf = (dialog) => dialog.evaluate((d) => (d.getAttribute('aria-label')
   || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => d.getRootNode().getElementById?.(id)?.textContent.trim()).filter(Boolean).join(' ')
-  || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 }).catch(() => '').then((n) => n || 'a dialog with no name');
+  || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 })
+  .catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }).then((n) => n || 'a dialog with no name');
 
-// Closes the dialog and answers behind, the name of one still showing: a page can stack several (ten file previews, measured).
+// The button that closes an error popover of Salesforce's own; form.js closes a save's with it too.
+const CLOSE_ERROR = 'Close error dialog';
+
+// Closes the dialog and answers behind, the name of one that then takes the user's input: a page can stack several (ten
+// file previews, measured). A panel that is not modal and showed beside the dialog before is none.
 async function close(dialog, { timeout = 30_000 } = {}) {
   const page = dialog.page();
   await requireEnglish({ page });
   const handle = await dialog.elementHandle();
   const buttons = (name) => dialog.getByRole('button', { name, includeHidden: Boolean(dialog.hiddenBy) }).locator('visible=true');
-  let button = buttons(/^(Close|Cancel and close|Cancel|Close error dialog)$/);
+  let button = buttons(new RegExp(`^(Close|Cancel and close|Cancel|${CLOSE_ERROR})$`));
   await button.or(buttons(/^OK$/)).first().waitFor({ timeout: Math.min(timeout, 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   if (!(await button.count())) {
     // A notice (LightningAlert, an Aura showNotice) has one button, OK, which only closes it.
@@ -109,11 +114,13 @@ async function close(dialog, { timeout = 30_000 } = {}) {
     }
     button = buttons(/^OK$/);
   }
+  await page.getByRole('dialog', { includeHidden: true }).evaluateAll((els, m) => els.forEach((e) => { if (e.getAttribute('aria-modal') !== 'true') e.setAttribute('data-sf-ui-beside', m); }), dialog.mark);
   await button.first().click({ timeout });
   await handle.waitForElementState('hidden', { timeout });
+  const behind = async () => { const d = await dialog.newer(); return d && !(await d.and(page.locator(`[data-sf-ui-beside="${dialog.mark}"]`)).count()) ? d : null; };
   let next;
-  for (const end = Date.now() + 1_000; (next = await open({ page }, { timeout: 0 })) && Date.now() < end;) await page.waitForTimeout(100); // its own frame may fade a moment longer
+  for (const end = Date.now() + 1_000; (next = await behind()) && Date.now() < end;) await page.waitForTimeout(100); // a layer of its own may fade a moment longer
   return next ? { behind: await nameOf(next) } : undefined;
 }
 
-module.exports = { find, open, close, read };
+module.exports = { find, open, close, read, nameOf, CLOSE_ERROR };

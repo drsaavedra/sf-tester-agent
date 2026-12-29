@@ -607,6 +607,19 @@ test('modal.close names the dialog still showing behind the one it closed, no or
   // A dialog's own outer frame, gone a moment after it, is not another dialog.
   await page.setContent('<div role="dialog" aria-label="Frame">File<div role="dialog" aria-label="Player"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector(\'[role=dialog]\').remove(), 300)">Close</button></div></div>');
   assert.equal(await close(), undefined, 'its own frame');
+  // A modal layer of its own that fades, and a panel that opens as it closes.
+  await page.setContent(`<div role="dialog" aria-modal="true" aria-label="Backdrop">Back</div><div role="dialog" aria-modal="true" aria-label="File"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector('[role=dialog]').remove(), 300)">Close</button></div>`);
+  assert.equal(await close(), undefined, 'its own layer');
+  await page.setContent(`<div role="dialog" aria-label="File"><button onclick="this.parentNode.outerHTML = '<div role=dialog aria-label=Survey>How was it?</div>'">Close</button></div>`);
+  assert.deepEqual(await close(), { behind: 'Survey' });
+  // A utility panel open beside a quick action was there before: not behind it, and no wait for it to go.
+  await page.setContent(`<div role="dialog" aria-label="Notes" style="position:fixed;bottom:0">Note</div>${one('File', 0)}`);
+  const m = await modal.find({ page }, { timeout: 2_000 });
+  const t0 = Date.now();
+  assert.equal(await modal.close(m, { timeout: 2_000 }), undefined, 'a panel beside');
+  assert.ok(Date.now() - t0 < 900, `took ${Date.now() - t0} ms`);
+  // A name that cannot be read is no name; any other fault is thrown.
+  await assert.rejects(modal.nameOf({ evaluate: async () => { throw new TypeError('a bug'); } }), TypeError);
 });
 
 test('modal.close presses the only OK of a notice, and refuses a dialog with a choice or no button, no org', { timeout: 30_000 }, async (t) => {
