@@ -2146,6 +2146,7 @@ test('toasts reads a lightning/toast toast in its container, once, no org', { ti
 
 test('the text of a dialog hidden from assistive technology says where it was cut', async () => {
   const hidden = (n) => ({ hiddenBy: '<div>', innerText: async () => 'x'.repeat(n) });
+  assert.equal((await modal.read({}, async (_, max) => max)).snapshot, 20_000, 'a shown dialog has the same limit');
   assert.equal((await modal.read(hidden(20_000))).text, 'x'.repeat(20_000));
   assert.equal((await modal.read(hidden(21_000))).text, `${'x'.repeat(20_000)}\n[cut at 20000 of 21000 characters]`);
 });

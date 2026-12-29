@@ -55,7 +55,7 @@ function hider(d) {
 
 // What sf_modal snapshot answers: the snapshot, or for a dialog the page hides from assistive tech, its text and the hider.
 async function read(dialog, snapshot) {
-  if (!dialog.hiddenBy) return { snapshot: await snapshot(dialog) };
+  if (!dialog.hiddenBy) return { snapshot: await snapshot(dialog, DIALOG_MAX) };
   return { hiddenBy: dialog.hiddenBy, text: cut(await dialog.innerText(), DIALOG_MAX) };
 }
 
