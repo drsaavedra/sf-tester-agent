@@ -343,7 +343,7 @@ Name the `area` the way the tools do (form, lookup, navigation, modal, upload, a
 component, keep `what` to one sentence a maintainer can act on, and put the error and a snapshot excerpt in
 `evidence`. Never put credentials, tokens or record data beyond names in an entry.
 
-`access` in what `sf_end` or `closed` returns lists failed access checks that no scenario covered: report each as a finding.
+`access` in what `sf_end` or `closed` returns lists failed access checks that no scenario covered: report each, as a finding or as a check you corrected.
 Pass your `session` to `sf_record_improvement`, so the server counts it. `sf_end`, or `closed`, returns `improvements: { recorded,
 errors }`: the gaps this session recorded and its tool errors, newest 20, with `dropped` when the limit left out older ones. Then go through `errors`. Each one
 is an org finding, which goes in the report (an error a negative scenario expected counts as one, and so does a

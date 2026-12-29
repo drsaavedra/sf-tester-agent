@@ -233,6 +233,12 @@ lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
 let builds = 0;
 lib.navmap.build = async () => ({ seconds: builds += 1, rounds: [], pages: { Stub_Page: [{ component: 'card', componentName: 'c:card', tabs: ['Details'], tabsets: [] }] },
   components: { card: { children: ['help'], buttons: [], dialogs: [] }, help: { children: [], buttons: [], dialogs: [] } } });
+// Who a user is for an access fail: the alias owner, a rep with a session-based set, anyone else, and one nobody can read.
+lib.validity.actsAs = async (s, id) => {
+  if (id === '005unread') throw new Error('stub: unread');
+  const sets = { permissionSets: [], session: [] };
+  return id.startsWith('005stub') ? { profile: 'Alias', ...sets } : id === '005rep' ? { profile: 'Rep', permissionSets: ['A'], session: ['S'] } : { profile: 'Other', ...sets };
+};
 // The pre-run check: a saved FlexiPage named Stale_Page has changed in the org, any other saved part has not.
 const realCheck = lib.validity.check;
 lib.validity.check = async (s, saved) => {

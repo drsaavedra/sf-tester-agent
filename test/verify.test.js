@@ -2173,7 +2173,7 @@ test('verify runs grants object and field checks in the record validate, verifie
   // The org answers whether SfUi_Probe, which has no branch file, is a group whose member sets go in.
   let rows;
   const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: org().api, counts: (c) => { rows = c.rows; } });
-  assert.deepEqual(rows.map((x) => [x.check.id, x.check.requirement, x.check.expect?.delete, x.status, x.evidence]), [['g1', 'req g1', false, 'pass', 'verified'], ['g1', 'req g1', false, 'fail', 'verified'], ['count-rule', 'req count-rule', undefined, 'pass', 'verified'], ['count-rule', 'req count-rule', undefined, 'pass', 'verified']], 'each answer with the check that asked it');
+  assert.deepEqual(rows.map((x) => [x.check.id, x.check.requirement, x.name, x.status, x.evidence]), [['g1', 'req g1', 'create SfUiProbe__c', 'pass', 'verified'], ['g1', 'req g1', 'delete SfUiProbe__c', 'fail', 'verified'], ['count-rule', 'req count-rule', 'rejects', 'pass', 'verified'], ['count-rule', 'req count-rule', 'accepts', 'pass', 'verified']], 'each answer with the check that asked it');
   assert.ok(rows.every((x) => r.out.includes(x.line)), 'its line as printed');
   assert.equal(seen.filter((s) => s.args[2] === 'validate').length, 1, 'one validate for both kinds');
   assert.ok(seen[0].src.includes('static String denied('));
