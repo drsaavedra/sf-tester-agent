@@ -79,15 +79,53 @@ async function near(asked, find) {
   return out;
 }
 
-// The rows holding the text, by text content or by innerText with spaces collapsed, the text the error's rows print:
-// a text across two cells ("Todo 60") is tab-joined there, while textContent runs the cells together. No wait.
-// An SVG row has no innerText (R12); only a lost page is forgiven, so a page error is not ROW_NOT_FOUND.
-async function rowsOf(scope, row, byRole = (at, r) => at.getByRole(r)) {
+// The rows where the text is a whole cell or cells side by side ("Todo 60"), or a line of a cell (a hidden "Edit Name"
+// is its own line): "BK-1" is not BK-10. part: rows that only hold it, their texts as drawn in `held`. No wait; a page
+// error is thrown, not "no row".
+async function rowsOf(scope, row, { byRole = (at, r) => at.getByRole(r), part = false } = {}) {
   const m = `${(marks += 1)}`;
-  const want = row.replace(/\s+/g, ' ').trim().toLowerCase();
-  await byRole(scope, 'row').evaluateAll((els, [t, k]) => els.forEach((e) => (e.innerText || '').replace(/\s+/g, ' ').toLowerCase().includes(t) && e.setAttribute('data-sf-ui-row', k)), [want, m])
-    .catch((e) => { if (!lost(e)) throw e; });
-  return byRole(scope, 'row').filter({ hasText: row }).or(scope.locator(`[data-sf-ui-row="${m}"]`));
+  const want = row.replace(/\s+/g, ' ').trim();
+  const held = await byRole(scope, 'row').evaluateAll((els, [t, k, any]) => {
+    const flat = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const linesOf = (x) => (x || '').split(/[\t\n]/).map(flat).filter(Boolean);
+    const isWhole = (lines) => lines.some((_, i) => { let run = ''; return lines.slice(i).some((l) => (run += run ? ` ${l}` : l) === t); });
+    // The text through shadow roots, slots and SVG, which innerText does not read. drawn: only what shows, with a box of
+    // its own (a block, a badge, a button, a cell) on its own line; without it all text, to find the rows worth the style reads.
+    const textOf = (n, drawn) => {
+      if (n.nodeType !== 1) return n.nodeType === 3 ? n.data : '';
+      const css = drawn && getComputedStyle(n);
+      if (css && css.display === 'none') return '';
+      const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
+      const text = [...(slotted.length ? slotted : (n.shadowRoot || n).childNodes)].map((c) => {
+        if (!css || c.nodeType !== 3) return textOf(c, drawn);
+        return css.visibility === 'visible' ? c.data.replace(css.whiteSpace.startsWith('pre') ? /[^\S\n]+/g : /\s+/g, ' ') : '';
+      }).join('');
+      return css && (!/^(inline|contents)$/.test(css.display) || n.matches('button, br, svg *, [role=button], [role=cell], [role=gridcell], [role=rowheader]')) ? `\n${text}\n` : text;
+    };
+    const holds = (n) => textOf(n).replace(/\s/g, '').toLowerCase().includes(t.replace(/\s/g, ''));
+    return els.flatMap((e) => {
+      const cells = [...e.children].filter((c) => c.matches('td, th, [role=cell], [role=gridcell], [role=rowheader], [role=columnheader]'));
+      const parts = cells.length ? cells : [e];
+      if (!flat(e.innerText).includes(t) && !holds(e)) return [];
+      // A cell that innerText reads as empty draws in a shadow root; one that holds both is read each way.
+      const light = parts.map((c) => linesOf(c.innerText));
+      const texts = parts.map((c) => textOf(c, true));
+      const drawn = texts.map(linesOf);
+      const lines = light.flatMap((l, i) => (l.length ? l : drawn[i]));
+      const read = lines.join(' ').includes(t);
+      if (any ? read : isWhole(lines) || drawn.some((l, i) => !light[i].join(' ').includes(t) && isWhole(l))) e.setAttribute('data-sf-ui-row', k);
+      else if (!any) e.setAttribute('data-sf-ui-more', k); // on the row, so a cell drawn anew does not lose it
+      return [texts.join(' ')];
+    });
+  }, [want.toLowerCase(), m, part])
+    .catch((e) => { if (!lost(e)) throw e; return []; });
+  const rows = byRole(scope, 'row');
+  const marked = scope.locator(`[data-sf-ui-row="${m}"]`);
+  if (part) return Object.assign(rows.filter({ hasText: row }).or(marked), { held });
+  // A row drawn anew after the marks is still found, by an element that is the text.
+  const page = typeof scope.page === 'function' ? scope.page() : scope; // a `has` locator is matched inside the row
+  const text = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s+')}\\s*$`, 'i');
+  return rows.filter({ has: page.getByText(text) }).and(scope.locator(`:not([data-sf-ui-more="${m}"])`)).or(marked);
 }
 
 // getByRole that, with includeHidden, also reaches an aria-hidden area, whose hidden text joins a name: a required box
@@ -103,7 +141,7 @@ const rolesOf = (includeHidden) => (at, r, opts) => {
 // The one element with that role and name (or, for an element with no role, that exact text), in the row and the
 // cell under the column header when named. includeHidden also reaches what an open modal hides, if it renders; it is
 // the default in a dialog modal.find marked hiddenBy (an Aura template page hides its own dialogs, F-fixtures-26).
-async function resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
+async function resolve(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
   if (name == null && text == null && !row) throw new SfUiError('BAD_ARGS', 'give a name ("" for an unnamed icon button), a text, or a row for a role alone');
   const byRole = rolesOf(includeHidden);
@@ -112,13 +150,14 @@ async function resolve(scope, { name, role, text, row, column, nth, timeout, inc
     let rows;
     let count = 0;
     for (const end = Date.now() + timeout; ; await new Promise((r) => setTimeout(r, 100))) {
-      rows = await rowsOf(scope, row, byRole);
+      rows = await rowsOf(scope, row, { byRole, part: partRow });
       if ((count = await rows.count()) || Date.now() >= end) break;
     }
     if (count !== 1) {
-      const texts = (await rows.allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
+      const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
+      const texts = (count ? await held.allInnerTexts() : held.held).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
       const of = await byRole(scope, 'row').count(); // 0 of 0 is no table yet, 0 of 40 a wrong text
-      throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"`, { row, rows: texts,
+      throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}`, { row, rows: texts,
         ...(!count && { near: await near(row, (re) => byRole(scope, 'row').filter({ hasText: re })), snapshot: await snapshot(scope) }) });
     }
     within = rows;
@@ -233,8 +272,8 @@ async function toasts(page, { timeout = 5_000 } = {}) {
   return raised(page);
 }
 
-async function click(scope, { name, role = 'button', text, row, column, nth, download = false, timeout = 10_000 } = {}) {
-  const target = await resolve(scope, { name, role, text, row, column, nth, timeout });
+async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, timeout = 10_000 } = {}) {
+  const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
   // A press the element took but a release it never saw fires no click on it: the page moved it mid-click.
   // The click scrolls the element into view first, so the box is read after that scroll, not before it. A re-render
@@ -484,17 +523,57 @@ function readBack(want, got, { rich = false, label, ...evidence } = {}) {
   if (as(got) !== as(want)) throw new SfUiError('VALUE_NOT_SET', `${label} holds "${got}", not "${want}"`, { ...evidence, want, got });
 }
 
+// Kinds whose box holds a number, typed by typeNumber.
+const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
+// The number a box's lightning-input host holds, as text ('' when its text is no number); null: the box has no such host.
+const hostNumber = (box, opts) => box.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, opts);
+
+// A value as a plain number text, its currency or percent sign and thousands groups dropped ($1,500.5 and 1 500.5 are
+// 1500.5); null when it is none. No group starts with a zero: 0,500 is a half with a decimal comma, not 500.
+const plainNumber = (value) => {
+  const bare = String(value).replace(/[%\p{Sc}]/gu, '').trim().replace(/(?<=\d)[\s'’](?=\d{3}(?!\d))/g, '');
+  const plain = bare.replace(/^([+-]?[1-9]\d{0,2})((?:,\d{3})+)(?=\.|$)/, (_, a, b) => a + b.replace(/,/g, ''));
+  return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(plain) ? plain : null;
+};
+
+// Types a number in the running user's own format (1500.5 is 1500,5 for de_DE, which reads "1500.5" as 15005); the box
+// must then hold the number asked for. It parses as it is typed in, so it is not left: that closes a list's cell editor.
+// A text that is no number is typed as given, but not one with a digit beside a comma or a point (1500,5 or 1.5k): an
+// en_US box reads 1500,5 as 15005, and a route must mean one number for every user.
+async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
+  const page = box.page();
+  const want = plainNumber(value);
+  if (want === null && /\d[.,]|[.,]\d/.test(String(value))) throw new SfUiError('VALUE_NOT_SET', `${label}: "${value}" can be read as two numbers; give it in digits with a decimal point, as 1500.5`, { ...evidence, value });
+  const typed = want === null ? String(value) : want.replace('.', await page.evaluate(() => (window.$A && $A.get('$Locale.decimal')) || '.'));
+  await replaceText(box, typed, { timeout });
+  readBack(typed, (await boxValue(box))[0], { label, ...evidence, value });
+  if (want === null) return;
+  let got;
+  const kept = await within(page, 1_000, async () => (got = await hostNumber(box, { timeout })) === null || (got !== '' && Number(got) === Number(want)));
+  if (!kept) throw new SfUiError('VALUE_NOT_SET', `${label} read "${typed}" as ${got === '' ? 'no number' : `the number ${got}`}, not ${want}`, { ...evidence, value, typed, want, got });
+}
+
 // Waits for text to show (or, with gone, to leave) inside the scope: a spinner's label, a status line, a result.
 // With any, for the first of several (a text, or a toast raised since the last action or page open), and says which.
 const WAIT_MS = 30_000;
-async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
+const TOAST_TYPES = ['success', 'error', 'warning', 'info']; // what a toast condition can name; a toast can have another, such as other
+const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase(); // as getByText matches a text
+// The conditions a wait names, checked; a route checks them before its first step too.
+function conditions({ text, gone = false, any }) {
   const conds = any || [{ text, gone }];
   if ((any && (text != null || gone)) || !conds.length || conds.some((c) => (c.text == null) === (c.toast == null))) {
     throw new SfUiError('BAD_ARGS', 'give text or any (gone goes inside each any condition), and each condition a text or a toast, not both', { text, gone, any });
   }
   if (conds.some((c) => c.toast != null && c.gone)) throw new SfUiError('BAD_ARGS', 'gone is for text, not a toast', { any });
+  if (conds.some((c) => c.toast == null && c.type)) throw new SfUiError('BAD_ARGS', 'type is for a toast, not text', { any });
+  if (conds.some((c) => !norm(c.text ?? c.toast))) throw new SfUiError('BAD_ARGS', 'an empty text or toast matches everything: give the words to wait for', { text, any });
+  return conds;
+}
+// The toasts raised since the last action or page open that hold a condition.
+const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
+async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
+  const conds = conditions({ text, gone, any });
   const page = typeof scope.page === 'function' ? scope.page() : scope;
-  const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase(); // as getByText matches a text
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
   // A text in the DOM but covered does not hold; covers keeps what covered it as of the last poll.
   const covers = new Map(); // condition index -> covered list
@@ -534,7 +613,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
     return n ? [scope.locator(`[data-sf-ui-across="${m}"]`), n] : null;
   };
   const holds = async (c, index) => {
-    if (c.toast != null) return raised(page).some((t) => [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
+    if (c.toast != null) return toastsFor(page, c).length > 0;
     let shown = scope.getByText(c.text).locator('visible=true');
     const doc = c.gone && (await docOf());
     let n = await shown.count();
@@ -570,7 +649,9 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   // A document swap reads as gone for a moment, so gone holds only on two polls in a row, seen at the first.
   // Every condition is checked each poll; the first to hold wins, and on the same poll the lower index.
   const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
-  const done = (h) => ({ ...(any ? { matched: { index: h.index, ...h.c }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  // The type of the toast that met the condition: error only when no other toast met it.
+  const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
+  const done = (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && { neverSeen: true }), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
@@ -599,8 +680,8 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
     throw new SfUiError('TEXT_COVERED', list.map((c) => `"${c.text}" is on the page but covered by ${by(c.top)}`).join('; '), { reason: 'covered', covered: list, ...(any && { conditions: conds, toasts: raised(page) }), snapshot: await snapshot(scope) });
   }
   if (!any) throw new SfUiError('TIMEOUT', `"${text}" did not ${gone ? 'go' : 'show'} within ${timeout} ms`, { text, gone, timeout, snapshot: await snapshot(scope) });
-  const what = conds.map((c) => (c.toast != null ? `a toast with "${c.toast}"` : `"${c.text}" to ${c.gone ? 'go' : 'show'}`));
+  const what = conds.map((c) => (c.toast != null ? `a toast with "${c.toast}"${c.type ? ` of type ${c.type}` : ''}` : `"${c.text}" to ${c.gone ? 'go' : 'show'}`));
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, WAIT_MS, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, resolve, rowsOf };

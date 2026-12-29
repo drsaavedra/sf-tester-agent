@@ -31,9 +31,9 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     await m.waitFor({ state: 'hidden' });
   });
 
-  await t.test('row text in more than one row is refused with the rows it matched', async () => {
+  await t.test('row text that is only part of a name is refused with the rows that hold it', async () => {
     await assert.rejects(act.click(await list(), { name: 'Show Actions', row: 'sf-ui row 1' }),
-      (e) => e.code === 'AMBIGUOUS_ROW' && e.evidence.rows.length > 1);
+      (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.rows.length > 1);
   });
 
   await t.test('a name that is not there fails with a snapshot of what is', async () => {
@@ -971,7 +971,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await later(p, 300, "window.dispatchEvent(new CustomEvent('force:showToast', { detail: { type: 'error', title: 'Document Scan Error' } }))");
     await later(p, 1500, "document.querySelector('main').append('Fields filled')");
     const r = await act.waitFor(p.locator('body'), { any: [{ text: 'Fields filled' }, { toast: 'Scan Error' }] });
-    assert.deepEqual(r.matched, { index: 1, toast: 'Scan Error' });
+    assert.deepEqual(r.matched, { index: 1, toast: 'Scan Error', type: 'error' });
     assert.deepEqual(r.toasts.map((x) => x.title), ['Document Scan Error']);
   });
 
@@ -998,7 +998,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await p.reload();
     assert.equal(await p.evaluate(() => window.marker), undefined, 'the control: the document was replaced');
     const r = await act.waitFor(p.locator('body'), { any: [{ text: 'never there' }, { toast: 'Before reload' }], timeout: 2_000 });
-    assert.deepEqual(r.matched, { index: 1, toast: 'Before reload' });
+    assert.deepEqual(r.matched, { index: 1, toast: 'Before reload', type: 'error' });
   });
 
   // A page script, a quick action or a fill raises a toast with no click before it: recorded all the same.
@@ -1013,7 +1013,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     const p = await page();
     await toast(p, 'Document  Scan\nERROR');
     const r = await act.waitFor(p.locator('body'), { any: [{ toast: ' scan error' }], timeout: 1_000 });
-    assert.deepEqual(r.matched, { index: 0, toast: ' scan error' });
+    assert.deepEqual(r.matched, { index: 0, toast: ' scan error', type: 'error' });
   });
 
   // Real navigations from a local server (Chrome blocks a page sending itself to a data: URL). /next shows
@@ -1168,7 +1168,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     const p = await page('<main>Done</main>');
     await toast(p, 'Saved');
     const [toastFirst, textFirst] = [[{ toast: 'Saved' }, { text: 'Done' }], [{ text: 'Done' }, { toast: 'Saved' }]];
-    assert.deepEqual((await act.waitFor(p.locator('body'), { any: toastFirst, timeout: 1_000 })).matched, { index: 0, toast: 'Saved' });
+    assert.deepEqual((await act.waitFor(p.locator('body'), { any: toastFirst, timeout: 1_000 })).matched, { index: 0, toast: 'Saved', type: 'error' });
     assert.deepEqual((await act.waitFor(p.locator('body'), { any: textFirst, timeout: 1_000 })).matched, { index: 0, text: 'Done' });
   });
 
@@ -1294,11 +1294,102 @@ test('row text that crosses a cell boundary finds its one row, no org', { timeou
   await act.click(page, { role: 'checkbox', row: 'Todo 60', timeout: 1_000 });
   assert.deepEqual(await checked(), [false, true, false]);
   await act.hover(page, { role: 'checkbox', row: 'todo  60', timeout: 1_000 }); // case and spaces as before
-  await act.click(page, { role: 'checkbox', row: 'Item 2Todo', timeout: 1_000 }); // the cells run together still match
-  assert.deepEqual(await checked(), [false, false, false]);
-  await assert.rejects(act.click(page, { role: 'checkbox', row: 'Todo 6', timeout: 500 }),
-    (e) => e.code === 'AMBIGUOUS_ROW' && /2 of 3 rows/.test(e.message) && e.evidence.rows[1] === 'Item 2 Todo 60');
-  await assert.rejects(act.click(page, { role: 'checkbox', row: 'Todo 61', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND');
+  await act.click(page, { role: 'checkbox', row: 'Todo 6', timeout: 1_000 }); // each cell whole: not the row of 60
+  assert.deepEqual(await checked(), [true, true, false]);
+  await assert.rejects(act.click(page, { role: 'checkbox', row: '60', timeout: 500 }),
+    (e) => e.code === 'AMBIGUOUS_ROW' && /2 of 3 rows/.test(e.message) && e.evidence.rows[0] === 'Item 2 Todo 60');
+  // Cells run together, half a cell at either end, and a text no row holds.
+  for (const row of ['Item 2Todo', 'odo 60', '2 Todo', 'Todo 61', '60 (']) await assert.rejects(act.click(page, { role: 'checkbox', row, timeout: 300 }), (e) => e.code === 'ROW_NOT_FOUND', row);
+  assert.deepEqual(await checked(), [true, true, false]);
+});
+
+// No org: "BK-1" pressed Cancel on BK-10 when only that row showed. A row is found by the whole text of a cell (F).
+test('row text that is only part of a cell finds no row and lists the rows that hold it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const show = (...cells) => page.setContent(`<table>${cells.map((c, i) => `<tr><td>${c}</td><td>x</td><td><button onclick="window.hit = ${i}">Cancel</button></td></tr>`).join('')}</table>`);
+  const press = (row) => act.click(page, { name: 'Cancel', row, timeout: 500 }).then(() => page.evaluate(() => window.hit), (e) => e);
+  await show('BK-10');
+  const e = await press('BK-1');
+  assert.equal(e.code, 'ROW_NOT_FOUND', String(e));
+  assert.match(e.message, /0 of 1 rows contain "BK-1" as a whole cell; 1 hold it as part of one/);
+  assert.deepEqual(e.evidence.rows, ['BK-10 x Cancel']);
+  assert.equal(await page.evaluate(() => window.hit), undefined, 'nothing was pressed');
+  await show('BK-10', 'BK-1');
+  assert.equal(await press('bk-1'), 1, 'the exact cell beside a longer one, in any case');
+  // One element of a cell's line is not the cell; the whole line is.
+  await show('<span>BK-1</span> <span>(old)</span>');
+  assert.equal((await press('BK-1')).code, 'ROW_NOT_FOUND');
+  assert.equal(await press('BK-1 (old)'), 0);
+  // Visually hidden text beside the value (an inline edit pencil) is a line of its own.
+  await show('BK-1<span style="position:absolute;width:1px;height:1px;overflow:hidden">Edit Name</span>');
+  assert.equal(await press('BK-1'), 0);
+  await show(...Array.from({ length: 12 }, (_, i) => `BK-1${i}`));
+  assert.equal((await press('BK-1')).evidence.rows.length, 10);
+});
+
+// No org: innerText is empty over a native shadow root, where the org's list view keeps the name link.
+test('row text in a cell\'s shadow root finds its row, whole only, and again after the row is drawn anew, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<table></table>');
+  await page.evaluate(() => {
+    window.draw = () => {
+      document.querySelector('table').innerHTML = '<tr><th><x-name></x-name></th><td><button onclick="window.hit = true">Cancel</button></td></tr>';
+      document.querySelector('x-name').attachShadow({ mode: 'open' }).innerHTML = '<a href="#">SMOKE  TEST 10</a><button>Edit Name</button>';
+    };
+    window.draw();
+  });
+  for (const row of ['SMOKE TEST 1', 'TEST 10']) await assert.rejects(act.click(page, { name: 'Cancel', row, timeout: 300 }), (e) => e.code === 'ROW_NOT_FOUND', row);
+  const button = await act.resolve(page, { name: 'Cancel', role: 'button', row: 'smoke test 10', timeout: 1_000 });
+  await page.evaluate(() => window.draw());
+  await button.click({ timeout: 1_000 });
+  assert.equal(await page.evaluate(() => window.hit), true);
+  // Beside a cell that only holds the text: the shadow cell is still the whole text, and a part of either is none.
+  await page.evaluate(() => { document.querySelector('tr').insertAdjacentHTML('beforeend', '<td>Parent of <b>SMOKE TEST 10</b></td><td>SMOKE TEST 100</td>'); window.hit = false; });
+  await act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 1_000 });
+  assert.equal(await page.evaluate(() => window.hit), true);
+  await page.evaluate(() => { document.querySelector('x-name').shadowRoot.querySelector('a').textContent = 'other'; });
+  await assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, 'control: a bold part of a cell is not the cell');
+  await page.setContent('<div role="grid"><div role="row">Parent of <b>BK-1</b> <button>Cancel</button></div></div>');
+  await assert.rejects(act.click(page, { name: 'Cancel', row: 'BK-1', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, 'nor is a bold part of a row with no cells the row');
+  // A part of a shadow cell is not the cell either, nor is text that is not drawn; and a cell drawn anew keeps its row out.
+  const refused = (what) => assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), { code: 'ROW_NOT_FOUND' }, what);
+  await page.setContent('<table><tr><td>SMOKE TEST 100</td><td><x-part></x-part></td><td><button>Cancel</button></td></tr></table>');
+  await page.evaluate(() => { document.querySelector('x-part').attachShadow({ mode: 'open' }).innerHTML = 'Parent of <b>SMOKE TEST 10</b>'; });
+  await refused('a bold part of a shadow cell');
+  await page.setContent('<table><tr><td>SMOKE TEST 100</td><td>Ann<div style="display:none">SMOKE TEST 10</div></td><td><button>Cancel</button></td></tr></table>');
+  await refused('a hidden hover card');
+  // The row whose cells hold the text nowhere but in the shadow root: a part of it there is not the cell.
+  const cell = async (shadow, light = '') => {
+    await page.setContent(`<table><tr><td>Ann</td><td><x-part>${light}</x-part></td><td>60</td><td><button onclick="window.hit = 1">Cancel</button></td></tr></table>`);
+    await page.evaluate((html) => { window.hit = 0; document.querySelector('x-part').attachShadow({ mode: 'open' }).innerHTML = html; document.querySelector('x-part').shadowRoot.querySelector('x-in')?.attachShadow({ mode: 'open' }).append(document.createElement('slot')); }, shadow);
+  };
+  await cell('Parent of <b>SMOKE TEST 10</b>');
+  await refused('a bold part, with the text in no other cell');
+  await cell('<x-in>Parent of <b>SMOKE TEST 10</b></x-in>');
+  await refused('a bold part slotted into a component of the shadow root');
+  await cell('<span style="visibility:hidden">SMOKE TEST 10</span>');
+  await refused('text that is not visible');
+  await cell('<span>SMOKE TEST 10</span><span>New</span>');
+  await assert.rejects(act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 300 }), (e) => e.code === 'ROW_NOT_FOUND' && /SMOKE TEST 10New/.test(e.evidence.rows[0]), 'the refusal gives the text to use, as drawn');
+  for (const [what, shadow, light, row] of [
+    ['a badge beside it', '<a>SMOKE TEST 10</a><span style="display:inline-flex">New</span>', '', 'SMOKE TEST 10'],
+    ['the text it was refused with', '<span>SMOKE TEST 10</span><span>New</span>', '', 'SMOKE TEST 10New'],
+    ['a name slotted into a component of the shadow root', '<x-in><b>SMOKE TEST 10</b></x-in>', '', 'SMOKE TEST 10'],
+    ['cells side by side, one of them in a shadow root', '<a>SMOKE TEST 10</a>', '', 'SMOKE TEST 10 60'],
+  ]) {
+    await cell(shadow, light);
+    await act.click(page, { name: 'Cancel', row, timeout: 1_000 });
+    assert.equal(await page.evaluate(() => window.hit), 1, what);
+  }
+  await page.setContent('<table><tr><td>SMOKE TEST 10</td><td><button onclick="window.hit = 1">Cancel</button></td></tr><tr><td id="p">Parent of <b>SMOKE TEST 10</b></td><td><button>Cancel</button></td></tr></table>');
+  const kept = await act.resolve(page, { name: 'Cancel', role: 'button', row: 'SMOKE TEST 10', timeout: 1_000 });
+  await page.evaluate(() => { const p = document.querySelector('#p'); p.replaceWith(Object.assign(document.createElement('td'), { innerHTML: p.innerHTML })); });
+  assert.equal(await kept.count(), 1, 'the other row stays ruled out when its cell is drawn again');
+  // In an iframe too (a report), aimed as scopeOf aims.
+  await page.setContent('<iframe srcdoc="<table><tr><td>BK-10</td></tr><tr><td>BK-1</td><td><input type=checkbox></td></tr></table>"></iframe>');
+  const body = page.locator('iframe').contentFrame().locator('body');
+  await act.click(body, { role: 'checkbox', row: 'BK-1', timeout: 2_000 });
+  assert.equal(await body.getByRole('checkbox').isChecked(), true);
 });
 
 // No org: an SVG row has no innerText; it no longer stops the marking, so a text across two cells after it is found (R12).
@@ -1309,7 +1400,7 @@ test('an SVG row before a table row does not stop the row text across cells, no 
   await act.click(page, { role: 'checkbox', row: 'Todo 60', timeout: 1_000 });
   assert.equal(await page.$eval('input', (e) => e.checked), true);
   // A page error in the marking is that error, not ROW_NOT_FOUND with no cause.
-  await page.$eval('tr', (e) => Object.defineProperty(e, 'innerText', { get() { throw new Error('row read broke'); } }));
+  await page.$eval('td', (e) => Object.defineProperty(e, 'innerText', { get() { throw new Error('row read broke'); } }));
   await assert.rejects(act.click(page, { role: 'checkbox', row: 'Todo 60', timeout: 500 }), /row read broke/);
 });
 
@@ -1324,10 +1415,10 @@ test('with includeHidden, a name the page shows finds its element, no org', { ti
   const { layer } = require('..');
   const hidden = { timeout: 1_000, includeHidden: true };
   const at = (o) => act.resolve(page, { ...hidden, ...o }).then((l) => l.evaluate((e) => e.localName));
-  assert.equal(await at({ role: 'link', name: 'Email two@example.com', row: 'two@example.com', column: 'SFUIC Email' }), 'a');
+  assert.equal(await at({ role: 'link', name: 'Email two@example.com', row: 'Email two@example.com', column: 'SFUIC Email' }), 'a');
   assert.equal(await at({ role: 'textbox', name: 'Name' }), 'input');
   assert.equal(await at({ role: 'button', name: 'Behind' }), 'button', 'an aria-hidden area still resolves');
-  assert.equal((await layer.onTop(page, { text: '$250.00', row: 'two@example.com', column: 'SFUIC Amount', timeout: 1_000 })).visible, 1);
+  assert.equal((await layer.onTop(page, { text: '$250.00', row: 'Email two@example.com', column: 'SFUIC Amount', timeout: 1_000 })).visible, 1);
   await assert.rejects(act.resolve(page, { ...hidden, role: 'textbox', name: 'Nam' }), (e) => e.code === 'NOT_FOUND'); // still exact
 });
 
@@ -2039,6 +2130,32 @@ test('a click missed by a pattern name keeps the pattern in its evidence, no org
   const miss = await act.click(page, { name: /^Show (\d+ )?more actions$/, timeout: 500 }).then(() => null, (x) => x);
   assert.equal(miss?.code, 'NOT_FOUND', String(miss));
   assert.equal(JSON.parse(JSON.stringify(miss.evidence)).name, '/^Show (\\d+ )?more actions$/');
+});
+
+// No org, no browser: a page that is only its toast list, as recordToasts keeps it.
+async function toastPage(...raised) {
+  const context = { exposeFunction: async (n, fn) => { context.raise = fn; }, addInitScript: async () => {} };
+  await act.recordToasts(context);
+  raised.forEach((x) => context.raise(x));
+  return { context: () => context, ariaSnapshot: async () => 'page' };
+}
+test('a toast condition with a type holds only on a toast of that type, no org', async () => {
+  const page = await toastPage({ type: 'error', title: 'Error', message: 'Account could not be saved' });
+  const wait = (c) => act.waitFor(page, { any: [c], timeout: 0 }).then((r) => r.matched, (e) => `${e.code}: ${e.message}`);
+  assert.match(await wait({ toast: 'saved', type: 'success' }), /^TIMEOUT: .*none of a toast with "saved" of type success/);
+  assert.deepEqual(await wait({ toast: 'saved', type: 'error' }), { index: 0, toast: 'saved', type: 'error' });
+  assert.deepEqual(await wait({ toast: 'saved' }), { index: 0, toast: 'saved', type: 'error' }, 'control: with no type the text alone holds, and matched says what it met');
+  const both = await toastPage({ type: 'error', title: 'Not saved' }, { type: 'success', title: 'Saved' });
+  assert.equal((await act.waitFor(both, { any: [{ toast: 'saved' }], timeout: 0 })).matched.type, 'success', 'an error toast beside one that is not does not name the type');
+});
+
+test('an empty text or toast, or a type with no toast, is BAD_ARGS, no org', async () => {
+  const page = await toastPage({ type: 'success', title: 'Saved' });
+  const code = (args) => act.waitFor(page, { ...args, timeout: 0 }).then(() => 'held', (e) => e.code);
+  for (const args of [{ text: '' }, { text: ' \n' }, { any: [{ toast: '' }] }, { any: [{ toast: ' ' }] }, { any: [{ toast: 'Saved' }, { text: '' }] }, { any: [{ toast: 'Saved' }, { text: 'x', type: 'error' }] }]) {
+    assert.equal(await code(args), 'BAD_ARGS', JSON.stringify(args));
+  }
+  assert.equal(await code({ any: [{ toast: 'Saved' }] }), 'held', 'control');
 });
 
 // An LWC ShowToastEvent with messageData never reaches the window as force:showToast: Lightning renders the toast

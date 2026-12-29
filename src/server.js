@@ -15,7 +15,7 @@ const checks = require('./checks');
 const { explain } = require('./explain');
 const { UNHELD } = require('./explain/field');
 const { gather } = require('./explain/gather');
-const { CLASSES, NOT_CAPTURED, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
+const { CLASSES, NOT_CAPTURED, NO_PAGE, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
 // Sessions by id, each with its browser (s), open form and Apex recorder. A call with no session input uses
 // 'default', as before ids existed; sf_start with session "new" opens another, so testers can run in parallel.
@@ -60,11 +60,18 @@ const catalogueOf = (given) => {
   // A call that forgot its session would read the env file and miss the ticket's routes: refuse, as sf_save_route does.
   // Only an open session counts: one whose browser closed keeps its ledger, and sf_scenario would let the call through.
   const holders = openNamed().filter((k) => ledgers.get(k)?.catalogue);
-  if (!state.scoped && holders.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session keeps its own catalogue, so this could read the wrong file; pass your session (open: ${holders.join(', ')}), or "default" for the default session's`, { open: holders });
+  if (!state.scoped && holders.length) throw unscoped(`no session given and a named session keeps its own catalogue, so this could read the wrong file; pass your session (open: ${holders.join(', ')}), or "default" for the default session's`, { open: holders });
   if (state.scoped && !known(state.id)) throw noSession(state.id); // a mistyped session would read the wrong file
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();
 };
 const openNamed = () => [...sessions].filter(([k, v]) => k !== 'default' && v.s).map(([k]) => k);
+// A page call that forgot its session would act in the default browser, which can be another tester's org.
+const refuseUnscoped = (name) => {
+  const open = state.scoped || NO_PAGE.includes(name) ? [] : openNamed();
+  if (open.length) throw unscoped(`no session given and a named session is open; pass your session (open: ${open.join(', ')}), or "default" for the default session`, { open });
+};
+// The caller may be another tester than the one on the default session, so its refusal is no error of that session.
+const unscoped = (message, evidence) => Object.assign(new lib.SfUiError('BAD_ARGS', message, evidence), { unscoped: true });
 const need = () => {
   if (!state.s) throw state.id === 'default' ? new lib.SfUiError('NO_SESSION', 'call sf_start first') : noSession(state.id);
   // A person closed the headed window, or Chrome died: the session is gone, not an unexpected error. macOS keeps a
@@ -78,14 +85,15 @@ const need = () => {
   return state.s;
 };
 
-// No result carries an access token: a frontdoor sid= (Playwright's call log has it) or the session's own token.
-// Run before any cut, so a cut cannot leave a prefix of one.
+// No result carries an access token: a frontdoor sid= (Playwright's call log has it), any session id by its shape
+// (org Id, !, secret), or the session's own token. Run before any cut, so a cut cannot leave a prefix of one.
+const SESSION_ID = /00D[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?(?:!|%(?:25)*21)[\w.]+/g; // the ! can be URL-encoded, more than once
 const redact = (text) => {
-  const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>');
+  const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>').replace(SESSION_ID, '<redacted>');
   return [state.s?.accessToken, state.token].filter(Boolean).reduce((o, tok) => o.split(tok).join('<redacted>'), out);
 };
 
-const sessionInput = z.string().min(1).optional().describe('the id sf_start returned; leave out for the default session');
+const sessionInput = z.string().min(1).optional().describe('the id sf_start returned; leave out for the default session, only while no other is open');
 const appLabelInput = z.string().min(1).optional().describe('with app as a developer name, the app label the brief quotes: a saved route names it, so its replay fails on a rename');
 const catalogueInput = z.string().min(1).optional().describe('absolute path of a route catalogue (.json) to use instead of the session\'s, such as a ticket\'s own after sf_end');
 
@@ -163,6 +171,7 @@ const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({
 // long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
 const WAIT_MAX_MS = 120_000;
 const waitKey = ({ timeoutMs, session, ...own }) => JSON.stringify(Object.entries(own).sort());
+const LIST_EDITS = ['edit', 'massEdit', 'changeOwner', 'move']; // the sf_list actions that save a change to a record
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   if (led && arms(name, args)) led.waits.clear();
@@ -193,13 +202,22 @@ const captured = (name, run) => async (args, extra = {}) => {
     const own = stored(name, args);
     const since = name === 'sf_wait' ? led.waits.get(waitKey(args)) : undefined;
     if (since !== undefined) { const ms = args.timeoutMs ?? lib.act.WAIT_MS; own.timeoutMs = Math.max(ms, Math.min(WAIT_MAX_MS, began - since + ms)); led.waits.delete(waitKey(args)); }
+    // A wait for the first of several keeps the one condition that held, with its toast's type: "success or error" must not replay green on the error.
+    if (name === 'sf_wait' && out?.matched) { const { index, type, ...cond } = out.matched; own.any = [{ ...cond, ...(lib.act.TOAST_TYPES.includes(type) && { type }) }]; }
+    // An error, or one of several results, may not be the right one: the end save leaves that route to a person. Not a success toast: its type is kept above.
+    const met = name === 'sf_wait' && out?.matched;
+    const doubt = met && (met.type === 'error' ? 'matched an error toast' : args.any.length > 1 && met.type !== 'success' && `waited for any of ${args.any.length} conditions and matched no success toast`);
+    // The records a list edit saved, which the end save compares with the ones the route made.
+    const edited = name === 'sf_list' && LIST_EDITS.includes(args.action) && (out?.recordIds ?? [out?.recordId]);
+    // A save that sf_run_route would fail (assertSaved): the end save leaves it out or keeps the route for a person.
+    const refused = name === 'sf_save' && (out?.unchanged ? 'changed nothing' : { blocked: 'was blocked', conflict: 'met a conflict' }[out?.outcome]);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
     const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
       : typeof shown.result?.recordId === 'string' ? ['result.recordId', shown.result.recordId] : [];
     // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.LAYOUT.includes(name) && args.expect && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
-    led.steps.push({ tool: name, args: own, ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }) });
+    led.steps.push({ tool: name, args: own, ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
   return out;
 };
@@ -323,6 +341,7 @@ function tool(name, description, shape, handler) {
     const led = ledgers.get(entry.id); // the one the call started on: a call that outlives sf_end must not reach the next run's
     return current.run({ entry, foundBy: null, scoped: !!args.session }, async () => {
       try {
+        refuseUnscoped(name); // first, so a refused call is not charged to the default session
         routeFirst(led, name, args);
         charge(led, name, args);
         const out = wrap(await recording(args, extra));
@@ -335,7 +354,7 @@ function tool(name, description, shape, handler) {
         // A save that did not hold is no check, so explain keeps it apart; a route's failed step is the one it threw.
         const failed = e.code === 'ROUTE_STEP_FAILED' ? e.evidence : e;
         if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
-        if (led && !extra.signal?.aborted && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
+        if (led && !extra.signal?.aborted && !e.unscoped && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
         const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: e.evidence }
           : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined } }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
@@ -391,7 +410,7 @@ const verifyShape = {
   only: z.array(z.string().min(1)).min(1).optional().describe('ids of the checks to run'),
   items: z.array(z.string().min(1)).min(1).optional().describe('sf_map_feature\'s items, with no since: one no check covers comes back UNCOVERED'),
 };
-tool('sf_verify_checks', 'Check a persona\'s access before the UI, with no browser: what it can read, edit, save, run or see. Give checksFile, or checks you write with project. A check is { id (no slash), kind, requirement, persona: { profile, permissionSets: [] }, covers?: [items] } plus, beside these, the keys of its kind:\n- grants, can it read, create, edit or delete an object or field, or does it hold a permission: { object, field?, expect: { read?, create?, edit?, delete? } } (a field asks read or edit), or { permission, expect: { held } } (a custom or user permission)\n- recordAccess, can it reach one record: { object, match: { field: value } finding exactly one record, expect: { read?, edit?, delete?, transfer?, share? }, timeoutMs? (to 120000, for sharing an async job writes) }, read for a real user with exactly the persona\'s profile and sets\n- record, does a save go through: { object, cases: [{ name, fields: {}, expect: { saves, error } }] }, one that saves and one that does not, with its error text\n- apex, what a call returns: { act: Apex ending in return, which reads a case\'s input as the map input, cases: [{ name, input?: {}, expect: { returns } or { throws } }] }, one of each\n- flow, what a flow does: { flow, object when a case uses record, cases: two or more [{ name, input?: {}, record?: {}, expect: { returns?, record? } or { throws } }] }, or no cases for a flow that verify hands off (screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait)\n- flowAccess, can it run a screen flow, with the grants the flow\'s data elements need: { flow, expect: { run } }\n- classAccess, can it call an Apex class: { class, or covers naming an lwc bundle, expect: { access } }\n- pageRequired, is a field required on the layout or page: { object, field, recordType?, flexiPage? with app, expect: { required } }\n- componentVisible, does it see a component, action or field on a page: { object, flexiPage, app, component or field, action?, recordType?, cases: [{ name, record?, user?, customPermissions?, expect: { visible } }] }, one shown, and one hidden when a visibility rule applies\ncomponentVisible, and pageRequired with flexiPage, need recordType when the object has active record types; pageRequired on a layout takes one only when the profile\'s layouts are assigned by record type, so leave it out there until an ERROR asks for it. covers names the project items a check answers for. record needs one, the field or rule it tests (objects/Account/fields/X__c, objects/Account/validationRules/R), and so do apex (classes/C) and a classAccess with no class (lwc/b). With since, items or a check file every kind does: grants permissionsets/S, its field or customPermissions/P; recordAccess sharingRules/Account or objects/Account/Account; flow and flowAccess flows/F; pageRequired layouts/Account-Account Layout; componentVisible flexipages/P.\nReturns verdict, lines and problems. green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER, NOT RUN or not checkable yet: line in a green is still unanswered. nothing checked (no check passed or failed) and not run (the checks could not start, and problems says why) are no pass. A line is PASS, FAIL, ERROR (no answer; it says what to fix), NEEDS BROWSER (only the page decides; it says why, and for recordAccess which read to make first), NOT RUN (a covered item whose checks did not run), not checkable yet: (changed items left unchecked, such as a profile) or UNCOVERED (a changed item no check covers). A PASS or FAIL ends [verified], the platform answered, or [predicted], worked out from a branch file or metadata: report that PASS as predicted, never as verified. After not checked: a PASS line lists what it does not show; a grants PASS is no proof that a save succeeds.\nrecord, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org. A grants one uses the project\'s file of each permission set its persona names, not the org\'s (with since, only a changed one). recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it. Needs no session.',
+tool('sf_verify_checks', 'Check a persona\'s access before the UI, with no browser: what it can read, edit, save, run or see. Give checksFile, or checks you write with project. A check is { id (no slash), kind, requirement, persona: { profile, permissionSets: [] }, covers?: [items] } plus, beside these, the keys of its kind:\n- grants, can it read, create, edit or delete an object or field, or does it hold a permission: { object, field?, expect: { read?, create?, edit?, delete? } } (a field asks read or edit), or { permission, expect: { held } } (a custom or user permission)\n- recordAccess, can it reach one record: { object, match: { field: value } finding exactly one record, expect: { read?, edit?, delete?, transfer?, share? }, timeoutMs? (to 120000, for sharing an async job writes) }, read for a real user with exactly the persona\'s profile and sets\n- record, does a save go through: { object, cases: [{ name, fields: {}, expect: { saves, error } }] }, one that saves and one that does not, with its error text\n- apex, what a call returns: { act: Apex ending in return, which reads a case\'s input as the map input, cases: [{ name, input?: {}, expect: { returns } or { throws } }] }, one of each\n- flow, what a flow does: { flow, object when a case uses record, cases: two or more [{ name, input?: {}, record?: {}, expect: { returns?, record? } or { throws } }] }, or no cases for a flow in the project that verify hands off (screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait)\n- flowAccess, can it run a screen flow, with the grants the flow\'s data elements need: { flow, expect: { run } }\n- classAccess, can it call an Apex class: { class, or covers naming an lwc bundle, expect: { access } }\n- pageRequired, is a field required on the layout or page: { object, field, recordType?, flexiPage? with app, expect: { required } }\n- componentVisible, does it see a component, action or field on a page: { object, flexiPage, app, component or field, action?, recordType?, cases: [{ name, record?, user?, customPermissions?, expect: { visible } }] }, one shown, and one hidden when a visibility rule applies\ncomponentVisible, and pageRequired with flexiPage, need recordType when the object has active record types; pageRequired on a layout takes one only when the profile\'s layouts are assigned by record type, so leave it out there until an ERROR asks for it. covers names the project items a check answers for. record needs one, the field or rule it tests (objects/Account/fields/X__c, objects/Account/validationRules/R), and so do apex (classes/C) and a classAccess with no class (lwc/b). With since, items or a check file every kind does: grants permissionsets/S, its field or customPermissions/P; recordAccess sharingRules/Account or objects/Account/Account; flow and flowAccess flows/F; pageRequired layouts/Account-Account Layout; componentVisible flexipages/P.\nReturns verdict, lines and problems. green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER, NOT RUN or not checkable yet: line in a green is still unanswered. nothing checked (no check passed or failed) and not run (the checks could not start, and problems says why) are no pass. A line is PASS, FAIL, ERROR (no answer; it says what to fix), NEEDS BROWSER (only the page decides; it says why, and for recordAccess which read to make first), NOT RUN (a covered item whose checks did not run), not checkable yet: (changed items left unchecked, such as a profile) or UNCOVERED (a changed item no check covers). A PASS or FAIL ends [verified], the platform answered, or [predicted], worked out from a branch file or metadata: report that PASS as predicted, never as verified. After not checked: a PASS line lists what it does not show; a grants PASS is no proof that a save succeeds.\nrecord, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org. A grants one uses the project\'s file of each permission set its persona names, not the org\'s (with since, only a changed one). recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it. Needs no session.',
   { org: z.string().min(1).describe('sf CLI alias or username of an admin; a route step leaves it out'), ...verifyShape },
   (args, extra) => require('./access').run(args, { signal: extra.signal }));
 
@@ -535,6 +554,31 @@ function promoteMode() {
   const mode = raw === '' || raw === 'auto' ? 'auto' : 'manual';
   return { mode, ...(!['', 'auto', 'manual'].includes(raw) && { warning: `SF_TESTER_PROMOTE is "${raw}", read as manual: set auto or manual` }) };
 }
+// A blocked save that a later save of the same form put right is no step of the route, since a replay fails on it: that save
+// says so (curedBlock). Only when a value was set between them, over steps that need no block on the page.
+const SETS = ['sf_set_fields', 'sf_fill'];
+const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
+  const at = out.findIndex((y) => ![...SETS, ...LOOKS].includes(y.tool));
+  const next = out[at];
+  if (x.refused !== 'was blocked' || next?.tool !== 'sf_save' || next.refused || !out.slice(0, at).some((y) => SETS.includes(y.tool))) return [x, ...out];
+  return out.with(at, { ...next, curedBlock: true });
+}, []);
+// Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
+// ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
+function doubtsOf(steps) {
+  const made = new Set();
+  let form;
+  return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock }, i) => {
+    if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
+    if (doubt) return [`step ${i} ${tool} ${doubt}`];
+    if (refused) return [`step ${i} ${tool} ${refused}, and a replay fails on such a save`];
+    // The block can be what the scenario proves, so a person decides if the route still tests its requirement.
+    const cured = curedBlock ? [`step ${i} ${tool} put right a blocked save that is left out, so the route does not test that block`] : [];
+    if (tool === 'sf_save' && recordId && form === 'sf_create_record') { made.add(recordId.slice(0, 15)); return cured; }
+    const ids = edited || (tool === 'sf_save' && recordId ? [recordId] : []);
+    return ids.every((id) => made.has(String(id).slice(0, 15))) ? cured : [...cured, `step ${i} ${tool} edits a record that no sf_create_record of the route made, so a replay may find the new value already there: read the route, and unless it makes that record itself, give it one of its own (create and perRoute) before you promote it`];
+  });
+}
 async function saveRun(led, title, steps, weak, from) {
   const no = (reason, more) => ({ saved: false, reason, ...more });
   // replay runs only tested routes: a route kept as a candidate runs once it is promoted.
@@ -543,6 +587,7 @@ async function saveRun(led, title, steps, weak, from) {
   try {
     if (led.saveRoutes === false) return no('SAVE_ROUTES_OFF'); // sf_start's saveRoutes, off by default on production
     if (!steps.length) return no('NO_STEPS');
+    steps = withoutBlocked(steps);
     const checked = (list) => list.some((x) => !x.weak && x.tool in checks.FAIL && (!checks.NEEDS_EXPECT.includes(x.tool) || x.args.expect) && !(x.tool === 'sf_list' && checks.LIST_UNCHECKED.includes(x.args.action)));
     // A negative scenario's step that fails on purpose is never captured, so its route would pass what it should refuse.
     if (led.kinds.get(title) === 'negative') return no('NEGATIVE');
@@ -626,9 +671,10 @@ async function saveRun(led, title, steps, weak, from) {
     const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
     const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
     const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
-    // A route with no literal left is promoted as sf_save_route promotes; a persona route or a remap waits for a person.
+    // A route with no literal left is promoted as sf_save_route promotes; a persona route, a remap or a doubtful one waits for a person.
+    const doubts = doubtsOf(steps);
     const { mode, warning } = promoteMode();
-    const promoted = mode === 'auto' && !literals.length && !unread && !validity?.persona && !replaces;
+    const promoted = mode === 'auto' && !literals.length && !unread && !validity?.persona && !replaces && !doubts.length;
     const { saved, file } = lib.combinations.save({
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
@@ -636,7 +682,10 @@ async function saveRun(led, title, steps, weak, from) {
     // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
     const want = led.plan?.[title]?.requirement?.trim();
     if (promoted && want) (led.lifted ??= new Set()).add(want);
-    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length && { literals, note: `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}` }), ...(unread && !literals.length && { unread, note: 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route' }) };
+    const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
+      : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
+    doubts.length && `kept a candidate, as a replay may fail or prove nothing: ${doubts.join('; ')}`].filter(Boolean);
+    return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length ? { literals } : unread && { unread }), ...(notes.length && { note: notes.join('. ') }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
     // Only a bug in saving is not an SfUiError: sf_end lists it with the run's tool errors.
@@ -645,7 +694,7 @@ async function saveRun(led, title, steps, weak, from) {
   }
 }
 
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -672,7 +721,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     // A call (or a route) naming no session lands on the default ledger; a named session's checks would miss it.
     if (!state.scoped && (mark.plan || mark.start || mark.end)) {
       const open = openNamed();
-      if (open.length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session is open; pass the session your checks run on (open: ${open.join(', ')}), or "default" for a plan or scenario for it; in a route, pass it to sf_run_route`, { open });
+      if (open.length) throw unscoped(`no session given and a named session is open; pass the session your checks run on (open: ${open.join(', ')}), or "default" for a plan or scenario for it; in a route, pass it to sf_run_route`, { open });
     }
     const seen = new Set();
     const dup = mark.plan?.find((p) => seen.has(p.title) || (seen.add(p.title), false));
@@ -732,7 +781,7 @@ const MIN_APP_MS = 5_000; // the least time worth giving openApp
 tool('sf_start', 'Start a browser session logged into Lightning as the owner of an sf CLI alias; one open on the same id ends first. Returns session, the id to pass on every later call; app, the app the page is in (null, with appReason, when it cannot be read); production: true on a production org, where you edit or delete only test records and ones the brief names; loginAsEnabled, whether sf_login_as can work (null: an alias not known to hold View All Data, such as a persona\'s own, could not read the policy, as loginAsUnread says: go on, sf_login_as reads it again); and serverSkewMs, the org clock minus the clock of every at, to about 1 s.\nA restart on the same org keeps the open scenario, and the headed, budget, saveRoutes, explain and catalogue it leaves out, but not app: give that again. Only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks. On another org a restart keeps only headed and budget.',
   {
     org: z.string().min(1).describe('sf CLI alias or username'),
-    session: z.string().min(1).optional().describe('"new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session'),
+    session: z.string().min(1).optional().describe('"new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session, or give "default" to replace one of another user or org'),
     app: z.string().min(1).optional().describe('the Lightning app to test in, by developer name or label (any case), which a later sf_login_as re-opens; pages and components can differ by app. Without it, the user\'s last-used app'),
     appLabel: appLabelInput,
     headed: z.boolean().optional().describe('true opens a visible browser window, for a person who wants to watch; headless by default'),
@@ -741,10 +790,11 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     explain: z.boolean().optional().describe('false: sf_scenario end does not explain a FAIL, for a comparison without it'),
     catalogue: z.string().min(1).optional().describe('absolute path of your own route catalogue (.json, made at the first save), e.g. <ticket task folder>/assets/routes.json: the route tools and sf_scenario end given this session use it instead of SF_TESTER_COMBINATIONS'),
   },
-  async ({ org, session = 'default', app, appLabel, headed, budget, saveRoutes, catalogue, explain: explainOn }, { signal }) => {
+  async ({ org, session: asked, app, appLabel, headed, budget, saveRoutes, catalogue, explain: explainOn }, { signal }) => {
     if (catalogue !== undefined) assertCatalogue(catalogue); // before the browser opens
     const deadline = Date.now() + lib.session.START_MS; // one deadline for the launch, the login and the app open
     const sw = stopwatch();
+    const session = asked ?? 'default';
     if (session !== 'new' && !known(session)) throw noSession(session);
     const id = session === 'new' ? `s${(minted += 1)}` : session;
     // The last start that ran on this id, kept on its ledger, so a restart that leaves headed out keeps the window.
@@ -756,25 +806,33 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     const routesAsked = saveRoutes ?? (sameUser ? ledgers.get(id).routesAsked : undefined); // kept on the same org only
     const explaining = explainOn ?? (sameUser ? ledgers.get(id).explain : undefined) ?? true; // so is explain, on by default
     // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
-    const was = sessions.get(id)?.s;
+    const held = sessions.get(id);
+    const was = held?.s;
     const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
-    await close(id);
-    const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
-    await Promise.all(idle.map((e) => reap(e.id)));
-    checks.sweep(ledgers, sessions, IDLE_MS, id); // not the id being started: its browser is between close and launch
-    // At the cap, the session idle longest past CAP_IDLE_MS (a tester that ended without sf_end) gives way first.
-    if (sessions.size >= MAX_SESSIONS) {
-      const stale = [...sessions.values()].filter((e) => e.id !== 'default' && e.s && !e.busy && Date.now() - e.used > CAP_IDLE_MS).sort((x, y) => x.used - y.used)[0];
-      if (stale) await reap(stale.id);
-    }
-    if (sessions.size >= MAX_SESSIONS) {
-      const open = [...sessions.values()].map((e) => ({ session: e.id, ...(e.busy ? { busy: true } : { idleS: Math.round((Date.now() - e.used) / 1000) }) })); // used is a busy call's start
-      throw new lib.SfUiError('TOO_MANY_SESSIONS', `${MAX_SESSIONS} sessions are open (${open.map((o) => o.session).join(', ')}); sf_end one, or raise SF_TESTER_MAX_SESSIONS`, { max: MAX_SESSIONS, open });
-    }
-    const entry = { id, s: null, form: null, rec: null, used: Date.now() };
-    sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
-    sw.mark('close'); // ending this id's last session and any idle ones
+    // A start that names no session can come from another tester, so it never closes a browser of another user or org, live or still starting.
+    if (!asked && held && (live || !was) && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
+    const entry = { id, org, user, s: null, form: null, rec: null, used: Date.now() };
+    const others = () => [...sessions.values()].filter((e) => e !== entry);
+    const closed = close(id);
+    if (held) sessions.set(id, entry); // the old browser can take long to close, and no other start may take the id meanwhile
+    const replaced = () => new lib.SfUiError('SESSION_REPLACED', `another sf_start or sf_end on ${id} ran while this one started, so this browser was closed`, { session: id });
     try {
+      await closed;
+      const idle = [...sessions.values()].filter((e) => e.id !== 'default' && Date.now() - e.used > IDLE_MS);
+      await Promise.all(idle.map((e) => reap(e.id)));
+      checks.sweep(ledgers, sessions, IDLE_MS, id); // not the id being started: its browser is between close and launch
+      // At the cap, the session idle longest past CAP_IDLE_MS (a tester that ended without sf_end) gives way first.
+      if (others().length >= MAX_SESSIONS) {
+        const stale = [...sessions.values()].filter((e) => e.id !== 'default' && e.s && !e.busy && Date.now() - e.used > CAP_IDLE_MS).sort((x, y) => x.used - y.used)[0];
+        if (stale) await reap(stale.id);
+      }
+      if (others().length >= MAX_SESSIONS) {
+        const open = others().map((e) => ({ session: e.id, ...(e.busy ? { busy: true } : { idleS: Math.round((Date.now() - e.used) / 1000) }) })); // used is a busy call's start
+        throw new lib.SfUiError('TOO_MANY_SESSIONS', `${MAX_SESSIONS} sessions are open (${open.map((o) => o.session).join(', ')}); sf_end one, or raise SF_TESTER_MAX_SESSIONS`, { max: MAX_SESSIONS, open });
+      }
+      if (sessions.get(id) !== (held ? entry : undefined)) throw replaced(); // another call took or ended the id while browsers closed: no launch
+      sessions.set(id, entry); // held while the browser starts, so parallel starts count against the cap
+      sw.mark('close'); // ending this id's last session and any idle ones
       const creds = await lib.session.fromAlias(org);
       sw.mark('auth');
       state.token = creds.accessToken; // the call's own entry: a first start has no session to redact by yet
@@ -796,7 +854,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
         .catch((e) => { if (e.name === 'TimeoutError') throw lib.session.startTimeout(Object.assign(e, { read: true }), lib.session.START_MS); if (entry.s.viewAllData !== true && e instanceof lib.SfUiError) return { loginAs: null, unread: e.message }; throw e; });
       sw.mark('policy');
       // Another sf_start or sf_end on this id, or the idle close, ran during the launch: this browser has no owner.
-      if (sessions.get(id) !== entry) throw new lib.SfUiError('SESSION_REPLACED', `another sf_start or sf_end on ${id} ran while this one started, so this browser was closed`, { session: id });
+      if (sessions.get(id) !== entry) throw replaced();
       // The caller gave up (a client timeout, an interrupt): nobody learns this id, so free it now.
       if (signal?.aborted) throw new lib.SfUiError('CANCELLED', `the caller cancelled sf_start, so ${id} was closed`, { session: id });
       const routes = routesAsked ?? !entry.s.production;
@@ -886,14 +944,15 @@ tool('sf_open_related_list', 'Open a record\'s related list by relationship name
 
 // sf_list: one tool for the actions on an open list view (src/list.js), each confirmed by a second signal.
 const list = require('./list');
-tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each action is confirmed apart from its click, from the server where it can. sort: column (header label), direction ascending (default) or descending; the rows match the server\'s order (SORT_NOT_APPLIED, LIST_MISMATCH); the sort is kept for the user. search: text; the rows match the server\'s search and the box still holds it (SEARCH_NOT_APPLIED). select: rows, a text in each; the status line counts them (SELECTION_MISMATCH). delete: row; the server no longer returns it (NOT_DELETED) and its row leaves (ROW_STILL_SHOWN). edit: row, column, value, in a text, number or picklist cell (a picklist value is its option label; EDITOR_UNSUPPORTED otherwise, a lookup cell among them); refused at once when the record already holds the value (VALUE_ALREADY_SET); the server holds it (NOT_SAVED, with the errors this save raised, its draft then cancelled). massEdit: rows (two or more different rows, else BAD_ARGS), column, value: the same edit applied to every row (Update N selected items), refused when every row already holds it (VALUE_ALREADY_SET); each record holds it (NOT_SAVED lists each record with what the server holds, a deleted one as gone), refused as mass is (OTHER_ROWS_SELECTED). mass: rows and button (a list button or an item under Show more actions or Show N more actions); refused when rows not named are selected (OTHER_ROWS_SELECTED); returns the dialog or page it opens (ACTION_NOT_OPENED; a dialog the page hides from assistive tech comes as its text, with hiddenBy): finish it with sf_fill / sf_click inModal and check the records. changeOwner: rows, owner (the user\'s full name): Change Owner on those rows, the notification email unticked unless notify is true (NOTIFY_NOT_SET); the owner of each record on the server (OWNER_NOT_CHANGED lists each record, with the dialog\'s own text when it stays open); refused before Submit when every row already has that owner (OWNER_ALREADY_SET), and `already` names the rows that had it. It changes who owns and can see the records; the undo is a second changeOwner. A record that answers 404 to the session user after Save or Submit is read once by the alias owner: there it is confirmed and named in `unseen` (the user no longer sees it); a 404 there too is gone. A failure once the cell editor or the dialog is open closes it, a missing Save included. massEdit and changeOwner untick the rows they ticked, on a failure too; select keeps its rows, but Lightning clears every tick after changeOwner, so `select` rows do not survive it (`unticked` names them); and an edit on a row while other rows are ticked changes that row only. filter, removeFilter: field (label), operator (as the panel names it) and value; a filter is saved on the list view for every user, so a test that adds one removes it in the same test with removeFilter and the same three; confirmed in list-info (FILTER_NOT_SAVED) and the rows (LIST_MISMATCH); removeFilter is refused when the list view holds no such filter, after up to 5 s of list-info reads for one saved just now (FILTER_NOT_FOUND). display: Table, Kanban or Split View (some apps only) (DISPLAY_NOT_SHOWN; KANBAN_NOT_SET for a list with no Kanban grouping, its settings cancelled, unsaved). Split View is kept for the user across sessions and for every list of the object in that app, Kanban within the session: end with display Table. move: row (a card\'s full name), to (a Kanban column), shown as Kanban first; the server holds the value (NOT_MOVED). open: row in the split view\'s list, shown as Split View first; the record opens beside it (RECORD_NOT_SHOWN). The actions that read rows need the list as a Table (NOT_TABLE), with rows where they act on one (LIST_EMPTY). A row text must match one row (ROW_NOT_FOUND, AMBIGUOUS_ROW). A list that shows its error card in place of rows is LIST_UNAVAILABLE. Also NOT_ON_LIST, COLUMN_NOT_FOUND, BAD_ARGS.',
+tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each action is confirmed apart from its click, from the server where it can. sort: column (header label), direction ascending (default) or descending; the rows match the server\'s order (SORT_NOT_APPLIED, LIST_MISMATCH); the sort is kept for the user. search: text; the rows match the server\'s search and the box still holds it (SEARCH_NOT_APPLIED); no row fails (RECORD_NOT_SHOWN), or with noRow a row does (ROW_STILL_SHOWN). select: rows; the status line counts them (SELECTION_MISMATCH). delete: row; the server no longer returns it (NOT_DELETED) and its row leaves (ROW_STILL_SHOWN). edit: row, column, value, in a text, number or picklist cell (a picklist value is its option label; EDITOR_UNSUPPORTED otherwise, a lookup cell among them); refused at once when the record already holds the value (VALUE_ALREADY_SET); the server holds it (NOT_SAVED, with the errors this save raised, its draft then cancelled). massEdit: rows (two or more different rows, else BAD_ARGS), column, value: the same edit applied to every row (Update N selected items), refused when every row already holds it (VALUE_ALREADY_SET); each record holds it (NOT_SAVED lists each record with what the server holds, a deleted one as gone), refused as mass is (OTHER_ROWS_SELECTED). mass: rows and button (a list button or an item under Show more actions or Show N more actions); refused when rows not named are selected (OTHER_ROWS_SELECTED); returns the dialog or page it opens (ACTION_NOT_OPENED; a dialog the page hides from assistive tech comes as its text, with hiddenBy): finish it with sf_fill / sf_click inModal and check the records. changeOwner: rows, owner (the user\'s full name): Change Owner on those rows, the notification email unticked unless notify is true (NOTIFY_NOT_SET); the owner of each record on the server (OWNER_NOT_CHANGED lists each record, with the dialog\'s own text when it stays open); refused before Submit when every row already has that owner (OWNER_ALREADY_SET), and `already` names the rows that had it. It changes who owns and can see the records; the undo is a second changeOwner. A record that answers 404 to the session user after Save or Submit is read once by the alias owner: there it is confirmed and named in `unseen` (the user no longer sees it); a 404 there too is gone. A failure once the cell editor or the dialog is open closes it, a missing Save included. massEdit and changeOwner untick the rows they ticked, on a failure too; select keeps its rows, but Lightning clears every tick after changeOwner, so `select` rows do not survive it (`unticked` names them); and an edit on a row while other rows are ticked changes that row only. filter, removeFilter: field (label), operator (as the panel names it) and value; a filter is saved on the list view for every user, so a test that adds one removes it in the same test with removeFilter and the same three; confirmed in list-info (FILTER_NOT_SAVED) and the rows (LIST_MISMATCH); removeFilter is refused when the list view holds no such filter, after up to 5 s of list-info reads for one saved just now (FILTER_NOT_FOUND). display: Table, Kanban or Split View (some apps only) (DISPLAY_NOT_SHOWN; KANBAN_NOT_SET for a list with no Kanban grouping, its settings cancelled, unsaved). Split View is kept for the user across sessions and for every list of the object in that app, Kanban within the session: end with display Table. move: row (a card\'s full name), to (a Kanban column), shown as Kanban first; the server holds the value (NOT_MOVED). open: row in the split view\'s list, shown as Split View first; the record opens beside it (RECORD_NOT_SHOWN). The actions that read rows need the list as a Table (NOT_TABLE), with rows where they act on one (LIST_EMPTY). A row is the full record name or the record Id (open: a text in the row; move: the card\'s full name only), and must be one row (ROW_NOT_FOUND, AMBIGUOUS_ROW, each with the candidates). A list that shows its error card in place of rows is LIST_UNAVAILABLE. Also NOT_ON_LIST, COLUMN_NOT_FOUND, BAD_ARGS.',
   {
     action: z.enum(Object.keys(list.ACTIONS)),
     column: z.string().min(1).optional().describe('sort: the column header label'),
     direction: z.enum(['ascending', 'descending']).optional(),
     text: z.string().min(1).optional().describe('search: the text to search the list for'),
-    row: z.string().min(1).optional().describe('text in the one row to act on'),
-    rows: z.array(z.string().min(1)).min(1).optional().describe('select, mass, massEdit, changeOwner: text in each row to select'),
+    noRow: z.boolean().optional().describe('search: true when the requirement says that no row shows'),
+    row: z.string().min(1).optional().describe('the full record name or the record Id of the row to act on; open: a text in it; move: the card\'s full name, no Id'),
+    rows: z.array(z.string().min(1)).min(1).optional().describe('select, mass, massEdit, changeOwner: the full record name or the record Id of each row'),
     owner: z.string().min(1).optional().describe('changeOwner: the new owner\'s full name, as the user picker lists it'),
     notify: z.boolean().optional().describe('changeOwner: true keeps Send notification email ticked (default: unticked)'),
     value: z.union([z.string(), z.number()]).optional().describe('edit, massEdit: the value to type in a text or number cell, or the option label in a picklist cell ("" is --None--); filter, removeFilter: the filter value'),
@@ -970,14 +1029,14 @@ const openForm = () => {
   return state.form;
 };
 
-tool('sf_set_fields', 'Set fields on the open edit form by API name; sf_save then stores them. Text, number, checkbox, picklist by its label; multi-select as "A;B", the whole chosen set; dependent picklists in any order; date as 2026-12-31; datetime as an ISO instant with a zone, in whole minutes; time as 14:30. A lookup takes the record\'s name, or its id when records share the name; "" clears it. Each value is read back: VALUE_NOT_SET says what the box holds instead.\nAny lookup error may have removed the old choice, so a save could leave it blank: cleared: true on the error confirms that it did.\nVALUE_NOT_FOUND gives the options seen. On a lookup it is no proof that the record is missing: only the first page of results is read, and a record another user made in the last minute may not be searchable yet (by id it is searched for up to 60 s, then NOT_SEARCHABLE_YET). TIMEOUT is no proof either: the option took no click, or the list was still loading.',
+tool('sf_set_fields', 'Set fields on the open edit form by API name; sf_save then stores them. Text, checkbox, picklist by its label; number as 1500.5, typed in the user\'s format; multi-select as "A;B", the whole chosen set; dependent picklists in any order; date as 2026-12-31; datetime as an ISO instant with a zone, in whole minutes; time as 14:30. A lookup takes the record\'s name, or its id when records share the name; "" clears it. Each value is read back: VALUE_NOT_SET says what the box holds instead.\nAny lookup error may have removed the old choice, so a save could leave it blank: cleared: true on the error confirms that it did.\nVALUE_NOT_FOUND gives the options seen. On a lookup it is no proof that the record is missing: only the first page of results is read, and a record another user made in the last minute may not be searchable yet (by id it is searched for up to 60 s, then NOT_SEARCHABLE_YET). TIMEOUT is no proof either: the option took no click, or the list was still loading.',
   { values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])), objects: z.record(z.string(), z.string()).optional().describe('for a lookup to several objects set by name: the object to search (API name, e.g. { WhoId: "Lead" }), else the one its switcher shows') },
   async ({ values, objects }) => {
     await lib.form.setFields(openForm(), values, { objects });
     return { set: Object.keys(values) };
   });
 
-tool('sf_save', 'Save the open form. outcome is:\n- saved, with recordId (the new one after a create) and toasts. With no values in the result, nothing was compared with the record: read the field back. values.notChecked lists, with why, what was not compared\n- blocked, with the field and page errors, at least one; errorDialogLeft: an error dialog still covers the form\n- conflict: another save changed the record since the form opened, and nothing is written yet. snapshot is Salesforce\'s Choose values to keep dialog: choose with sf_click inModal (a radio, then Save)\nSAVE_UNCONFIRMED, or CREATE_UNCONFIRMED on a create, means that nothing proves the save, not that it failed: read the record before you save again, and with a recordId never create it again. values.mismatched gives each field\'s value in the form (typed) and in the record (stored); by names another user who wrote last.\nFORM_COVERED: another dialog (Choose values to keep, a lookup\'s New) is over the form, so finish or close it first.', {},
+tool('sf_save', 'Save the open form. outcome is:\n- saved, with recordId (the new one after a create) and toasts. With no values in the result, nothing was compared with the record: read the field back. values.notChecked lists, with why, what was not compared. unchanged names the fields set when the record already held every value: the save changed nothing\n- blocked, with the field and page errors, at least one; errorDialogLeft: an error dialog still covers the form\n- conflict: another save changed the record since the form opened, and nothing is written yet. snapshot is Salesforce\'s Choose values to keep dialog: choose with sf_click inModal (a radio, then Save)\nSAVE_UNCONFIRMED, or CREATE_UNCONFIRMED on a create, means that nothing proves the save, not that it failed: read the record before you save again, and with a recordId never create it again. values.mismatched gives each field\'s value in the form (typed) and in the record (stored); by names another user who wrote last.\nFORM_COVERED: another dialog (Choose values to keep, a lookup\'s New) is over the form, so finish or close it first.', {},
   async () => {
     const f = openForm();
     const r = await lib.form.save(f);
@@ -1027,13 +1086,17 @@ tool('sf_upload_file', 'Give files to the one file input in a component (recordI
   async ({ paths, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths));
 
 // Narrowing shared by the tools that aim at one element: the table row with some text, the cell under a header.
-const aim = { row: z.string().optional().describe('text in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };
+const aim = { row: z.string().optional().describe('the whole text of a cell, or of cells side by side, in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };
 
 tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
   { name: z.string().optional(), role: z.string().optional().describe('ARIA role, default button (menuitem, link, tab, checkbox...)'), text: z.string().optional().describe('exact text, in place of role and name, for an element the snapshot shows only as text'), download: z.boolean().optional().describe('the click starts a file download: save it and return its name, path and bytes'), ...aim, ...where },
-  async ({ name, role, text, row, column, nth, download, ...at }) => lib.act.click(await scopeOf(need(), at), { name, role, text, row, column, nth, download }));
+  async ({ name, role, text, row, column, nth, download, ...at }) => {
+    const scope = await scopeOf(need(), at);
+    if (state.form) state.form.touched = true; // it can change a box the form does not track
+    return lib.act.click(scope, { name, role, text, row, column, nth, download });
+  });
 
-tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label. row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date or time in the user\'s format.',
+tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label. row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date, time or number in the user\'s format.',
   { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const out = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
@@ -1043,7 +1106,11 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
 
 tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name; at.pressed says when.',
   { key: z.string() },
-  async ({ key }) => lib.act.press(need().page, { key }));
+  async ({ key }) => {
+    const { page } = need();
+    if (state.form && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
+    return lib.act.press(page, { key });
+  });
 
 // expect on a layout reading: path is dotted keys into the result (box.y, visible, elements.0.rect.height). Take value from the
 // requirement or design, or from a reading a person approved once; never from the run being checked.
@@ -1086,11 +1153,11 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
-tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. any, in place of text, waits for the first of several texts or toasts, and returns matched and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
+tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
   {
     text: z.string().optional(),
     gone: z.boolean().optional(),
-    any: z.array(z.object({ text: z.string().optional(), gone: z.boolean().optional(), toast: z.string().optional().describe('text in a toast\'s title or message, any case') }))
+    any: z.array(z.object({ text: z.string().optional(), gone: z.boolean().optional(), toast: z.string().optional().describe('text in a toast\'s title or message, any case'), type: z.enum(lib.act.TOAST_TYPES).optional().describe('the toast\'s type') }))
       .optional().describe('conditions, each a text (with gone) or a toast; the first to hold wins'),
     timeoutMs: z.number().optional().describe('default 30000; 0 checks once and does not wait'),
     ...where,
@@ -1208,6 +1275,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_list') list.check(rest); // each action's own arguments
   if (name === 'sf_api' && plain(path)) lib.api.assertRead(path);
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
+  if (name === 'sf_wait') lib.act.conditions(rest);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules
   // A step runs around the agent's guard hook, which judges the catalogue file of a call only.
   if (name === 'sf_combinations' && rest.catalogue !== undefined) throw new lib.SfUiError('BAD_ARGS', 'a route step reads the route session\'s catalogue: leave catalogue out', { catalogue: rest.catalogue });
@@ -1232,6 +1300,14 @@ function planRoute(steps) {
     return { name, run: h.run, args: parsed.data };
   });
 }
+// A direct sf_save answers with a block, a conflict or unchanged; in a route nobody reads it, and a later check can pass on the old value.
+function assertSaved(r) {
+  if (r.unchanged) throw new lib.SfUiError('SAVE_UNCHANGED', `the record already held every value set (${r.unchanged.join(', ')}), so this save proves nothing`, r);
+  if (r.outcome === 'saved') return;
+  const said = [...r.fieldErrors.map((e) => `${e.label}: ${e.message}`), ...r.pageErrors].join('; ').replace(/\s+/g, ' ');
+  if (r.outcome === 'conflict') throw new lib.SfUiError('SAVE_CONFLICT', 'another save changed the record since the form opened, so nothing was saved', r);
+  throw new lib.SfUiError('SAVE_BLOCKED', `nothing was saved: ${said}`, r);
+}
 const validityShape = lib.validity.shape;
 // What a STALE_ROUTE refusal tells the caller to do next, by the scenario the route ran in.
 const staleNext = ({ negative, open, id, remap }) => {
@@ -1241,7 +1317,7 @@ const staleNext = ({ negative, open, id, remap }) => {
   if (!remap) return 'plan the scenario with replaces naming the stale route';
   return id !== remap ? `this scenario's Draft names ${remap}, so ${id} needs a scenario of its own` : `this scenario's Draft will name ${remap}`;
 };
-tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s whole result, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
+tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked). An sf_save step that does not end saved, or changes no value, fails it too (SAVE_BLOCKED, SAVE_CONFLICT or SAVE_UNCHANGED).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s whole result, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
   { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() })).min(1), id: z.string().min(1).optional().describe('a saved route\'s id, from sf_combinations'), onStale: z.enum(['refuse', 'run']).optional().describe('refuse is the default; run skips the compare, for the CLI replay only: a tester finds a stale route again instead'), validity: z.unknown().optional().describe('a saved route\'s validity, from sf_combinations; leave it out for a route that has none') },
   unwound(async ({ steps, id, validity, onStale = 'refuse' }, extra) => {
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
@@ -1317,6 +1393,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       page?.on?.('domcontentloaded', heard);
       try {
         last = await run(args, name === 'sf_verify_checks' ? { ...extra, led } : extra);
+        if (name === 'sf_save') assertSaved(last);
       } catch (e) {
         const at = state.s?.page.url();
         if (at !== start || reuses(name, args, at) || (navigated && isEntry({ tool: name, args }))) opened = true; // a step that moved or reused the page before it threw
@@ -1368,7 +1445,7 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     if (!entry.validity?.persona) {
       // The persona comes from the session, so it must be the one that logged in. A route that holds its own needs none.
       if (state.scoped && !state.s) throw noSession(state.id);
-      if (!state.scoped && openNamed().length) throw new lib.SfUiError('BAD_ARGS', `no session given and a named session is open, so the route could lose its persona; pass your session (open: ${openNamed().join(', ')})`, { open: openNamed() });
+      if (!state.scoped && openNamed().length) throw unscoped(`no session given and a named session is open, so the route could lose its persona; pass your session (open: ${openNamed().join(', ')})`, { open: openNamed() });
     }
     // Read here, so a route saved with no validity (a red replay) still replays as who checked it.
     const persona = entry.validity?.persona ? null : await lib.validity.personaOf(state.s);
