@@ -101,13 +101,14 @@ const sortOf = (c) => (c.info.orderedByInfo || []).map((o) => `${o.isAscending ?
 
 // How many rows the page has loaded, drawn or not. A status line that cannot be read now (a re-render) gives no count.
 // With rows ticked it counts only those: the header's checkbox then has the number ("Select 50 items"), else hidden.
+// The checkbox has no "+": a full page or more of them can be all there is or not.
 async function loadedOf(c) {
   const now = (read) => read.catch((e) => { if (e.name !== 'TimeoutError') throw e; return ''; });
   const status = counts(await now(c.status.innerText({ timeout: 1_000 })));
   if (!status.selected) return status;
   const box = c.grid.getByRole('checkbox', { name: /^Select \d+ items?$/ });
   const all = (await box.count()) && /"Select (\d+) items?"/.exec(await now(box.ariaSnapshot({ timeout: 1_000 })));
-  return all ? { ...status, items: Number(all[1]) } : { ...status, hidden: true };
+  return all ? { ...status, items: Number(all[1]), more: all[1] % PAGE === 0 } : { ...status, hidden: true };
 }
 // The grid beside the server's page, with the status line's count when only part of that page is drawn.
 async function compare(c, server) {

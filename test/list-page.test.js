@@ -1496,13 +1496,14 @@ test('a ticked row does not hide the count of a long list, and a result says whe
   assert.deepEqual([ticked.rows, ticked.serverRows, ticked.countHidden], [22, 50, undefined]);
   const wide = await longList(t, { n: 32, status });
   await wide.page.evaluate(() => document.querySelector('thead input').setAttribute('aria-label', 'Select 50 items'));
-  await assert.rejects(sortLong(wide), mismatch(/the page counts 50\)/), 'rows of a wider list');
+  await assert.rejects(sortLong(wide), mismatch(/the page counts 50\+\)/), 'rows of a wider list');
   assert.equal((await sortLong(await longList(t, { status, box: false }))).countHidden, true);
 });
 
 test('select of a drawn row and then one not drawn says that the second may not be drawn', { timeout: 60_000 }, async (t) => {
   const both = (s) => list.ACTIONS.select[0](s, { rows: ['probe 1', 'probe 30'], timeout: 1_000 });
   await assert.rejects(both(await longList(t, { n: 32 })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 of 32 rows/.test(e.message));
+  await assert.rejects(both(await longList(t, { rows: upTo(50).filter((id) => id !== idAt(30)).concat(idAt(51)) })), (e) => /the page drew 50 of 50\+ rows/.test(e.message), 'the whole first page is drawn, and there is more');
   await assert.rejects(both(await longList(t, { n: 32, box: false })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 rows, and the ticked rows hide how many there are: search/.test(e.message));
 });
 
