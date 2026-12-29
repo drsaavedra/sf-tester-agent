@@ -99,6 +99,9 @@ let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
+// STUB_APEX: the calls sf_apex reads, each [sent, got] in characters; sent below 0 puts the token after that many.
+// STUB_APEX_STOPS: a file that gets a line for each stop.
+lib.apex.record = () => ({ stop: () => { if (process.env.STUB_APEX_STOPS) require('node:fs').appendFileSync(process.env.STUB_APEX_STOPS, 'stop\n'); }, calls: JSON.parse(process.env.STUB_APEX || '[]').map(([sent, got], i) => ({ classname: 'Stub', method: `m${i}`, params: { id: i, body: sent < 0 ? `${'p'.repeat(-sent)}${TOKEN}${'p'.repeat(9000)}` : 'p'.repeat(sent) }, state: 'SUCCESS', returnValue: 'r'.repeat(got), ms: 1 })) });
 // STUB_NS: the object has a namespace, as stackng__Squawk__c has; a 005 id is a User.
 const STUB_OBJECT = process.env.STUB_NS ? 'ns__Stub__c' : 'Stub__c';
 // A Name read's object, with no describe: found only when read as admin under a deadline; STUB_OBJECT=bug is a code bug.
@@ -130,6 +133,11 @@ lib.api.call = async (s, path, opts) => {
   if (path === '/coded-timeout') throw new lib.SfUiError('TIMEOUT', 'stub');
   if (path === '/leak-bearer') throw new lib.SfUiError('API_ERROR', 'stub', { cause: `Bearer ${TOKEN}` });
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
+  // An answer past what a tester is shown: a query of n records.
+  if (path.startsWith('/rows/')) return { totalSize: Number(path.slice(6)), done: true, records: Array.from({ length: Number(path.slice(6)) }, (_, i) => ({ Id: `001ROW${String(i).padStart(9, '0')}`, Note__c: 'n'.repeat(100) })) };
+  if (path.startsWith('/typed/')) return { totalSize: Number(path.slice(7)), done: true, records: Array.from({ length: Number(path.slice(7)) }, (_, i) => ({ attributes: { type: 'Account', url: `/services/data/v60.0/sobjects/Account/001T${i}` }, Id: `001T${i}` })) };
+  // The token across the cut of a text, at each place one can be: the 300th character of a message, the last of an answer.
+  if (path.startsWith('/leak-at/')) return { body: `${'x'.repeat(Number(path.slice(9)))}${TOKEN}${'y'.repeat(9000)}` };
   // A session id that is not this session's token, as a page's own link carries it: 15 and 18 character org Ids, then encoded once and twice.
   if (path === '/leak-other') return { links: ['sessionId=00D000000000001!AQ.fake_secret&x=1', 'sessionId=00D000000000001AAA!AQ.fake_secret&x=1', 'u%3FsessionId%3D00D000000000001%21AQ.fake_secret%26x', '00D000000000001%2521AQ.fake_secret'], org: '00D000000000001AAA', prose: 'in 00D000000000001! Done' };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);

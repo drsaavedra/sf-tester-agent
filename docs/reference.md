@@ -1199,6 +1199,24 @@ check refuses) has no `timings`.
 | `sf_login_as` | `user` (the user id), `login`, `whoami` (the read of the user that the page runs as), `app` |
 | `sf_run_route` | `check` (the check of a saved validity), `steps`, `end` (the read of the app and page where the route ended), and `stepMs`, one time for each step in step order |
 
+### Large results
+
+Some tools can read more than a tester can use. Their results have a limit of about 8,000 characters. The limit applies
+only to the text that the agent sees. A check with `expect`, a saved route and a `{{stepN.path}}` value use the full
+answer. A session token is removed before a result is cut.
+
+| Tool | What the result shows when the answer is larger than the limit |
+|---|---|
+| `sf_api` | `cut` is the first key. `cut.parts` gives, for each part, its path (`at`) and how much of it the result shows (`shown`, `of`, `unit`). A list ends where the limit is. `leftOut` gives the names of the fields and keys that are not shown, and `notNamed` is the number of the other ones. The evidence of a `VALUE_MISMATCH` has the same limit. |
+| `sf_apex` | The result lists each call in its order, thus its size increases with the number of calls. The calls divide the limit between them. A failed call gets its part first, and its error message comes before its other values. In a list, a `returnValue` stops at 300 characters, or before that when the calls are many. `cut` on a call names its parts that are not complete. To read one call with the full limit, use `call`: its place in the list, from 0. This is also possible after `stop`, until the next `start`. A `read` of the full list after `stop` gives `NOT_RECORDING`. A saved route cannot contain `call`: a scenario does not save that step, and `sf_save_route` refuses it. |
+| `sf_combinations` | The routes that agree with the filter have no `route`, but the entry whose id you give is complete. If the entries are too large without their routes, the result is the index, with only the containers of each component if the index is also too large. `placeholders` has only those that the routes use when all of them do not fit. `cut.next` tells you to give an id. With no filter, the result is the full index, and it has no limit. |
+| `sf_scenario`, `sf_end` | A check that compared a value of more than 1,000 characters shows a part of it, and `cut` is on that check. |
+
+When `sf_run_route` ends on one of these tools, `last` has the same limit.
+
+A row that `sf_api` gets from a query does not show `attributes` if the row has an `Id` or is an aggregate result. This is
+also true for the child rows of a subquery. A row with no `Id` shows it, because the URL in it is then the only id of the record.
+
 ### `sf_start` parameters
 
 - `org` (string, required): sf CLI alias or username
@@ -1264,7 +1282,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 1 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 4 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
-| `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first |
+| `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |
 | `NOT_TABLE` | 1 | `list.js` | the list shows as {display}, not as a Table: show it with sf_list display Table first |

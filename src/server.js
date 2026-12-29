@@ -151,6 +151,8 @@ function assertCatalogue(file) {
   const why = (() => { try { return at && lib.combinations.readOwn(file).why; } catch (e) { throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} cannot be read: ${e.message}`, { catalogue: file }); } })();
   if (why) throw new lib.SfUiError('BAD_ARGS', `catalogue ${file} ${why}; name a new file or a catalogue`, { catalogue: file });
 }
+// A value named in a message, on its one line: the evidence carries more of it.
+const short = (text) => { const all = redact(text); const kept = lib.fit.head(all, 300); return kept.length < all.length ? `${kept}…` : all; };
 // Holds a click timeout's call log with one blocker (1,625 characters). It keeps the head, so a log whose blocker keeps
 // changing can still lose its last line.
 const ERROR_CHARS = 2000;
@@ -167,6 +169,8 @@ const usernameOf = async (org) => (await lib.session.aliasUsername(org).catch(()
 const sameOrg = async (org, user) => !!user && (await usernameOf(org)) === user;
 // A step's args as a route stores them: no session, and a verify without org, since a route runs it on the route session's.
 const stored = (name, { session, ...own }) => (name === 'sf_verify_checks' ? (({ org, ...rest }) => rest)(own) : own);
+// One call of sf_apex by its place: a second look at a list, and a replay's calls can finish in another number and order.
+const byPlace = (name, args) => name === 'sf_apex' && args?.call !== undefined;
 // A wait that ran out and then passed when sent again gave the page both waits, and the time between. The saved step waits as
 // long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
 const WAIT_MAX_MS = 120_000;
@@ -195,7 +199,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   // The last green whole-file verify made outside any scenario leads every route the session saves, plan or none, until
   // sf_end or an sf_start that is not a live restart on the same org drops it.
   if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
-  const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green);
+  const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green) && !byPlace(name, args);
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
   if (recorded) {
@@ -324,6 +328,19 @@ function readsRecords(name, args) {
 // from before it is left to match (2026-11-11). Looks never do. The library arms again once a target is found.
 const ARMS = [...CLASSES.uiWrite, 'sf_set_fields', 'sf_edit_inline'];
 const arms = (name, args) => ARMS.includes(name) || isEntry({ tool: name, args });
+// The results whose size the org, the page or the catalogue decides, cut as the model is shown them, after a redact: a cut
+// must not leave a prefix of a token. A route's last result is shown as its last step's tool shows it.
+const redacted = (v) => JSON.parse(redact(JSON.stringify(v)));
+const SHOWN = {
+  sf_api: lib.fit.answer,
+  sf_apex: (out, { call } = {}) => (out.calls ? lib.fit.calls(out, call !== undefined) : out),
+  sf_combinations: (out, { component } = {}) => (out.combinations ? lib.combinations.afford(out, component) : out),
+  sf_scenario: lib.fit.checked,
+  sf_end: lib.fit.checked,
+};
+const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: shown(args.steps.at(-1).tool, args.steps.at(-1).args, out.last) } : SHOWN[name] ? SHOWN[name](redacted(out), args) : out);
+// A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
+const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 function tool(name, description, shape, handler) {
   const run = async (args, extra) => { if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page); return handler(args, extra); };
   // The checking tools (checks.FAIL) are recorded here, once, so the MCP call and a route step both leave their check.
@@ -346,7 +363,7 @@ function tool(name, description, shape, handler) {
         charge(led, name, args);
         const out = wrap(await recording(args, extra));
         // A tool that reached a component says how: from the FlexiPage, or inside another component.
-        const text = { type: 'text', text: redact(JSON.stringify({ ...out, ...(state.foundBy && { foundBy: state.foundBy }), at: at(out[lib.AT]) })) };
+        const text = { type: 'text', text: redact(JSON.stringify({ ...shown(name, args, out), ...(state.foundBy && { foundBy: state.foundBy }), at: at(out[lib.AT]) })) };
         return { content: out[IMAGE] ? [text, { type: 'image', data: out[IMAGE], mimeType: 'image/png' }] : [text] };
       } catch (e) {
         // A Playwright wait that ran out is still a LOCATOR_TIMEOUT the agent can act on, so it gets the code and the page.
@@ -355,7 +372,7 @@ function tool(name, description, shape, handler) {
         const failed = e.code === 'ROUTE_STEP_FAILED' ? e.evidence : e;
         if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
         if (led && !extra.signal?.aborted && !e.unscoped && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
-        const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: e.evidence }
+        const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: shownEvidence(name, e.evidence) }
           : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined } }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
       } finally {
@@ -1174,14 +1191,17 @@ tool('sf_modal','Read the newest open modal (snapshot) or close it. With no dial
   });
 
 tool('sf_apex', 'Record the Apex calls the page makes: start, read what was logged so far, or stop.',
-  { action: z.enum(['start', 'read', 'stop']) },
-  async ({ action }) => {
+  { action: z.enum(['start', 'read', 'stop']), call: z.number().int().min(0).optional().describe('one call only, by its place in the list from 0, when the whole list came back cut') },
+  async ({ action, call }) => {
     const s = need();
     if (action === 'start') { if (state.rec) state.rec.stop(); state.rec = lib.apex.record(s); return; }
-    if (!state.rec) throw new lib.SfUiError('NOT_RECORDING', 'call sf_apex start first');
-    const calls = state.rec.calls.map(({ returnValue, ...c }) => ({ ...c, returnValue: JSON.stringify(returnValue ?? null).slice(0, 300) }));
-    if (action === 'stop') { state.rec.stop(); state.rec = null; }
-    return { calls };
+    // After a stop only one call by its place can be read: a whole list would look like what the page did since.
+    const ended = state.rec?.ended && !(action === 'read' && call !== undefined);
+    if (!state.rec || ended) throw new lib.SfUiError('NOT_RECORDING', ended ? 'the recording ended at sf_apex stop: call start for a new one, or read one call of it with call' : 'call sf_apex start first');
+    const calls = state.rec.calls.map(({ returnValue, ...c }) => ({ ...c, returnValue: JSON.stringify(returnValue ?? null) }));
+    if (call !== undefined && !calls[call]) throw new lib.SfUiError('BAD_ARGS', `no call ${call}: ${calls.length} recorded so far`, { call, recorded: calls.length });
+    if (action === 'stop') { state.rec.stop(); state.rec.ended = true; } // kept until the next start, so a call the list shows in part can still be read
+    return { calls: call === undefined ? calls : [calls[call]] };
   });
 
 tool('sf_watch', 'Watch the page over time, for a progress bar, a spinner or a result event. start: every everyMs (default 250) read the first rendered match of a CSS selector, found in any shadow root under the scope, in a component, the newest modal or the page, and keep a sample each time it changes (present, count, rendered, text, width, height, the named attrs and styles); and keep the named events (e.g. ocrresult) as they fire, with their detail: on window, which hears only composed events, and on every match of on (a CSS selector for the component that fires them, e.g. c-travel-docs; default the sampled selector), listened to from the first tick that finds it. read: what was kept so far, with ISO times on the same clock as at, ticks and maxGapMs (the longest gap between ticks; far above everyMs means the page was throttled). stop: read and end it. Each selector must match within one shadow root (c-x .bar, with .bar inside c-x, is BAD_ARGS; name .bar alone). A page load ends a watch (NOT_WATCHING).',
@@ -1227,7 +1247,7 @@ tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/$
       const r = await lib.api.call(s, path, { as }).catch(async (e) => { await nameHint(s, path, e, signal); if (readAs && e instanceof lib.SfUiError) e.evidence = { ...e.evidence, readAs }; throw e; });
       const actual = expect && checks.at(wrap(r), expect.path);
       if (!expect || actual === expect.equals) return readAs ? { ...wrap(r), readAs } : r;
-      if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${JSON.stringify(actual)}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual, ...(readAs && { readAs }) });
+      if (Date.now() >= end) throw new lib.SfUiError('VALUE_MISMATCH', `${expect.path} is ${short(JSON.stringify(actual) ?? 'undefined')}, not ${JSON.stringify(expect.equals)}`, { path: expect.path, expected: expect.equals, actual, ...(readAs && { readAs }) });
     }
   });
 
@@ -1317,7 +1337,7 @@ const staleNext = ({ negative, open, id, remap }) => {
   if (!remap) return 'plan the scenario with replaces naming the stale route';
   return id !== remap ? `this scenario's Draft names ${remap}, so ${id} needs a scenario of its own` : `this scenario's Draft will name ${remap}`;
 };
-tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked). An sf_save step that does not end saved, or changes no value, fails it too (SAVE_BLOCKED, SAVE_CONFLICT or SAVE_UNCHANGED).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s whole result, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
+tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked). An sf_save step that does not end saved, or changes no value, fails it too (SAVE_BLOCKED, SAVE_CONFLICT or SAVE_UNCHANGED).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s result as its own tool shows it, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
   { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() })).min(1), id: z.string().min(1).optional().describe('a saved route\'s id, from sf_combinations'), onStale: z.enum(['refuse', 'run']).optional().describe('refuse is the default; run skips the compare, for the CLI replay only: a tester finds a stale route again instead'), validity: z.unknown().optional().describe('a saved route\'s validity, from sf_combinations; leave it out for a route that has none') },
   unwound(async ({ steps, id, validity, onStale = 'refuse' }, extra) => {
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
@@ -1438,6 +1458,8 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
   async ({ promote, catalogue, ...entry }) => {
     const file = catalogueOf(catalogue); // a persona route needs no login, but its catalogue still comes from the call or a known session
     planRoute(entry.route);
+    const placed = entry.route.findIndex((r) => byPlace(r.tool, r.args));
+    if (placed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${placed} sf_apex: call is a place in this run's list, which a replay can fill in another order; read the whole list, or leave the step out`, { step: placed });
     // A literal Id, or the Name of a record this run created, ties the route to that record: refused, naming what to use.
     lib.combinations.refuseLiterals((await literalsOf(ledgers.get(state.id), entry.route)).hits, entry.id);
     // A step's user is a username, which no other org has, and a green one leaves the next route on that user.
