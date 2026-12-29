@@ -1606,20 +1606,25 @@ test('sort reads a long list whose grid is in a shadow root', { timeout: 30_000 
 
 // A console app's page, as measured: the list panel beside main, which holds the selected tab at url. The tab and its URL
 // are restored together, a moment after the load.
-// tabAt and mainAt: when the selected tab is marked so and main is drawn, ms after the load.
+// tabAt: ms until its tabs are restored (null: it has none, and the URL stays /lightning); mainAt: ms until main is drawn.
 const consolePage = ({ url, title, plural = 'Things', main = '', rows = '', empty = 'No items to display.', tabAt = 0, mainAt = 300 }) => `<div class="oneConsoleTabset" style="height:0"><div role="tab" aria-selected="true">Loading...</div>
   <div class="split-left"><div class="compact navexSplitViewWrapper"><h1><span>${plural}</span> <span>${title}</span></h1><button>Select a List View: ${plural}</button>
-  ${rows ? `<ul role="grid" aria-label="Select an item from this list to open it.">${rows}</ul>` : `<ul role="grid" aria-label="Select an item from this list to open it." hidden></ul><p>${empty}</p>`}</div></div>
-  <div role="main"><section class="oneConsoleTab ${tabAt ? '' : 'active'}"></section></div></div>
+  <ul role="grid" aria-label="Select an item from this list to open it." ${rows ? '' : 'hidden'}>${rows}</ul>${rows ? '' : `<p>${empty}</p>`}</div></div>
+  <div role="main"><section class="oneConsoleTab active"></section></div></div>
   <script>const late = document.querySelector('a[data-href]');
   const at = ${JSON.stringify(url)};
+  const tabAt = ${tabAt};
   const list = at.includes('/o/'); // a list tab's URL comes with the tab; a record tab's goes by /lightning and comes later
+  const [tab, section] = [document.querySelector('[role=tab]'), document.querySelector('section')];
+  if (tabAt !== 0) { tab.remove(); section.classList.remove('active'); }
   setTimeout(() => { if (!list) history.replaceState(null, '', '/lightning'); }, 50);
-  setTimeout(() => { document.querySelector('[role=tab]').textContent = 'Restored'; if (list) history.replaceState(null, '', at); }, 300);
-  setTimeout(() => { if (!list) history.replaceState(null, '', at); }, 600);
+  setTimeout(() => { section.innerHTML = ${JSON.stringify(main)}; }, ${mainAt});
   setTimeout(() => { if (late) late.href = late.dataset.href; }, 900);
-  setTimeout(() => { document.querySelector('section').innerHTML = ${JSON.stringify(main)}; }, ${mainAt});
-  setTimeout(() => document.querySelector('section').classList.add('active'), ${tabAt})</script>`;
+  if (tabAt !== null) {
+    setTimeout(() => { document.querySelector('.oneConsoleTabset').prepend(tab); section.classList.add('active'); }, tabAt);
+    setTimeout(() => { tab.textContent = 'Restored'; if (list) history.replaceState(null, '', at); }, tabAt + 300);
+    setTimeout(() => { if (!list) history.replaceState(null, '', at); }, tabAt + 600);
+  }</script>`;
 const consoleApi = (t, over = async () => undefined) => t.mock.method(api, 'call', async (s, path) => (await over(path)) || (/object-info/.test(path) ? { labelPlural: 'Things' }
   : /list-info/.test(path) ? { ...INFO, label: 'All' } : { actionOverrides: [] }));
 const others = '<h1>Accounts</h1><h1>Accounts All</h1><table role="grid" aria-label="All"><tr><td>Acme</td></tr></table>';
@@ -1652,6 +1657,16 @@ test('sf_open_list in a console app takes the side panel that shows the list, ne
     const s = await page(t, consolePage({ url: ACCOUNTS, main: others, rows: ROW, ...wrong }));
     s.page.url = () => `${ORIGIN}/lightning/o/Thing__c/home`; // Playwright's copy can lag the page's own location
     await assert.rejects(nav.openList(s, 'Thing__c', view, { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' });
+  }
+});
+
+test('sf_open_list in a console app with no open tab takes the side panel once no tab comes back, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  // Measured: the tabs came back about 2 s after the panel drew, and the URL is /lightning until then.
+  for (const [tabAt, path] of [[2_500, RECORD], [null, '/lightning']]) {
+    const s = await page(t, consolePage({ url: RECORD, title: 'All', rows: ROW, tabAt }));
+    assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 12_000 })).consolePanel, true);
+    assert.equal(await s.page.evaluate(() => window.location.pathname), path);
   }
 });
 

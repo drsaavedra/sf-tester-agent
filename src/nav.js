@@ -147,6 +147,7 @@ function customHome(s, objectApiName, timeout) {
 // that tab's (measured); any other object opens as a tab of its own.
 const consolePanel = (page) => page.locator(A.consolePanel).filter({ visible: true }).first();
 const PANEL_WAY = 'there sf_list takes only open. For its other actions, hide the panel with sf_click "Split view mode", then open the list again';
+const TABS_MS = 5_000; // a console brings back its tabs up to 2 s after its panel drew (measured), and has none after that
 const BLANK_MS = 8_000; // a console drew its panel or a tab 1 to 3 s after its page loaded
 // Where a console shows the asked list: { panel, title }, or no panel when main does (or no console is open). Main can hold
 // another list beside the panel, so it counts only while the URL names the one asked for (listViews: its names).
@@ -170,6 +171,7 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
   const own = Object.values(displays(s.page, label)).reduce((a, b) => a.or(b)).or(failed).first();
   // A console can stay blank, with no tab and an empty panel, however long one waits; a reload draws it (measured).
   let blankAt = Date.now() + BLANK_MS;
+  let bareAt;
   for (; Date.now() < end; await s.page.waitForTimeout(250)) {
     if (custom === true) return {};
     if (Date.now() > blankAt && !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count())) {
@@ -183,8 +185,9 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
     // A home's URL names no view or any: it is main's unless the panel lists the object.
     if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && (await s.page.locator(A.consoleMain).count())
       && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return { ...more };
+    if (panelShown) bareAt ??= Date.now() + TABS_MS;
     // Until its tabs are restored, first at /lightning, a press in the panel can open behind them (measured).
-    if (panelShown && path !== '/lightning' && !(await tabs.getByRole('tab', { name: 'Loading...', selected: true }).count())) {
+    if (panelShown && ((await tabs.getByRole('tab').count()) ? path !== '/lightning' && !(await tabs.getByRole('tab', { name: 'Loading...', selected: true }).count()) : Date.now() > bareAt)) {
       const title = (await panel.getByRole('heading', { level: 1 }).innerText()).replace(/\s+/g, ' ').trim();
       return { ...more, title, panel: panel.filter(heading(title)) };
     }
