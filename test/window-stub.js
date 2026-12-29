@@ -8,7 +8,7 @@ const FIRST = `<main><h1>First</h1><input aria-label="Note"><input type="checkbo
   <button onclick="setTimeout(() => window.open('/second'), 1500)">Open late</button>
   <button onclick="setTimeout(() => window.open('/second'), 600); setTimeout(() => say('Export done'), 2500)">Export</button>
   <button onclick="window.open('/second'); window.open('/third')">Open two</button><button onclick="window.open('/second', '', 'width=500,height=400')">Open sized</button><button onclick="setTimeout(() => console.log('close me'), 500)">Close all</button>
-  <button onclick="window.open('/busy')">Open busy</button><a href="/stuck" target="_blank">Open stuck</a><button onclick="window.open('/slow')">Open slow</button><button onclick="setTimeout(() => window.open('/slow'), 300)">Open slow late</button>
+  <button onclick="window.open('/busy')">Open busy</button><button onclick="window.open('/hang', '', 'noopener')">Open hang</button><button onkeydown="if (event.key === 'F5') setTimeout(() => { const end = Date.now() + 6000; while (Date.now() < end); }, 50)">Hangs on a key</button><a href="/stuck" target="_blank">Open stuck</a><button onclick="window.open('/slow')">Open slow</button><button onclick="setTimeout(() => window.open('/slow'), 300)">Open slow late</button>
   <button onclick="const e = window.open(''); setTimeout(() => { e.location = '/third'; }, 5000)">Open empty</button>
   <button onclick="window.open('/file'); window.open('/file2')">Two files</button><button onclick="window.open('/slowfile2')">Slow export</button><button onclick="setTimeout(() => window.open('/file'), 3000)">Own export</button><button onclick="setTimeout(() => window.open('/file2'), 600)">File late</button>
   <button onclick="const f = window.open(''); setTimeout(() => { f.location = '/file'; }, 100)">Blank file</button>
@@ -27,6 +27,13 @@ const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b>
 const PAGES = {
   '/lightning/page/home': `<main><h1>Home</h1><button onclick="history.pushState({}, '', '/lightning/r/X/001'); document.querySelector('main').innerHTML = '<h1>Record</h1>'">Go inside</button></main>
     <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Home again</h1>'; }, 2_500));</script>`,
+  '/lightning/page/ticks': `<main><h1>Left</h1><p id="clock">Updated a minute ago</p><button onclick="history.pushState({}, '', '/lightning/r/X/002'); this.remove()">On</button></main><p>Header</p>
+    <script>addEventListener('popstate', () => { setTimeout(() => { clock.innerHTML = '<b>Updated just now</b>'; }, 300); setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Came back</h1>'; }, 3_000); });</script>`,
+  '/lightning/o/X/list': `<main><h1>List</h1><button onclick="history.pushState({}, '', '/lightning/r/Report/00O000000000005/view'); document.querySelector('main').innerHTML = '<iframe title=Analytics></iframe>'; document.querySelector('iframe').srcdoc = '<h1>Report: In app</h1><p>Total Records 5</p>'">To report</button></main>
+    <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>List again</h1>'; }, 2_500));</script>`,
+  '/one/one.app': '<p>Header</p><script>setTimeout(() => { document.body.insertAdjacentHTML("beforeend", "<main><h1>Results</h1></main>"); }, 2_500)</script>',
+  '/lightning/cmp/c__contents': '<main style="display:contents"><div id="h"></div></main><script>h.attachShadow({ mode: "open" }).innerHTML = "<div style=display:contents><p>Inside contents</p></div>";</script>',
+  '/hang': `<title>Hang</title><main><h1>Hang</h1></main><script>addEventListener('beforeunload', (e) => e.preventDefault()); setTimeout(() => { const end = Date.now() + 30000; while (Date.now() < end); }, 900)</script>`,
   '/lightning/page/chatter': `<main><h1>Chatter</h1><button onclick="history.pushState({}, '', '/lightning/page/chatter?post=1')">Stay</button></main>`,
   '/lightning/flow/Hidden_First': '<main style="display:none">Old tab</main><main id="f">Loading</main><script>setTimeout(() => { f.innerHTML = "<h1>Step</h1>"; }, 2_500)</script>',
   '/lightning/flow/Late_Main': '<p>Header</p><script>setTimeout(() => { document.body.insertAdjacentHTML("beforeend", "<main>Flow \\"x\\" is not found or doesn\'t have an active version</main>"); }, 2_500)</script>',
