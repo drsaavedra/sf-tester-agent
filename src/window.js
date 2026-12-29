@@ -189,7 +189,7 @@ async function watching(s, run) {
     if (won || failed) break;
     await tick();
   }
-  if (!won) await Promise.all(waits); // a window's last look can end just after
+  if (!won) await wait.within(Promise.all(waits), 1_000); // a window's last look can end just after; one that hangs holds nothing
   if (!won) throw failed;
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }

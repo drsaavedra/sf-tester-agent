@@ -279,6 +279,14 @@ test('an error of a tool that closed the window itself keeps its own code', { ti
   }
 });
 
+test('a window that hangs holds a wait 1 s past its end at most', async () => {
+  const page = (url) => ({ url: () => url, isClosed: () => false, evaluate: async () => true });
+  const [first, second] = [page('first'), page('second')];
+  const run = (p) => (p === first ? new Promise((ok, no) => { setTimeout(no, 200, new Error('TIMEOUT')); }) : new Promise(() => {}));
+  const waited = window.watching({ page: first, arriving: [{ page: second, at: Date.now() }] }, run).catch((e) => e.message);
+  assert.equal(await Promise.race([waited, new Promise((ok) => { setTimeout(ok, 2_500, 'still waiting'); })]), 'TIMEOUT');
+});
+
 });
 
 test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {
