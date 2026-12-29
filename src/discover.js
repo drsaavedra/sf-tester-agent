@@ -175,7 +175,8 @@ async function actions(s, recordId) {
   const panel = await dynamicActions(s, recordId);
   const r = await api.call(s, `/ui-api/actions/record/${recordId}${panel ? '?retrievalMode=All' : ''}`); // All: off the layout too
   const [entry] = Object.values(r.actions); // keyed by the 18-character id, whichever form was passed
-  const offered = entry.actions.filter((a) => a.section === 'Page').map(({ apiName, label, type }) => ({ apiName, label, type }));
+  // A Dynamic Actions panel also draws an activity action (Log a Call), whose section is ActivityComposer.
+  const offered = entry.actions.filter((a) => panel || a.section === 'Page').map(({ apiName, label, type }) => ({ apiName, label, type }));
   if (!panel) return offered;
   const rule = require('./rule');
   const fields = [...new Set(panel.flatMap((a) => (a.rule?.criteria || []).flatMap((c) => [c.leftValue, c.rightValue]))
