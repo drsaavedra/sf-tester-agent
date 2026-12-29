@@ -56,6 +56,7 @@ test('stored compares a multi-select by its labels, no org', () => {
 test('the value check names what it cannot compare and compares a clear and a CRLF text, no org', () => {
   assert.equal(form.stored('Double', '', { value: null }), true);
   assert.equal(form.stored('Double', '', { value: 0 }), false);
+  assert.deepEqual(['0,500', '500', '12.5%', '1k'].map((v) => form.stored('Double', v, { value: v === '12.5%' ? 12.5 : 500 })), [false, true, true, false]);
   assert.equal(form.stored('DateTime', '', { value: null }), true);
   assert.equal(form.stored('TextArea', 'a\r\nb', { value: 'a\nb' }), true);
   const held = { Phone: { value: '555', kind: 'Phone' }, Secret__c: { value: 'x', kind: 'EncryptedString' } };
@@ -756,4 +757,54 @@ test('a form that closes while a dialog covers it is FORM_CLOSED, no org', { tim
   await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED');
   await page.setContent(html(false)); // control: the form stays under the dialog
   await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('New Account'));
+});
+
+// No org: a number box that parses as Lightning's published numberUtils does: the user's grouping mark is dropped, their
+// decimal mark is the point. A de_DE user's "1500.5" is 15005 there.
+const numberForm = async (t, d, g) => {
+  const page = await require('./helpers').localPage(t);
+  await page.setContent(`<main><lightning-input><input role="spinbutton" aria-label="Amount"></lightning-input>
+    <lightning-input><input role="spinbutton" aria-label="Capped" data-max="100"></lightning-input><input role="spinbutton" aria-label="Bare">
+    <div role="group" aria-label="Spot"><input aria-label="Latitude"></div><input aria-label="Code">
+    <script>window.$A = { get: (k) => ({ '$Locale.decimal': '${d}', '$Locale.grouping': '${g}' })[k] };
+    for (const h of document.querySelectorAll('lightning-input')) h.firstChild.oninput = (e) => {
+      const n = Number(e.target.value.split('${g}').join('').replace('${d}', '.')); h.value = Number.isNaN(n) || e.target.value === '' ? '' : String(Math.min(n, e.target.dataset.max || Infinity)); };</script></main>`);
+  const fields = [['Amount', 'Amount', 'Currency'], ['Capped__c', 'Capped', 'Double'], ['Bare__c', 'Bare', 'Double'], ['Spot__Latitude__s', 'Latitude', 'Double', 'Spot'], ['Code__c', 'Code', 'String']]
+    .map(([apiName, label, dataType, itemLabel]) => ({ apiName, label, dataType, itemLabel, editable: true }));
+  const f = { s: { page }, scope: page.locator('main'), model: { fields } };
+  const amount = () => page.locator('lightning-input').first().evaluate((h) => [h.firstChild.value, h.value]);
+  return { f, amount, box: (name) => page.getByLabel(name).inputValue() };
+};
+
+test('setFields types a number in the user\'s own format, no org', { timeout: 30_000 }, async (t) => {
+  const de = await numberForm(t, ',', '.');
+  await form.setFields(de.f, { Amount: 1500.5 });
+  assert.deepEqual(await de.amount(), ['1500,5', '1500.5']);
+  await form.setFields(de.f, { Amount: '-1,500.25' }); // a grouped number is the number it reads as, as the save check has it
+  assert.deepEqual(await de.amount(), ['-1500,25', '-1500.25']);
+  await form.setFields(de.f, { Amount: '' });
+  assert.deepEqual(await de.amount(), ['', '']);
+  await form.setFields(de.f, { Amount: 'abc' });
+  assert.deepEqual(await de.amount(), ['abc', ''], 'a text that is no number is typed as given, for the form to refuse');
+  await form.setFields(de.f, { Bare__c: 0.5, Spot__Latitude__s: 37.5, Code__c: '1500.5' });
+  assert.deepEqual([await de.box('Bare'), await de.box('Latitude'), await de.box('Code')], ['0,5', '37.5', '1500.5'], 'a coordinate and a text are typed as given');
+  const en = await numberForm(t, '.', ',');
+  await form.setFields(en.f, { Amount: 1500.5 });
+  assert.deepEqual(await en.amount(), ['1500.5', '1500.5']);
+});
+
+test('setFields refuses a number box that parsed another number than the one asked for, no org', { timeout: 30_000 }, async (t) => {
+  const { f } = await numberForm(t, ',', '.');
+  await assert.rejects(form.setFields(f, { Capped__c: 1500.5 }), (e) => e.code === 'VALUE_NOT_SET' && e.evidence.apiName === 'Capped__c' && e.evidence.want === '1500.5' && e.evidence.got === '100');
+  await form.setFields(f, { Capped__c: 99.5 }); // control: a number the box keeps
+  // A decimal comma is 15005 in an en_US box and 1500.5 in a de_DE one, so neither user's box is given it.
+  for (const marks of [[',', '.'], ['.', ',']]) {
+    const { f: g, amount } = await numberForm(t, ...marks);
+    for (const text of ['1500,5', '1.500,5', '-0,25', '1,50', '0,500', '-0,125', '1 500,5', '12,5%', '€ 1500,5', '1,5e3', '1500,5 kr', 'EUR 1500,5', '1.5k']) await assert.rejects(form.setFields(g, { Amount: text }), (e) => e.code === 'VALUE_NOT_SET' && /decimal point/.test(e.message) && e.evidence.value === text, text);
+    assert.equal((await amount())[0], '', 'nothing is typed');
+    for (const [text, number] of [['1,500', '1500'], ['$1,500.5', '1500.5'], ['1 500.5', '1500.5'], ['12.5%', '12.5']]) { // control: one number each, in this user's own format
+      await form.setFields(g, { Amount: text });
+      assert.equal((await amount())[1], number, `${text} for ${marks}`);
+    }
+  }
 });

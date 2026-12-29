@@ -47,6 +47,15 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });
 
+test('a wait met only by an error toast, through a condition with no type, is weak', () => {
+  const met = (any, matched) => { const { pass, weak, reason } = checks.map('sf_wait', { any }, { matched }); return { pass, weak, reason }; };
+  const strong = { pass: true, weak: undefined, reason: undefined };
+  assert.deepEqual(met([{ text: 'Done' }, { toast: 'saved' }], { index: 1, toast: 'saved', type: 'error' }), { pass: true, weak: true, reason: 'met by an error toast, and the condition names no type' });
+  assert.deepEqual(met([{ toast: 'saved', type: 'error' }], { index: 0, toast: 'saved', type: 'error' }), strong, 'the wait meant the error');
+  assert.deepEqual(met([{ toast: 'saved' }], { index: 0, toast: 'saved', type: 'success' }), strong);
+  assert.deepEqual(met([{ toast: 'saved' }, { text: 'Done' }], { index: 1, text: 'Done' }), strong);
+});
+
 test('sf_verify_live records the marker, false on STALE_BUILD', () => {
   assert.deepEqual(checks.map('sf_verify_live', { marker: 'v2' }, { live: true }), { tool: 'sf_verify_live', oracle: 'rendered', target: {}, expected: 'v2', actual: true, pass: true });
   assert.equal(checks.map('sf_verify_live', { marker: 'v2' }, null, fail('STALE_BUILD', {})).actual, false);

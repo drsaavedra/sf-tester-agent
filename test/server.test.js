@@ -187,7 +187,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     const at = { recordId: await newProbe(), lwcApiName: 'sfUiProbe' };
     assert.equal((await call('sf_click', { ...at, name: 'Ping' })).isError, false);
     const wait = await call('sf_wait', { ...at, any: [{ text: 'text that never renders' }, { toast: 'pong' }], timeoutMs: 15_000 });
-    assert.deepEqual([wait.isError, wait.body.matched, wait.body.toasts.map((x) => x.title)], [false, { index: 1, toast: 'pong' }, ['Ping']], JSON.stringify(wait.body));
+    assert.deepEqual([wait.isError, wait.body.matched, wait.body.toasts.map((x) => x.title)], [false, { index: 1, toast: 'pong', type: 'success' }, ['Ping']], JSON.stringify(wait.body));
     assert.ok(ordered(wait.body.at.start, wait.body.at.seen, wait.body.at.end), JSON.stringify(wait.body));
     assert.equal((await call('sf_wait', { ...at, text: 'x', any: [{ text: 'y' }] })).body.code, 'BAD_ARGS');
   });
@@ -202,7 +202,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.deepEqual([before.body.code, before.body.evidence?.toasts], ['TIMEOUT', []], JSON.stringify(before.body));
     assert.equal((await call('sf_click', { ...at, name: 'Ping' })).isError, false);
     const wait = await call('sf_wait', { ...at, any: [{ toast: 'pong' }], timeoutMs: 15_000 });
-    assert.deepEqual([wait.isError, wait.body.matched], [false, { index: 0, toast: 'pong' }], JSON.stringify(wait.body));
+    assert.deepEqual([wait.isError, wait.body.matched], [false, { index: 0, toast: 'pong', type: 'success' }], JSON.stringify(wait.body));
   });
 
   // A route is several tools in one call: it opens and reads the inline dialog, and stops at the first failing step.

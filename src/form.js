@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, openRich, richGroup, lost, snapshot, within } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, NUMBER, hostNumber, plainNumber, typeNumber, openRich, richGroup, lost, snapshot, within } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -24,9 +24,10 @@ const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // An Aura picklist (a Task's Status) is an <a role=combobox> named by its label and its value: "Priority Normal".
 // ponytail: a second Aura picklist whose label starts with this one's and a space matches too.
 const groupOf = (f, label) => f.scope.getByRole('group', { name: new RegExp(`^(required)?${esc(label)}$`) });
+const COORDINATE = /__(Latitude|Longitude)__s$/; // its box is a text one, which parses no number
 const locate = (f, field) => {
   // A Geolocation draws group "Spot" with textboxes "Latitude" and "Longitude", whatever the model labels a part.
-  const part = /__(Latitude|Longitude)__s$/.exec(field.apiName);
+  const part = COORDINATE.exec(field.apiName);
   if (part && field.itemLabel) return groupOf(f, field.itemLabel).getByRole('textbox', { name: part[1], exact: true });
   if (GROUP.includes(field.dataType)) return groupOf(f, field.label);
   const exact = f.scope.getByRole(field.role || ROLE[field.dataType] || 'textbox', { name: field.label, exact: true });
@@ -598,6 +599,8 @@ async function setFields(f, values, { objects = {}, picklist } = {}) {
       await input.fill(typed);
       landed(field, value, typed, await input.inputValue()); // before the blur formats it
       await input.press('Tab');
+    } else if (NUMBER.includes(field.dataType) && !COORDINATE.test(apiName)) {
+      await typeNumber(input, value, { label: apiName, apiName });
     } else {
       if (field.dataType === 'TextArea' && !(await input.count()) && (await openRich(f.scope, field.label))) await input.waitFor({ timeout: 5_000 });
       await replaceText(input, String(value));
@@ -626,7 +629,7 @@ async function shownIn(f, field) {
   if (field.dataType === 'DateTime') return text(`${await input.getByRole('textbox', { name: 'Date', exact: true }).inputValue(t)} ${await input.getByRole('combobox', { name: 'Time', exact: true }).inputValue(t)}`);
   if (field.dataType === 'MultiPicklist') return text((await input.getByRole('listbox', { name: 'Chosen', exact: true }).getByRole('option').allInnerTexts()).map((x) => x.trim()).sort().join(';'));
   // A blurred number box shows display text ($1,500.50, 35%, 1,235); its lightning-input host holds the number. null: none.
-  if (NUMBER.includes(field.dataType)) return text(await input.evaluate((e) => { for (let n = e; n; n = n.parentNode || n.host) if (n.localName === 'lightning-input') return String(n.value ?? ''); return null; }, null, t));
+  if (NUMBER.includes(field.dataType)) return text(await hostNumber(input, t));
   return boxValue(input);
 }
 
@@ -659,16 +662,15 @@ async function formHolds(f) {
 }
 
 // The stored value against the one typed, by kind; undefined for a kind not compared (rich text, a compound field).
-const NUMBER = ['Double', 'Int', 'Long', 'Currency', 'Percent'];
 const STRING = ['String', 'TextArea', 'Phone', 'Email', 'Url', 'Date', 'Boolean', 'ComboBox'];
 function stored(kind, typed, { value, displayValue }, name, scale) {
   const want = typed == null ? '' : String(typed);
   if (want === '') return value == null || value === '';
   if (NUMBER.includes(kind)) {
-    const n = Number(want.replace(/,/g, '')), p = 10 ** scale; // the org drops 1,000's comma
+    const plain = plainNumber(want), n = plain === null ? NaN : Number(plain), p = 10 ** scale; // the org drops 1,000's comma
     if (value == null) return false;
     // Past its scale the org rounds or truncates by field type, so either neighbour at that scale matches.
-    const past = Number.isInteger(scale) && (want.split('.')[1] || '').length > scale;
+    const past = Number.isInteger(scale) && (plain?.split('.')[1] || '').length > scale;
     return n === Number(value) || (past && [Math.floor(n * p), Math.ceil(n * p)].some((k) => k / p === Number(value)));
   }
   if (kind === 'DateTime') return value != null && instantOf(want) === instantOf(value); // the whole instant
@@ -738,6 +740,8 @@ async function save(f, { timeout = 30_000 } = {}) {
     if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
     return { outcome: 'saved', recordId, ...extra, toasts: raised(page), fieldErrors: [], pageErrors: [], ...(values && { values }) };
   };
+  // What an edit that ends saved adds when it changed no value it set.
+  const same = (values) => { const unchanged = values && unchangedBy(f, values); return unchanged ? { unchanged } : {}; };
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
   await press(f, 'Save');
@@ -807,7 +811,7 @@ async function save(f, { timeout = 30_000 } = {}) {
       if (values.mismatched.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and it does not hold the value the form held for ${values.mismatched.map((m) => m.apiName).join(', ')}`, { recordId: f.recordId, object: f.model.objectApiName, url: page.url(), modstamp, values, toasts: raised(page) });
       const unproved = unprovedOf(values);
       if (unproved.length) throw new SfUiError('SAVE_UNCONFIRMED', `the page left record ${f.recordId} and ${unproved.map(what).join(', ')} was not compared`, { recordId: f.recordId, object: f.model.objectApiName, url: page.url(), modstamp, values, toasts: raised(page) });
-      return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
+      return { outcome: 'saved', recordId: f.recordId, ...same(values), toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     // A save that stays reads the record back for a confirm field; the call's other fields are compared as a left save's are.
     if (f.recordId && confirms.length) {
@@ -815,10 +819,13 @@ async function save(f, { timeout = 30_000 } = {}) {
       const values = after ? valueCheck(held, before, after, f.unmatched) : null;
       const why = !values ? 'its values could not be read back' : failing(values);
       if (why) throw new SfUiError('SAVE_UNCONFIRMED', `record ${f.recordId} saved, but ${why}`, { recordId: f.recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
-      return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], values };
+      return { outcome: 'saved', recordId: f.recordId, ...same(values), toasts: raised(page), fieldErrors: [], pageErrors: [], values };
     }
     if (!f.recordId) return createdAs(opened);
-    return { outcome: 'saved', recordId: f.recordId, toasts: raised(page), fieldErrors: [], pageErrors: [] };
+    // Read back only when the record held each value before: a number the org rounds, or automation, can still change one.
+    // ponytail: a lookup picked with no id in its option is not known to be held, as before is read with no record names.
+    const after = before && unchangedBy(f, valueCheck(held, before, before, f.unmatched)) && (await read((signal) => readBackRecord(f, undefined, signal)));
+    return { outcome: 'saved', recordId: f.recordId, ...same(after && valueCheck(held, before, after)), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
 
   const [labels, pageErrors] = [[], []];
@@ -934,6 +941,13 @@ function valueCheck(held, before, after, unmatched = []) {
   out.notChecked.push(...unmatched); // sf_fill labels that name no one field
   if (!Object.keys(held).length && !unmatched.length) out.notChecked.push({ why: 'no field was set through sf_set_fields or sf_fill, so only the stamp and its writer confirm it' });
   return out;
+}
+
+// The fields set, when the record held each value before the save and after it; null when one changed or is not known. A
+// click or a key on the open form (touched) can change a box the form does not track.
+function unchangedBy(f, { checked, mismatched, notChecked }) {
+  const known = !f.touched && !checked.length && !mismatched.length && notChecked.every((x) => x.why === HELD);
+  return known ? notChecked.map((x) => x.apiName) : null;
 }
 
 // A form can close between the check and the click (the conflict dialog's Save closes it a moment later), so a click

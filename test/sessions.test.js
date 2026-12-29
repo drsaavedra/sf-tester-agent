@@ -42,7 +42,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     assert.notEqual(body.session, 'default', JSON.stringify(body));
     await call('sf_open_record', { recordId: probe, session: body.session });
     assert.match((await call('sf_page_snapshot', { session: body.session })).body.url, new RegExp(probe));
-    assert.doesNotMatch((await call('sf_page_snapshot')).body.url, new RegExp(probe), 'the default page did not move');
+    assert.doesNotMatch((await call('sf_page_snapshot', { session: 'default' })).body.url, new RegExp(probe), 'the default page did not move');
     assert.equal((await call('sf_end', { session: body.session })).isError, false);
     const gone = await call('sf_whoami', { session: body.session });
     assert.deepEqual([gone.body.code, gone.body.evidence.session], ['NO_SESSION', body.session]);
@@ -119,7 +119,7 @@ test('sessions', { skip, timeout: 300_000 }, async (t) => {
     const second = (await quick('sf_start', { org: env.org, session: 'new' })).body.session;
     assert.equal((await quick('sf_whoami', { session: first })).body.code, 'NO_SESSION');
     assert.equal((await quick('sf_whoami', { session: second })).isError, false);
-    assert.equal((await quick('sf_whoami')).isError, false);
+    assert.equal((await quick('sf_whoami', { session: 'default' })).isError, false);
   });
 });
 
@@ -276,7 +276,7 @@ test('a restart without headed keeps the session headed, and sf_start says which
   const restarted = (await call('sf_start', { org: 'stub', session: id.session }, 10_000)).body;
   const off = (await call('sf_start', { org: 'stub', session: id.session, headed: false }, 10_000)).body;
   await call('sf_start', { org: 'stub', headed: true }, 10_000);
-  await call('sf_end', {}, 10_000);
+  await call('sf_end', { session: 'default' }, 10_000);
   const fresh = (await call('sf_start', { org: 'stub' }, 10_000)).body;
   assert.deepEqual([id.headed, restarted.headed, off.headed, fresh.headed], [true, true, false, false]);
   // The launch itself, not only the answer: a restart without headed launches with a window.
@@ -543,6 +543,17 @@ test('no tool result carries an access token', { timeout: 30_000 }, async (t) =>
   assert.ok(seen.every((s) => s.includes('<redact')), `each stub put the token in its result: ${seen.join('\n')}`);
 });
 
+// No org: a session id of another session (a link with sessionId=) goes by its shape, and an org Id alone stays.
+test('no tool result carries the session id of another session', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const { at, ...seen } = (await call('sf_api', { path: '/leak-other' }, 10_000)).body;
+  assert.deepEqual(seen, {
+    links: ['sessionId=<redacted>&x=1', 'sessionId=<redacted>&x=1', 'u%3FsessionId%3D<redacted>%26x', '<redacted>'],
+    org: '00D000000000001AAA', prose: 'in 00D000000000001! Done',
+  });
+});
+
 // No org: a first sf_start that fails holding the bare token, before any session exists, redacts it too.
 test('a first sf_start that fails with the bare token redacts it', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
@@ -627,6 +638,18 @@ test('at the cap sf_start frees a session idle past the cap idle time, and refus
   const c = await start();
   assert.equal(c.isError, false, JSON.stringify(c.body));
   assert.deepEqual([(await read(a)).body.code, (await read(b)).isError], ['NO_SESSION', false]);
+});
+
+// A first start holds no id while it waits for an idle browser to close: one that took the id meanwhile keeps it.
+test('two starts with no session, the first waiting on an idle browser: only one gets the default session', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, { SF_TESTER_IDLE_MS: '1000' }, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const idle = (await call('sf_start', { org: 'slowstart', session: 'new' }, 10_000)).body.session;
+  assert.ok(idle);
+  await new Promise((r) => setTimeout(r, 1100));
+  const first = call('sf_start', { org: 'stub' }, 10_000);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await call('sf_start', { org: 'other' }, 10_000)).isError, false);
+  assert.equal((await first).body.code, 'SESSION_REPLACED');
 });
 
 // A call in work is not idle: at the cap, a session whose 2 s call started past the cap idle time is not closed under it,
@@ -809,6 +832,64 @@ test('sf_scenario without a session is BAD_ARGS while a named session is open, e
   assert.equal(explicit.isError, false, JSON.stringify(explicit.body));
 });
 
+// No org: two testers share the server, and one forgets its session: its click must not land in the other's browser.
+test('a page tool without a session is BAD_ARGS while a named session is open', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub', budget: 20 }, 10_000);
+  const tries = [['sf_click', { name: 'Go' }], ['sf_api', { path: '/created' }], ['sf_run_route', { steps: [{ tool: 'sf_click', args: { name: 'Go' } }] }]];
+  for (const [name, args] of tries) assert.equal((await call(name, args, 10_000)).isError, false, `control: ${name} takes the default session while it is the only one`);
+  const named = (await call('sf_start', { org: 'other', session: 'new' }, 10_000)).body.session;
+  for (const [name, args] of tries) {
+    const refused = await call(name, args, 10_000);
+    assert.deepEqual([refused.body.code, refused.body.evidence?.open], ['BAD_ARGS', [named]], `${name} ${JSON.stringify(refused.body)}`);
+    for (const session of [named, 'default']) assert.equal((await call(name, { ...args, session }, 10_000)).isError, false, `${name} on ${session}`);
+  }
+  assert.equal((await call('sf_end', {}, 10_000)).body.code, 'BAD_ARGS', 'sf_end would close the browser of the other tester');
+  assert.equal((await call('sf_whoami', { session: 'default' }, 10_000)).isError, false, 'and it is still open');
+  // A tool that drives no page keeps its own rule.
+  for (const [name, args] of [['sf_combinations', {}], ['sf_verify_checks', { org: 'stub', checksFile: '/abs/ok.json' }]]) assert.equal((await call(name, args, 10_000)).isError, false, name);
+  await call('sf_end', { session: named }, 10_000);
+  assert.equal((await call('sf_click', { name: 'Go' }, 10_000)).isError, false, 'the default session is the only one again');
+  // 3 calls before, 3 that named default and a whoami, the verify and 1 after: a refused call is not charged to the default session.
+  const end = (await call('sf_end', {}, 10_000)).body;
+  assert.equal(end.calls.used, 9);
+  assert.equal(end.improvements, undefined, 'nor is it an error for the default session to account for');
+});
+
+test('sf_start without a session does not replace a live session of another user or org', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  const start = (args) => call('sf_start', args, 10_000);
+  await start({ org: 'stub', app: 'SF UI Console' });
+  const refused = await start({ org: 'other' });
+  assert.deepEqual([refused.body.code, refused.body.evidence.org], ['BAD_ARGS', 'stub'], JSON.stringify(refused.body));
+  assert.equal((await call('sf_whoami', {}, 10_000)).body.app?.label, 'SF UI Console', 'the first browser still runs');
+  assert.equal((await start({ org: 'unresolvable' })).body.code, 'BAD_ARGS', 'an alias whose user cannot be read is another org');
+  assert.equal((await start({ org: 'stub-alias' })).isError, false, 'the same user by another alias restarts it');
+  assert.equal((await start({ org: 'other', session: 'default' })).isError, false, 'naming default replaces it');
+  assert.equal((await start({ org: 'unresolvable', session: 'default' })).isError, false);
+  assert.equal((await start({ org: 'unresolvable' })).isError, false, 'the same alias, its user unread both times, restarts it');
+  assert.equal((await start({ org: 'unresolvable-too' })).body.code, 'BAD_ARGS', 'two users that cannot be read are not one user');
+  assert.equal((await start({ org: 'closed', session: 'default' })).isError, false);
+  assert.equal((await start({ org: 'other' })).isError, false, 'a dead browser is nobody\'s');
+  assert.equal((await call('sf_end', {}, 10_000)).body.improvements, undefined, 'a refused start is no error of the default session');
+  // The first browser is still launching: its entry is held with no browser yet.
+  const slow = start({ org: 'slowstart' });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await start({ org: 'other' })).body.code, 'BAD_ARGS', 'a start in progress is not replaced either');
+  assert.equal((await slow).isError, false, 'and it finishes');
+  // The first tester restarts its own: while the old browser still closes, the id is taken.
+  const again = start({ org: 'slowstart', session: 'default' });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await start({ org: 'other' })).body.code, 'BAD_ARGS', 'nor is one whose old browser is still closing');
+  assert.equal((await again).isError, false);
+  // A restart that lost its id while the old browser closed ends there, with no launch.
+  const lost = start({ org: 'slowstart', session: 'default' });
+  await new Promise((r) => setTimeout(r, 300));
+  await call('sf_end', { session: 'default' }, 10_000);
+  const { body } = await lost;
+  assert.deepEqual([body.code, body.evidence?.timings?.auth], ['SESSION_REPLACED', undefined], JSON.stringify(body));
+});
+
 // No org: stub-server.js serves the user's tabs in two pages, the custom ones on page 2, and runs openTab for real.
 test('sf_open_tab returns the label the user sees and opens a label by its API name', { timeout: 30_000 }, async (t) => {
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
@@ -970,7 +1051,7 @@ test('a stale call that finds its browser gone leaves the session sf_start made,
   assert.equal((await call('sf_start', { org: 'dies' }, 10_000)).isError, false);
   const route = call('sf_run_route', { steps: [{ tool: 'sf_api', args: { path: '/slow' } }, { tool: 'sf_page_errors' }] }, 10_000); // 2 s, then the next step needs a session
   await new Promise((ok) => setTimeout(ok, 500));
-  assert.equal((await call('sf_start', { org: 'x' }, 10_000)).isError, false); // ends the old browser, registers the new entry
+  assert.equal((await call('sf_start', { org: 'x', session: 'default' }, 10_000)).isError, false); // ends the old browser, registers the new entry
   assert.equal((await route).isError, true, 'the stale route stops on its dead browser');
   assert.equal((await call('sf_page_errors', {}, 10_000)).isError, false, 'the new session is still there');
 });

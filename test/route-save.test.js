@@ -250,6 +250,50 @@ test('a wait that ran out and passed when sent again is saved with the time the 
   assert.deepEqual(await times('Longer', [late, wait(300), wait(150_000)]), [150_000]);
 });
 
+test('a wait for the first of several is saved as the one condition that held, with its toast\'s type, so the other outcome replays red', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts' });
+  const wait = ['sf_wait', { any: [{ toast: 'Could not save' }, { toast: 'Saved' }], timeoutMs: 1_500 }];
+  const end = await run(call, 'Save works', 'PASS', [open, ['sf_press', { key: 'Late' }], wait]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(end.body.checks[0].expected, wait[1].any, 'the check keeps the wait as it was sent');
+  const { route } = saved()[0];
+  assert.deepEqual(route.at(-1), { tool: 'sf_wait', args: { any: [{ toast: 'Saved', type: 'success' }], timeoutMs: 1_500 } });
+  const replayOn = async (late) => (await (await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(late) } })).call('sf_run_route', { steps: route })).body;
+  assert.equal((await replayOn({})).last?.matched.toast, 'Saved', 'control: the page that saves');
+  assert.equal((await replayOn({ type: 'error', title: 'Could not save' })).evidence?.code, 'TIMEOUT');
+  assert.equal((await replayOn({ type: 'error', title: 'Not saved' })).evidence?.code, 'TIMEOUT', 'the same text in an error toast');
+});
+
+test('a toast whose type no condition can name is saved with no type', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'other' }) } });
+  const end = await run(call, 'Plain toast', 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [{ toast: 'Saved' }], timeoutMs: 1_500 }]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(saved()[0].route.at(-1).args.any, [{ toast: 'Saved' }]);
+});
+
+test('a PASS whose only check an untyped error toast met is weak and saves no route; one that names the error is not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'error', title: 'Could not be saved' }) } });
+  const ends = async (title, cond) => (await run(call, title, 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [cond], timeoutMs: 1_500 }]])).body;
+  const untyped = await ends('Untyped', { toast: 'saved' });
+  assert.deepEqual([untyped.weak, untyped.checks[0].weak, untyped.route], [true, true, { saved: false, reason: 'NO_CHECK' }], JSON.stringify(untyped));
+  const typed = await ends('Typed', { toast: 'saved', type: 'error' });
+  assert.deepEqual([typed.weak, typed.checks[0].weak, typed.route.saved], [undefined, undefined, true], JSON.stringify(typed));
+  // Beside a check from before the page opened, the untyped wait is still no check of the route's own.
+  await call('sf_scenario', { plan: [{ title: 'Beside', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Beside' });
+  for (const [name, args] of [['sf_api', check], open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [{ toast: 'saved' }], timeoutMs: 1_500 }]]) await call(name, args);
+  const beside = (await call('sf_scenario', { end: 'Beside', result: 'PASS' })).body;
+  assert.deepEqual([beside.weak, beside.route], [undefined, { saved: false, reason: 'NO_CHECK' }], JSON.stringify(beside));
+});
+
+test('a route whose wait has an empty text or toast is refused before its first step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { org: 'toasts' });
+  for (const args of [{ text: ' ' }, { any: [{ toast: '' }] }]) {
+    const r = await call('sf_run_route', { steps: [opened, { tool: 'sf_wait', args }] });
+    assert.deepEqual([r.body.code, r.body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(r.body));
+  }
+});
+
 test('the stored id is read from the path its reference names, not from another recordId in the answer', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const echo = (id) => ({ path: `/echo/${id}`, expect: { path: 'echo', equals: `/echo/${id}` } });
@@ -712,7 +756,7 @@ test('the session\'s last green verify, run before any plan, leads every route s
   await call('sf_start', { org: 'stub' });
   await run(call, 'Access G', 'PASS', [open, ['sf_api', check]]);
   assert.deepEqual(saved()[6].route, [verify, ...route], JSON.stringify(saved()[6].route));
-  await call('sf_start', { org: 'other' }); // a start on another org drops it
+  await call('sf_start', { org: 'other', session: 'default' }); // a start on another org drops it
   await run(call, 'Access H', 'PASS', [open, ['sf_api', check]]);
   assert.deepEqual(saved()[7].route, route, JSON.stringify(saved()[7].route));
 });
@@ -788,7 +832,7 @@ test('the org is compared by username: an alias of the session\'s org keeps the 
 test('a verify still running when sf_start moves the session to another org leads no route', { timeout: 30_000 }, async (t) => {
   const { call, saved, dir } = await serve(t);
   const v = await held(call, dir, 'start');
-  assert.equal((await call('sf_start', { org: 'other' })).isError, false);
+  assert.equal((await call('sf_start', { org: 'other', session: 'default' })).isError, false);
   assert.equal(v.state.pending, true, 'control: the verify had not answered when the start returned');
   assert.equal((await v.release()).body.verdict, 'green', 'control: the verify itself went green');
   const end = await run(call, 'Start mid verify', 'PASS', [open, ['sf_api', check]]);
@@ -837,7 +881,7 @@ test('a restart of the live session on the same org keeps the check and the open
   assert.equal(live.body.route?.saved, true, JSON.stringify(live.body));
   assert.deepEqual(saved()[0].route, [verify, ...route], JSON.stringify(saved()[0].route));
   await call('sf_scenario', { start: 'Elsewhere' });
-  assert.equal((await call('sf_start', { org: 'other' })).isError, false); // another org: a new run
+  assert.equal((await call('sf_start', { org: 'other', session: 'default' })).isError, false); // another org: a new run
   const next = await call('sf_scenario', { start: 'Next' });
   assert.equal(next.isError, false, JSON.stringify(next.body));
 });
@@ -849,7 +893,7 @@ test('a same-org restart with no live browser keeps the open scenario, which sti
   await call('sf_scenario', { start: 'Recover' });
   await call(...open);
   await call('sf_api', check);
-  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
+  assert.equal((await call('sf_start', { org: 'slowlogin', session: 'default' })).isError, true, 'control: the failed start leaves no browser');
   assert.equal((await call('sf_start', { org: 'stub' })).isError, false); // the documented recovery: the same id again
   assert.equal((await call('sf_scenario', { start: 'After recover' })).body.evidence?.open, 'Recover', 'the scenario is still open');
   const end = await call('sf_scenario', { end: 'Recover', result: 'PASS' });
@@ -884,7 +928,7 @@ test('a verify a whole scenario opened and closed around is not kept', { timeout
 test('a verify from a run that died, answering after the same-org start that dropped the check, is not kept', { timeout: 30_000 }, async (t) => {
   const { call, saved, dir } = await serve(t);
   const v = await held(call, dir, 'dead');
-  assert.equal((await call('sf_start', { org: 'slowlogin' })).isError, true, 'control: the failed start leaves no browser');
+  assert.equal((await call('sf_start', { org: 'slowlogin', session: 'default' })).isError, true, 'control: the failed start leaves no browser');
   assert.equal((await call('sf_start', { org: 'stub' })).isError, false);
   assert.equal(v.state.pending, true, 'control: the verify had not answered when the start returned');
   assert.equal((await v.release()).body.verdict, 'green');
@@ -1334,8 +1378,8 @@ test('on a production org a PASS saves no route unless sf_start asks with saveRo
   assert.equal((await run(call, 'Prod on', 'PASS', [open, ['sf_api', check]])).body.route.saved, true);
   assert.equal((await call('sf_start', { org: 'prod' })).body.saveRoutes, true, 'a restart keeps the last one given');
   // Asked on a scratch org, it does not follow a restart onto production: the default is back there.
-  assert.equal((await call('sf_start', { org: 'stub', saveRoutes: true })).body.saveRoutes, true);
-  assert.equal((await call('sf_start', { org: 'prod' })).body.saveRoutes, false, 'another org takes its own default');
+  assert.equal((await call('sf_start', { org: 'stub', session: 'default', saveRoutes: true })).body.saveRoutes, true);
+  assert.equal((await call('sf_start', { org: 'prod', session: 'default' })).body.saveRoutes, false, 'another org takes its own default');
   // Control: off by request on a scratch org too, and on by default there.
   const other = await serve(t, { started: false });
   assert.equal((await other.call('sf_start', { org: 'stub' })).body.saveRoutes, true);
@@ -1389,7 +1433,7 @@ test('each session keeps its own catalogue, and one that names none never reads 
   const three = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
   assert.equal((await save(three, 'c@x')).body.file, env, 'a new session');
   await call('sf_start', { org: 'stub', catalogue: a });
-  await call('sf_end', {});
+  await call('sf_end', { session: 'default' });
   await call('sf_start', { org: 'stub' });
   assert.deepEqual(await ids('default'), ['c@x'], 'the default session after sf_end');
   assert.equal((await save('default', 'd@x')).body.file, env);
@@ -1417,6 +1461,23 @@ test('with no session given, sf_combinations and sf_promote_route refuse while a
   assert.equal((await call('sf_combinations', { session: plain, container: 'x' })).isError, false, 'another session given, it reads its own');
   await call('sf_end', { session: one });
   assert.equal((await call('sf_combinations', { container: 'x' })).isError, false, 'after its sf_end nothing holds a catalogue');
+});
+
+test('a record call refused for its missing session is no error of the default session', { timeout: 30_000 }, async (t) => {
+  const { call, dir } = await serve(t); // the default session is another tester's
+  const one = (await call('sf_start', { org: 'stub', session: 'new' })).body.session;
+  const refused = async (name, args, why) => { const { body } = await call(name, args); assert.equal(body.code, 'BAD_ARGS', name); assert.match(body.message, why, name); };
+  const entry = { id: 'p@x', component: 'p', container: 'x', interaction: 'i', task: 't', requirement: 'r', route: [opened, { tool: 'sf_api', args: check }] };
+  await refused('sf_save_route', entry, /lose its persona/);
+  await refused('sf_scenario', { plan: [{ title: 'T', kind: 'positive' }] }, /the session your checks run on/);
+  const two = (await call('sf_start', { org: 'stub', session: 'new', catalogue: path.join(dir, 'ticket.json') })).body.session;
+  await refused('sf_combinations', { container: 'x' }, /keeps its own catalogue/);
+  const end = async () => (await call('sf_end', { session: 'default' })).body.improvements;
+  assert.equal(await end(), undefined);
+  await call('sf_start', { org: 'stub', session: 'default' });
+  assert.equal((await call('sf_scenario', { session: 'default', end: 'never started' })).isError, true);
+  assert.ok(await end(), 'control: an error of its own is listed');
+  for (const session of [one, two]) await call('sf_end', { session });
 });
 
 test('a named session whose browser closed does not refuse a call with no session', { timeout: 30_000 }, async (t) => {
@@ -1819,7 +1880,7 @@ test('route first: after one replay of a requirement, later scenarios of it, the
   assert.equal((await call(...open)).isError, false, 'B acts without a replay');
   await call('sf_scenario', { end: 'B', result: 'FAIL', reason: 'probe' });
   assert.equal((await call('sf_scenario', { start: 'A' })).body.routeFirst, undefined, 'A started again is free too');
-  await call('sf_start', { org: 'other' });
+  await call('sf_start', { org: 'other', session: 'default' });
   const moved = await call('sf_scenario', { start: 'B' });
   assert.deepEqual(moved.body.routeFirst?.map((r) => r.id), ['r1@x'], 'another org is a new run');
 });
@@ -1829,7 +1890,7 @@ test('route first: a start on another org closes the scenario, and its refusal w
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
   await firstOf(call, 'Moved', 'Close a Case');
   assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: refused before the move');
-  await call('sf_start', { org: 'other' });
+  await call('sf_start', { org: 'other', session: 'default' });
   const after = await call(...open);
   assert.equal(after.isError, false, JSON.stringify(after.body));
 });
@@ -1982,6 +2043,133 @@ test('end save: under auto, a literal left, a persona route or a remap stays a c
   assert.deepEqual(lists(file), [[[idOf('Find it'), 'tested']], [[idOf('Encoded'), 'candidate'], [remap.id, 'candidate'], [persona.id, 'candidate']]]);
   const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.ok(doc.candidates.at(-1).validity?.persona, 'the last candidate is the persona route');
+});
+
+// A record the route made is new at each replay; one it only edits holds the result from the first run.
+test('end save: under auto, a route that edits a record it did not create stays a candidate and says why; one that creates it is promoted', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { STUB_SAVES: '1', SF_TESTER_PROMOTE: 'auto' } });
+  const [MADE, OTHER] = ['a0X5g00000NeWrEcAF', 'a0X5g00000OtHeRAAV'];
+  const create = [['sf_create_record', { objectApiName: 'Stub__c' }], ['sf_save', {}]];
+  const edit = (recordId) => [['sf_edit_record', { recordId }], ['sf_save', {}]];
+  const inline = (recordId) => [['sf_edit_inline', { recordId, field: 'Name' }], ['sf_save', {}]];
+  const row = (action, args) => [['sf_list', { action, ...args }]];
+  const saves = async (title, calls) => (await run(call, title, 'PASS', [...calls, ['sf_api', check]])).body.route;
+  const why = (step, tool = 'sf_save') => `step ${step} ${tool} edits a record that no sf_create_record of the route made, so a replay may find the new value already there: read the route, and unless it makes that record itself, give it one of its own (create and perRoute) before you promote it`;
+  const drafts = [];
+  for (const [title, calls, reasons] of [
+    ['Edits', edit(OTHER), [why(1)]],
+    ['Edits inline', [open, ...inline(OTHER)], [why(2)]],
+    ['Creates one, edits another', [...create, ...edit(OTHER)], [why(3)]],
+    ['Creates one, edits another inline', [...create, ...inline(OTHER)], [why(3)]],
+    ['Edits, then creates', [...edit(OTHER), ...create], [why(1)]],
+    ['Edits a row', [open, ...row('edit', { row: OTHER, column: 'Name', value: 'x' })], [why(1, 'sf_list')]],
+    ['Edits rows, one its own', [...create, ...row('massEdit', { rows: [MADE, OTHER], column: 'Name', value: 'x' })], [why(2, 'sf_list')]],
+    ['Gives rows away', [open, ...row('changeOwner', { rows: [OTHER], owner: 'A' })], [why(1, 'sf_list')]],
+    // The record that the put-right save made is the route's own: its later edit is no reason.
+    ['Is blocked, then creates and edits it', [create[0], ['sf_set_fields', { values: { Name: 'block' } }], ['sf_save', {}], ['sf_set_fields', { values: { Name: 'ok' } }], ['sf_save', {}], ...edit(MADE)], ['step 3 sf_save put right a blocked save that is left out, so the route does not test that block']],
+    ['Edits its own, blocked then right', [...create, edit(MADE)[0], ['sf_set_fields', { values: { Name: 'block' } }], ['sf_save', {}], ['sf_set_fields', { values: { Name: 'ok' } }], ['sf_save', {}]], ['step 5 sf_save put right a blocked save that is left out, so the route does not test that block']],
+    ['Moves a card', [open, ...row('move', { row: OTHER, to: 'Done' })], [why(1, 'sf_list')]],
+  ]) {
+    const out = await saves(title, calls);
+    assert.deepEqual([out.saved, out.promoted], [true, false], `${title}: ${JSON.stringify(out)}`);
+    assert.equal(out.note, `kept a candidate, as a replay may fail or prove nothing: ${reasons.join('; ')}`, title);
+    drafts.push([out.id, 'candidate']);
+  }
+  const promoted = [];
+  for (const [title, calls] of [
+    ['Creates', create],
+    ['Creates, then edits it', [...create, ...edit(MADE), ...inline(MADE.slice(0, 15))]],
+    ['Creates, then edits its row', [...create, ...row('edit', { row: MADE, column: 'Name', value: 'x' }), ...row('changeOwner', { rows: [MADE], owner: 'A' })]],
+    ['Only opens an edit', [open, edit(OTHER)[0]]],
+    ['Selects a row', [open, ...row('select', { rows: [OTHER] })]],
+  ]) {
+    const out = await saves(title, calls);
+    assert.deepEqual([out.saved, out.promoted, out.note], [true, true, undefined], `${title}: ${JSON.stringify(out)}`);
+    promoted.push([out.id, 'tested']);
+  }
+  assert.deepEqual(lists(file), [promoted, drafts]);
+});
+
+test('end save: under auto, a route whose wait matched an error toast, or one of several conditions with no success toast, stays a candidate and says why', { timeout: 30_000 }, async (t) => {
+  const late = ['sf_press', { key: 'Late' }];
+  const either = [{ toast: 'Saved' }, { toast: 'Could not save' }];
+  const none = 'waited for any of 2 conditions and matched no success toast';
+  for (const [toast, any, reason] of [
+    [{ type: 'error', title: 'Not saved' }, [{ toast: 'saved', type: 'error' }], 'matched an error toast'],
+    [{ type: 'error', title: 'Not saved' }, [{ toast: 'saved' }], 'matched an error toast'],
+    [{ type: 'error', title: 'Could not save' }, either, 'matched an error toast'],
+    [{ type: 'warning' }, either, none],
+    [{ type: 'other' }, either, none],
+    [{}, [{ toast: 'Could not save' }, { text: 'Done' }], none],
+    [{}, [{ text: 'Done' }], undefined],
+    [{}, either, undefined],
+    [{}, [{ toast: 'Saved', type: 'success' }, { toast: 'save', type: 'error' }], undefined],
+    [{}, [{ toast: 'Saved' }], undefined],
+    [{ type: 'warning' }, [{ toast: 'Saved' }], undefined],
+  ]) {
+    const { call, file } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(toast), SF_TESTER_PROMOTE: '' } });
+    const out = (await run(call, 'Waits', 'PASS', [open, late, ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]])).body.route;
+    const note = reason && `kept a candidate, as a replay may fail or prove nothing: step 2 sf_wait ${reason}`;
+    assert.deepEqual([out.saved, out.promoted, out.note], [true, !reason, note], JSON.stringify([toast, any, out]));
+    assert.deepEqual(lists(file)[reason ? 1 : 0], [[idOf('Waits'), reason ? 'candidate' : 'tested']]);
+  }
+});
+
+// Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.
+test('end save: a promoted wait for either of two toasts fails a replay that shows the error toast', { timeout: 30_000 }, async (t) => {
+  const wait = (...any) => [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]];
+  const { call, file } = await serve(t, { org: 'toasts', env: { SF_TESTER_PROMOTE: '' } });
+  await run(call, 'Untyped', 'PASS', wait({ toast: 'Could not save' }, { toast: 'Saved' }));
+  await run(call, 'Typed', 'PASS', wait({ toast: 'save', type: 'error' }, { toast: 'save', type: 'success' }));
+  const routes = JSON.parse(fs.readFileSync(file, 'utf8')).combinations;
+  assert.deepEqual(routes.map((r) => r.id), [idOf('Untyped'), idOf('Typed')], 'both are promoted');
+  for (const [toast, code] of [[{}, undefined], [{ type: 'error', title: 'Could not save' }, 'TIMEOUT'], [{ type: 'error', title: 'Not saved' }, 'TIMEOUT']]) {
+    const page = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify(toast) } });
+    for (const { id, route } of routes) {
+      const { body } = await page.call('sf_run_route', { steps: route });
+      assert.deepEqual([body.evidence?.code, body.evidence?.failedAt], [code, code && 2], `${id} ${JSON.stringify(toast)}: ${JSON.stringify(body)}`);
+    }
+  }
+});
+
+// sf_run_route fails a save that was blocked, met a conflict or changed nothing, so a promoted route must hold none.
+test('end save: a blocked save that was put right is left out, and it or any other save a replay refuses keeps the route a candidate', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { STUB_SAVES: '1', SF_TESTER_PROMOTE: 'auto' } });
+  const [create, save] = [['sf_create_record', { objectApiName: 'Stub__c' }], ['sf_save', {}]];
+  const set = (Name) => ['sf_set_fields', { values: { Name } }];
+  const edit = ['sf_edit_record', { recordId: 'a0X5g00000NeWrEcAF' }];
+  const saves = async (title, calls) => (await run(call, title, 'PASS', [...calls, ['sf_api', check]])).body.route;
+  for (const [title, calls, tools] of [
+    ['Put right', [create, set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
+    ['Put right by a fill', [create, set('block'), save, ['sf_fill', { name: 'Reason', value: 'x' }], save], ['sf_create_record', 'sf_set_fields', 'sf_fill', 'sf_save', 'sf_api']],
+    ['Put right at the second try', [create, set('block'), save, ['sf_page_errors', {}], set('block'), save, set('ok'), save], ['sf_create_record', 'sf_set_fields', 'sf_page_errors', 'sf_set_fields', 'sf_set_fields', 'sf_save', 'sf_api']],
+  ]) {
+    const out = await saves(title, calls);
+    // The block can be what the scenario proves, and the route no longer tries it: a person decides.
+    const at = tools.indexOf('sf_save');
+    assert.deepEqual([out.promoted, out.note], [false, `kept a candidate, as a replay may fail or prove nothing: step ${at} sf_save put right a blocked save that is left out, so the route does not test that block`], `${title}: ${JSON.stringify(out)}`);
+    const { route } = JSON.parse(fs.readFileSync(file, 'utf8')).candidates.find((c) => c.id === out.id);
+    assert.deepEqual(route.map((x) => x.tool), tools, title);
+  }
+  for (const [title, calls, reason] of [
+    ['Stays blocked', [create, set('block'), save], 'step 2 sf_save was blocked'],
+    ['Saved again as it was', [create, set('block'), save, ['sf_page_errors', {}], save], 'step 2 sf_save was blocked'],
+    ['Blocked, then a new form', [create, set('block'), save, create, save], 'step 2 sf_save was blocked'],
+    ['Blocked, and a step that may need the block', [create, set('block'), save, open, save], 'step 2 sf_save was blocked'],
+    ['Blocked, then a conflict', [create, set('block'), save, set('conflict'), save, save], 'step 2 sf_save was blocked, and a replay fails on such a save; step 4 sf_save met a conflict'],
+    ['Conflict', [create, save, edit, set('conflict'), save, save], 'step 4 sf_save met a conflict'],
+    ['Unchanged', [create, save, edit, set('held'), save], 'step 4 sf_save changed nothing'],
+  ]) {
+    const out = await saves(title, calls);
+    assert.deepEqual([out.promoted, out.note], [false, `kept a candidate, as a replay may fail or prove nothing: ${reason}, and a replay fails on such a save`], `${title}: ${JSON.stringify(out)}`);
+  }
+});
+
+test('end save: a route with a literal left and a doubt says both', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { ...made([{ Id: 'a0X5g000009SmOkEAF', Name: 'SMOKE TEST 9', made: 'after' }]), STUB_SAVES: '1', SF_TESTER_PROMOTE: 'auto' } });
+  const out = (await run(call, 'Both', 'PASS', [['sf_edit_record', { recordId: 'a0X5g000009SmOkEAF' }], ['sf_save', {}], ['sf_api', { path: '/echo/q=SMOKE+TEST+9' }], ['sf_api', check]])).body.route;
+  assert.equal(out.promoted, false, JSON.stringify(out));
+  assert.match(out.note, /^kept a candidate that sf_promote_route refuses: .*\. kept a candidate, as a replay may fail or prove nothing: step 1 sf_save edits/);
 });
 
 test('end save: a route promoted under auto lifts route first for its requirement for the rest of the run, not the next run', { timeout: 30_000 }, async (t) => {
