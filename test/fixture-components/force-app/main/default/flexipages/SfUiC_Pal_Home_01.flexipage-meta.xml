@@ -193,20 +193,6 @@
         <itemInstances>
             <componentInstance>
                 <componentInstanceProperties><name>decorate</name><value>true</value></componentInstanceProperties>
-                <componentInstanceProperties><name>richTextValue</name><value>&lt;p&gt;&lt;b&gt;SFUIC Pal A1-116: enterprise_ai_harness:enterpriseAiHarnessHost&lt;/b&gt;&lt;/p&gt;</value></componentInstanceProperties>
-                <componentName>flexipage:richText</componentName>
-                <identifier>lbl_b02</identifier>
-            </componentInstance>
-        </itemInstances>
-        <itemInstances>
-            <componentInstance>
-                <componentName>enterprise_ai_harness:enterpriseAiHarnessHost</componentName>
-                <identifier>enterprise_ai_harness_enterpriseAiHarnessHost</identifier>
-            </componentInstance>
-        </itemInstances>
-        <itemInstances>
-            <componentInstance>
-                <componentInstanceProperties><name>decorate</name><value>true</value></componentInstanceProperties>
                 <componentInstanceProperties><name>richTextValue</name><value>&lt;p&gt;&lt;b&gt;SFUIC Pal A1-174: runtime_commerce_oci:tenantInfoDashboard&lt;/b&gt;&lt;/p&gt;</value></componentInstanceProperties>
                 <componentName>flexipage:richText</componentName>
                 <identifier>lbl_b03</identifier>
