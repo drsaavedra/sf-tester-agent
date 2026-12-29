@@ -15,6 +15,8 @@ async function mainOf(page) {
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut at ${max} of ${text.length} characters]` : text);
 // The limit of modal.read and of a save conflict: one of Salesforce's own dialogs has no component to scope to past a cut.
 const DIALOG_MAX = 20_000;
+// A snapshot as a tester reads it: one space a level, not Playwright's two, so more of the page comes before the cut.
+const ariaOf = async (loc, opts) => (await loc.ariaSnapshot(opts)).replace(/^(?: {2})+/gm, (s) => ' '.repeat(s.length / 2));
 // A page or frame that closed, navigated or detached mid-read: what was read stands; any other error is a bug and surfaces.
 const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
 // The page-side reader, loaded on first use. ponytail: lazy, layer.js requires this file.
@@ -42,7 +44,7 @@ async function marked(loc, text) {
 }
 const snapshot = async (loc, max = 3000) => {
   const at = loc.ariaSnapshot ? loc : await mainOf(loc);
-  return marked(at, cut(await at.ariaSnapshot({ timeout: 5_000 }).catch(() => ''), max));
+  return marked(at, cut(await ariaOf(at, { timeout: 5_000 }).catch(() => ''), max));
 };
 
 // On a miss, what the asked words do match (longest word first, five at most) and the custom components each sits
@@ -355,7 +357,7 @@ async function openedBy(el, page) {
   if (!found) return undefined;
   const pop = page.locator(`[data-sf-ui-opened="${mark}"]`);
   await pop.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => {});
-  return (await pop.isVisible()) ? cut(await pop.ariaSnapshot({ timeout: 2_000 }).catch(() => ''), 1500) : undefined;
+  return (await pop.isVisible()) ? cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500) : undefined;
 }
 
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a
@@ -686,4 +688,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

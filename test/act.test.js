@@ -218,7 +218,7 @@ test('a click that expands a popup returns the popup it controls as opened', { t
     onclick="this.setAttribute('aria-expanded','true');setTimeout(()=>document.getElementById('12:0').hidden=false,200)">Pick an object</button>
     <button>Plain</button></main><div id="12:0" role="menu" hidden><div role="menuitem">Accounts</div><div role="menuitem">Cases</div></div>`)}`);
   const r = await act.click(page, { name: 'Pick an object', timeout: 2_000 });
-  assert.match(r.opened || '', /menuitem "Accounts"[\s\S]*menuitem "Cases"/, JSON.stringify(r));
+  assert.equal(r.opened, '- menu:\n - menuitem "Accounts"\n - menuitem "Cases"', JSON.stringify(r)); // one space a level, as every snapshot
   assert.equal((await act.click(page, { name: 'Plain', timeout: 2_000 })).opened, undefined);
 });
 
@@ -1699,7 +1699,7 @@ test('a copy whose cover read timed out is cut, not covered by the others, no or
 test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
   const browser = (await localPage(t)).context().browser();
   const page = async (html) => { const p = await localPage(t, browser); await p.setContent(html); return p; };
-  const plain = (p) => p.getByRole('main').ariaSnapshot().then((x) => act.cut(x, 3000));
+  const plain = (p) => act.ariaOf(p.getByRole('main')).then((x) => act.cut(x, 3000));
   const over = '<span style="position:absolute;inset:0;background:#fff"></span>';
 
   await t.test('the T1 overlay page ends with the covered line', { timeout: 30_000 }, async () => {
@@ -1813,7 +1813,7 @@ test('snapshot marks covered text, no org', { timeout: 60_000 }, async (t) => {
   await t.test('text behind an open modal backdrop is not reported', { timeout: 30_000 }, async () => {
     const p = await page(`<div aria-hidden="true"><p>Behind the modal</p></div><div style="position:fixed;inset:0;background:#000"></div>
       <div role="dialog" aria-label="Edit" style="position:fixed;left:50px;top:50px;background:#fff"><p>Dialog text</p></div>`);
-    assert.equal(await act.snapshot(p), await act.cut(await p.locator('body').ariaSnapshot(), 3000));
+    assert.equal(await act.snapshot(p), await act.cut(await act.ariaOf(p.locator('body')), 3000));
   });
 
   await t.test('at most 10 covered lines print, then a count of the rest, and the stop line stays last', { timeout: 30_000 }, async () => {
@@ -2266,4 +2266,15 @@ test('the text of a dialog hidden from assistive technology says where it was cu
   assert.equal((await modal.read({}, async (_, max) => max)).snapshot, 20_000, 'a shown dialog has the same limit');
   assert.equal((await modal.read(hidden(20_000))).text, 'x'.repeat(20_000));
   assert.equal((await modal.read(hidden(21_000))).text, `${'x'.repeat(20_000)}\n[cut at 20000 of 21000 characters]`);
+});
+
+// Counts of past runs: an eighth of what snapshots held was indentation.
+test('a snapshot has one space a level, with nothing else of it changed, and the cut counts what is left', async () => {
+  const deep = ['- main:', '  - region "A":', '    - text: "x  - y"', '    - link "L":', '      - /url: /a  b', '- button "B"'].join('\n');
+  const want = ['- main:', ' - region "A":', '  - text: "x  - y"', '  - link "L":', '   - /url: /a  b', '- button "B"'].join('\n');
+  const loc = (text) => ({ ariaSnapshot: async () => text, evaluate: async () => ({ covered: [] }) });
+  assert.equal(await act.ariaOf(loc(deep)), want);
+  assert.equal(await act.snapshot(loc(deep)), want);
+  const long = Array.from({ length: 900 }, () => '      - x').join('\n'); // 9,000 characters as Playwright gives it, 6,299 as shown
+  assert.match(await act.snapshot(loc(long)), /\[cut at 3000 of 6299 characters\]$/);
 });

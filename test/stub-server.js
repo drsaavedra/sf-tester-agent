@@ -81,6 +81,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const none = async () => ({ covered: [] }); // a covered pass that ran and found nothing
 lib.lwc.locate = async (s, recordId, lwcApiName) => {
   if (lwcApiName === 'long') return { host: { ariaSnapshot: async () => 'x'.repeat(7000), evaluate: none }, foundBy: { via: 'long' } };
+  if (lwcApiName === 'deep') return { host: { ariaSnapshot: async () => '- region "A":\n  - group:\n    - text: x', evaluate: none }, foundBy: { via: 'deep' } };
   if (lwcApiName === 'late') { await sleep(1500); return { host: { ariaSnapshot: async () => 'late', evaluate: none }, foundBy: { via: 'late' } }; }
   // A component whose covered pass finds the T1 overlay, and one whose covered pass never answers.
   if (lwcApiName === 'covered') return { host: { ariaSnapshot: async () => 'covered', evaluate: async () => ({ covered: [{ text: 'Size chosen: Large', top: { tag: 'span', label: '' } }], checked: 1, stopped: false }) }, foundBy: { via: 'covered' } };

@@ -302,6 +302,7 @@ test('a long tool snapshot is marked where it was cut', { timeout: 30_000 }, asy
   await call('sf_start', { org: 'stub' }, 10_000);
   const { body } = await call('sf_lwc_read', { recordId: 'a', lwcApiName: 'long' }, 10_000);
   assert.equal(body.snapshot, `${'x'.repeat(6000)}\n[cut at 6000 of 7000 characters]`, JSON.stringify(body).slice(-200));
+  assert.equal((await call('sf_lwc_read', { recordId: 'a', lwcApiName: 'deep' }, 10_000)).body.snapshot.split('\n').slice(0, 3).join('\n'), '- region "A":\n - group:\n  - text: x', 'one space a level');
 });
 
 // No org: the snapshot the tools return marks covered text, and a covered pass that never answers costs 2 s, not the call,

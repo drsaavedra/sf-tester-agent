@@ -403,7 +403,7 @@ const appNow = (s, list) => lib.session.currentApp(s, list).then(
   ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: 'the page shows no Lightning app' }),
   (e) => ({ app: null, appReason: String(e.message || e).slice(0, 300) }));
 
-const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await locator.ariaSnapshot(), max));
+const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await lib.act.ariaOf(locator), max));
 
 tool('sf_improvements', 'For maintainers: known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. Fixed ones only with all; skipped counts log lines that did not parse, when any. Needs no session.',
   { area: z.string().optional(), all: z.boolean().optional().describe('include entries already marked fixed') },
@@ -762,7 +762,8 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     const seen = new Set();
     const dup = mark.plan?.find((p) => seen.has(p.title) || (seen.add(p.title), false));
     if (dup) throw new lib.SfUiError('BAD_ARGS', `plan has two scenarios titled "${dup.title}": a title names one scenario`, { title: dup.title });
-    const out = { ok: true, ...mark };
+    // The titles only: the caller has the plan, the result and the reason it just sent, and verdict says what counts.
+    const out = { ok: true, ...(mark.start && { start: mark.start }), ...(mark.end && { end: mark.end }) };
     // The plan's kinds ride on the session's ledger, kept even when the plan comes before sf_start, so end can judge a positive scenario by its checks.
     const led = (mark.plan || mark.start || mark.end) && checks.ledger(ledgers, id);
     for (const p of mark.plan || []) led.kinds.set(p.title, p.kind);
