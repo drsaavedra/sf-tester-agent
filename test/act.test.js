@@ -602,9 +602,28 @@ test('modal.close names the dialog still showing behind the one it closed, no or
   const close = async () => modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 2_000 });
   assert.deepEqual(await close(), { behind: 'File one' });
   assert.equal(await close(), undefined, 'none behind');
+  await page.setContent(`<div role="dialog" aria-modal="true" style="height:50px"></div>${one('File', 0)}`);
+  assert.deepEqual(await close(), { behind: 'a dialog with no name' });
   // A dialog's own outer frame, gone a moment after it, is not another dialog.
   await page.setContent('<div role="dialog" aria-label="Frame">File<div role="dialog" aria-label="Player"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector(\'[role=dialog]\').remove(), 300)">Close</button></div></div>');
   assert.equal(await close(), undefined, 'its own frame');
+});
+
+test('modal.close presses the only OK of a notice, and refuses a dialog with a choice or no button, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const close = async (buttons) => {
+    await page.setContent(`<div role="dialog" aria-label="Notice">Read me${buttons.map((b) => `<button onclick="document.body.dataset.pressed='${b}'; this.parentNode.remove()">${b}</button>`).join('')}</div>`);
+    return modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 1_000 });
+  };
+  for (const only of ['OK', 'Close error dialog']) {
+    assert.equal(await close([only]), undefined);
+    assert.equal(await page.evaluate(() => document.body.dataset.pressed), only);
+  }
+  const refused = (buttons) => (e) => { assert.deepEqual([e.code, e.evidence], ['ACTION_NOT_AVAILABLE', { dialog: 'Notice', buttons }]); return true; };
+  await assert.rejects(close(['Delete', 'OK']), refused(['Delete', 'OK']));
+  await assert.rejects(close([]), refused([]));
+  assert.equal(await page.getByRole('dialog').count(), 1, 'a refused dialog stays');
 });
 
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.

@@ -7,6 +7,7 @@
 const { requireEnglish } = require('./session');
 const { floored } = require('./wait');
 const { cut, DIALOG_MAX } = require('./act');
+const { SfUiError } = require('./errors');
 
 // A true modal (aria-modal) while one shows: an open utility panel or docked composer is a dialog too, and may sit
 // after it in the page.
@@ -78,14 +79,25 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
 // What a user calls a dialog: its label, else its heading, else the start of its text.
 const nameOf = (dialog) => dialog.evaluate((d) => (d.getAttribute('aria-label')
   || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => d.getRootNode().getElementById?.(id)?.textContent.trim()).filter(Boolean).join(' ')
-  || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 }).catch(() => '');
+  || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\s+/g, ' ').trim().slice(0, 80), null, { timeout: 1_000 }).catch(() => '').then((n) => n || 'a dialog with no name');
 
 // Closes the dialog and answers behind, the name of one still showing: a page can stack several (ten file previews, measured).
 async function close(dialog, { timeout = 30_000 } = {}) {
   const page = dialog.page();
   await requireEnglish({ page });
   const handle = await dialog.elementHandle();
-  await dialog.getByRole('button', { name: /^(Close|Cancel and close|Cancel)$/, includeHidden: Boolean(dialog.hiddenBy) }).first().click({ timeout });
+  const buttons = (name) => dialog.getByRole('button', { name, includeHidden: Boolean(dialog.hiddenBy) }).locator('visible=true');
+  let button = buttons(/^(Close|Cancel and close|Cancel|Close error dialog)$/);
+  await button.or(buttons(/^OK$/)).first().waitFor({ timeout: Math.min(timeout, 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+  if (!(await button.count())) {
+    // A notice (LightningAlert, an Aura showNotice) has one button, OK, which only closes it.
+    const all = await buttons(/(?:)/).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') || e.innerText || e.title).trim()));
+    if (all.join('|') !== 'OK') {
+      throw new SfUiError('ACTION_NOT_AVAILABLE', `the dialog shows no Close or Cancel button${all.length ? ': press one of its buttons with sf_click inModal' : ' and no other; a page that stacks dialogs can leave such an empty one: open the page again'}`, { dialog: await nameOf(dialog), buttons: all });
+    }
+    button = buttons(/^OK$/);
+  }
+  await button.first().click({ timeout });
   await handle.waitForElementState('hidden', { timeout });
   let next;
   for (const end = Date.now() + 1_000; (next = await open({ page }, { timeout: 0 })) && Date.now() < end;) await page.waitForTimeout(100); // its own frame may fade a moment longer
