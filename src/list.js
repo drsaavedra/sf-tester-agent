@@ -650,7 +650,13 @@ async function filtered(c, field, operator, value, n, timeout) {
   const want = { sortBy: sortOf(c), searchTerm: await termOf(c) };
   // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh unless the
   // whole page is drawn and matches, since old rows can begin as the filtered ones do.
-  if (!same(await gridIds(c), await serverIds(c, want))) await act.click(c.main, { name: 'Refresh' });
+  if (!same(await gridIds(c), await serverIds(c, want))) {
+    await act.click(c.main, { name: 'Refresh' });
+    // The old rows stay, and can agree, until the reload ends: its spinner comes at once or a moment later, then goes.
+    const spinner = c.main.locator('.slds-spinner').first();
+    const came = await spinner.waitFor({ state: 'attached', timeout: 1_000 }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+    if (came) await until(() => spinner.count(), (k) => k === 0, { timeout, code: 'LIST_MISMATCH', message: () => 'the filtered list did not finish its Refresh' });
+  }
   const seen = await confirmRows({ ...c, info }, { ...want, timeout, what: 'the filtered list' });
   return { field, value, filters: (info.filteredByInfo || []).length, ...rowsOut(seen) };
 }

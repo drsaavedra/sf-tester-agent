@@ -1530,7 +1530,7 @@ test('a row the page has not drawn is not reported as absent from the list', { t
 });
 
 // The grid keeps its old rows after the panel's Save, and the first 22 are the filtered list's too: only Refresh shows that.
-test('filter and removeFilter on a long list press Refresh once, though the old rows drawn begin as the new ones do', { timeout: 60_000 }, async (t) => {
+test('filter and removeFilter on a long list press Refresh once and wait for its reload, though the old rows drawn begin as the new ones do', { timeout: 60_000 }, async (t) => {
   const option = (x) => `<div role="option" tabindex="0">${x}</div>`;
   const panel = `<button aria-pressed="true">Filters</button><button onclick="document.querySelector('[role=dialog]').hidden = false">Add Filter</button>
 <button onclick="window.touched = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.touched">Save</button>
@@ -1544,8 +1544,17 @@ test('filter and removeFilter on a long list press Refresh once, though the old 
       if (p.startsWith('/ui-api/list-records')) return { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) };
       return { ...INFO, filteredByInfo: saved === (action === 'filter') ? KIND : [] };
     });
+    // The reload ends 1.5 s after the click, its spinner shown from 200 ms on; stuck leaves the spinner there.
+    await s.page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Refresh').addEventListener('click', () => {
+      setTimeout(() => document.querySelector('[role=main]').insertAdjacentHTML('beforeend', '<div class="slds-spinner"></div>'), 200);
+      setTimeout(() => { if (window.stuck) return; window.reloaded = true; draw(shown); document.querySelector('.slds-spinner').remove(); }, 1_500);
+    }));
     const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 3_000 });
-    assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => window.refreshes)], [action, 22, 50, 1]);
+    assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => [window.refreshes, window.reloaded])], [action, 22, 50, [1, true]]);
+    if (action === 'removeFilter') {
+      await s.page.evaluate(() => { window.stuck = true; window.saved = window.touched = false; });
+      await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'LIST_MISMATCH' && /did not finish its Refresh/.test(e.message));
+    }
   }
 });
 
