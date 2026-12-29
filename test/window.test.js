@@ -9,7 +9,7 @@ const os = require('node:os');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { chromium } = require('playwright-core');
-const { window, act, session } = require('..');
+const { window, act, session, nav, api, apex } = require('..');
 const { connectClient } = require('./helpers');
 
 async function server(t) {
@@ -174,6 +174,7 @@ test('a form under a window is not saved or cancelled from the window, and is th
   assert.deepEqual([r.code, r.evidence?.formUrl], ['NO_FORM', 'http://org.test/lightning/n/First'], JSON.stringify(r));
   await call('sf_click', { name: 'Close me' });
   assert.equal((await call('sf_cancel')).ok, true);
+  assert.match((await call('sf_page_snapshot')).snapshot, /cancelled/, 'on the form\'s own page');
 });
 
 test('a window that does not answer holds no call: not a wait of 0, and not a tool that drives no page', { timeout: 60_000 }, async (t) => {
@@ -245,6 +246,13 @@ test('sf_wait looks on the page it was asked about and in a window that opened, 
   await call('sf_click', { name: 'Open late' });
   const [never, spent] = await timed(() => call('sf_wait', { text: 'never there', timeoutMs: 3_000 }));
   assert.ok(never.code === 'TIMEOUT' && spent < 4_300, `the window's part ends with the wait: ${spent} ms ${JSON.stringify(never)}`);
+});
+
+test('the last look of a window counts when the wait on the first page has just ended', async () => {
+  const page = (url) => ({ url: () => url, isClosed: () => false, evaluate: async () => true });
+  const [first, second] = [page('first'), page('second')];
+  const run = async (p) => { if (p === first) throw new Error('TIMEOUT'); await new Promise((ok) => { setTimeout(ok, 200); }); return {}; };
+  assert.equal((await window.watching({ page: first, arriving: [{ page: second, at: Date.now() }] }, run)).on, 'second');
 });
 
 test('a click whose window closed before its press is an error, not ok', { timeout: 60_000 }, async (t) => {
@@ -329,4 +337,48 @@ test('an error keeps its own evidence beside the window facts, and sf_end tells 
   await call('sf_click', { name: 'Ask late' });
   await new Promise((ok) => { setTimeout(ok, 1_200); });
   assert.deepEqual((await call('sf_end')).prompts?.map((p) => p.message), ['Still there?']);
+});
+
+// A first page and a window over it, which record what is asked of them; every read of the first answers body.
+function two(body = {}) {
+  const page = (url) => {
+    const p = { asked: [], closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; } };
+    const no = (what) => async () => { p.asked.push(what); throw new Error(`${url}: ${what}`); };
+    return Object.assign(p, { goto: no('goto'), evaluate: async () => { p.asked.push('evaluate'); return { status: 200, text: JSON.stringify(body) }; }, waitForFunction: no('waitForFunction'), locator: () => { throw new Error(`${url}: locator`); } });
+  };
+  const s = { windows: [page('first'), page('second')], arriving: [], left: [], origin: 'https://x', instanceUrl: 'https://x', apiVersion: '60.0' };
+  s.page = s.windows[1];
+  return { s, first: s.windows[0], second: s.windows[1] };
+}
+
+test('each tool that opens a page opens it on the first window and closes the one over it', async (t) => {
+  const apps = { apps: [{ appId: '02u', label: 'Sales', developerName: 'Sales', type: 'Lightning' }], records: [], fields: {}, navItems: [] };
+  t.mock.method(api, 'call', async () => apps);
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
+  const opens = { openRecord: (s) => nav.openRecord(s, '001000000000001'), openList: (s) => nav.openList(s, 'Account', 'All'), openTab: (s) => nav.openTab(s, 'First'),
+    openApp: (s) => session.openApp(s, 'Sales'), loginAs: (s) => session.loginAs(s, '005000000000001'), search: (s) => nav.search(s, 'x') };
+  for (const [name, open] of Object.entries(opens)) {
+    const { s, first, second } = two();
+    await open(s).catch(() => {}); // the first page opens nothing here
+    assert.deepEqual([second.closed, s.page === first, second.asked.filter((x) => x === 'goto')], [true, true, []], name);
+    assert.ok(name === 'search' ? first.asked.includes('evaluate') : first.asked.includes('goto'), `${name}: ${first.asked}`);
+  }
+});
+
+test('the user, the app and the API as the user are read on the first window, whatever covers it', async (t) => {
+  const reads = { call: (s) => api.call(s, '/ui-api/apps'), whoAmI: (s) => session.whoAmI(s), currentApp: (s) => session.currentApp(s, []) };
+  for (const [name, read] of Object.entries(reads)) {
+    const { s, first, second } = two();
+    await read(s).catch(() => {});
+    assert.deepEqual([first.asked.includes('evaluate'), second.asked], [true, []], name);
+  }
+});
+
+test('an Apex call in a window is heard', { timeout: 30_000 }, async (t) => {
+  const heard = [];
+  const context = { on: (name) => heard.push(name), off: () => heard.pop() };
+  const rec = apex.record({ context, page: { on: () => assert.fail('the page hears its own requests only') } });
+  assert.deepEqual(heard, ['requestfinished']);
+  rec.stop();
+  assert.deepEqual(heard, []);
 });

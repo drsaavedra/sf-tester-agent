@@ -33,7 +33,7 @@ const PAGES = {
 lib.session.fromAlias = async () => ({});
 lib.session.loginAsEnabled = async () => ({ loginAs: true });
 lib.form.editRecord = async (s) => ({ page: s.page, missing: [], model: { source: 'pageLayout', fields: [] } });
-lib.form.cancel = async () => {};
+lib.form.cancel = async (f) => { await f.page.evaluate(() => { document.getElementById('out').textContent = 'cancelled'; }); };
 lib.discover.renderedPage = async () => 'Order_Record_Page';
 lib.discover.lwcOnPage = async () => null;
 const ACTIONS = { Print: "window.open('/second')", Export: "window.open('/file')", Quick: "setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Quick><button>Go</button></div>'), 1000)" };

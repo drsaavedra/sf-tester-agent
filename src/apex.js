@@ -24,9 +24,8 @@ function listen(s, onCall) {
       onCall({ classname: '?', method: '?', state: 'UNPARSED', error: String(e).slice(0, 200) });
     }
   };
-  const from = s.context ?? s.page; // the context hears a window the page opened too
-  from.on('requestfinished', listener);
-  return () => from.off('requestfinished', listener);
+  s.context.on('requestfinished', listener); // in a window the page opened too
+  return () => s.context.off('requestfinished', listener);
 }
 
 function record(s) {

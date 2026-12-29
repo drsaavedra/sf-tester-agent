@@ -1142,7 +1142,7 @@ tool('sf_edit_inline', 'Open inline edit from the pencil on one view field of a 
 
 // The form sf_edit_record, sf_edit_inline or sf_create_record opened in this session.
 // A window that a click opened covers the form, and nothing done in the window touches it.
-const formHere = () => !!state.form && (state.form.page ?? state.s.page) === state.s.page;
+const formHere = () => !!state.form && state.form.page === state.s.page;
 const openForm = () => {
   need();
   if (!state.form) throw new lib.SfUiError('NO_FORM', 'call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click');

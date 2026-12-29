@@ -128,9 +128,8 @@ const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_s
 // The token's own login to the Lightning home. server.js redacts sid= from every result, so a goto error is safe.
 const frontdoor = ({ instanceUrl, accessToken }) => `${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`;
 
-// Errors, newest 50, for pageErrors: a crash may show nothing on screen. Aura windows log their uncaught
-// errors as console "Uncaught Error: ..."; an iframe without Aura (Visualforce, a widget) raises an uncaught one.
-// The context hears a window the page opened too.
+// Errors in every window, newest 50, for pageErrors: a crash may show nothing on screen. Aura logs an uncaught one as
+// console "Uncaught Error: ..."; an iframe without Aura (Visualforce, a widget) raises it.
 function hear(s) {
   const keep = (message) => {
     s.errors.push({ message: String(message).slice(0, 500), at: new Date().toISOString() });

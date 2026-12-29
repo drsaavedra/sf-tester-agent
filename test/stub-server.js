@@ -38,6 +38,9 @@ lib.session.start = async ({ alias }, opts = {}) => {
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.
   return { alias, ...(['persona', 'nopolicy'].includes(alias) && { viewAllData: false, username: `${alias}@x` }), ...(['adminpolicy', 'policyreset'].includes(alias) && { viewAllData: true }), ...(alias === 'vadunread' && { viewAllData: null }), ...(alias === 'skewed' && { serverSkewMs: -3_600_000 }), noApp: alias === 'noapp', production: alias === 'prod', browser: alias.startsWith('closed') ? { isConnected: () => false } : alias === 'dies' ? { alive: true, isConnected() { return this.alive; } } : alias === 'noquit' ? { isConnected: () => false } : {}, tokenUserId: `005stub${(n += 1)}`, apiVersion: '60.0', accessToken: TOKEN, page: Object.assign(new EventEmitter(), { mainFrame: () => 'main', isClosed: () => alias.startsWith('shut'), url: () => frontdoor, screenshot: async ({ path: file } = {}) => { if (file) require('node:fs').writeFileSync(file, 'stub png'); return Buffer.from('stub png'); } }) };
 };
+// A session's context hears what its page does.
+const started = lib.session.start;
+lib.session.start = async (...args) => { const s = await started(...args); s.context ??= s.page; return s; };
 lib.session.loginAsEnabled = async (s) => { if (s.alias === 'slowlogin') throw timeout(frontdoor); if (['nopolicy', 'adminpolicy', 'vadunread'].includes(s.alias)) throw new lib.SfUiError('API_ERROR', 'readMetadata SecuritySettings answered 500', { status: 500 }); if (s.alias === 'policyreset') throw new lib.SfUiError('API_ERROR', 'POST /services/Soap/m/60.0: fetch failed (ECONNRESET)', { cause: 'ECONNRESET' }); return { loginAs: true }; }; // slowlogin: the policy read runs past the deadline; nopolicy: the token owner cannot read it; vadunread: its View All Data read failed (null); adminpolicy, policyreset: known admins
 let reads = 0;
 let polls = 0;
@@ -203,13 +206,13 @@ lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'Cust
   : realOpenList(s, objectApiName, ...rest));
 // The New form opens, on a page loaded twice; Custom__c's New is overridden by a component, and so is every Edit.
 lib.form.createRecord = async (s, objectApiName) => (objectApiName === 'Custom__c' ? { customForm: true, snapshot: 'stub' }
-  : objectApiName === 'Slow__c' ? Promise.reject(Object.assign(new Error('Timeout 1 ms exceeded'), { name: 'TimeoutError', evidence: { reloaded: true } })) : { reloaded: true, missing: [], model: { fields: [] } });
+  : objectApiName === 'Slow__c' ? Promise.reject(Object.assign(new Error('Timeout 1 ms exceeded'), { name: 'TimeoutError', evidence: { reloaded: true } })) : { page: s.page, reloaded: true, missing: [], model: { fields: [] } });
 lib.form.editRecord = async () => ({ customForm: true, snapshot: 'stub' });
 // STUB_SAVES: the form tools and the list edits save, with no page. A create makes a0X5g00000NeWrEcAF; a list row is its record's Id. A Name of block, conflict, duplicate or held gives the next save that outcome (held: unchanged).
 if (process.env.STUB_SAVES) {
-  const form = (recordId) => ({ recordId, missing: [], model: { source: 'pageLayout', objectApiName: 'Stub__c', fields: [] } });
-  lib.form.createRecord = async () => form();
-  lib.form.editRecord = lib.form.editInline = async (s, recordId) => form(recordId);
+  const form = (s, recordId) => ({ page: s.page, recordId, missing: [], model: { source: 'pageLayout', objectApiName: 'Stub__c', fields: [] } });
+  lib.form.createRecord = async (s) => form(s);
+  lib.form.editRecord = lib.form.editInline = async (s, recordId) => form(s, recordId);
   lib.form.setFields = async (f, values) => { f.next = values.Name; };
   lib.form.save = async (f) => {
     const { next } = f;
