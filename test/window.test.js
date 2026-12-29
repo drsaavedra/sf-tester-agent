@@ -1,6 +1,6 @@
 'use strict';
 
-// Windows a click opens, through the MCP server on a real Chrome and a stub site: no org.
+// Windows a click opens and prompts a page raises, through the MCP server on a real Chrome and a stub site: no org.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -40,7 +40,7 @@ test('a link to a new window puts every tool in it, and its own Close button goe
 test('settle waits for a window that says it is closed before Playwright hears it', async () => {
   const page = (url, says) => { let closed = false; return { url: () => url, isClosed: () => closed, evaluate: async () => says, waitForEvent: async () => { closed = true; } }; };
   const [first, second] = [page('first', false), page('second', true)];
-  const s = { windows: [first, second], page: second, opening: new Set(), arriving: [], opened: [], left: [], files: [] };
+  const s = { windows: [first, second], page: second, opening: new Set(), arriving: [], opened: [], left: [], files: [], prompts: [] };
   await window.settle(s);
   assert.equal(s.page, first);
   assert.deepEqual(await window.take(s), { windowClosed: ['second'], page: 'first' });
@@ -104,10 +104,42 @@ test('a resize holds in a window, and a watch is read on the page it started on'
   assert.equal((await call('sf_watch', { action: 'stop' })).samples?.[0].text, 'First');
 });
 
-test('a route reports the window of each step', { timeout: 60_000 }, async (t) => {
+test('a prompt with no answer gets Cancel and is reported, late ones by the next call', { timeout: 60_000 }, async (t) => {
   const call = await server(t);
-  const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, { tool: 'sf_click', args: { role: 'link', name: 'Open second' } }, { tool: 'sf_wait', args: { text: 'Close soon' } }] });
-  assert.equal(r.steps?.[1].window?.title, 'Second title', JSON.stringify(r));
+  assert.deepEqual((await call('sf_click', { name: 'Ask confirm' })).prompts, [{ type: 'confirm', message: 'Delete it?', answer: 'Cancel' }]);
+  assert.deepEqual((await call('sf_click', { name: 'Ask alert' })).prompts, [{ type: 'alert', message: 'Noted', answer: 'OK' }]);
+  assert.equal((await call('sf_click', { name: 'Ask late' })).prompts, undefined);
+  assert.equal((await call('sf_wait', { text: 'late false', timeoutMs: 4_000 })).prompts?.[0].message, 'Still there?');
+});
+
+test('sf_click answers a prompt, and a text never presses OK on a confirm', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Ask confirm', answer: true });
+  assert.match((await call('sf_page_snapshot')).snapshot, /confirm true/);
+  await call('sf_click', { name: 'Ask prompt', answer: 'Mine' });
+  assert.match((await call('sf_page_snapshot')).snapshot, /prompt Mine/);
+  await call('sf_click', { name: 'Ask prompt', answer: true });
+  assert.match((await call('sf_page_snapshot')).snapshot, /prompt Draft/);
+  await call('sf_click', { name: 'Ask confirm', answer: 'no' });
+  assert.match((await call('sf_page_snapshot')).snapshot, /confirm false/);
+  assert.equal((await call('sf_click', { role: 'link', name: 'Open second', answer: true })).code, 'NO_PROMPT');
+});
+
+test('leave the page: a tool that opens a page leaves and says so, a click can stay', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Guard' });
+  const stay = await call('sf_click', { role: 'link', name: 'Go third', answer: false });
+  assert.deepEqual(stay.prompts?.map((p) => [p.type, p.answer]), [['beforeunload', 'Stay']], JSON.stringify(stay));
+  assert.equal(await heading(call), 'First');
+  const left = await call('sf_open_tab', { tab: 'First' });
+  assert.deepEqual(left.prompts?.map((p) => p.answer), ['Leave'], JSON.stringify(left));
+});
+
+test('a route reports the window and the prompts of each step', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, { tool: 'sf_click', args: { name: 'Ask confirm' } },
+    { tool: 'sf_click', args: { role: 'link', name: 'Open second' } }, { tool: 'sf_wait', args: { text: 'Close soon' } }] });
+  assert.deepEqual([r.steps?.[1].prompts?.[0].answer, r.steps?.[2].window?.title], ['Cancel', 'Second title'], JSON.stringify(r));
 });
 
 test('a form under a window is not saved or cancelled from the window, and is there again after it', { timeout: 60_000 }, async (t) => {

@@ -1,6 +1,6 @@
 'use strict';
 
-// The windows a page opens, kept on the session. A window becomes s.page only in
+// The windows a page opens and the browser prompts it raises, kept on the session. A window becomes s.page only in
 // settle, which the server runs around each tool call: a swap in the middle of one would act on two pages.
 const wait = require('./wait');
 
@@ -10,7 +10,7 @@ const blank = (page) => /^(about:blank)?$/.test(page.url());
 const open = (s) => s.windows.filter((p) => !p.isClosed());
 
 async function track(s) {
-  Object.assign(s, { windows: [s.page], arriving: [], opening: new Set(), opened: [], left: [], files: [] });
+  Object.assign(s, { windows: [s.page], arriving: [], opening: new Set(), prompts: [], opened: [], left: [], files: [] });
   // A download through a tab Chrome closes itself is heard on the page that opened the tab.
   const files = (page) => page.on('download', (d) => s.files.push(d.suggestedFilename()));
   files(s.page);
@@ -27,6 +27,30 @@ async function track(s) {
     page.once('download', (d) => { w.download = d; });
     s.arriving.push(w);
   });
+  s.context.on('dialog', (d) => answer(s, d));
+}
+
+// As a browser with nobody at it: OK on an alert, Leave on leave-the-page, Cancel on the rest, unless the click gave an
+// answer. A text answers a prompt only: it must never press OK on a confirm.
+async function answer(s, d) {
+  const [type, given] = [d.type(), s.answer];
+  const usual = given === undefined || (typeof given === 'string' && type !== 'prompt');
+  const ok = type === 'alert' || (usual ? type === 'beforeunload' : given !== false);
+  const text = type === 'prompt' && ok ? (typeof given === 'string' ? given : d.defaultValue()) : undefined;
+  const [yes, no] = type === 'beforeunload' ? ['Leave', 'Stay'] : ['OK', 'Cancel'];
+  s.prompts.push({ type, message: d.message(), ...(type === 'prompt' && { default: d.defaultValue() }), answer: ok ? yes : no, ...(text !== undefined && { text }) });
+  await (ok ? d.accept(text) : d.dismiss()).catch(() => {}); // its page closed first
+}
+
+// Runs a click whose prompts get this answer, and waits for the first; prompted says whether one showed.
+async function answering(s, given, run, { timeout = 10_000 } = {}) {
+  const before = s.prompts.length;
+  s.answer = given;
+  try {
+    const out = await run();
+    for (const end = Date.now() + timeout; s.prompts.length === before && Date.now() < end;) await tick();
+    return { out, prompted: s.prompts.length > before };
+  } finally { delete s.answer; }
 }
 
 // True once a window shows a document; false when it closed, or was only the tab a download came through.
@@ -75,10 +99,10 @@ function front(s) {
 // What happened beside the page since the last take, for the result of the call that sees it.
 async function take(s) {
   if (!s.windows) return {};
-  const [opened, left, files] = [s.opened.splice(0), s.left.splice(0), s.files.splice(0)];
+  const [opened, left, files, prompts] = [s.opened.splice(0), s.left.splice(0), s.files.splice(0), s.prompts.splice(0)];
   const pages = await Promise.all(opened.filter((p) => s.windows.includes(p)).map(async (page) => ({ url: page.url(), title: await page.title().catch(() => '') })));
   return { ...(pages.length && { window: pages.at(-1) }), ...(pages.length > 1 && { windowsUnder: pages.slice(0, -1) }), ...(files.length && { downloaded: files }),
-    ...(left.length && { windowClosed: left, page: s.page.url() }) };
+    ...(left.length && { windowClosed: left, page: s.page.url() }), ...(prompts.length && { prompts }) };
 }
 
 // The first window, which has Lightning when a later one is a Classic page.
@@ -106,4 +130,4 @@ async function follow(s, run) {
   return s.page === page ? waiting : follow(s, run);
 }
 
-module.exports = { track, settle, take, front, base, home, follow };
+module.exports = { track, settle, take, front, base, home, follow, answering };
