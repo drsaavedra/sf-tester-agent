@@ -1965,7 +1965,7 @@ test('a slider that refuses a value ends as it was, and an end, a decimal, a rig
     assert.ok(Math.abs((await now()) - want) < 1e-6, `${JSON.stringify(o)}: ${await now()}`);
   }
   // Native inputs: the component hears each value; one is cut back by it, one shows a number written once.
-  const range = (attrs, hears = '') => page.evaluate(([a, h]) => { document.querySelector('main').innerHTML = `<input type="range" aria-label="S" ${a}>`; const e = document.querySelector('input'); window.log = []; e.addEventListener('input', () => { if (h && e.value > 60) e.value = 60; window.log.push(e.value); }); }, [attrs, hears]);
+  const range = (attrs, hears = '') => page.evaluate(([a, h]) => { document.querySelector('main').innerHTML = `<input type="range" aria-label="S" ${a}>`; const e = document.querySelector('input'); window.log = []; e.addEventListener('input', () => { if (h === 'sticks' || (h && e.value > 60)) e.value = 60; window.log.push(e.value); }); }, [attrs, hears]);
   const both = () => page.evaluate(() => [document.querySelector('input').value, window.log.at(-1)]);
   for (const bad of ['500', '45']) {
     await range('value="40" step="10"');
@@ -1978,6 +1978,8 @@ test('a slider that refuses a value ends as it was, and an end, a decimal, a rig
   await range('value="40" aria-valuenow="40"', 'cuts');
   await assert.rejects(fill('90'), (e) => e.code === 'VALUE_NOT_SET' && /held 60 when given 90\. It holds 40 now$/.test(e.message));
   assert.deepEqual(await both(), ['40', '40'], 'a number written once does not hide what the input holds');
+  await range('value="40" aria-valuenow="40"', 'sticks');
+  await assert.rejects(fill('90'), (e) => /It holds 60 now, not the 40 it held before$/.test(e.message) && e.evidence.got === 60, 'nor when it cannot go back');
   await range('value="5" step="10"');
   await fill('15');
   assert.deepEqual(await both(), ['15', '15'], 'steps count from the value attribute');
