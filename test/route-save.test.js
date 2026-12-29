@@ -568,6 +568,13 @@ test('steps run through sf_run_route are captured with resolved args, and sf_run
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: { path: '/own-at' } }, { tool: 'sf_api', args: { path: '/null?n=1' } }, { tool: 'sf_api', args: check }]);
 });
 
+test('a route step that names no tool of the server says so, apart from a tool that cannot be a step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const refused = async (tool) => (await call('sf_run_route', { steps: [{ tool }] })).body;
+  assert.deepEqual([(await refused('sf_verify_live')).code, (await refused('sf_verify_live')).message], ['BAD_ARGS', 'BAD_ARGS: step 0: sf_verify_live is not an sf-tester tool, so find this route again']);
+  assert.match((await refused('sf_start')).message, /sf_start cannot be a route step/);
+});
+
 test('an sf_verify_checks step runs on the session\'s org, takes absolute paths only, and fails the route unless green', { timeout: 30_000 }, async (t) => {
   const { call, dir } = await serve(t);
   const app = path.join(dir, 'app');
