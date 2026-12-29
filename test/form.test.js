@@ -703,6 +703,13 @@ test('a form behind another console tab says which tab to press, and cancel sees
   const behind = (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === 'New Thing';
   await assert.rejects(form.setFields(f, { Name: 'x' }), behind);
   await assert.rejects(form.cancel(f), behind);
+  // An inline edit that ended on an Aura page leaves its Save there, in a hidden panel (measured): it is over, not behind.
+  const end = (on) => page.locator('#t1').evaluate((e, v) => { e.firstElementChild.classList.toggle('hideEl', v); }, on);
+  await page.locator('#t1').evaluate((e) => { const box = document.createElement('div'); box.append(...e.childNodes); e.append(box); });
+  await end(true);
+  await form.cancel(f);
+  await assert.rejects(form.setFields(f, { Name: 'x' }), { code: 'FORM_CLOSED' });
+  await end(false);
   await show(true);
   await form.setFields(f, { Name: 'x' });
   await page.locator('#t1').evaluate((e, html) => { e.innerHTML = html; }, formTab('', '<button>Next</button>')); // Save & New: the next New starts at its picker

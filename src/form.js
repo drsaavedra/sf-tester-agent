@@ -209,7 +209,7 @@ async function formOf(s, recordId, model, open) {
 const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open`, { recordId: f.recordId });
 // The form's own tab in a console, when another one is selected: the form is there, and its tab brings it back.
 async function behind(f) {
-  const tab = f.marked && (await f.marked.evaluateAll((els) => [...document.querySelectorAll('[role=tab][aria-selected="false"]')]
+  const tab = f.marked && (await f.marked.and(f.s.page.locator(`:not(${A.endedEdit} *)`)).evaluateAll((els) => [...document.querySelectorAll('[role=tab][aria-selected="false"]')]
     .find((t) => els.some((el) => document.getElementById(t.getAttribute('aria-controls'))?.contains(el)))?.title));
   return tab && new SfUiError('FORM_BEHIND', `the form for ${f.recordId || 'the new record'} is in the tab "${tab}", behind the one that shows: press it with sf_click role tab, then go on`, { recordId: f.recordId, tab });
 }

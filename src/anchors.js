@@ -17,6 +17,8 @@ module.exports = Object.freeze({
   // in no page object; measured on a scratch org: a New form in a console app's tab, and a component that overrides one
   formTab: '.oneConsoleTab .oneRecordActionWrapper:not(.isModal, .overridePresent)',
   overrideForm: '.oneRecordActionWrapper.overridePresent',
+  // in no page object; measured on a Task page: the panel of an inline edit that ended, its Save still in it
+  endedEdit: '.hideEl',
   // records/lwcDetailPanel.utam.json; a Task page draws the Aura panel (measured on sfui-s4-flow)
   detailPanel: 'records-lwc-detail-panel, [data-aura-class~="forceDetailPanelDesktop"]',
   // in no page object; measured on sfui-s4-flow (inline edit, layout and Dynamic Forms; the Aura one on a Task page)
