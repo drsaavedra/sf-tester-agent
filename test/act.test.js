@@ -680,6 +680,24 @@ test('a checkbox under the box its own label draws is clicked there, and one und
   assert.equal(await page.locator('#c').isChecked(), false);
 });
 
+test('a click that opens a menu no attribute ties to its button returns it as opened, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const menu = (id, items) => `<div role="menu" id="${id}">${items.map((i) => `<a role="menuitem" href="#">${i}</a>`).join('')}</div>`;
+  await page.setContent(`<main><button aria-haspopup="true" id="row">Show Actions</button><button id="nav">Show Navigation Menu</button><button aria-haspopup="true" id="dead">Dead</button><button>Plain</button></main>${menu('old', ['Old'])}`);
+  await page.evaluate((h) => {
+    const add = (html) => document.body.insertAdjacentHTML('beforeend', html);
+    // As a tab's menu: drawn with Loading first, its items 600 ms later.
+    document.getElementById('row').onclick = () => { add('<div role="menu" id="late">Loading...</div>'); setTimeout(() => { document.getElementById('late').outerHTML = h[0]; }, 600); };
+    document.getElementById('nav').onclick = () => add(h[1]);
+  }, [menu('late', ['Edit', 'Delete']), menu('home', ['Home'])]);
+  const opened = async (name) => (await act.click(page, { name, timeout: 2_000 })).opened;
+  assert.equal(await opened('Plain'), undefined, 'the menu shown before the click is not opened by it');
+  assert.equal(await opened('Show Actions'), '- menu:\n - menuitem "Edit"\n - menuitem "Delete"');
+  assert.equal(await opened('Show Navigation Menu'), '- menu:\n - menuitem "Home"', 'a button that declares nothing');
+  assert.equal(await opened('Dead'), undefined, 'a button that says it opens a menu and opens none');
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
