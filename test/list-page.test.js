@@ -1735,6 +1735,12 @@ test('sf_open_list in a console app keeps the custom home, the unread home, one 
   const began = Date.now();
   await assert.rejects(nav.openList(unread, 'Thing__c', undefined, { timeout: 4_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && /describe is down/.test(e.evidence.overridesUnread));
   assert.ok(Date.now() - began < 5_500, `one deadline: ${Date.now() - began} ms`);
+  // A Tab override deployed since the home was read as not custom: the open that times out has the next one read again.
+  answer = async () => overrides([]);
+  const deployed = await page(t, consolePage({ url: ACCOUNTS, title: 'Mine', plural: 'Accounts', rows: ROW, main: others }));
+  await assert.rejects(nav.openList(deployed, 'Thing__c', undefined, { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' });
+  answer = async () => overrides(['Tab']);
+  assert.equal((await nav.openList(deployed, 'Thing__c', undefined, { timeout: 5_000 })).customHome, true);
   const german = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Alle', rows: ROW })}<script>window.$A = { get: () => 'de' }</script>`);
   const asked = Date.now();
   await assert.rejects(nav.openList(german, 'Thing__c', 'All', { timeout: 15_000 }), { code: 'UNSUPPORTED_LANGUAGE' });

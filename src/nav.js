@@ -106,10 +106,8 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
     return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   }
   await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {
-    if (custom instanceof Error && e.name === 'TimeoutError') throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), overridesUnread: custom.message });
-    // A Tab override deployed since the read: drop "not custom" so the next open reads again.
-    if (home && custom === false && e.name === 'TimeoutError') s.customHomes.delete(home.object);
-    throw e;
+    const unread = home && e.name === 'TimeoutError' && homeUnread(s, home, custom);
+    throw unread ? new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), ...unread }) : e;
   });
   const shown = await displayOf(s.page, gridName);
   if (shown === 'Table' || !listViews) return main;
@@ -141,6 +139,12 @@ function customHome(s, objectApiName, timeout) {
       .catch((e) => { m.delete(objectApiName); return e; }));
   }
   return { object: objectApiName, answer: m.get(objectApiName) };
+}
+// What a home that did not show says of that read: its failure. A "not custom" is dropped, as a Tab override can have been
+// deployed since, so the next open reads again.
+function homeUnread(s, home, custom) {
+  if (custom === false) s.customHomes.delete(home.object);
+  return custom instanceof Error ? { overridesUnread: custom.message } : null;
 }
 
 // A console app lists an object of its navigation bar in a panel beside the open tab, outside main, and the URL stays
@@ -210,7 +214,7 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
       return { ...more, panel: at.panel };
     }
   }
-  throw new SfUiError('LIST_UNAVAILABLE', `the console showed ${objectApiName} ${label || 'home'} neither in a tab nor in its side panel within ${timeout} ms`, { objectApiName, url: s.page.url(), ...(custom instanceof Error && { overridesUnread: custom.message }) });
+  throw new SfUiError('LIST_UNAVAILABLE', `the console showed ${objectApiName} ${label || 'home'} neither in a tab nor in its side panel within ${timeout} ms`, { objectApiName, url: s.page.url(), ...(home && homeUnread(s, home, custom)) });
 }
 
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
