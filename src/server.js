@@ -348,15 +348,19 @@ const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: sh
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 function tool(name, description, shape, handler) {
   const run = async (args, extra) => {
-    const beside = !['sf_start', 'sf_end'].includes(name) && state.s?.windows ? state.s : null;
-    if (beside) await lib.window.settle(beside); // a window that opened since the last call
+    const beside = ![...NO_PAGE, 'sf_end'].includes(name) && state.s?.windows ? state.s : null;
+    // The waits for a window count inside a timeoutMs the call gives.
+    const end = Date.now() + (args.timeoutMs ?? Infinity);
+    const settle = () => lib.window.settle(beside, { timeout: Math.min(end - Date.now(), lib.window.LOAD_MS) });
+    if (beside) await settle(); // a window that opened since the last call
+    if (beside && args.timeoutMs) args = { ...args, timeoutMs: Math.max(0, end - Date.now()) };
     if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page);
     if (!beside) return handler(args, extra);
-    const seen = async () => { await lib.window.settle(beside); return lib.window.take(beside); };
+    const seen = async () => { await settle(); return lib.window.take(beside); };
     try {
       const { page } = beside;
       const out = await handler(args, extra).catch(async (e) => {
-        if (e.code === 'NOT_FOUND' && !args.recordId) await lib.window.settle(beside);
+        if (e.code === 'NOT_FOUND' && !args.recordId) await settle();
         if (beside.page === page || page.isClosed() || e.code !== 'NOT_FOUND') throw e;
         return handler(args, extra); // the target was in a window that opened during the call
       });

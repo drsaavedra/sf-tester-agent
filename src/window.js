@@ -4,25 +4,28 @@
 // settle, which the server runs around each tool call: a swap in the middle of one would act on two pages.
 const wait = require('./wait');
 
-const LOAD_MS = 30_000; // a cold Printable View took 3.8 s from its window to its load (measured on a scratch org)
+// How long a call waits for a window: until it shows its page (a cold Printable View took 3.8 s on a scratch org), until
+// Playwright names it or its page answers a read, and until its opener fills an empty one.
+const [LOAD_MS, OPEN_MS, BLANK_MS] = [30_000, 5_000, 2_000];
 const tick = () => new Promise((r) => { setTimeout(r, 50); });
 const blank = (page) => /^(about:blank)?$/.test(page.url());
 const open = (s) => s.windows.filter((p) => !p.isClosed());
 
 async function track(s) {
-  Object.assign(s, { windows: [s.page], arriving: [], opening: new Set(), prompts: [], opened: [], left: [], files: [] });
+  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: [] });
   // A download through a tab Chrome closes itself is heard on the page that opened the tab.
   const files = (page) => page.on('download', (d) => s.files.push(d.suggestedFilename()));
   files(s.page);
   // Chrome names a new window before the click that opens it returns; Playwright's page event comes about 250 ms later.
   const cdp = await s.browser.newBrowserCDPSession();
   cdp.on('Target.targetDestroyed', ({ targetId }) => s.opening.delete(targetId));
-  cdp.on('Target.targetCreated', ({ targetInfo: t }) => { if (t.type === 'page' && !t.subtype) s.opening.add(t.targetId); });
+  cdp.on('Target.targetCreated', ({ targetInfo: t }) => { if (t.type === 'page' && !t.subtype) s.opening.set(t.targetId, Date.now()); });
   await cdp.send('Target.setDiscoverTargets', { discover: true });
   s.opening.clear(); // the targets there before
   s.context.on('page', (page) => {
-    s.opening.delete([...s.opening][0]);
-    const w = { page };
+    const [id, at = Date.now()] = [...s.opening][0] ?? [];
+    s.opening.delete(id);
+    const w = { page, at };
     files(page);
     page.once('download', (d) => { w.download = d; });
     s.arriving.push(w);
@@ -53,37 +56,48 @@ async function answering(s, given, run, { timeout = 10_000 } = {}) {
   } finally { delete s.answer; }
 }
 
-// True once a window shows a document; false when it closed, or was only the tab a download came through.
-async function shows(w, end) {
-  const { page } = w;
-  while (!page.isClosed() && !w.download && blank(page) && Date.now() < end) {
-    if (await page.evaluate(() => document.body?.childNodes.length > 0).catch(() => false)) break; // written by its opener
-    await tick();
-  }
-  if (page.isClosed() || (w.download && blank(page))) return false;
-  await page.waitForLoadState('domcontentloaded', { timeout: wait.left(end) }).catch(() => {});
-  if (/\/lightning\//.test(page.url())) await wait.lightning(page, { timeout: wait.left(end) }).catch(() => {});
-  return !page.isClosed();
+// True once a window shows a document, false when it never will (closed, or only the tab a download came through),
+// undefined until then. One that loads for LOAD_MS or does not answer for OPEN_MS counts as shown; an empty one never does.
+async function shows(w, ms) {
+  const { page, download, at } = w;
+  if (page.isClosed() || (download && blank(page))) return false;
+  const lightning = /\.lightning\.force\.com\/lightning\//.test(page.url());
+  const said = await wait.ask(page, lightning ? wait.userId : blank(page) ? () => document.body?.childNodes.length > 0 : () => document.readyState !== 'loading', ms);
+  w.mute = said === 'busy'; // with no URL yet, its server has not answered
+  if (said && said !== 'busy') return true;
+  return (!blank(page) && Date.now() - at > (w.mute ? OPEN_MS : LOAD_MS)) || undefined;
 }
 
-// Puts the session on the window in front: the newest that opened, else the one under a window that closed.
-async function settle(s) {
-  if (!s.windows) return;
-  for (const end = Date.now() + 5_000; s.opening.size && Date.now() < end;) await tick();
-  s.opening.clear();
-  while (s.arriving.length) {
-    const w = s.arriving.shift();
-    if (await shows(w, Date.now() + LOAD_MS)) {
-      s.windows.push(w.page);
-      if (s.size) await w.page.setViewportSize(s.size).catch(() => {}); // sf_viewport holds for the session
-      s.opened.push(w.page);
-    } else if (w.download) {
-      w.download.path().catch(() => {}).finally(() => w.page.close().catch(() => {}));
-    } else if (!blank(w.page)) s.left.push(w.page.url());
+// Puts the session on the window in front: the newest that opened, else the one under a window that closed. A window that
+// shows nothing in its time stays in arriving, so a later call finds what it shows then.
+async function settle(s, { timeout = LOAD_MS } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    let due = [...s.opening.values()].some((at) => Date.now() - at < OPEN_MS);
+    for (const w of [...s.arriving]) {
+      const seen = await shows(w, w.late ? 100 : Math.max(100, Math.min(1_000, end - Date.now())));
+      if (!s.arriving.includes(w)) continue; // a call beside this one took it
+      if (seen === undefined) {
+        w.late = Date.now() - w.at > (!blank(w.page) ? LOAD_MS : w.mute ? OPEN_MS : BLANK_MS);
+        if (w.late) continue;
+        due = true;
+        break; // in the order they opened
+      }
+      s.arriving.splice(s.arriving.indexOf(w), 1);
+      if (seen) {
+        s.windows.push(w.page);
+        if (s.size) await wait.within(w.page.setViewportSize(s.size), 1_000); // sf_viewport holds for the session
+        s.opened.push(w.page);
+      } else if (w.download) {
+        w.download.path().catch(() => {}).finally(() => w.page.close().catch(() => {}));
+      } else if (!blank(w.page)) s.left.push(w.page.url());
+    }
+    if (!due || Date.now() >= end) break;
+    await tick();
   }
   // window.close() takes a moment: the page says closed before Playwright hears it, a javascript: link a task later.
   const top = s.windows.at(-1);
-  if (s.windows.length > 1 && !top.isClosed() && await top.evaluate(() => new Promise((r) => { setTimeout(() => r(window.closed), 20); })).catch(() => top.isClosed())) await top.waitForEvent('close', { timeout: 5_000 }).catch(() => {});
+  if (s.windows.length > 1 && !top.isClosed() && (await wait.ask(top, () => new Promise((r) => { setTimeout(() => r(window.closed), 20); }), 300)) === true) await top.waitForEvent('close', { timeout: 5_000 }).catch(() => {});
   front(s);
 }
 
@@ -98,9 +112,8 @@ function front(s) {
 
 // What happened beside the page since the last take, for the result of the call that sees it.
 async function take(s) {
-  if (!s.windows) return {};
   const [opened, left, files, prompts] = [s.opened.splice(0), s.left.splice(0), s.files.splice(0), s.prompts.splice(0)];
-  const pages = await Promise.all(opened.filter((p) => s.windows.includes(p)).map(async (page) => ({ url: page.url(), title: await page.title().catch(() => '') })));
+  const pages = await Promise.all(opened.filter((p) => s.windows.includes(p)).map(async (page) => ({ url: page.url(), title: await wait.within(page.title(), 1_000, '') })));
   return { ...(pages.length && { window: pages.at(-1) }), ...(pages.length > 1 && { windowsUnder: pages.slice(0, -1) }), ...(files.length && { downloaded: files }),
     ...(left.length && { windowClosed: left, page: s.page.url() }), ...(prompts.length && { prompts }) };
 }
@@ -110,8 +123,9 @@ const base = (s) => (s.windows && open(s)[0]) || s.page;
 
 // Back to the first window, the others closed: a tool that opens a page opens it there.
 async function home(s) {
-  if (!s.windows || s.windows.length < 2) return;
-  await Promise.all(open(s).slice(1).map((p) => p.close()));
+  if (!s.windows) return;
+  const empty = s.arriving.splice(0).map((w) => w.page); // still to show something: not over the page this tool opens
+  await Promise.all([...open(s).slice(1), ...empty].map((p) => p.close()));
   front(s);
 }
 
@@ -130,4 +144,4 @@ async function follow(s, run) {
   return s.page === page ? waiting : follow(s, run);
 }
 
-module.exports = { track, settle, take, front, base, home, follow, answering };
+module.exports = { LOAD_MS, track, settle, take, front, base, home, follow, answering };

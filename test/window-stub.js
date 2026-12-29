@@ -6,6 +6,8 @@ const lib = require('..');
 const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
   <button onclick="setTimeout(() => window.open('/second'), 1500)">Open late</button>
   <button onclick="window.open('/second'); window.open('/third')">Open two</button>
+  <button onclick="window.open('/busy')">Open busy</button><a href="/stuck" target="_blank">Open stuck</a><button onclick="window.open('/slow')">Open slow</button><button onclick="setTimeout(() => window.open('/slow'), 300)">Open slow late</button>
+  <button onclick="const e = window.open(''); setTimeout(() => { e.location = '/third'; }, 5000)">Open empty</button>
   <button onclick="const f = window.open(''); setTimeout(() => { f.location = '/file'; }, 100)">Blank file</button>
   <button onclick="const w = window.open(''); w.document.write('<main><h1>Written</h1></main>')">Write one</button>
   <button onclick="say('confirm ' + confirm('Delete it?'))">Ask confirm</button>
@@ -16,6 +18,9 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
 const PAGES = {
   '/lightning/n/First': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
+  '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',
+  '/stuck': '<title>Stuck</title><main><h1>Stuck</h1></main><script>const end = Date.now() + 15000; while (Date.now() < end);</script>',
+  '/slow': '<title>Slow title</title><main><h1>Slow</h1></main>',
   '/third': '<title>Third title</title><main><h1>Third</h1></main>',
 };
 lib.session.fromAlias = async () => ({});
@@ -28,6 +33,7 @@ lib.session.start = async () => {
   await context.route('**/*', async (r) => {
     const { pathname } = new URL(r.request().url());
     if (pathname === '/second') await new Promise((ok) => { setTimeout(ok, 400); }); // a server's round trip, before which Playwright names no page
+    if (pathname === '/slow') await new Promise((ok) => { setTimeout(ok, 7_000); });
     if (pathname === '/file') return r.fulfill({ body: 'x', headers: { 'content-disposition': 'attachment; filename="a.txt"' } });
     return r.fulfill(PAGES[pathname] ? { contentType: 'text/html', body: PAGES[pathname] } : { status: 404, body: '' });
   });

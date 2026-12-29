@@ -151,3 +151,51 @@ test('a form under a window is not saved or cancelled from the window, and is th
   await call('sf_click', { name: 'Close me' });
   assert.equal((await call('sf_cancel')).ok, true);
 });
+
+const timed = async (run) => { const from = Date.now(); const r = await run(); return [r, Date.now() - from]; };
+
+test('a window that does not answer holds no call: not a wait of 0, and not a tool that drives no page', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Open busy' });
+  await new Promise((r) => { setTimeout(r, 700); });
+  const [, none] = await timed(() => call('sf_combinations'));
+  assert.ok(none < 250, `sf_combinations took ${none} ms`);
+  const [r, ms] = await timed(() => call('sf_modal', { action: 'snapshot', timeoutMs: 0 }));
+  assert.ok(ms < 3_000, `sf_modal took ${ms} ms: ${JSON.stringify(r)}`);
+  await call('sf_open_tab', { tab: 'First' });
+  const [stuck, late] = await timed(() => call('sf_click', { role: 'link', name: 'Open stuck' }));
+  assert.ok(late < 8_000 && stuck.window?.url === 'http://org.test/stuck', `${late} ms ${JSON.stringify(stuck)}`);
+});
+
+test('an empty window is given up early and is not the page until its opener fills it', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const [r, ms] = await timed(() => call('sf_click', { name: 'Open empty' }));
+  assert.deepEqual([r.ok, r.window], [true, undefined], JSON.stringify(r));
+  assert.ok(ms < 4_500, `the click took ${ms} ms`);
+  assert.equal(await heading(call), 'First');
+  await new Promise((ok) => { setTimeout(ok, 4_000); });
+  assert.equal((await call('sf_page_snapshot')).window?.title, 'Third title');
+});
+
+test('a window whose server is slow is not waited for past 5 s, and a later call finds it', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const [r, ms] = await timed(() => call('sf_click', { name: 'Open slow' }));
+  assert.ok(ms > 4_000 && ms < 6_500 && !r.window, `${ms} ms ${JSON.stringify(r)}`);
+  const [, next] = await timed(() => call('sf_page_snapshot'));
+  assert.ok(next < 1_000, `the next call waited again: ${next} ms`);
+  await new Promise((ok) => { setTimeout(ok, 3_000); });
+  assert.equal((await call('sf_page_snapshot')).window?.title, 'Slow title');
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Open slow' });
+  await call('sf_open_tab', { tab: 'First' });
+  await new Promise((ok) => { setTimeout(ok, 3_500); });
+  assert.equal(await heading(call), 'First', 'a tool that opens a page closes a window still to show too');
+});
+
+test('the wait for a window counts inside the timeout the caller gave', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Open slow late' });
+  await new Promise((ok) => { setTimeout(ok, 500); });
+  const [r, ms] = await timed(() => call('sf_modal', { action: 'snapshot', timeoutMs: 700 }));
+  assert.ok(ms < 1_200, `${ms} ms ${JSON.stringify(r)}`);
+});

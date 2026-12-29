@@ -8,10 +8,10 @@ const modal = require('./modal');
 const A = require('./anchors');
 const { armToasts, raised } = require('./act');
 const { settledCount, lastClickOf, controlsOf } = require('./session');
+const { ask } = require('./wait');
 
 // A click timeout also covers the wait after the click lands, so only the page can say whether it arrived. The listener
 // runs after Playwright's, which stops a swallowed click at the window. A page too busy to answer is 'busy', not a hang.
-const ask = (page, fn) => Promise.race([page.evaluate(fn).catch(() => undefined), new Promise((done) => { setTimeout(done, 5_000, 'busy').unref(); })]);
 const arm = (page) => ask(page, () => {
   if (window.sfPressed === undefined) document.addEventListener('click', (e) => { if (e.isTrusted) window.sfPressed = true; }, { capture: true });
   window.sfPressed = false;
