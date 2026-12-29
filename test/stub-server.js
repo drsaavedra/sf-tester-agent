@@ -186,7 +186,16 @@ lib.session.openApp = async (s, name) => {
   return app.developerName === 'SfUi_Console' ? { ...app, warning: 'stub warning' } : app; // as openApp returns a name that is also a label
 };
 // Tabs: openTab runs for real against a page where only SfUi_Vf exists; the page's url shows which name it navigated to.
-lib.go.go = async () => {};
+// Places: each one a URL, and back returns to the one before; component Popup is a window, which back closes.
+const trail = [];
+lib.go.go = async (s, { to, name }) => {
+  const left = s.page.url();
+  if (to === 'reload') return {};
+  if (to !== 'back') trail.push(left);
+  const url = to === 'back' ? trail.pop() : name === 'Record' ? 'https://x/lightning/r/Stub__c/a0X5g00000NeWrEcAF/view' : `https://x/lightning/${to}/${name ?? ''}`;
+  s.page.url = () => url;
+  return to === 'back' && /Popup$/.test(left) ? { closed: left } : {};
+};
 const realOpenTab = lib.nav.openTab;
 lib.nav.openTab = (s, tab, opts) => {
   if (process.env.STUB_PUSHSTATE) s.page.emit?.('framenavigated', s.page.mainFrame?.()); // Lightning rewrites the URL in place: no page load

@@ -225,11 +225,13 @@ const captured = (name, run) => async (args, extra = {}) => {
     const refused = name === 'sf_save' && (out?.unchanged ? 'changed nothing' : { blocked: 'was blocked', conflict: 'met a conflict', duplicate: DUPLICATE }[out?.outcome]);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
-    const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
+    const [idAt, recordId] = name === 'sf_go' ? [] // it shows a record and makes none
+      : typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
       : typeof shown.result?.recordId === 'string' ? ['result.recordId', shown.result.recordId] : [];
     // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.LAYOUT.includes(name) && args.expect && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
-    led.steps.push({ tool: name, args: own, ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
+    // needs: the page back goes to, or the window it closes, which the route must have opened.
+    led.steps.push({ tool: name, args: own, url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
   return out;
 };
@@ -675,6 +677,7 @@ async function saveRun(led, title, steps, weak, from) {
     const kept = from?.tool === 'sf_open_record' ? String(from.args.recordId).slice(0, 15) : undefined;
     const moves = (x) => isEntry(x) && (opensPage(x) || String(x.args.recordId).slice(0, 15) !== kept);
     if (from && rest[0] && !isEntry(rest[0]) && !rest.some(moves)) rest.unshift({ ...from, weak: true });
+    if (rest.some((x, i) => x.needs && !rest.slice(0, i).some((y) => y.url === x.needs))) return no('NO_ENTRY');
     const later = rest.map((y) => strings(y.args));
     // The first sf_api that returned each id is the one the swap points at, so a later read of the same id would replay for nothing.
     const first = new Map();
@@ -853,15 +856,15 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       led.steps = [];
       // The page this scenario started on, then the one it leaves.
       const from = led.lastEntry;
-      // A create or edit leaves a form, not a page a replay can reopen: no page is kept after one.
+      // A create or edit leaves a form, not a page a replay can reopen, and a flow starts again and can save: neither is kept.
       const last = steps.findLast(isEntry);
       // A page opener (an assert, a form read) is kept as its record page, so the next route never replays its check.
-      const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId } } : x);
+      const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId }, url: x.url } : x);
       // An id a step of this scenario returned is a reference in its own route, never a literal another route can open;
       // a step whose own args held the id it returned (an open, an assert) only echoed it.
       const has = (x, id) => strings(x.args).some((v) => new RegExp(idPattern(id).source).test(v));
       const made = (x) => steps.slice(0, steps.lastIndexOf(x)).some((y) => y.recordId && !has(y, y.recordId) && has(x, y.recordId));
-      const kept = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
+      const kept = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || last.args.to === 'flow' || made(last) ? undefined : page(last);
       // A record page is kept only while the page still shows it: a click may have moved to another record since.
       // ponytail: a tab, list, related list or search entry is not checked against the URL; check it if such a replay fails.
       led.lastEntry = kept?.tool === 'sf_open_record' && !lib.nav.showsRecord(state.s?.page?.url?.() ?? '', kept.args.recordId) ? undefined : kept;
