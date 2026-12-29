@@ -189,6 +189,7 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
   let blankAt = Date.now() + BLANK_MS;
   let bareAt;
   for (; Date.now() < end; await s.page.waitForTimeout(250)) {
+    await requireEnglish(s); // the panel is found by its English label
     if (custom === true) return {};
     if (Date.now() > blankAt && !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count())) {
       await s.page.reload({ timeout: Math.max(1, end - Date.now()) });
@@ -209,7 +210,6 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
       return { ...more, panel: at.panel };
     }
   }
-  await requireEnglish(s);
   throw new SfUiError('LIST_UNAVAILABLE', `the console showed ${objectApiName} ${label || 'home'} neither in a tab nor in its side panel within ${timeout} ms`, { objectApiName, url: s.page.url(), ...(custom instanceof Error && { overridesUnread: custom.message }) });
 }
 

@@ -1736,7 +1736,9 @@ test('sf_open_list in a console app keeps the custom home, the unread home, one 
   await assert.rejects(nav.openList(unread, 'Thing__c', undefined, { timeout: 4_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && /describe is down/.test(e.evidence.overridesUnread));
   assert.ok(Date.now() - began < 5_500, `one deadline: ${Date.now() - began} ms`);
   const german = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Alle', rows: ROW })}<script>window.$A = { get: () => 'de' }</script>`);
-  await assert.rejects(nav.openList(german, 'Thing__c', 'All', { timeout: 1_500 }), { code: 'UNSUPPORTED_LANGUAGE' });
+  const asked = Date.now();
+  await assert.rejects(nav.openList(german, 'Thing__c', 'All', { timeout: 15_000 }), { code: 'UNSUPPORTED_LANGUAGE' });
+  assert.ok(Date.now() - asked < 5_000, `the language ends it at once: ${Date.now() - asked} ms`);
 });
 
 test('sf_list acts only on the list opened last: open in a console\'s side panel, every other action refused, no org', { timeout: 60_000 }, async (t) => {
