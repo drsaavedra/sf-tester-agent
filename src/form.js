@@ -697,6 +697,11 @@ async function readBackRecord(f, names, signal) {
   return { at: v('SystemModstamp'), by: v('LastModifiedById'), fields: r.fields, names };
 }
 
+// A duplicate rule's alert, its link, and the button that closes any of a form's error popovers.
+const [DUPLICATES, VIEW_DUPLICATES, CLOSE_ERROR] = ['Similar Records Exist', 'View Duplicates', 'Close error dialog'];
+// What an error popover says: its text without its title, its link and its close button.
+const saidIn = async (dialog) => (await dialog.innerText({ timeout: 2_000 })).split('\n').map((t) => t.trim()).filter((t) => t && ![DUPLICATES, 'We hit a snag.', VIEW_DUPLICATES, CLOSE_ERROR].includes(t)).join(' ');
+
 // Saved = the form closes and what it set is proved (a read-back, or a left edit's stamp). Blocked = an error this Save
 // drew: the "We hit a snag." dialog, an inline popover or an Aura error (one an earlier block left is not).
 async function save(f, { timeout = 30_000 } = {}) {
@@ -744,6 +749,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   const same = (values) => { const unchanged = values && unchangedBy(f, values); return unchanged ? { unchanged } : {}; };
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
+  // A saved create lands on its new record's page, which is where its id comes from; its toast can fire on the way.
+  const created = (u) => { const id = nav.recordIdOf(u); return id && id !== shown ? id : undefined; };
   await press(f, 'Save');
   const clicked = Date.now();
   // None of the four by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
@@ -752,6 +759,9 @@ async function save(f, { timeout = 30_000 } = {}) {
     await stillOpen(f);
     throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
   });
+  // The form fades out over the new record's page, and a duplicate rule then alerts on the record just made (measured):
+  // a create that landed there and closed is saved, whatever that alert says.
+  if (!f.recordId && created(page.url()) && (await (f.marked || f.scope).first().waitFor({ state: 'hidden', timeout: 5_000 }).then(() => true, () => false))) return createdAs(created(page.url()));
   if (await conflict.isVisible()) {
     // A read that fails is an error here: an empty snapshot would tell the tester nothing of what to choose.
     // Its message claims no more than was seen: by then the dialog may be gone, or hidden, and the page may not answer.
@@ -764,6 +774,16 @@ async function save(f, { timeout = 30_000 } = {}) {
     await page.getByRole('dialog').first().waitFor({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
     const over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    // An allow rule's alert is a popover beside the footer: a user reads it and saves again. Closed here, the form takes that save.
+    const alert = page.getByRole('dialog', { name: DUPLICATES }).filter({ has: page.getByRole('button', { name: CLOSE_ERROR }) });
+    if (over.length === 1 && over[0] === DUPLICATES && (await alert.count())) {
+      const pageErrors = [await saidIn(alert.last())];
+      // Lightning draws the alert twice, the second in place of the first (measured), so it is closed until none shows.
+      for (const end = Date.now() + 5_000; Date.now() < end && (await alert.count()); await page.waitForTimeout(500)) {
+        await alert.last().getByRole('button', { name: CLOSE_ERROR }).click({ timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+      }
+      return { outcome: 'duplicate', toasts: raised(page), fieldErrors: [], pageErrors, ...((await alert.count()) && { errorDialogLeft: true }) };
+    }
     if (over.length && (await isOpen(f))) await covered(f, over);
   }
   // The banner stays up after an earlier block, so blocked needs an error to show; with none the dialog gets the save's
@@ -778,10 +798,8 @@ async function save(f, { timeout = 30_000 } = {}) {
       throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the dialog still shows "Review the errors on this page." with no error listed, and did not close within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
     }
   }
-  // A saved create lands on its new record's page, which is where its id comes from; its toast can fire on the way.
   // A saved edit stays on its record's page; one that left it (a login page, a redirect) is saved only if its stamp moved
   // and its writer and its values confirm it.
-  const created = (u) => { const id = nav.recordIdOf(u); return id && id !== shown ? id : undefined; };
   // A Task create (its read worked) opens no record page, so the read runs once the dialog closed, with no URL wait.
   if (!tasks && !(await snag.isVisible())) await page.waitForURL((u) => (f.recordId ? nav.showsRecord(u.href, f.recordId) : !!created(u.href)), { timeout: 15_000 }).catch(() => {});
   const opened = created(page.url()); // the new record page the save left the form on
@@ -841,8 +859,12 @@ async function save(f, { timeout = 30_000 } = {}) {
   for (let i; (i = await next()) !== null;) {
     done.add(i);
     const [all, kind] = [copies[i], kinds[i]];
-    labels.push(...(await all.getByRole('link').allInnerTexts()));
-    pageErrors.push(...(await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim()));
+    const named = (await all.getByRole('link').allInnerTexts()).filter((t) => t.trim() !== VIEW_DUPLICATES);
+    const listed = (await all.getByRole('listitem').filter({ hasNot: page.getByRole('link') }).allInnerTexts()).map((t) => t.trim());
+    labels.push(...named);
+    pageErrors.push(...listed);
+    // A block that names no field and lists nothing (a duplicate rule's) says why in its text.
+    if (!named.length && !listed.length) pageErrors.push(await saidIn(kind).catch((e) => { if (e.name !== 'TimeoutError') throw e; return ''; }));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
       // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
       // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of the timeout counted from the Save click; a late block gets one.
@@ -851,7 +873,7 @@ async function save(f, { timeout = 30_000 } = {}) {
       const shown = await kind.elementHandle({ timeout: step() }).catch(miss); // pinned: a dialog drawn again is a new element
       if (!shown) break;
       try {
-        await kind.getByRole('button', { name: 'Close error dialog' }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: step() });
+        await kind.getByRole('button', { name: CLOSE_ERROR }).or(kind.getByRole('button', { name: 'Close', exact: true })).click({ timeout: step() });
         if ((await shown.waitForElementState('hidden', { timeout: step() }).then(() => true, miss)) === null) break;
       } finally { await shown.dispose(); }
     }
@@ -873,7 +895,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     fieldErrors.push({ apiName: field ? field.apiName : undefined, label, message });
   }
   if (f.footer) await page.waitForTimeout(1_000); // an inline Save within about 1 s of its block is dropped (measured)
-  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors: [...new Set(pageErrors)], ...(left && { errorDialogLeft: true }) };
+  return { outcome: 'blocked', toasts: raised(page), fieldErrors, pageErrors: [...new Set(pageErrors)].filter(Boolean), ...(left && { errorDialogLeft: true }) };
 }
 
 // The user the form runs as: the Login As target, else the token's.

@@ -2182,6 +2182,7 @@ test('end save: a blocked save that was put right is left out, and it or any oth
     ['Blocked, and a step that may need the block', [create, set('block'), save, open, save], 'step 2 sf_save was blocked'],
     ['Blocked, then a conflict', [create, set('block'), save, set('conflict'), save, save], 'step 2 sf_save was blocked, and a replay fails on such a save; step 4 sf_save met a conflict'],
     ['Conflict', [create, save, edit, set('conflict'), save, save], 'step 4 sf_save met a conflict'],
+    ['Duplicate alert', [create, set('duplicate'), save, save], 'step 2 sf_save met a duplicate alert'],
     ['Unchanged', [create, save, edit, set('held'), save], 'step 4 sf_save changed nothing'],
   ]) {
     const out = await saves(title, calls);

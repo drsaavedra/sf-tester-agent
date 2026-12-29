@@ -131,6 +131,42 @@ test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', 
   await assert.rejects(form.save(await open(bare), { timeout: 4_000 }), { code: 'CREATE_UNCONFIRMED' });
 });
 
+// No org, the order measured on an org: a duplicate rule's popover aria-hides the form while it shows. After a good create
+// it draws over the fading form, on the new record's page; on a duplicate the form stays, and a second Save goes through.
+test('a create under a duplicate rule says saved, duplicate or blocked as it was, no org', { timeout: 90_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Account', recordTypeInfos: {} }));
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [] }));
+  const ID = '001C100000XVXrEIAX';
+  const pops = `const edit = document.getElementById('edit');
+    window.pop = (name, text) => { edit.setAttribute('aria-hidden', 'true'); const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', name);
+      d.innerHTML = '<button>Close error dialog</button><h2>' + name + '</h2><p>' + text + '</p><a href="#">View Duplicates</a>'; d.style.cssText = 'position:fixed;bottom:60px;width:300px;background:#fff';
+      d.querySelector('button').onclick = () => { d.remove(); edit.removeAttribute('aria-hidden'); }; document.body.append(d); };
+    window.land = () => history.pushState({}, '', '/lightning/r/Account/${ID}/view');`;
+  const open = async (onSave) => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
+    await page.evaluate((js) => document.querySelector('button').addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" id="edit" aria-label="New Account" style="position:fixed;inset:0"><button id="save">Save</button></div>');
+      document.getElementById('save').addEventListener('click', new Function(js));
+    }), `${pops} ${onSave}`);
+    return form.createRecord({ page }, 'Account', { timeout: 3_000 });
+  };
+  for (const name of ['Similar Records Exist', 'We hit a snag.']) {
+    const f = await open(`land(); pop('${name}', 'Alike.'); setTimeout(() => edit.remove(), 400);`);
+    const r = await form.save(f, { timeout: 4_000 });
+    assert.deepEqual([r.outcome, r.recordId], ['saved', ID], `the record was made, under "${name}"`);
+  }
+  const f = await open("if (window.warned) { land(); edit.remove(); } else { window.warned = true; pop('Similar Records Exist', 'Alike.'); }");
+  const first = await form.save(f, { timeout: 4_000 });
+  assert.deepEqual(first, { outcome: 'duplicate', toasts: [], fieldErrors: [], pageErrors: ['Alike.'] });
+  assert.equal((await form.save(f, { timeout: 4_000 })).recordId, ID, 'the second save goes through');
+  const blocked = await form.save(await open("pop('We hit a snag.', 'You cannot save this record.');"), { timeout: 4_000 });
+  assert.deepEqual(blocked, { outcome: 'blocked', toasts: [], fieldErrors: [], pageErrors: ['You cannot save this record.'] });
+});
+
 // No org, the gate's H1: a create left open by CREATE_UNCONFIRMED never drives a later dialog with a Save (the activity
 // composer on an Account), and a create never names the page's own record as the one it made.
 test('a create form belongs to its dialog and never returns the shown record, no org', { timeout: 90_000 }, async (t) => {
