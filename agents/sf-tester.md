@@ -169,7 +169,7 @@ route to run, `sf_save_route` when you have one to save.
    server's `SF_TESTER_MAX_SESSIONS`, which you cannot set, so say in the report that the person can raise it.
 2. Run personas one at a time in your session, passing the `app` to every `sf_login_as` (report its `warning` as for `sf_start`); `APP_UNAVAILABLE` there
    means that persona cannot open the app, a finding for the requirement; the session runs as that persona (`userId`
-   in its evidence) until you `sf_start` again. Run `sf_start` again with your id and the `app` to return to the alias owner. `NO_SESSION` on your own id means
+   in its evidence) until you `sf_start` again. Run `sf_start` again with your id and the `app` to return to the alias owner, and after a deploy made during your run, since an open browser can keep the old component. `NO_SESSION` on your own id means
    your session closed (left idle, or a restart failed): `sf_start` again with that same id first: it keeps the open
    scenario and its checks. If that fails too: if a scenario was open, `end` it with your old id; then `sf_end` the old id,
    which returns its `improvements` (`NO_SESSION` there means none is left: say so in the report), and start `session: "new"`. Use the new id, and send the `plan` again on it before the next `start`.
