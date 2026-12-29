@@ -10,10 +10,11 @@ const left = (deadline, cap = Infinity) => Math.min(cap, Math.max(1, deadline - 
 // (no-org test "search gives a wait that starts near its deadline the 100 ms floor" in test/nav.test.js).
 const floored = (deadline) => Math.max(100, deadline - Date.now());
 
-// A promise's value, or `other` when it fails or is not there in ms: a page too busy to answer never settles a read.
+// A promise's value, or `other` when it is not there in ms: a page too busy to answer never settles a read. It fails as
+// the promise does.
 const within = (promise, ms, other) => {
   let timer;
-  return Promise.race([promise.catch(() => other), new Promise((done) => { timer = setTimeout(done, ms, other); })]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, new Promise((done) => { timer = setTimeout(done, ms, other); })]).finally(() => clearTimeout(timer));
 };
 // What a function says in the page: undefined when the page is going, 'busy' when it does not answer in ms.
 const ask = (page, fn, ms = 5_000) => within(page.evaluate(fn).catch(() => undefined), ms, 'busy');

@@ -522,7 +522,8 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
   await table(c, { timeout });
   await refuseOthers(c, rows, button, timeout);
   const { selected, recordIds } = await select(s, { rows, timeout });
-  const before = s.page.url();
+  const { page } = s;
+  const before = page.url();
   const dialogs = () => s.page.getByRole('dialog').locator('visible=true').count();
   const had = await dialogs();
   const beside = windows.opens(s);
@@ -542,7 +543,7 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
     return { selected, recordIds, button, dialog: r.snapshot ?? r.text, ...(r.hiddenBy && { hiddenBy: r.hiddenBy }) };
   }
   if (beside()) await windows.settle(s);
-  return { selected, recordIds, button, url: s.page.url() };
+  return { selected, recordIds, button, ...((s.page !== page || page.url() !== before) && { url: s.page.url() }) };
 }
 
 // Change Owner on the selected rows, through the dialog mass opens: the owner picked by its exact name, the notification

@@ -203,14 +203,14 @@ test('an empty window is given up early and is not the page until its opener fil
 test('a window whose server is slow is not waited for past 5 s, and a later call finds it', { timeout: 60_000 }, async (t) => {
   const call = await server(t);
   const [r, ms] = await timed(() => call('sf_click', { name: 'Open slow' }));
-  assert.ok(ms > 4_000 && ms < 6_500 && !r.window, `${ms} ms ${JSON.stringify(r)}`);
-  const [, next] = await timed(() => call('sf_page_snapshot'));
-  assert.ok(next < 1_000, `the next call waited again: ${next} ms`);
+  assert.ok(ms > 4_000 && ms < 6_500 && !r.window && r.windowPending === true, `${ms} ms ${JSON.stringify(r)}`);
+  const [again, next] = await timed(() => call('sf_page_snapshot'));
+  assert.ok(next < 1_000 && !again.windowPending, `the next call waited or said it again: ${next} ms`);
   await new Promise((ok) => { setTimeout(ok, 3_000); });
   assert.equal((await call('sf_page_snapshot')).window?.title, 'Slow title');
   await call('sf_open_tab', { tab: 'First' });
   await call('sf_click', { name: 'Open slow' });
-  await call('sf_open_tab', { tab: 'First' });
+  assert.deepEqual((await call('sf_open_tab', { tab: 'First' })).windowClosed, ['a window that had not loaded yet']);
   await new Promise((ok) => { setTimeout(ok, 3_500); });
   assert.equal(await heading(call), 'First', 'a tool that opens a page closes a window still to show too');
 });
@@ -340,7 +340,10 @@ test('sf_launch_action goes on in the window its action opens, and only then say
   assert.ok(ms < 12_000, `the window ends the wait for a dialog: ${ms} ms`);
   assert.deepEqual([print.navigated, print.url], [true, 'http://org.test/second'], JSON.stringify(print));
   const file = await launch('Export');
-  assert.deepEqual([file.navigated, file.toasts, file.downloaded], [undefined, [], ['a.txt']], JSON.stringify(file));
+  assert.deepEqual([file.navigated, file.toasts, file.downloaded], [undefined, undefined, ['a.txt']], JSON.stringify(file));
+  assert.match(JSON.stringify(await launch('Both')), /button.*Go/, 'a dialog that draws after a window opened');
+  const slow = await launch('Slow');
+  assert.deepEqual([slow.windowPending, slow.navigated, slow.toasts], [true, undefined, undefined], JSON.stringify(slow));
   await call('sf_click', { name: 'Open late' }); // its window comes while the launch opens the record
   const quick = await launch('Quick');
   assert.match(JSON.stringify(quick), /button.*Go/, 'its dialog');
@@ -355,6 +358,18 @@ test('an error keeps its own evidence beside the window facts, and sf_end tells 
   await call('sf_click', { name: 'Ask late' });
   await new Promise((ok) => { setTimeout(ok, 1_200); });
   assert.deepEqual((await call('sf_end')).prompts?.map((p) => p.message), ['Still there?']);
+test('a tool that opens a page lets the file of an empty tab arrive before it closes the tab', async () => {
+  let here;
+  const page = (url) => { const p = { closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; } }; return p; };
+  const [first, tab] = [page('first'), page('about:blank')];
+  const s = { windows: [first], page: first, arriving: [{ page: tab, download: { path: () => new Promise((ok) => { here = ok; }) } }], left: [] };
+  await window.home(s);
+  assert.deepEqual([tab.closed, s.left], [false, []]);
+  here();
+  await new Promise((ok) => { setTimeout(ok, 20); });
+  assert.equal(tab.closed, true);
+});
+
 });
 
 // A first page and a window over it, which record what is asked of them; every read of the first answers body.

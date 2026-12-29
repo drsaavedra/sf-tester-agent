@@ -10,6 +10,10 @@ const [LOAD_MS, OPEN_MS, BLANK_MS] = [30_000, 5_000, 2_000];
 const tick = () => new Promise((r) => { setTimeout(r, 50); });
 const blank = (page) => /^(about:blank)?$/.test(page.url());
 const open = (s) => s.windows.filter((p) => !p.isClosed());
+const same = (a, b) => a?.width === b?.width && a?.height === b?.height;
+// Chrome made a window that Playwright has not named yet.
+const naming = (s) => [...s.opening.values()].some((at) => Date.now() - at < OPEN_MS);
+const rank = new WeakMap(); // page -> its place in the order the windows opened; the first has none
 
 // The downloads of a context that no result has named yet; one through a tab Chrome closes itself is heard on its opener.
 const lists = new WeakMap();
@@ -88,15 +92,22 @@ async function shows(w, ms) {
   return (!blank(page) && Date.now() - at > (w.mute ? OPEN_MS : LOAD_MS)) || undefined;
 }
 
-// sf_viewport holds in every window, and after one closes.
-const resize = (s) => Promise.all(open(s).map((page) => wait.within(page.setViewportSize(s.size), 1_000)));
+// Resizes the page in front and each one that has the first page's size: a window that opened with its own keeps it.
+const sized = (page, size) => wait.within(page.setViewportSize(size).catch(() => {}), 1_000);
+async function resize(s, { width, height }) {
+  const now = base(s).viewportSize();
+  await Promise.all(open(s).filter((p) => p === s.page || same(p.viewportSize(), now)).map((p) => sized(p, { width, height: height ?? p.viewportSize().height })));
+}
+
+// The empty tab a file came through goes once the file is here.
+const drop = (w) => { w.download.path().catch(() => {}).finally(() => w.page.close().catch(() => {})); };
 
 // Puts the session on the window in front: the newest that opened, else the one under a window that closed. A window that
 // shows nothing in its time stays in arriving, so a later call finds what it shows then.
 async function settle(s, { timeout = LOAD_MS } = {}) {
   const end = Date.now() + timeout;
   for (;;) {
-    let due = [...s.opening.values()].some((at) => Date.now() - at < OPEN_MS);
+    let due = naming(s);
     for (const w of [...s.arriving]) {
       const seen = await shows(w, w.late ? 100 : Math.max(100, Math.min(1_000, end - Date.now())));
       if (!s.arriving.includes(w)) continue; // a call beside this one took it
@@ -111,9 +122,8 @@ async function settle(s, { timeout = LOAD_MS } = {}) {
         s.windows.push(w.page);
         if (s.size) await resize(s);
         s.opened.push(w.page);
-      } else if (w.download) {
-        w.download.path().catch(() => {}).finally(() => w.page.close().catch(() => {}));
-      } else if (!blank(w.page)) s.left.push(w.page.url());
+      } else if (w.download) drop(w);
+      else if (!blank(w.page)) s.left.push(w.page.url());
     }
     if (!due || Date.now() >= end) break;
     await tick();
@@ -136,16 +146,20 @@ function front(s) {
   return s.page;
 }
 
-// What happened beside the page since the last take, for the result of the call that sees it.
+// What happened beside the page since the last take, for the result of the call that sees it. windowPending: one that opened
+// shows nothing yet; said once for each.
 async function take(s) {
+  const pending = naming(s) || s.arriving.some((w) => !w.told);
+  for (const w of s.arriving) w.told = true;
   const [opened, left, files, prompts] = [s.opened.splice(0), s.left.splice(0), s.files.splice(0), s.prompts.splice(0)];
-  const pages = await Promise.all(opened.filter((p) => s.windows.includes(p)).map(async (page) => ({ url: page.url(), title: await wait.within(page.title(), 1_000, '') })));
-  return { ...(pages.length && { window: pages.at(-1) }), ...(pages.length > 1 && { windowsUnder: pages.slice(0, -1) }), ...(files.length && { downloaded: files.map((d) => d.suggestedFilename()) }),
-    ...(left.length && { windowClosed: left, front: s.page.url() }), ...(prompts.length && { prompts }) };
+  const pages = await Promise.all(s.windows.filter((p) => opened.includes(p)).map(async (page) => ({ url: page.url(), title: await wait.within(page.title().catch(() => ''), 1_000, '') })));
+  const front = opened.includes(s.page) && pages.pop();
+  return { ...(front && { window: front }), ...(pages.length && { windowsUnder: pages }), ...(pending && { windowPending: true }), ...(files.length && { downloaded: files.map((d) => d.suggestedFilename()) }),
+    ...(left.length && { windowClosed: left, ...(!s.page.isClosed() && { front: s.page.url() }) }), ...(prompts.length && { prompts }) };
 }
 
 // The keys take gives, as a result or an error carries them.
-const facts = (out) => Object.fromEntries(['window', 'windowsUnder', 'downloaded', 'windowClosed', 'front', 'prompts'].filter((k) => out?.[k]).map((k) => [k, out[k]]));
+const facts = (out) => Object.fromEntries(['window', 'windowsUnder', 'windowPending', 'downloaded', 'windowClosed', 'front', 'prompts'].filter((k) => out?.[k]).map((k) => [k, out[k]]));
 
 // The first window, which has Lightning when a later one is a Classic page.
 const base = (s) => (s.windows && open(s)[0]) || s.page;
@@ -153,9 +167,12 @@ const base = (s) => (s.windows && open(s)[0]) || s.page;
 // Back to the first window, the others closed: a tool that opens a page opens it there.
 async function home(s) {
   if (!s.windows) return;
-  const empty = s.arriving.splice(0).map((w) => w.page); // still to show something: not over the page this tool opens
-  await Promise.all([...open(s).slice(1), ...empty].map((p) => p.close()));
+  const [files, empty] = [[], []]; // still to show something: not over the page this tool opens
+  for (const w of s.arriving.splice(0)) (w.download && blank(w.page) ? files : empty).push(w);
+  files.forEach(drop);
+  await Promise.all([...open(s).slice(1), ...empty.map((w) => w.page)].map((p) => p.close()));
   front(s);
+  s.left.push(...empty.map(({ page }) => (blank(page) ? 'a window that had not loaded yet' : page.url())));
 }
 
 // Runs a wait on the session's page and on each window that opens meanwhile, until one holds: on names its page then.
