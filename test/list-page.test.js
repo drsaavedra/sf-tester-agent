@@ -1804,9 +1804,10 @@ test('sf_list open on a console\'s own list as Split View goes on from the panel
   assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 1' })).recordId, ID2);
   // A row whose link holds no id: its checkbox does.
   await s.page.locator('a').first().evaluate((a, id) => { a.setAttribute('onclick', a.getAttribute('onclick').replace("this.getAttribute('href')", JSON.stringify(a.getAttribute('href')))); a.setAttribute('href', 'javascript: void();'); a.insertAdjacentHTML('beforebegin', `<input type="checkbox" id="23:0__${id}">`); }, ID);
-  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 0' })).recordId, ID);
+  const again = () => list.ACTIONS.open[0](s, { row: 'SMOKE TEST 0', timeout: 10_000 });
+  assert.equal((await again()).recordId, ID);
   await s.page.locator('input').evaluate((e) => e.remove());
-  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST 0' }), (e) => e.code === 'RECORD_NOT_SHOWN' && /no record id/.test(e.message));
+  await assert.rejects(again(), (e) => e.code === 'RECORD_NOT_SHOWN' && /no record id/.test(e.message));
   await assert.rejects(list.run(s, 'delete', { row: 'SMOKE TEST 1' }), (e) => e.code === 'LIST_IN_PANEL' && /Things All/.test(e.message));
   await assert.rejects(list.run(s, 'open', { row: 'nobody' }), (e) => e.code === 'ROW_NOT_FOUND' && /drew 2 rows/.test(e.message) && !e.evidence.hintUnread);
   await s.page.locator('h1 span').last().evaluate((e) => { e.textContent = 'Mine'; }); // the user picks another list in the panel

@@ -43,8 +43,7 @@ async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {})
 const SPLIT = 'Select an item from this list to open it.'; // the split view's list pane: in main (Sales), not (SF UI App)
 const splitPane = (page, { includeHidden } = {}) => page.getByRole('grid', { name: SPLIT, exact: true, includeHidden });
 // Main's own list is never read through a console's side panel: this is the one place that keeps them apart.
-const notInPanel = (page) => page.locator(`:not(${A.consoleBeside} *)`);
-const mainPane = (page, opts) => splitPane(page, opts).and(notInPanel(page));
+const mainPane = (page, opts) => splitPane(page, opts).and(page.locator(`:not(${A.consoleBeside} *)`));
 // What a list shows in each display, with rows or none: its grid, a Kanban column "Fruit (1)", or the split pane.
 function displays(page, gridName) {
   const main = page.getByRole('main');
@@ -65,8 +64,7 @@ function displays(page, gridName) {
 // and a hidden pane beside a shown table (measured): the shown text, with no table shown in main.
 const emptySplit = (main) => main.getByText(/^You haven't viewed any .+ recently\.$/)
   .or(main.page().locator('body').filter({ has: mainPane(main.page(), { includeHidden: true }) })
-    .filter({ hasNot: main.locator('table').filter({ visible: true }) }).getByText('No items to display.', { exact: true }).filter({ visible: true }))
-  .and(notInPanel(main.page())).first();
+    .filter({ hasNot: main.locator('table').filter({ visible: true }) }).getByText('No items to display.', { exact: true }).filter({ visible: true })).first();
 // The display a list page shows now, or undefined while none has rendered.
 async function displayOf(page, gridName) {
   for (const [name, at] of Object.entries(displays(page, gridName))) if (await at.isVisible()) return name;
