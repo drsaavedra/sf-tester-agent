@@ -1930,13 +1930,13 @@ test('a slider that refuses a value ends as it was, and an end, a decimal, a rig
   const page = await localPage(t);
   await page.goto('data:text/html,<main></main>');
   // One div slider; by: what a key adds, sum: shows the raw sum, lag: ms a key takes.
-  const knob = (o) => page.evaluate(({ now, min = 0, max = 100, by = 10, rtl, dead, focus = true, lag = 0 }) => {
+  const knob = (o) => page.evaluate(({ now, min = 0, max = 100, by = 10, rtl, dead, focus = true, lag = 0, cap = max, whole, late = 0 }) => {
     const e = document.createElement('div');
     for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': 'S', 'aria-valuenow': now, 'aria-valuemin': min, 'aria-valuemax': max, ...(focus && { tabindex: 0 }) })) e.setAttribute(k, v);
     e.style.cssText = 'width:20px;height:20px'; // one with no box is waited for
     window.log = [];
     let held = now;
-    if (!dead) e.addEventListener('keydown', (k) => { const way = { ArrowRight: 1, ArrowLeft: -1 }[k.key] * (rtl ? -1 : 1); for (const t0 = Date.now(); Date.now() - t0 < lag;); held = Math.min(max, Math.max(min, held + way * by)); window.log.push(held); e.setAttribute('aria-valuenow', held); });
+    if (!dead) e.addEventListener('keydown', (k) => { const way = { ArrowRight: 1, ArrowLeft: -1 }[k.key] * (rtl ? -1 : 1); for (const t0 = Date.now(); Date.now() - t0 < lag;); const next = held + way * by; if (!whole || (next >= min && next <= max)) held = Math.min(cap, Math.max(min, next)); window.log.push(held); const v = held; if (late) setTimeout(() => e.setAttribute('aria-valuenow', v), late); else e.setAttribute('aria-valuenow', v); });
     document.querySelector('main').replaceChildren(e);
   }, o);
   const fill = (value, more) => act.fill(page, { role: 'slider', name: 'S', value, ...more });
@@ -1949,6 +1949,12 @@ test('a slider that refuses a value ends as it was, and an end, a decimal, a rig
   await refused({ now: 80 }, '500', /from 0 to 100, not "500"/);
   assert.deepEqual(await page.evaluate(() => window.log), [], 'no key was pressed');
   await refused({ now: 65, min: 60, max: 900 }, '62', /moves by 10 a key from 65.*give 65/);
+  await refused({ now: 40, cap: 60 }, '90', /held 60 after its arrow keys, not 90\. It holds 40 now$/); // stops at a limit of its own
+  await refused({ now: 65, min: 60, whole: true }, '60', /held 65 after its arrow keys, not 60/); // no short last key
+  await refused({ now: 40, late: 1_300 }, '70', /more than 1 s late/);
+  // Off its grid at an end, the first value is out of reach of the keys: the message has the value read last.
+  await knob({ now: 95, cap: 90 });
+  await assert.rejects(fill('100'), (e) => /It holds 90 now, not the 95 it held before$/.test(e.message) && e.evidence.got === 90);
   await refused({ now: 40, dead: true }, '50', /neither a typed value nor its arrow keys/);
   await refused({ now: 40, focus: false }, '50', /takes no focus/);
   await refused({ now: 0, max: 20_000, by: 1 }, '15000', /needs 14999 arrow keys/);
@@ -1969,6 +1975,12 @@ test('a slider that refuses a value ends as it was, and an end, a decimal, a rig
   await range('value="40"', 'cuts');
   await assert.rejects(fill('90'), (e) => e.code === 'VALUE_NOT_SET' && /held 60 when given 90\. It holds 40 now/.test(e.message));
   assert.deepEqual(await both(), ['40', '40'], 'the component heard the old value again');
+  await range('value="40" aria-valuenow="40"', 'cuts');
+  await assert.rejects(fill('90'), (e) => e.code === 'VALUE_NOT_SET' && /held 60 when given 90\. It holds 40 now$/.test(e.message));
+  assert.deepEqual(await both(), ['40', '40'], 'a number written once does not hide what the input holds');
+  await range('value="5" step="10"');
+  await fill('15');
+  assert.deepEqual(await both(), ['15', '15'], 'steps count from the value attribute');
   await range('value="40" aria-valuenow="40"');
   await fill('60');
   assert.deepEqual(await both(), ['60', '60']);

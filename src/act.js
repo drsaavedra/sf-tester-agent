@@ -500,16 +500,16 @@ async function setSlider(box, value, { label, timeout, ...evidence }) {
   // holds: what a range input makes of the number (cut to its ends, set to a step), asked of a copy.
   const read = () => box.evaluate((e, v) => {
     const [input, said] = [e.localName === 'input', e.getAttribute('aria-valuenow')];
-    const copy = document.createElement('input');
-    if (e.type === 'range') Object.assign(copy, { type: 'range', min: e.min, max: e.max, step: e.step });
+    const copy = input ? e.cloneNode() : {}; // its step counts from its value attribute when it has no min
     copy.value = v;
     return { input, now: Number(said ?? e.value), said: said != null, old: e.value, holds: Number(copy.value), step: e.step,
       min: Number(e.min || e.getAttribute('aria-valuemin') || 0), max: Number(e.max || e.getAttribute('aria-valuemax') || 100) };
   }, String(want), { timeout });
   const start = await read();
-  const refuse = async (why) => {
-    const got = (await read()).now;
-    throw new SfUiError('VALUE_NOT_SET', `${label} ${why}. It holds ${got} now`, { ...evidence, want: String(value), got, min: start.min, max: start.max });
+  const refuse = async (why, typed) => {
+    const end = await read();
+    const [was, got] = typed ? [Number(start.old), Number(end.old)] : [start.now, end.now];
+    throw new SfUiError('VALUE_NOT_SET', `${label} ${why}. It holds ${got} now${same(got, was) ? '' : `, not the ${was} it held before`}`, { ...evidence, want: String(value), got, min: start.min, max: start.max });
   };
   if (`${value ?? ''}`.trim() === '' || Number.isNaN(want) || want < start.min || want > start.max || !same(start.holds, want)) {
     await refuse(`takes a number from ${start.min} to ${start.max}${start.step ? ` in steps of ${start.step}` : ''}, not "${value}"`);
@@ -539,17 +539,34 @@ async function setSlider(box, value, { label, timeout, ...evidence }) {
     [key, back] = [back, key];
     if (!(await moves(key))) {
       // The page wrote its number once and never again, so an input's own value is the one it holds.
-      if (start.input) { await type(want); if (same(Number((await read()).old), want)) return; }
+      if (start.input) {
+        await type(want);
+        const held = Number((await read()).old);
+        if (same(held, want)) return;
+        await type(start.old);
+        await refuse(`held ${held} when given ${want}`, true);
+      }
       await refuse('takes neither a typed value nor its arrow keys');
     }
+    // The second key's answer can be the first one's, come late: then the second one's is still to come.
+    const seen = got;
+    await page.waitForTimeout(1_500);
+    if (!same((await read()).now, seen)) await refuse('answers its arrow keys more than 1 s late');
   }
   const step = got - from;
   const count = (want - got) / step;
   const whole = same(count, Math.round(count));
   const presses = whole ? Math.abs(Math.round(count)) : Math.ceil(Math.abs(count)); // the last one to an end can be short
-  const [on, off] = count >= 0 ? [key, back] : [back, key];
+  const on = count >= 0 ? key : back;
   let done = 0;
-  const reset = async () => { for (let i = 0; i < done; i += 1) await page.keyboard.press(off); await page.keyboard.press(back); await shows(from, 1_000); };
+  // Back towards the first value, read after each key: until it shows it, passes it or stops.
+  const reset = async () => {
+    for (let last = NaN; !same(got, from) && !same(got, last) && !((last - from) * (got - from) < 0);) {
+      last = got;
+      await page.keyboard.press((from > got) === (step > 0) ? key : back);
+      await within(page, 1_000, async () => !same(got = (await read()).now, last));
+    }
+  };
   if (!whole && !same(want, start.min) && !same(want, start.max)) {
     await reset();
     const near = [Math.floor, Math.ceil].map((f) => Number((from + f((want - from) / Math.abs(step)) * Math.abs(step)).toFixed(6))).filter((n) => n >= start.min && n <= start.max);
