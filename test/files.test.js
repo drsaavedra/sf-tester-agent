@@ -306,7 +306,7 @@ test('an Upload Files button that opens no dialog for the file is UPLOAD_FAILED,
   const own = await listPage(t, listOf('', false, 'mine'), 'lightning/r/Account/001/related/CombinedAttachments/view');
   const r = await upload(own);
   assert.deepEqual([r.dialog, await took(own)], [false, 'files.test.js'], "a component's own button of that name answers on the page");
-  assert.match(r.unconfirmed, /no upload dialog or request was seen/);
+  assert.match(r.unconfirmed, /^no Upload Files dialog and no request of Lightning's own uploader was seen/);
 });
 
 test('an input that renders late is the nth, and one that cannot be read is an error, not left out', { timeout: 60_000 }, async (t) => {
@@ -332,6 +332,33 @@ test('a lone input whose label is hidden is waited for, then named in the error'
   const late = await listPage(t, `<label for="h" style="display:none">Late</label><input type="file" id="h"><script>setTimeout(() => { document.querySelector('label').style.display = ''; }, 1500)</script>`);
   assert.equal((await upload(late)).dialog, false);
   assert.deepEqual(await holding(late), ['h']);
+});
+
+test('an input whose label shows late is waited for beside an Add Files button, and a hidden one is always named', { timeout: 90_000 }, async (t) => {
+  const add = '<a role="button" href="#">Add Files</a>';
+  const late = (more) => `${more}<label for="h" style="display:none">Contract</label><input type="file" id="h"><script>setTimeout(() => { document.querySelector('label[for=h]').style.display = ''; }, 1500)</script>`;
+  for (const [html, aim] of [[late(add), { name: 'Contract' }], [late(add), {}], [late(`${add}<input type="file" id="a">`), { nth: 2 }]]) {
+    const p = await listPage(t, html);
+    const r = await upload(p, aim);
+    assert.deepEqual([r.dialog, await holding(p)], [false, ['h']], `${JSON.stringify(aim)}: ${r}`);
+  }
+  const hidden = '<label for="h" style="display:none">Contract</label><input type="file" id="h">';
+  for (const [html, aim, re] of [[add + hidden, {}, /found 0; "Contract" is there, but its label is hidden/], [`<input type="file" id="a">${hidden}`, { nth: 2 }, /no number 2; in the scope: "Choose File"; "Contract" is there, but its label is hidden/]]) {
+    const e = await upload(await listPage(t, html), aim);
+    assert.match(String(e), re);
+  }
+});
+
+test('a page that is busy when the wait begins is read again until that wait ends', { timeout: 60_000 }, async (t) => {
+  const p = await listPage(t, '<input type="file" id="a">');
+  const from = Date.now();
+  const slow = (loc) => new Proxy(loc, { get: (tg, k) => {
+    if (k === 'all') return async () => (await tg.all()).map((x) => (Date.now() - from < 7_000 ? { evaluate: async () => { await new Promise((r) => setTimeout(r, 2_000)); throw Object.assign(new Error('Timeout 2000ms exceeded'), { name: 'TimeoutError' }); } } : x));
+    return typeof tg[k] === 'function' ? (...a) => { const out = tg[k](...a); return k === 'or' ? slow(out) : out; } : tg[k];
+  } });
+  const page = new Proxy(p, { get: (tg, k) => (k === 'locator' ? (...a) => slow(tg.locator(...a)) : typeof tg[k] === 'function' ? tg[k].bind(tg) : tg[k]) });
+  const r = await files.upload({ page }, page, [__filename]).then((x) => x, (e) => e);
+  assert.deepEqual([r.dialog, await holding(p)], [false, ['a']], String(r));
 });
 
 test('one slow read after a full wait is read again, not an error', { timeout: 60_000 }, async (t) => {
