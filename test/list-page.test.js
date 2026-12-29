@@ -1611,9 +1611,11 @@ const consolePage = ({ url, title, plural = 'Things', main = '', rows = '', empt
   ${rows ? `<ul role="grid" aria-label="Select an item from this list to open it.">${rows}</ul>` : `<p>${empty}</p>`}</div></div>
   <div role="main"><section class="oneConsoleTab active"></section></div></div>
   <script>const late = document.querySelector('a[data-href]');
-  setTimeout(() => { ${JSON.stringify(url)}.includes('/o/Account') || history.replaceState(null, '', '/lightning'); }, 50);
-  setTimeout(() => { document.querySelector('[role=tab]').textContent = 'Restored'; document.querySelector('section').innerHTML = ${JSON.stringify(main)}; ${JSON.stringify(url)}.includes('/o/') && history.replaceState(null, '', ${JSON.stringify(url)}); }, 300);
-  setTimeout(() => { history.replaceState(null, '', ${JSON.stringify(url)}); }, 600);
+  const at = ${JSON.stringify(url)};
+  const list = at.includes('/o/'); // a list tab's URL comes with the tab; a record tab's goes by /lightning and comes later
+  setTimeout(() => { if (!list) history.replaceState(null, '', '/lightning'); }, 50);
+  setTimeout(() => { document.querySelector('[role=tab]').textContent = 'Restored'; document.querySelector('section').innerHTML = ${JSON.stringify(main)}; if (list) history.replaceState(null, '', at); }, 300);
+  setTimeout(() => { if (!list) history.replaceState(null, '', at); }, 600);
   setTimeout(() => { if (late) late.href = late.dataset.href; }, 900)</script>`;
 const consoleApi = (t, over = async () => undefined) => t.mock.method(api, 'call', async (s, path) => (await over(path)) || (/object-info/.test(path) ? { labelPlural: 'Things' }
   : /list-info/.test(path) ? { ...INFO, label: 'All' } : { actionOverrides: [] }));
