@@ -1245,7 +1245,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
-| `SAVE_UNCONFIRMED` | 8 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
+| `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
 | `SEARCH_FAILED` | 5 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
 | `SELECTION_HELD` | 1 | `act.js` | {name} holds "{holds}"; clear it first with its "{clear}" button, then fill |
@@ -1305,9 +1305,9 @@ Some codes have cases that their message in the table does not show:
   options. UNVERIFIED: no org measurement shows which of these markers Lightning uses.
 - `TIMEOUT` from `sf_set_fields` on a picklist: the box takes no click in the call's timeout, because an item covers it
   or it is not fully drawn. The message says "box took no click".
-- `TIMEOUT` from `sf_save`: another save changed the record, and the tool could not read the "Choose values to keep"
-  dialog in 10 s. The dialog is open and nothing is written. If the dialog left in that time, the tool gives
-  `SAVE_UNCONFIRMED`.
+- `TIMEOUT` from `sf_save` with "Choose values to keep" in the message: another save changed the record, and the tool
+  could not read that dialog in 10 s. Look at the page with `sf_modal` before you choose a value or save again. With
+  "took no click" in the message, the Save button did not accept the click, and there is no conflict.
 
 `sf_scenario` `end` does not throw when it cannot save a route. It returns `saved: false` with a `reason`:
 
