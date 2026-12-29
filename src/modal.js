@@ -92,8 +92,11 @@ const nameOf = (dialog) => dialog.evaluate((d) => (d.getAttribute('aria-label')
 // The button that closes an error popover of Salesforce's own; form.js closes a save's with it too.
 const CLOSE_ERROR = 'Close error dialog';
 
-// Closes the dialog and answers behind, the name of one that then takes the user's input: a page can stack several (ten
-// file previews, measured). A panel that is not modal and showed beside the dialog before is none.
+// In the page: the dialog that takes the mouse in the page's middle, whatever its attributes; a panel beside it does not.
+const inMiddle = composed(() => chain(hitAt(innerWidth / 2, innerHeight / 2)).find((n) => n.nodeType === 1 && n.matches('[role=dialog], [role=alertdialog]')));
+
+// Closes the dialog and answers behind, the name of one that still covers the page: a page can stack several (ten file
+// previews, measured).
 async function close(dialog, { timeout = 30_000 } = {}) {
   const page = dialog.page();
   await requireEnglish({ page });
@@ -109,10 +112,9 @@ async function close(dialog, { timeout = 30_000 } = {}) {
     }
     button = buttons(/^OK$/);
   }
-  await page.getByRole('dialog', { includeHidden: true }).evaluateAll((els, m) => els.forEach((e) => { if (e.getAttribute('aria-modal') !== 'true') e.setAttribute('data-sf-ui-beside', m); }), dialog.mark);
   await button.first().click({ timeout });
   await handle.waitForElementState('hidden', { timeout });
-  const behind = async () => { const d = await dialog.newer(); return d && !(await d.and(page.locator(`[data-sf-ui-beside="${dialog.mark}"]`)).count()) ? d : null; };
+  const behind = () => page.evaluateHandle(inMiddle).then((h) => h.asElement(), (e) => { if (!lost(e)) throw e; });
   let next;
   for (const end = Date.now() + 1_000; (next = await behind()) && Date.now() < end;) await page.waitForTimeout(100); // a layer of its own may fade a moment longer
   return next ? { behind: await nameOf(next) } : undefined;

@@ -597,27 +597,33 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
 test('modal.close names the dialog still showing behind the one it closed, no org', { timeout: 90_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
-  const one = (label, gone) => `<div role="dialog" aria-modal="true" aria-label="${label}"><button onclick="setTimeout(() => this.parentNode.remove(), ${gone})">Close</button></div>`;
+  const full = 'style="position:fixed;inset:0;background:#fff"'; // over the page's middle, as a modal's own layer is
+  const one = (label, gone, modal_ = 'aria-modal="true"') => `<div role="dialog" ${full} ${modal_} aria-label="${label}"><button onclick="setTimeout(() => this.parentNode.remove(), ${gone})">Close</button></div>`;
   await page.setContent(one('File one', 0) + one('File two', 0));
   const close = async () => modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 2_000 });
   assert.deepEqual(await close(), { behind: 'File one' });
   assert.equal(await close(), undefined, 'none behind');
-  await page.setContent(`<div role="dialog" aria-modal="true" style="height:50px"></div>${one('File', 0)}`);
+  // Whatever its attributes, one that covers the page is behind: two full-page dialogs with no aria-modal.
+  await page.setContent(one('File one', 0, '') + one('File two', 0, ''));
+  assert.deepEqual(await close(), { behind: 'File one' }, 'not modal');
+  await page.setContent(`<div role="dialog" aria-modal="true" ${full}></div>${one('File', 0)}`);
   assert.deepEqual(await close(), { behind: 'a dialog with no name' });
   // A dialog's own outer frame, gone a moment after it, is not another dialog.
-  await page.setContent('<div role="dialog" aria-label="Frame">File<div role="dialog" aria-label="Player"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector(\'[role=dialog]\').remove(), 300)">Close</button></div></div>');
+  await page.setContent('<div role="dialog" aria-label="Frame" style="position:fixed;inset:0">File<div role="dialog" aria-label="Player"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector(\'[role=dialog]\').remove(), 300)">Close</button></div></div>');
   assert.equal(await close(), undefined, 'its own frame');
-  // A modal layer of its own that fades, and a panel that opens as it closes.
-  await page.setContent(`<div role="dialog" aria-modal="true" aria-label="Backdrop">Back</div><div role="dialog" aria-modal="true" aria-label="File"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector('[role=dialog]').remove(), 300)">Close</button></div>`);
+  // A modal layer of its own that fades, and a dialog that opens as it closes, before a panel that was there.
+  await page.setContent(`<div role="dialog" aria-modal="true" ${full} aria-label="Backdrop">Back</div><div role="dialog" aria-modal="true" ${full} aria-label="File"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector('[role=dialog]').remove(), 300)">Close</button></div>`);
   assert.equal(await close(), undefined, 'its own layer');
-  await page.setContent(`<div role="dialog" aria-label="File"><button onclick="this.parentNode.outerHTML = '<div role=dialog aria-label=Survey>How was it?</div>'">Close</button></div>`);
+  await page.setContent(`<div role="dialog" aria-modal="true" aria-label="File"><button onclick="this.parentNode.outerHTML = '<div role=dialog aria-label=Survey style=position:fixed;inset:0>How was it?</div>'">Close</button></div><div role="dialog" aria-label="Notes" style="position:fixed;right:0;bottom:0">Note</div>`);
   assert.deepEqual(await close(), { behind: 'Survey' });
-  // A utility panel open beside a quick action was there before: not behind it, and no wait for it to go.
-  await page.setContent(`<div role="dialog" aria-label="Notes" style="position:fixed;bottom:0">Note</div>${one('File', 0)}`);
-  const m = await modal.find({ page }, { timeout: 2_000 });
-  const t0 = Date.now();
-  assert.equal(await modal.close(m, { timeout: 2_000 }), undefined, 'a panel beside');
-  assert.ok(Date.now() - t0 < 900, `took ${Date.now() - t0} ms`);
+  // A panel or an alert beside it is not behind it, and there is no wait for it to go.
+  for (const role of ['dialog', 'alertdialog']) {
+    await page.setContent(`<div role="${role}" aria-label="Notes" style="position:fixed;bottom:0">Note</div>${one('File', 0)}`);
+    const m = await modal.find({ page }, { timeout: 2_000 });
+    const t0 = Date.now();
+    assert.equal(await modal.close(m, { timeout: 2_000 }), undefined, `a ${role} beside`);
+    assert.ok(Date.now() - t0 < 900, `took ${Date.now() - t0} ms`);
+  }
   // A label in the dialog's own shadow root, where synthetic shadow refuses getElementById.
   await page.setContent('<c-box></c-box>');
   await page.evaluate(() => {
@@ -627,6 +633,7 @@ test('modal.close names the dialog still showing behind the one it closed, no or
   assert.equal(await modal.nameOf(page.getByRole('dialog')), 'File preview');
   // A name that cannot be read is no name; any other fault is thrown.
   await assert.rejects(modal.nameOf({ evaluate: async () => { throw new TypeError('a bug'); } }), TypeError);
+  assert.equal(await modal.nameOf({ evaluate: async () => { throw new Error('Execution context was destroyed'); } }), 'a dialog with no name', 'a navigation');
 });
 
 test('modal.close presses the only OK of a notice, and refuses a dialog with a choice or no button, no org', { timeout: 30_000 }, async (t) => {
