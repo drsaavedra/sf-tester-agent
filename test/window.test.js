@@ -94,6 +94,12 @@ test('a window its opener writes counts, and a tab that is only a download does 
   assert.equal(await heading(call), 'First');
   const saved = await call('sf_click', { role: 'link', name: 'Open file', download: true });
   assert.deepEqual([saved.download?.name, saved.downloaded, saved.windowClosed], ['a.txt', undefined, undefined], JSON.stringify(saved));
+  const two = await call('sf_click', { name: 'Two files', download: true });
+  assert.deepEqual([[two.download?.name, ...(two.downloaded ?? [])].sort(), two.window], [['a.txt', 'b.txt'], undefined], JSON.stringify(two));
+  await call('sf_click', { name: 'File late' });
+  await new Promise((ok) => { setTimeout(ok, 1_200); });
+  const own = await call('sf_click', { role: 'link', name: 'Open file', download: true });
+  assert.deepEqual([own.download?.name, own.downloaded], ['a.txt', ['b.txt']], 'the file its own click started');
   await call('sf_click', { name: 'Write one' });
   assert.equal(await heading(call), 'Written');
 });
@@ -280,7 +286,7 @@ test('an answer is for the prompts from its press on, all of them, and not for a
 
 test('a prompt whose answer did not arrive is not said to be answered', async () => {
   const heard = {};
-  const s = { page: { on: () => {} }, context: { on: (name, run) => { heard[name] = run; } }, browser: { newBrowserCDPSession: async () => ({ on: () => {}, send: async () => {} }) } };
+  const s = { page: { on: () => {} }, context: { pages: () => [], on: (name, run) => { heard[name] = run; } }, browser: { newBrowserCDPSession: async () => ({ on: () => {}, send: async () => {} }) } };
   await window.track(s);
   s.answer = 'Mine';
   await heard.dialog({ type: () => 'prompt', message: () => 'Name it', defaultValue: () => 'Draft', accept: async () => { throw new Error('closed'); } });

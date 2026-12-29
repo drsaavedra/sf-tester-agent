@@ -11,11 +11,31 @@ const tick = () => new Promise((r) => { setTimeout(r, 50); });
 const blank = (page) => /^(about:blank)?$/.test(page.url());
 const open = (s) => s.windows.filter((p) => !p.isClosed());
 
+// The downloads of a context that no result has named yet; one through a tab Chrome closes itself is heard on its opener.
+const lists = new WeakMap();
+function downloads(context) {
+  if (!lists.has(context)) {
+    const list = [];
+    const hear = (page) => page.on('download', (d) => list.push(d));
+    lists.set(context, list);
+    context.pages().forEach(hear);
+    context.on('page', hear);
+  }
+  return lists.get(context);
+}
+
+// The download a click starts, and takes it off the list; undefined with none in time.
+async function download(context, run, timeout) {
+  const list = downloads(context);
+  const had = new Set(list);
+  await run();
+  const found = () => list.findIndex((d) => !had.has(d));
+  for (const end = Date.now() + timeout; found() < 0 && Date.now() < end;) await tick();
+  return found() < 0 ? undefined : list.splice(found(), 1)[0];
+}
+
 async function track(s) {
-  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: [], born: 0 });
-  // A download through a tab Chrome closes itself is heard on the page that opened the tab.
-  const files = (page) => page.on('download', (d) => s.files.push(d.suggestedFilename()));
-  files(s.page);
+  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: downloads(s.context), born: 0 });
   // Chrome names a new window before the click that opens it returns; Playwright's page event comes about 250 ms later.
   const cdp = await s.browser.newBrowserCDPSession();
   cdp.on('Target.targetDestroyed', ({ targetId }) => s.opening.delete(targetId));
@@ -25,7 +45,6 @@ async function track(s) {
   s.context.on('page', (page) => {
     s.opening.delete([...s.opening.keys()][0]);
     const w = { page, at: Date.now() };
-    files(page);
     page.once('download', (d) => { w.download = d; });
     s.arriving.push(w);
   });
@@ -121,7 +140,7 @@ function front(s) {
 async function take(s) {
   const [opened, left, files, prompts] = [s.opened.splice(0), s.left.splice(0), s.files.splice(0), s.prompts.splice(0)];
   const pages = await Promise.all(opened.filter((p) => s.windows.includes(p)).map(async (page) => ({ url: page.url(), title: await wait.within(page.title(), 1_000, '') })));
-  return { ...(pages.length && { window: pages.at(-1) }), ...(pages.length > 1 && { windowsUnder: pages.slice(0, -1) }), ...(files.length && { downloaded: files }),
+  return { ...(pages.length && { window: pages.at(-1) }), ...(pages.length > 1 && { windowsUnder: pages.slice(0, -1) }), ...(files.length && { downloaded: files.map((d) => d.suggestedFilename()) }),
     ...(left.length && { windowClosed: left, page: s.page.url() }), ...(prompts.length && { prompts }) };
 }
 
@@ -155,4 +174,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, track, settle, take, opens, front, base, home, resize, watching, answering };
+module.exports = { LOAD_MS, download, track, settle, take, opens, front, base, home, resize, watching, answering };

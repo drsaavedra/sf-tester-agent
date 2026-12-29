@@ -9,6 +9,7 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
   <button onclick="window.open('/second'); window.open('/third')">Open two</button>
   <button onclick="window.open('/busy')">Open busy</button><a href="/stuck" target="_blank">Open stuck</a><button onclick="window.open('/slow')">Open slow</button><button onclick="setTimeout(() => window.open('/slow'), 300)">Open slow late</button>
   <button onclick="const e = window.open(''); setTimeout(() => { e.location = '/third'; }, 5000)">Open empty</button>
+  <button onclick="window.open('/file'); window.open('/file2')">Two files</button><button onclick="setTimeout(() => window.open('/file2'), 600)">File late</button>
   <button onclick="const f = window.open(''); setTimeout(() => { f.location = '/file'; }, 100)">Blank file</button>
   <button onclick="const w = window.open(''); w.document.write('<main><h1>Written</h1></main>')">Write one</button>
   <button onclick="say('confirm ' + confirm('Delete it?'))">Ask confirm</button>
@@ -44,7 +45,7 @@ lib.session.start = async () => {
     const { pathname } = new URL(r.request().url());
     if (pathname === '/second') await new Promise((ok) => { setTimeout(ok, 400); }); // a server's round trip, before which Playwright names no page
     if (pathname === '/slow') await new Promise((ok) => { setTimeout(ok, 7_000); });
-    if (pathname === '/file') return r.fulfill({ body: 'x', headers: { 'content-disposition': 'attachment; filename="a.txt"' } });
+    if (pathname.startsWith('/file')) return r.fulfill({ body: 'x', headers: { 'content-disposition': `attachment; filename="${pathname === '/file' ? 'a' : 'b'}.txt"` } });
     return r.fulfill(PAGES[pathname] ? { contentType: 'text/html', body: PAGES[pathname] } : { status: 404, body: '' });
   });
   const toasts = await lib.act.recordToasts(context);

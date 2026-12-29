@@ -5,6 +5,7 @@
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
 const { SfUiError, AT } = require('./errors');
 const { composed } = require('./composed');
+const windows = require('./window');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
@@ -334,12 +335,11 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
     return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
-  const downloading = download && downloadFrom(target.page(), timeout);
   // force: at its centre, whatever takes the press there.
   if (pressing) { await target.click({ trial: true, timeout, force: under }); pressing(); } // the wait to be clickable comes before the press
   // A click that closed its own window can end as an error: Playwright's log says whether the press was sent.
-  await target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
-  const saved = download && (await savedDownload(await downloading, { name, text }));
+  const go = () => target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
+  const saved = download ? await savedDownload(await windows.download(target.page().context(), go, timeout), { name, text }) : await go();
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {
     if (!e.isConnected) return null;
@@ -364,12 +364,6 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   return { ...(opened && { opened }), ...(saved && { download: saved }), [AT]: { clicked } };
 }
 
-// The first download from the page or from a tab the click opens (a Salesforce file preview downloads in a new tab).
-function downloadFrom(page, timeout) {
-  const fromTab = page.context().waitForEvent('page', { timeout }).then((tab) => tab.waitForEvent('download', { timeout }).then((d) => Object.assign(d, { tab })));
-  return Promise.any([page.waitForEvent('download', { timeout }), fromTab]).catch(() => null);
-}
-
 // The file a click started downloading, saved under the system temp folder: its name, path and size.
 async function savedDownload(d, { name, text }) {
   if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
@@ -377,7 +371,6 @@ async function savedDownload(d, { name, text }) {
   const path = require('node:path');
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-download-')), d.suggestedFilename());
   await d.saveAs(file);
-  if (d.tab) await d.tab.close().catch(() => {}); // the tab the download opened is left with nothing to show
   return { name: d.suggestedFilename(), path: file, bytes: fs.statSync(file).size };
 }
 

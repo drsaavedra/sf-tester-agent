@@ -366,7 +366,6 @@ function tool(name, description, shape, handler) {
         return handler(args, extra); // the target was in a window that opened during the call
       });
       const more = await seen();
-      if (out?.download) delete more.downloaded; // the same file, already in download
       return Object.keys(more).length ? { ...wrap(out), ...more } : out;
     } catch (err) {
       const more = await seen();
