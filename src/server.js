@@ -219,7 +219,7 @@ const captured = (name, run) => async (args, extra = {}) => {
     // The records a list edit saved, which the end save compares with the ones the route made.
     const edited = name === 'sf_list' && LIST_EDITS.includes(args.action) && (out?.recordIds ?? [out?.recordId]);
     // A save that sf_run_route would fail (assertSaved): the end save leaves it out or keeps the route for a person.
-    const refused = name === 'sf_save' && (out?.unchanged ? 'changed nothing' : { blocked: 'was blocked', conflict: 'met a conflict', duplicate: 'met a duplicate alert' }[out?.outcome]);
+    const refused = name === 'sf_save' && (out?.unchanged ? 'changed nothing' : { blocked: 'was blocked', conflict: 'met a conflict', duplicate: DUPLICATE }[out?.outcome]);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
     const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
@@ -596,6 +596,7 @@ const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
   if (x.refused !== 'was blocked' || next?.tool !== 'sf_save' || next.refused || !out.slice(0, at).some((y) => SETS.includes(y.tool))) return [x, ...out];
   return out.with(at, { ...next, curedBlock: true });
 }, []);
+const DUPLICATE = 'met a duplicate alert'; // a replay takes it when the next step saves again (assertSaved)
 // Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
 // ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
 function doubtsOf(steps) {
@@ -604,7 +605,7 @@ function doubtsOf(steps) {
   return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock }, i) => {
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
-    if (refused) return [`step ${i} ${tool} ${refused}, and a replay fails on such a save`];
+    if (refused && !(refused === DUPLICATE && steps[i + 1]?.tool === 'sf_save')) return [`step ${i} ${tool} ${refused}, and a replay fails on such a save`];
     // The block can be what the scenario proves, so a person decides if the route still tests its requirement.
     const cured = curedBlock ? [`step ${i} ${tool} put right a blocked save that is left out, so the route does not test that block`] : [];
     if (tool === 'sf_save' && recordId && form === 'sf_create_record') { made.add(recordId.slice(0, 15)); return cured; }
@@ -1117,7 +1118,7 @@ tool('sf_set_fields', 'Set fields on the open edit form by API name; sf_save the
     return { set: Object.keys(values) };
   });
 
-tool('sf_save', 'Save the open form. outcome is:\n- saved, with recordId (the new one after a create) and toasts. With no values in the result, nothing was compared with the record: read the field back. values.notChecked lists, with why, what was not compared. unchanged names the fields set when the record already held every value: the save changed nothing\n- blocked, with the field and page errors, at least one; errorDialogLeft: an error dialog still covers the form\n- conflict: another save changed the record since the form opened, and nothing is written yet. snapshot is Salesforce\'s Choose values to keep dialog: choose with sf_click inModal (a radio, then Save)\n- duplicate: a duplicate rule that allows the save showed its alert (pageErrors), now closed, and nothing is written yet: sf_save again saves it\nSAVE_UNCONFIRMED, or CREATE_UNCONFIRMED on a create, means that nothing proves the save, not that it failed: read the record before you save again, and with a recordId never create it again. values.mismatched gives each field\'s value in the form (typed) and in the record (stored); by names another user who wrote last.\nFORM_COVERED: another dialog (Choose values to keep, a lookup\'s New) is over the form, so finish or close it first.', {},
+tool('sf_save', 'Save the open form. outcome is:\n- saved, with recordId (the new one after a create), toasts and, in pageErrors, an alert that showed over the new record. With no values in the result, nothing was compared with the record: read the field back. values.notChecked lists, with why, what was not compared. unchanged names the fields set when the record already held every value: the save changed nothing\n- blocked, with the field and page errors, at least one; errorDialogLeft: an error dialog still covers the form\n- conflict: another save changed the record since the form opened, and nothing is written yet. snapshot is Salesforce\'s Choose values to keep dialog: choose with sf_click inModal (a radio, then Save)\n- duplicate: a duplicate rule that allows the save showed its alert (pageErrors), now closed unless errorDialogLeft, and nothing is written yet: sf_save again saves it\nSAVE_UNCONFIRMED, or CREATE_UNCONFIRMED on a create, means that nothing proves the save, not that it failed: read the record before you save again, and with a recordId never create it again. values.mismatched gives each field\'s value in the form (typed) and in the record (stored); by names another user who wrote last.\nFORM_COVERED: another dialog (Choose values to keep, a lookup\'s New) is over the form, so finish or close it first.', {},
   async () => {
     const f = openForm();
     const r = await lib.form.save(f);
@@ -1399,13 +1400,14 @@ function planRoute(steps) {
     return { name, run: h.run, args: parsed.data };
   });
 }
-// A direct sf_save answers with a block, a conflict or unchanged; in a route nobody reads it, and a later check can pass on the old value.
-function assertSaved(r) {
+// A direct sf_save answers with a block, a conflict, a duplicate alert or unchanged; in a route nobody reads it, and a later check can pass on the old value.
+// again: the next step is an sf_save too, which is how a user saves past a duplicate alert, and that save is judged itself.
+function assertSaved(r, again) {
   if (r.unchanged) throw new lib.SfUiError('SAVE_UNCHANGED', `the record already held every value set (${r.unchanged.join(', ')}), so this save proves nothing`, r);
-  if (r.outcome === 'saved') return;
+  if (r.outcome === 'saved' || (r.outcome === 'duplicate' && again)) return;
   const said = [...r.fieldErrors.map((e) => `${e.label}: ${e.message}`), ...r.pageErrors].join('; ').replace(/\s+/g, ' ');
   if (r.outcome === 'conflict') throw new lib.SfUiError('SAVE_CONFLICT', 'another save changed the record since the form opened, so nothing was saved', r);
-  throw new lib.SfUiError('SAVE_BLOCKED', `nothing was saved: ${said}`, r);
+  throw new lib.SfUiError('SAVE_BLOCKED', `nothing was saved: ${r.outcome === 'duplicate' ? 'a duplicate alert showed and the next step is no sf_save, which would save past it: ' : ''}${said}`, r);
 }
 const validityShape = lib.validity.shape;
 // What a STALE_ROUTE refusal tells the caller to do next, by the scenario the route ran in.
@@ -1416,7 +1418,7 @@ const staleNext = ({ negative, open, id, remap }) => {
   if (!remap) return 'plan the scenario with replaces naming the stale route';
   return id !== remap ? `this scenario's Draft names ${remap}, so ${id} needs a scenario of its own` : `this scenario's Draft will name ${remap}`;
 };
-tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked). An sf_save step that does not end saved, or changes no value, fails it too (SAVE_BLOCKED, SAVE_CONFLICT or SAVE_UNCHANGED).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s result as its own tool shows it, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
+tool('sf_run_route', 'Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). Every step is checked before any runs. sf_start, sf_end, sf_preflight and the tools that keep the run\'s records cannot be steps.\nA string argument can carry {{stepN.path}}, a value that an earlier step returned: N counts from 0, path is dotted keys into that step\'s result ({{step2.recordId}} after a create\'s sf_save, {{step0.actions.0.apiName}}).\nAn sf_verify_checks step leaves out org and since, takes an absolute checksFile or project, and fails the route on any verdict but green (VERIFY_NOT_GREEN for red, VERIFY_NOT_RUN for not run or nothing checked). An sf_save step that does not end saved, or changes no value, fails it too, bar a duplicate that the next step saves again (SAVE_BLOCKED, SAVE_CONFLICT or SAVE_UNCHANGED).\nThe first step that fails stops the route with ROUTE_STEP_FAILED: failedAt, that step\'s code, error and evidence, and the steps done before it. A route that passes returns last, the final step\'s result as its own tool shows it, and validity, the app and page it ended on, to save with it.\nWith a saved route\'s id and validity, the org is first compared with what was saved: a change is STALE_ROUTE, which names it and what to do next, and no step runs. check.state unknown means that nothing was compared, so the route ran unchecked: report that, with why from check.unchecked. stale, on a result or a failure, names what differs from the saved route where this one ended: a failure with stale is still a failure, and another record type or org can differ with no change to the page. No stale is no proof that the page is unchanged: only what both reads hold is compared, and unread names what was not read.',
   { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional() })).min(1), id: z.string().min(1).optional().describe('a saved route\'s id, from sf_combinations'), onStale: z.enum(['refuse', 'run']).optional().describe('refuse is the default; run skips the compare, for the CLI replay only: a tester finds a stale route again instead'), validity: z.unknown().optional().describe('a saved route\'s validity, from sf_combinations; leave it out for a route that has none') },
   unwound(async ({ steps, id, validity, onStale = 'refuse' }, extra) => {
     const led = ledgers.get(state.id); // read before any await, so a verify step runs on the ledger the call started on
@@ -1492,7 +1494,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       page?.on?.('domcontentloaded', heard);
       try {
         last = await run(args, name === 'sf_verify_checks' ? { ...extra, led } : extra);
-        if (name === 'sf_save') assertSaved(last);
+        if (name === 'sf_save') assertSaved(last, plan[i + 1]?.name === 'sf_save');
       } catch (e) {
         const at = state.s?.page.url();
         if (at !== start || reuses(name, args, at) || (navigated && isEntry({ tool: name, args }))) opened = true; // a step that moved or reused the page before it threw

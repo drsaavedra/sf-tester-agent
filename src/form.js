@@ -9,6 +9,7 @@ const { armToasts, raised, boxValue, readBack, replaceText, NUMBER, hostNumber, 
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
+const { nameOf, CLOSE_ERROR } = require('./modal');
 const { sameValue, multiSet } = require('./assert');
 const { dateOk, instantOf } = require('./iso');
 const A = require('./anchors');
@@ -196,12 +197,15 @@ const free = async (f) => (await f.scope.count()) > 0 && !(await f.s.page.evalua
 
 // The names of the sized dialogs shown that are not the form's own; with has, every one holding it (cancel's forms),
 // else the modal ones if any (free's cover).
-const others = (f, has) => (has ? f.s.page.getByRole('dialog').filter({ has }) : f.s.page.getByRole('dialog')).evaluateAll((els, [m, all]) => els.filter((e) => {
-  const r = e.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && !e.closest(m) && !e.querySelector(m);
-}).filter((e, _, shown) => all || e.getAttribute('aria-modal') === 'true' || !shown.some((d) => d.getAttribute('aria-modal') === 'true')).map((e) => e.getAttribute('aria-label')
-  || (e.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ')
-  || (e.querySelector('h1, h2') || {}).textContent?.trim() || ''), [`[data-sf-tester-form="${f.mark}"]`, !!has]);
+const others = async (f, has) => {
+  const all = has ? f.s.page.getByRole('dialog').filter({ has }) : f.s.page.getByRole('dialog');
+  const at = await all.evaluateAll((els, [m, every]) => {
+    const shown = els.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.closest(m) && !e.querySelector(m); });
+    const modal = shown.filter((e) => e.getAttribute('aria-modal') === 'true');
+    return (every || !modal.length ? shown : modal).map((e) => els.indexOf(e));
+  }, [`[data-sf-tester-form="${f.mark}"]`, !!has]);
+  return Promise.all(at.map((i) => nameOf(all.nth(i))));
+};
 
 async function covered(f, read) { // read: the dialogs a caller just read with the form open, so it is not read again
   if (!read && !(await isOpen(f))) throw gone(f); // the form closed during the wait: no dialog is over it
@@ -698,9 +702,9 @@ async function readBackRecord(f, names, signal) {
 }
 
 // A duplicate rule's alert, its link, and the button that closes any of a form's error popovers.
-const [DUPLICATES, VIEW_DUPLICATES, CLOSE_ERROR] = ['Similar Records Exist', 'View Duplicates', 'Close error dialog'];
+const [DUPLICATES, VIEW_DUPLICATES] = ['Similar Records Exist', 'View Duplicates'];
 // What an error popover says: its text without its title, its link and its close button.
-const saidIn = async (dialog) => (await dialog.innerText({ timeout: 2_000 })).split('\n').map((t) => t.trim()).filter((t) => t && ![DUPLICATES, 'We hit a snag.', VIEW_DUPLICATES, CLOSE_ERROR].includes(t)).join(' ');
+const saidIn = async (dialog) => (await dialog.innerText({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return ''; })).split('\n').map((t) => t.trim()).filter((t) => t && ![DUPLICATES, 'We hit a snag.', VIEW_DUPLICATES, CLOSE_ERROR].includes(t)).join(' ');
 
 // Saved = the form closes and what it set is proved (a read-back, or a left edit's stamp). Blocked = an error this Save
 // drew: the "We hit a snag." dialog, an inline popover or an Aura error (one an earlier block left is not).
@@ -713,6 +717,17 @@ async function save(f, { timeout = 30_000 } = {}) {
   const copies = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })];
   const kinds = copies.map((d) => d.first());
   const snag = kinds[0].or(kinds[1]).first();
+  // A duplicate rule's popover beside the footer. alerted: its text, and the popover closed: Lightning draws it twice, the
+  // second in place of the first (measured), so it is closed until none shows.
+  const popover = (name) => page.getByRole('dialog', { name }).filter({ has: page.getByRole('button', { name: CLOSE_ERROR }) });
+  const alert = popover(DUPLICATES);
+  const alerted = async (shown) => {
+    const pageErrors = [await saidIn(shown.last())].filter(Boolean);
+    for (const end = Date.now() + 5_000; Date.now() < end && (await shown.count()); await page.waitForTimeout(500)) {
+      await shown.last().getByRole('button', { name: CLOSE_ERROR }).click({ timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    }
+    return { pageErrors, ...((await shown.count()) && { errorDialogLeft: true }) };
+  };
   // A save another tab or user overtook: Salesforce asks which values to keep, in a dialog with a Save of its own.
   const conflict = page.getByRole('dialog', { name: 'Choose values to keep' });
   // An Aura dialog (a Task's) blocks in place: this banner, and an alert under each failing field.
@@ -743,7 +758,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     const values = after || (after === undefined && f.unmatched && f.unmatched.length) ? valueCheck(held, { fields: {} }, after || { fields: {} }, f.unmatched) : undefined;
     const why = after === null ? 'its values could not be read back' : values && failing(values);
     if (why) throw new SfUiError('CREATE_UNCONFIRMED', `record ${recordId} was created, but ${why}`, { recordId, object: f.model.objectApiName, values, unread, toasts: raised(page) });
-    return { outcome: 'saved', recordId, ...extra, toasts: raised(page), fieldErrors: [], pageErrors: [], ...(values && { values }) };
+    return { outcome: 'saved', recordId, toasts: raised(page), fieldErrors: [], pageErrors: [], ...extra, ...(values && { values }) };
   };
   // What an edit that ends saved adds when it changed no value it set.
   const same = (values) => { const unchanged = values && unchangedBy(f, values); return unchanged ? { unchanged } : {}; };
@@ -760,8 +775,12 @@ async function save(f, { timeout = 30_000 } = {}) {
     throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
   });
   // The form fades out over the new record's page, and a duplicate rule then alerts on the record just made (measured):
-  // a create that landed there and closed is saved, whatever that alert says.
-  if (!f.recordId && created(page.url()) && (await (f.marked || f.scope).first().waitFor({ state: 'hidden', timeout: 5_000 }).then(() => true, () => false))) return createdAs(created(page.url()));
+  // a create that landed there and closed is saved, whatever that alert says. Its text is in the answer.
+  const landed = !f.recordId && created(page.url()); // read once: the page can move on while the form fades
+  if (landed && (await (f.marked || f.scope).first().waitFor({ state: 'hidden', timeout: 5_000 }).then(() => true, () => false))) {
+    const late = alert.or(popover('We hit a snag.'));
+    return createdAs(landed, (await late.count()) ? await alerted(late) : {});
+  }
   if (await conflict.isVisible()) {
     // A read that fails is an error here: an empty snapshot would tell the tester nothing of what to choose.
     // Its message claims no more than was seen: by then the dialog may be gone, or hidden, and the page may not answer.
@@ -769,21 +788,14 @@ async function save(f, { timeout = 30_000 } = {}) {
     return { outcome: 'conflict', snapshot: await marked(conflict, cut(dialog, DIALOG_MAX)), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
   // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
-  // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it.
+  // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it. A panel open beside it is none.
   if (!(await f.scope.count()) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
-    await page.getByRole('dialog').first().waitFor({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    const shown = page.getByRole('dialog');
+    await alert.or(shown.and(page.locator('[aria-modal="true"]'))).first().waitFor({ timeout: 2_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
     const over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
     // An allow rule's alert is a popover beside the footer: a user reads it and saves again. Closed here, the form takes that save.
-    const alert = page.getByRole('dialog', { name: DUPLICATES }).filter({ has: page.getByRole('button', { name: CLOSE_ERROR }) });
-    if (over.length === 1 && over[0] === DUPLICATES && (await alert.count())) {
-      const pageErrors = [await saidIn(alert.last())];
-      // Lightning draws the alert twice, the second in place of the first (measured), so it is closed until none shows.
-      for (const end = Date.now() + 5_000; Date.now() < end && (await alert.count()); await page.waitForTimeout(500)) {
-        await alert.last().getByRole('button', { name: CLOSE_ERROR }).click({ timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
-      }
-      return { outcome: 'duplicate', toasts: raised(page), fieldErrors: [], pageErrors, ...((await alert.count()) && { errorDialogLeft: true }) };
-    }
+    if (over.includes(DUPLICATES) && (await alert.count())) return { outcome: 'duplicate', toasts: raised(page), fieldErrors: [], ...(await alerted(alert)) };
     if (over.length && (await isOpen(f))) await covered(f, over);
   }
   // The banner stays up after an earlier block, so blocked needs an error to show; with none the dialog gets the save's
@@ -864,7 +876,7 @@ async function save(f, { timeout = 30_000 } = {}) {
     labels.push(...named);
     pageErrors.push(...listed);
     // A block that names no field and lists nothing (a duplicate rule's) says why in its text.
-    if (!named.length && !listed.length) pageErrors.push(await saidIn(kind).catch((e) => { if (e.name !== 'TimeoutError') throw e; return ''; }));
+    if (!named.length && !listed.length) pageErrors.push(await saidIn(kind));
     for (let n = await all.count(); n > 0 && (await kind.isVisible()); n -= 1) { // the count caps it: one Close can take two
       // A copy gone mid-pass, or one its Close does not hide, ends the loop (errorDialogLeft says what stayed); a Close
       // button that cannot be found is thrown, naming its locator. Each step gets at most 5 s of the timeout counted from the Save click; a late block gets one.

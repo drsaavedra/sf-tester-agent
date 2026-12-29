@@ -97,7 +97,7 @@ test('a create-save that lands on no record page is CREATE_UNCONFIRMED, no org',
 
 // No org, known-limit L2 (sfui-pool-1): a duplicate alert aria-hides the New modal, so its role scope reads hidden while
 // it still shows under the alert: FORM_COVERED in seconds, not CREATE_UNCONFIRMED at 15 s. Control: a modal that closes.
-test('a duplicate alert that aria-hides the New modal is FORM_COVERED, no org', { timeout: 90_000 }, async (t) => {
+test('a dialog over the New modal that no button closes is FORM_COVERED, no org', { timeout: 90_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
@@ -144,7 +144,7 @@ test('a create under a duplicate rule says saved, duplicate or blocked as it was
   const pops = `const edit = document.getElementById('edit');
     window.pop = (name, text) => { edit.setAttribute('aria-hidden', 'true'); const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', name);
       d.innerHTML = '<button>Close error dialog</button><h2>' + name + '</h2><p>' + text + '</p><a href="#">View Duplicates</a>'; d.style.cssText = 'position:fixed;bottom:60px;width:300px;background:#fff';
-      d.querySelector('button').onclick = () => { d.remove(); edit.removeAttribute('aria-hidden'); }; document.body.append(d); };
+      d.querySelector('button').onclick = () => { d.remove(); edit.removeAttribute('aria-hidden'); if (window.again) { window.again -= 1; window.pop(name, text); } }; document.body.append(d); };
     window.land = () => history.pushState({}, '', '/lightning/r/Account/${ID}/view');`;
   const open = async (onSave) => {
     await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
@@ -154,15 +154,32 @@ test('a create under a duplicate rule says saved, duplicate or blocked as it was
     }), `${pops} ${onSave}`);
     return form.createRecord({ page }, 'Account', { timeout: 3_000 });
   };
+  const alone = async () => assert.equal(await page.getByRole('dialog').count(), 0, 'no alert is left for the next step');
   for (const name of ['Similar Records Exist', 'We hit a snag.']) {
     const f = await open(`land(); pop('${name}', 'Alike.'); setTimeout(() => edit.remove(), 400);`);
     const r = await form.save(f, { timeout: 4_000 });
-    assert.deepEqual([r.outcome, r.recordId], ['saved', ID], `the record was made, under "${name}"`);
+    assert.deepEqual([r.outcome, r.recordId, r.pageErrors], ['saved', ID, ['Alike.']], `the record was made, under "${name}"`);
+    await alone();
   }
+  // The page can move on while the form fades: the id is the one it landed on.
+  const moved = await form.save(await open("land(); pop('Similar Records Exist', 'Alike.'); setTimeout(() => history.pushState({}, '', '/lightning/page/home'), 200); setTimeout(() => edit.remove(), 400);"), { timeout: 4_000 });
+  assert.deepEqual([moved.outcome, moved.recordId], ['saved', ID]);
   const f = await open("if (window.warned) { land(); edit.remove(); } else { window.warned = true; pop('Similar Records Exist', 'Alike.'); }");
   const first = await form.save(f, { timeout: 4_000 });
   assert.deepEqual(first, { outcome: 'duplicate', toasts: [], fieldErrors: [], pageErrors: ['Alike.'] });
   assert.equal((await form.save(f, { timeout: 4_000 })).recordId, ID, 'the second save goes through');
+  // Drawn again by its first Close, and beside a panel that is not modal, before or after the panel shows.
+  const pop = "pop('Similar Records Exist', 'Alike.');";
+  const panel = `document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="Notes" style="position:fixed;right:0;bottom:0">Note</div>');`;
+  for (const [how, js, open_] of [['again', `window.again = 1; ${pop}`, 0], ['panel', panel + pop, 1], ['a late alert beside a panel', `${panel} edit.setAttribute('aria-hidden', 'true'); setTimeout(() => { ${pop} }, 400);`, 1]]) {
+    const r = await form.save(await open(js), { timeout: 4_000 });
+    assert.deepEqual([r.outcome, r.pageErrors, r.errorDialogLeft], ['duplicate', ['Alike.'], undefined], how);
+    assert.equal(await page.getByRole('dialog').count(), 1 + open_, `${how}: the alert is closed`);
+  }
+  const edit = await form.save({ ...(await open(pop)), recordId: ID }, { timeout: 4_000 });
+  assert.deepEqual([edit.outcome, edit.pageErrors], ['duplicate', ['Alike.']], 'an edit');
+  const stays = await form.save(await open(`window.again = 99; ${pop.replace('Alike.', '')}`), { timeout: 4_000 });
+  assert.deepEqual([stays.outcome, stays.pageErrors, stays.errorDialogLeft], ['duplicate', [], true], 'an alert with no text that no Close takes away');
   const blocked = await form.save(await open("pop('We hit a snag.', 'You cannot save this record.');"), { timeout: 4_000 });
   assert.deepEqual(blocked, { outcome: 'blocked', toasts: [], fieldErrors: [], pageErrors: ['You cannot save this record.'] });
 });
