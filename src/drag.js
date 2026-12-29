@@ -5,6 +5,7 @@
 // The page is read before and after, and what changed comes back in words: a page can take a drop and refuse it in text.
 const { SfUiError, AT } = require('./errors');
 const act = require('./act');
+const { read } = require('./layer');
 
 const STEPS = 10; // mouse moves: a drop zone needs a dragover before the drop, a resizer a frame to follow
 const SETTLE_MS = 1_000;
@@ -12,18 +13,34 @@ const asText = (x) => (x instanceof RegExp ? String(x) : x);
 const label = ({ name, role, text }) => `${name || text || role}`;
 const px = (by) => `${by.x || 0}, ${by.y || 0} px`;
 
-const middle = async (h) => { const b = await h.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+// The middle of the part that shows, cut to its scrollers, its frame and the window; null when none of it shows.
+async function middle(h, page) {
+  const b = await h.boundingBox();
+  const { rect, shown } = b ? await h.evaluate(read, { hit: false, withBox: true, settle: false }) : {};
+  if (!shown) return null;
+  const { width, height } = page.viewportSize();
+  const mid = (from, to, shift, room) => { const [a, z] = [Math.max(from + shift, 0), Math.min(to + shift, room)]; return z > a ? (a + z) / 2 : null; };
+  const [x, y] = [mid(shown.left, shown.right, b.x - rect.x, width), mid(shown.top, shown.bottom, b.y - rect.y, height)];
+  return x == null || y == null ? null : { x, y };
+}
+const show = async (h, page) => { await h.evaluate((e) => e.scrollIntoViewIfNeeded()); return middle(h, page); };
 
-
-// Playwright's own checks of a click, with no click: visible, still, enabled, and on top at its centre.
+// Playwright's own checks of a click, with no click: visible, still, enabled, and on top at the point the mouse goes to.
+// Gives that point, read again after them, since they scroll an element clear of a fixed header.
 async function ready(at, end, aim, timeout) {
-  await at.click({ trial: true, timeout }).catch((e) => {
+  const h = await at.elementHandle({ timeout });
+  const page = at.page();
+  const from = await show(h, page);
+  const [b, edge] = from ? [await h.boundingBox(), await h.evaluate((e) => ({ x: e.clientLeft, y: e.clientTop }))] : [];
+  await at.click({ trial: true, timeout, ...(b && { position: { x: from.x - b.x - edge.x, y: from.y - b.y - edge.y } }) }).catch((e) => {
     if (e.name !== 'TimeoutError') throw e;
     const over = e.message.match(/(<[^\n]*>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200);
     const reason = over ? 'covered' : /not enabled/.test(e.message) ? 'disabled' : /outside of the viewport/.test(e.message) ? 'offPage' : 'notShown';
     const why = { covered: `it is covered by ${over}`, disabled: 'it is disabled', offPage: 'it is off the page', notShown: 'it does not show, or does not stay still' }[reason];
     throw new SfUiError('DRAG_BLOCKED', `the ${end} "${label(aim)}" takes no drag: ${why}. Nothing was dragged`, { end, reason, ...aim, name: asText(aim.name), over });
   });
+  const now = b && (await h.boundingBox());
+  return { h, point: now ? { x: now.x + from.x - b.x, y: now.y + from.y - b.y } : await middle(h, page) };
 }
 
 // A column divider is named on a hidden slider, and the handle beside it is what the mouse drags.
@@ -129,13 +146,11 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
   const target = to && (await aimed(toScope, to));
   const page = source.page();
   const { mouse } = page;
-  await ready(source, 'source', from, timeout);
-  if (target) await ready(target, 'target', to, timeout);
-  let src = await source.elementHandle({ timeout });
-  const dst = target && (await target.elementHandle({ timeout }));
+  let { h: src, point: start } = await ready(source, 'source', from, timeout);
+  let { h: dst, point: rest } = target ? await ready(target, 'target', to, timeout) : {};
   if (dst && (await src.ownerFrame()) !== (await dst.ownerFrame())) throw new SfUiError('BAD_ARGS', 'the source and the target are in different frames', { to });
   // The mouse waits where it will release, so a hover style is in both readings.
-  if (dst) { const at = await middle(dst); await mouse.move(at.x, at.y); await page.waitForTimeout(200); }
+  if (dst) { await mouse.move(rest.x, rest.y); await page.waitForTimeout(200); }
   const keep = await src.evaluateHandle(() => ({}));
   const see = () => src.evaluate(look, { target: dst, keep });
   const before = await see();
@@ -148,24 +163,33 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
     return seen;
   });
   await act.armToasts(page);
-  await src.scrollIntoViewIfNeeded({ timeout });
-  const start = await middle(src);
+  // Again right before the press: the target's own check can have scrolled the source under a fixed header.
+  if (dst) start = (await ready(source, 'source', from, timeout)).point;
   const offset = by && { x: start.x + (by.x || 0), y: start.y + (by.y || 0) };
   // Past the window's edge the page stops hearing the mouse, so the drag would end part way.
   const room = page.viewportSize();
   if (offset && (offset.x < 0 || offset.y < 0 || offset.x >= room.width || offset.y >= room.height)) {
     throw new SfUiError('DRAG_BLOCKED', `a drag by ${px(by)} ends off the page: "${label(from)}" is at ${Math.round(start.x)}, ${Math.round(start.y)} in a ${room.width}x${room.height} viewport. Nothing was dragged; give a smaller offset, or a larger viewport`, { end: 'release', reason: 'offPage', by, from: start, viewport: room });
   }
+  // The target as it is now: a page can draw its drop zones again once a drag begins, and past the edge it scrolls under the drag.
+  const over = async () => {
+    let at = await show(dst, page);
+    if (!at) {
+      dst = await aimed(toScope, to).then((found) => found.elementHandle({ timeout })).catch(() => null);
+      at = dst && (await show(dst, page));
+    }
+    if (!at) throw new SfUiError('DRAG_BLOCKED', `the target "${label(to)}" left the page once the drag began, so the source was released where it was`, { end: 'target', reason: 'gone', ...to, name: asText(to.name) });
+    return at;
+  };
   await mouse.move(start.x, start.y);
   await mouse.down();
   let released;
   try {
     await mouse.move(start.x + (by ? Math.sign(by.x || 0) : 1) * 5, start.y + (by ? Math.sign(by.y || 0) : 1) * 5, { steps: 2 });
-    if (dst) await dst.scrollIntoViewIfNeeded({ timeout }); // past the edge, the page scrolls under the drag
-    const end = dst ? await middle(dst) : offset;
+    const end = dst ? await over() : offset;
     await mouse.move(end.x, end.y, { steps: STEPS });
     await page.waitForTimeout(100); // a page that follows the mouse once a frame catches up
-    if (dst) await mouse.move(end.x, end.y); // a target the drag drew anew gets its own dragover
+    if (dst) { const at = await over(); await mouse.move(at.x, at.y); } // drawn again or scrolled on the way, it gets its own dragover
   } finally {
     await mouse.up();
     released = new Date().toISOString();
