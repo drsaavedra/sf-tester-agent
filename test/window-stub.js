@@ -4,7 +4,7 @@
 const lib = require('..');
 
 const FIRST = `<main><h1>First</h1><input aria-label="Note"><input type="checkbox" aria-label="Tick">
-  <button onkeydown="if (event.altKey) event.preventDefault()">Stops keys</button><button onkeydown="if (event.altKey && event.key === 'ArrowLeft') this.className = 'moved'">Marks keys</button><iframe title="inner" srcdoc="<button>Inner</button>"></iframe><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
+  <button onkeydown="if (event.altKey) event.preventDefault()">Stops keys</button><button onkeydown="if (event.altKey && event.key === 'ArrowLeft') this.className = 'moved'">Marks keys</button><button onkeydown="if (event.altKey) this.previousSibling.focus()">Moves focus</button><button onkeydown="if (event.altKey) history.replaceState({}, '', '?moved')">Moves on</button><iframe title="inner" srcdoc="<button>Inner</button>"></iframe><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
   <button onclick="setTimeout(() => window.open('/second'), 1500)">Open late</button>
   <button onclick="setTimeout(() => window.open('/second'), 600); setTimeout(() => say('Export done'), 2500)">Export</button>
   <button onclick="window.open('/second'); window.open('/third')">Open two</button><button onclick="window.open('/second', '', 'width=500,height=400')">Open sized</button><button onclick="setTimeout(() => console.log('close me'), 500)">Close all</button>

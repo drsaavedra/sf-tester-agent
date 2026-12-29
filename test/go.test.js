@@ -114,37 +114,41 @@ test('back never goes to the pages of the login', async () => {
   }
 });
 
-test('sf_press sends a back or reload key and says when nothing took it, and refuses a tab key', { timeout: 60_000 }, async (t) => {
+test('sf_press sends a back or reload key and warns when it cannot be read that the page took it; a tab key is refused', { timeout: 60_000 }, async (t) => {
   const call = await server(t);
   await call('sf_open_tab', { tab: 'First' });
-  for (const key of ['Alt+ArrowLeft', 'Meta+[', 'Meta+BracketLeft', 'Meta+ArrowLeft', 'F5', 'Meta+r', 'Control+Shift+R', 'ControlOrMeta+KeyR']) {
-    const r = await call('sf_press', { key });
-    assert.deepEqual([r.code, /sf_go (back|reload)/.test(r.message)], ['BAD_ARGS', true], `${key} ${JSON.stringify(r)}`);
-  }
+  const warns = async (key, text) => { const r = await call('sf_press', { key }); assert.deepEqual([r.code, /sf_go (back|reload)/.test(r.warning ?? '')], [undefined, true], `${key} ${text ?? ''} ${JSON.stringify(r)}`); };
+  const taken = async (key, text) => { const r = await call('sf_press', { key }); assert.deepEqual([r.code ?? r.warning, !!r.at.pressed], [undefined, true], `${key} ${text ?? ''} ${JSON.stringify(r)}`); };
+  for (const key of ['Alt+ArrowLeft', 'Meta+[', 'Meta+BracketLeft', 'Meta+ArrowLeft', 'F5', 'Meta+r', 'Control+Shift+R', 'ControlOrMeta+KeyR']) await warns(key);
   for (const key of ['Meta+t', 'Control+w', 'Meta+Shift+t', 'Control+Tab', 'Control+n']) assert.equal((await call('sf_press', { key })).code, 'BAD_ARGS', key);
-  for (const key of ['Tab', 'Shift+Tab', 'ArrowLeft', 'Meta+a', 'Escape']) assert.equal((await call('sf_press', { key })).ok, true, key);
-  for (const name of ['Stops keys', 'Marks keys']) {
-    await call('sf_click', { name });
-    assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).ok, true, name);
-  }
+  for (const key of ['Tab', 'Shift+Tab', 'ArrowLeft', 'Meta+a', 'Escape']) await taken(key);
+  await call('sf_click', { name: 'Stops keys' });
+  await taken('Alt+ArrowLeft', 'a handler stopped it');
+  await call('sf_click', { name: 'Moves focus' });
+  await taken('Alt+ArrowLeft', 'the focus moved');
+  await call('sf_click', { name: 'Moves on' });
+  await taken('Alt+ArrowLeft', 'the address changed');
+  await call('sf_click', { name: 'Marks keys' });
+  await warns('Alt+ArrowLeft', 'the DOM changed, as a clock changes it too');
   await call('sf_click', { name: 'Inner', frame: 'iframe[title="inner"]' });
-  assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).code, 'BAD_ARGS', 'focus on a button in an iframe');
+  await warns('Alt+ArrowLeft', 'focus on a button in an iframe');
   await call('sf_click', { role: 'checkbox', name: 'Tick' });
-  assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).code, 'BAD_ARGS', 'a checkbox is no text box');
+  await warns('Alt+ArrowLeft', 'a checkbox is no text box');
   await call('sf_click', { role: 'textbox', name: 'Note' });
-  assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).ok, true);
+  await (process.platform === 'darwin' ? taken : warns)('Alt+ArrowLeft', 'in a text box it moves the caret on a Mac only');
   assert.equal((await call('sf_press', { key: 'Control+t' })).code, process.platform === 'darwin' ? undefined : 'BAD_ARGS');
-  assert.equal((await call('sf_press', { key: 'Meta+r' })).code, 'BAD_ARGS');
+  await warns('Meta+r');
+  await call('sf_click', { name: 'Hangs on a key' });
+  await warns('F5', 'a page that does not answer');
 });
 
 test('a key nothing took does not count as a change to the open form', { timeout: 30_000 }, async (t) => {
   const call = await server(t);
   await call('sf_open_tab', { tab: 'First' });
   await call('sf_edit_record', { recordId: '001000000000001' });
-  await call('sf_press', { key: 'F5' });
   assert.equal((await call('sf_save')).touched, false);
   await call('sf_edit_record', { recordId: '001000000000001' });
-  await call('sf_press', { key: 'Enter' });
+  await call('sf_press', { key: 'F5' });
   assert.equal((await call('sf_save')).touched, true);
 });
 

@@ -192,7 +192,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   try { out = await run(args, extra); } catch (e) {
     const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED'].includes(e.code) && waitKey(args); // 0 checks once: no wait
     if (key && !led.waits.has(key)) led.waits.set(key, began);
-    if (led && arms(name, args) && !(name === 'sf_press' && e.code === 'BAD_ARGS')) Object.assign(led, { lastEntry: undefined, lost: true });
+    if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
     throw e;
   }
   // The project a red's explain scans: the one this session's last verify read.
@@ -1252,14 +1252,12 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
     if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 
-tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, a browser tab key, or a back or reload key that nothing on the page takes; at.pressed says when.',
+tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.',
   { key: z.string() },
   async ({ key }) => {
     const { page } = need();
-    const form = formHere() && !/(^|\+)Tab$/.test(key) ? state.form : null; // as a click; Tab only moves the focus
-    const out = await lib.act.press(page, { key });
-    if (form) form.touched = true;
-    return out;
+    if (formHere() && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
+    return lib.act.press(page, { key });
   });
 
 // expect on a layout reading: path is dotted keys into the result (box.y, visible, elements.0.rect.height). Take value from the
