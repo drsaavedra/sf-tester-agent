@@ -184,7 +184,7 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
       dst = await aimed(toScope, to).then((found) => found.elementHandle({ timeout })).catch(() => null);
       at = dst && (await show(dst, page));
     }
-    if (!at) throw new SfUiError('DRAG_BLOCKED', `the target ${label(to)} left the page once the drag began, so the source was released where it was`, { end: 'target', reason: 'gone', ...to, name: asText(to.name) });
+    if (!at) throw new SfUiError('DRAG_BLOCKED', `the target ${label(to)} left the page during the drag, so there was nothing to drop on`, { end: 'target', reason: 'gone', ...to, name: asText(to.name) });
     return at;
   };
   await mouse.move(start.x, start.y);
@@ -232,7 +232,7 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
     : seen.dropped ? 'the page took the drop event, but nothing on it changed'
       : seen.started ? 'the drag began, but the target did not accept the drop (no drop event)'
         : 'no HTML5 drag began, and nothing on the page changed: aim at the part that is draggable';
-  throw new SfUiError('DRAG_NO_EFFECT', `${label(from)} was dragged and nothing came of it within 5 s: ${why}`, { ...from, name: asText(from.name), to, by, ...seen, ...(now.saw && { saw: now.saw }), toasts: act.raised(page), before: before.box, after: now.box });
+  throw new SfUiError('DRAG_NO_EFFECT', `${label(from)} was dragged and nothing came of it: ${why}`, { ...from, name: asText(from.name), to, by, ...seen, ...(now.saw && { saw: now.saw }), toasts: act.raised(page), before: before.box, after: now.box });
 }
 
 module.exports = { drag, check };

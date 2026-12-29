@@ -198,7 +198,7 @@ test('a target that the page draws again once a drag begins is found again, and 
   const late = await at(t, `${CARD}<main><div id="zone">Zone</div></main>`, "takes($('#zone'), () => {}); $('#zone').addEventListener('dragenter', () => setTimeout(() => { $('main').innerHTML = '<div style=height:200px></div><div id=zone>Zone</div>'; takes($('#zone'), (z) => { z.append(' Got it'); }); }), { once: true });");
   assert.deepEqual(plain(await drag(late, toZone)), { dropped: true, target: { gained: 'Got it' } });
   const gone = await at(t, `${CARD}<main><div id="zone">Zone</div></main>`, start("$('main').innerHTML = '';"));
-  await assert.rejects(drag(gone, { ...toZone, timeout: 2_000 }), code('DRAG_BLOCKED', /left the page once the drag began/, (e) => e.reason === 'gone' && e.end === 'target'));
+  await assert.rejects(drag(gone, { ...toZone, timeout: 2_000 }), code('DRAG_BLOCKED', /left the page during the drag/, (e) => e.reason === 'gone' && e.end === 'target'));
 });
 
 test('a drag by an offset measures an element drawn again, one that grows, a value it sets, and no scroll', { timeout: 90_000 }, async (t) => {
@@ -240,7 +240,9 @@ test('on an org: the HTML5 list, and a list column', { skip, timeout: 180_000 },
   await s.page.goto(`${s.origin}/lightning/cmp/c__sfUiDrag`);
   const c = s.page.locator('c-sf-ui-drag');
   await c.getByText('Alpha', { exact: true }).waitFor({ timeout: 60_000 });
-  assert.deepEqual(plain(await drag(c, { source: { text: 'Alpha' }, to: { text: 'Done' } })), { dropped: true, source: { lost: 'Alpha' }, target: { gained: 'Alpha' }, elsewhere: { gained: 'Dropped Alpha on Done' } });
+  const { elsewhere, ...out } = plain(await drag(c, { source: { text: 'Alpha' }, to: { text: 'Done' } }));
+  assert.deepEqual(out, { dropped: true, source: { lost: 'Alpha' }, target: { gained: 'Alpha' } });
+  assert.match(elsewhere.gained, /Dropped Alpha on Done/); // beside what the page's header still loads
   assert.equal(await c.getByRole('status').innerText(), 'Dropped Alpha on Done');
   await assert.rejects(drag(c, { source: { text: 'Beta' }, to: { text: 'Locked' } }), code('DRAG_NO_EFFECT', /did not accept the drop/));
   await nav.openList(s, 'SfUiProbe__c', 'All');

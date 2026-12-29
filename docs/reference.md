@@ -1257,7 +1257,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
 | `DRAG_BLOCKED` | 3 | `drag.js` | the {end} "{name}" takes no drag: {why}. Nothing was dragged |
-| `DRAG_NO_EFFECT` | 1 | `drag.js` | "{name}" was dragged and nothing came of it within 5 s: {why} |
+| `DRAG_NO_EFFECT` | 1 | `drag.js` | "{name}" was dragged and nothing came of it: {why} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
 | `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
