@@ -5,10 +5,12 @@
     <fieldName>Status__c</fieldName>
     <masterLabel>SFUIC Shape Status</masterLabel>
     <pathAssistantSteps>
+        <fieldNames>Amount__c</fieldNames>
         <info>&lt;p&gt;SFUIC new guidance&lt;/p&gt;</info>
         <picklistValueName>New</picklistValueName>
     </pathAssistantSteps>
     <pathAssistantSteps>
+        <fieldNames>Amount__c</fieldNames>
         <info>&lt;p&gt;SFUIC Working guidance&lt;/p&gt;</info>
         <picklistValueName>Working</picklistValueName>
     </pathAssistantSteps>
