@@ -1452,7 +1452,10 @@ const draw = (ids) => { document.querySelector('tbody').innerHTML = ids.map((id)
 const tick = () => { document.querySelector('[role=status]').textContent = document.querySelectorAll('tbody :checked').length + ' items selected'; };
 let shown = ${JSON.stringify(rows)}; draw(shown);
 if (${more}) view.onscroll = () => { if (view.scrollTop + view.clientHeight >= view.scrollHeight - 1) draw(shown = all.slice(0, shown.length + 22)); };</script>`);
+  await s.page.route(/aura\?/, async (r) => { if (/never/.test(r.request().url())) return; if (/slow/.test(r.request().url())) await new Promise((ok) => { setTimeout(ok, 1_200); }); await r.fulfill({ body: '{}' }); });
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  // As Lightning asks for a list's records: the rows are drawn once the answer is there.
+  await s.page.evaluate(() => { window.ask = (searchTerm) => fetch('/aura?slow&aura.ListUi.postListRecordsByName=1', { method: 'POST', body: new URLSearchParams({ message: JSON.stringify({ params: { searchTerm } }) }) }).then(() => { window.reloaded = true; draw(shown); }); });
   return s;
 };
 const sortLong = (s) => list.ACTIONS.sort[0](s, { column: 'Kind', timeout: 1_000 });
@@ -1538,12 +1541,12 @@ test('a row the page has not drawn is not reported as absent from the list', { t
 });
 
 // The grid keeps its old rows after the panel's Save, and the first 22 are the filtered list's too: only Refresh shows that.
-test('filter and removeFilter on a long list press Refresh once and wait for its reload, though the old rows drawn begin as the new ones do', { timeout: 60_000 }, async (t) => {
+test('filter and removeFilter on a long list wait for the reload of the Save, else of one Refresh, though the old rows drawn begin as the new ones do', { timeout: 60_000 }, async (t) => {
   const option = (x) => `<div role="option" tabindex="0">${x}</div>`;
   const panel = `<button aria-pressed="true">Filters</button><button onclick="document.querySelector('[role=dialog]').hidden = false">Add Filter</button>
 <button onclick="window.touched = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.touched">Save</button>
 <div role="dialog" aria-label="Edit Filter" hidden><div role="combobox" tabindex="0" aria-label="Field">Kind</div>${option('Kind')}<div role="combobox" tabindex="0" aria-label="Operator">equals</div>${option('equals')}
-<input aria-label="Value"><button onclick="window.touched = true; this.parentElement.hidden = true">Save</button></div><div class="slds-spinner" style="display:none">another's</div>`;
+<input aria-label="Value"><button onclick="window.touched = true; this.parentElement.hidden = true">Save</button></div>`;
   for (const action of ['filter', 'removeFilter']) {
     const s = await longList(t, { extra: panel });
     const KIND = [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }];
@@ -1552,21 +1555,17 @@ test('filter and removeFilter on a long list press Refresh once and wait for its
       if (p.startsWith('/ui-api/list-records')) return { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) };
       return { ...INFO, filteredByInfo: saved === (action === 'filter') ? KIND : [] };
     });
-    // The Save's spinner goes after 700 ms. The reload ends 1.5 s after the click, its spinner shown from 200 ms on; stuck leaves it there.
-    await s.page.evaluate(() => {
-      const spin = (id) => document.querySelector('[role=main]').insertAdjacentHTML('beforeend', `<div class="slds-spinner" id="${id}">Loading</div>`);
-      const on = (text, run) => [...document.querySelectorAll('button')].filter((b) => b.textContent === text).at(-1).addEventListener('click', run);
-      for (const b of [...document.querySelectorAll('button')].filter((x) => x.textContent === 'Save')) b.addEventListener('click', () => { spin('saving'); setTimeout(() => document.querySelector('#saving').remove(), 700); });
-      on('Refresh', () => {
-        window.early = !!document.querySelector('#saving');
-        setTimeout(() => spin('reloading'), 200);
-        setTimeout(() => { if (window.stuck) return; window.reloaded = true; draw(shown); document.querySelector('#reloading').remove(); }, 1_500);
-      });
-    });
-    const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 5_000 });
-    assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => [window.refreshes, window.reloaded, window.early])], [action, 22, 50, [1, true, false]]);
+    // As on an org, the Save asks for the records and is answered 1.2 s later; quiet leaves that to the Refresh.
+    const asks = (text) => s.page.evaluate((b) => [...document.querySelectorAll('button')].filter((x) => x.textContent === b && !x.closest('[role=dialog]'))[0].addEventListener('click', () => { if (window.asker === b) setTimeout(() => ask(''), 300); }), text);
+    await asks('Save');
+    await asks('Refresh');
+    for (const [asker, refreshes] of [['Save', undefined], ['Refresh', 1]]) {
+      await s.page.evaluate((x) => { window.asker = x; window.saved = window.touched = window.reloaded = false; }, asker);
+      const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 8_000 });
+      assert.deepEqual([action, asker, r.rows, r.serverRows, ...(await s.page.evaluate(() => [window.refreshes, window.reloaded]))], [action, asker, 22, 50, refreshes, true]);
+    }
     if (action === 'removeFilter') {
-      await s.page.evaluate(() => { window.stuck = true; window.saved = window.touched = false; });
+      await s.page.evaluate(() => { window.asker = 'Save'; window.ask = () => fetch('/aura?never&aura.ListUi.postListRecordsByName=1', { method: 'POST', body: new URLSearchParams({ message: '' }) }); window.saved = window.touched = false; });
       await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'LIST_MISMATCH' && /did not finish loading/.test(e.message));
     }
   }
@@ -1577,11 +1576,20 @@ test('search on a long list waits for its reload, though the old rows drawn begi
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) } : INFO));
   await s.page.evaluate(() => document.querySelector('input[type=search]').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
-    setTimeout(() => document.querySelector('[role=main]').insertAdjacentHTML('beforeend', '<div class="slds-spinner">Loading</div>'), 200);
-    setTimeout(() => { window.reloaded = true; draw(shown); document.querySelector('.slds-spinner').remove(); }, 1_500);
+    fetch('/aura?aura.ListUi.postListRecordsByName=1', { method: 'POST', body: new URLSearchParams({ message: '{"searchTerm":"older"}' }) }); // the Refresh's own, still under way
+    if (window.asks !== false) setTimeout(() => ask(e.target.value), 100);
   }));
-  const r = await list.ACTIONS.search[0](s, { text: 'probe', timeout: 5_000 });
+  const search = (text) => list.ACTIONS.search[0](s, { text, timeout: 5_000 });
+  const r = await search('probe "5"');
   assert.deepEqual([r.rows, r.serverRows, await s.page.evaluate(() => window.reloaded)], [22, 50, true]);
+  await s.page.evaluate(() => { window.asks = false; });
+  assert.equal((await search('probe "5"')).rows, 22, 'a search the page answers from its cache asks for nothing');
+});
+
+test('a row that is not there is ROW_NOT_FOUND though the count beside it cannot be read', { timeout: 30_000 }, async (t) => {
+  const s = await longList(t);
+  await s.page.evaluate(() => { setTimeout(() => document.querySelector('[role=status]').insertAdjacentHTML('afterend', '<div role="status" aria-label="All">twice</div>'), 200); });
+  await assert.rejects(list.ACTIONS.select[0](s, { rows: ['nobody'], timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && /gives no count of them all/.test(e.message));
 });
 
 // On an org the grid and its links sit in shadow roots, the scroller outside them.

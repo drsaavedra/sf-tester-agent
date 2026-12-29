@@ -74,6 +74,8 @@ async function until(read, ok, { timeout, code, message }) {
 const statusOf = async (c) => counts(await c.status.innerText({ timeout: 10_000 }));
 const idOf = (href) => nav.recordIdOf(href || '');
 const PAGE = 50; // the rows of one server page
+const REDRAW_MS = 300; // a list drew its new rows 8 to 16 ms after the response (measured on a scratch org)
+const ASKED_MS = 3_000; // it asks 10 ms after a search, up to 1.3 s after a Save or a Refresh, or not at all
 // The record ids of the rows drawn, in page order (the first page of them), and below: the last of them is still out of view, under a scroll.
 // Lightning draws a batch by the window's height (22 rows at 956 px) and the next one only when the user scrolls down.
 async function drawn(c) {
@@ -166,16 +168,23 @@ async function sort(s, { column, direction = 'ascending', timeout = 15_000 }) {
   return { column, field, direction, ...rowsOut(seen) };
 }
 
-// The old rows stay, and can agree, until the reload that press starts ends: its spinner shows at once or a moment
-// later, then goes. One that shows before the press is let go first. A list in full view must match row for row anyway.
-async function reload(c, press, { left, code, what }) {
-  const spinner = c.main.locator('.slds-spinner').filter({ visible: true });
-  const still = () => until(async () => ({ spinners: await spinner.count() }), (x) => !x.spinners, { timeout: left(), code, message: () => `${what} did not finish loading` });
-  await still();
+// The old rows stay, and can agree, until the reload that press starts ends: the page asks for the list's records, then
+// draws them. True once it did; false when it asked for none (it has them), or on a list in full view, matched row for row.
+async function reload(c, press, { left, code, what, searchTerm }) {
+  const { page } = c.s;
+  const none = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
+  const holds = searchTerm === undefined ? '' : `"searchTerm":${JSON.stringify(String(searchTerm))}`;
+  const asks = (r) => /ListUi\.\w*ListRecords/.test(r.url()) && (new URLSearchParams(r.postData() || '').get('message') || '').includes(holds);
+  const asked = page.waitForRequest(asks, { timeout: Math.min(ASKED_MS, left()) }).catch(none);
+  asked.catch(() => {}); // not waited for on a list in full view, or when press throws
   await press();
-  if (!(await drawn(c)).below) return;
-  const came = await spinner.first().waitFor({ timeout: 1_000 }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
-  if (came) await still();
+  if (!(await drawn(c)).below) return false;
+  const request = await asked;
+  if (!request) return false;
+  const answered = await Promise.race([request.response().then(Boolean), page.waitForTimeout(left()).then(() => false)]);
+  if (!answered) throw new SfUiError(code, `${what} did not finish loading`);
+  await page.waitForTimeout(REDRAW_MS);
+  return true;
 }
 
 // Two empty lists agree, so a search with no row fails unless the caller says with noRow that none is expected.
@@ -189,7 +198,7 @@ async function search(s, { text, noRow = false, timeout = 15_000 }) {
     // Refresh first: without it a search can run over rows loaded before a record was made (catalogue route list-search@list-view).
     await act.click(c.main, { name: 'Refresh' });
     await act.fill(c.main, { role: 'searchbox', name: 'Search this list...', value: text });
-    await reload(c, () => act.press(s.page, { key: 'Enter' }), { left: () => timeout, code: 'SEARCH_NOT_APPLIED', what });
+    await reload(c, () => act.press(s.page, { key: 'Enter' }), { left: () => timeout, code: 'SEARCH_NOT_APPLIED', what, searchTerm: text });
     return confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what });
   };
   const expected = (ids) => (ids.length === 0) === noRow;
@@ -228,7 +237,7 @@ const cardsDrawn = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.lo
 // What a miss must say when the page counts more rows than it drew, or gives no count: the row can be one the user
 // scrolls to.
 async function undrawn(c, n, what, next) {
-  const { items, more } = await loadedOf(c);
+  const { items, more } = await loadedOf(c).catch(() => ({ items: null })); // the miss is the answer, with or without a count
   if (items === null) return `; the page drew ${n} ${what} and gives no count of them all: ${next}`;
   return more || items > n ? `; the page drew ${n} of ${items}${more ? '+' : ''} ${what}: ${next}` : '';
 }
@@ -632,7 +641,6 @@ async function filter(s, { field, operator, value, timeout = 15_000 }) {
     await act.fill(pop, { name: 'Value', value });
     await act.click(pop, { name: 'Save' });
   });
-  await act.click(c.main, { name: 'Save' });
   return { ...(await filtered(c, field, operator, value, before + 1, timeout)), ...(reloaded && { reloaded }) };
 }
 
@@ -652,22 +660,21 @@ async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
     reloaded = await filtersPanel(c);
     await act.click(c.main, { name: `Remove filter: "${field} ${operator} ${value}"` });
   });
-  await act.click(c.main, { name: 'Save' });
   return { ...(await filtered(c, field, operator, value, before - 1, timeout)), ...(reloaded && { reloaded }) };
 }
 
-// Second signals for a filter change: the saved list-info, then the rows the server lists under it.
+// The panel's Save, then second signals for the change: the saved list-info, then the rows the server lists under it.
 async function filtered(c, field, operator, value, n, timeout) {
   const end = Date.now() + timeout;
-  const left = () => Math.max(1, end - Date.now());
-  const info = await confirmFilters(c, field, operator, value, n, timeout);
+  const wait = { left: () => Math.max(1, end - Date.now()), code: 'LIST_MISMATCH', what: 'the filtered list' };
+  const loaded = await reload(c, () => act.click(c.main, { name: 'Save' }), wait);
+  const info = await confirmFilters(c, field, operator, value, n, wait.left());
   const want = { sortBy: sortOf(c), searchTerm: await termOf(c) };
-  // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh unless the
-  // whole page is drawn and matches, since old rows can begin as the filtered ones do.
-  if (!same(await gridIds(c), await serverIds(c, want))) {
-    await reload(c, () => act.click(c.main, { name: 'Refresh' }), { left, code: 'LIST_MISMATCH', what: 'the filtered list' });
-  }
-  const seen = await confirmRows({ ...c, info }, { ...want, timeout: left(), what: 'the filtered list' });
+  // The Save reloads the grid, but can leave its old rows until a Refresh (replay 1 in 6): one Refresh when they do not
+  // agree, or no reload was seen, since old rows can begin as the filtered ones do.
+  const now = await compare(c, await serverIds(c, want));
+  if (!(loaded ? agrees(now) : same(now.grid, now.server))) await reload(c, () => act.click(c.main, { name: 'Refresh' }), wait);
+  const seen = await confirmRows({ ...c, info }, { ...want, timeout: wait.left(), what: 'the filtered list' });
   return { field, value, filters: (info.filteredByInfo || []).length, ...rowsOut(seen) };
 }
 
