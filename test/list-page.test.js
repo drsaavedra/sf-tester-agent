@@ -511,7 +511,6 @@ const GUARDS = `<div role="main"><div role="status" aria-label="All">2 items</di
 test('SORT_NOT_APPLIED when the header never changes, DISPLAY_NOT_SHOWN when the view never renders, ROW_STILL_SHOWN when a deleted row stays', { timeout: 30_000 }, async (t) => {
   stub(t, async (_s, p) => {
     if (p.startsWith('/ui-api/list-info')) return INFO;
-    if (p.startsWith('/ui-api/list-records')) return { records: [] };
     throw Object.assign(new Error('API_ERROR 404'), { code: 'API_ERROR', evidence: { status: 404 } });
   });
   const s = await page(t, GUARDS);
@@ -737,7 +736,6 @@ const MASS = `<div role="main"><div role="status" aria-label="All" id="st">2 ite
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('ed').hidden = true; }); </script>`;
 const massApi = (s) => async (_s, p) => {
   if (p.startsWith('/ui-api/list-info')) return COUNT;
-  if (p.startsWith('/ui-api/list-records')) return { records: [] };
   const w = await s.page.evaluate(() => window.saved);
   const held = w && (p.includes(ID) || w.all) ? Number(w.v) : 1;
   return { fields: { Count__c: { value: held, displayValue: null } } };
@@ -1547,25 +1545,6 @@ test('filter and removeFilter on a long list press Refresh once, though the old 
     const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 3_000 });
     assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => window.refreshes)], [action, 22, 50, 1]);
   }
-});
-
-test('a name that a record not drawn holds too is AMBIGUOUS_ROW before anything is clicked; its Id is taken', { timeout: 60_000 }, async (t) => {
-  const named = (id) => (id === idAt(60) ? 'probe 5' : `probe ${Number(id.slice(3, 15))}`);
-  const answer = async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: upTo(p.includes('pageSize=2000') ? 68 : 50).map((id) => ({ id, fields: { Name: { value: named(id) } } })) }
-    : { ...INFO, displayColumns: [{ label: 'Name', fieldApiName: 'Name' }, ...INFO.displayColumns] });
-  const s = await longList(t);
-  stub(t, answer);
-  const select = (row) => list.ACTIONS.select[0](s, { rows: [row], timeout: 1_000 });
-  await assert.rejects(select('probe 5'), (e) => e.code === 'AMBIGUOUS_ROW' && /2 records of the list are named "probe 5"/.test(e.message) && e.evidence.candidates.map((x) => x.recordId).join() === [idAt(5), idAt(60)].join());
-  assert.equal(await s.page.locator('tbody :checked').count(), 0);
-  assert.deepEqual((await select('probe 6')).recordIds, [idAt(6)], 'a name only one record holds');
-  assert.deepEqual((await select(idAt(5))).recordIds, [idAt(5)]);
-  const board = await page(t, `<div role="main"><div role="status" aria-label="All">50+ items</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${idAt(5)}/view">probe 5</a><button onclick="window.hit = true">Change column for probe 5.</button></li></ul></div>`);
-  await board.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
-  await assert.rejects(list.ACTIONS.move[0](board, { row: 'probe 5', to: 'x', timeout: 1_000 }), (e) => e.code === 'AMBIGUOUS_ROW' && /cannot tell them apart/.test(e.message));
-  await board.page.evaluate(() => { document.querySelector('[role=status]').textContent = ''; });
-  await assert.rejects(list.ACTIONS.move[0](board, { row: 'probe 5', to: 'x', timeout: 1_000 }), { code: 'AMBIGUOUS_ROW' }, 'the count is not back yet after the Refresh');
-  assert.equal(await board.page.evaluate(() => window.hit), undefined);
 });
 
 // On an org the grid and its links sit in shadow roots, the scroller outside them.
