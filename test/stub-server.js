@@ -54,7 +54,7 @@ lib.validity.read = async (s, limit, alias, withPage = true) => {
 lib.validity.readParts = async (s, limit, alias, withPage) => ({ read: await lib.validity.read(s, limit, alias, withPage), unread: JSON.parse(process.env.STUB_READ_UNREAD || '[]') });
 const readParts = lib.validity.readParts;
 lib.validity.readParts = async (...a) => { const out = await readParts(...a); return { ...out, read: Object.keys(out.read || {}).length ? out.read : null }; }; // as the real read: null when empty
-lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000); if (s.alias === 'noquit') throw new Error('stub: Chrome would not quit'); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
+lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000); if (s.alias?.startsWith('noquit')) throw new Error(`stub: Chrome would not quit${s.alias === 'noquit-leak' ? `${'x'.repeat(266)}${TOKEN}${'y'.repeat(5000)}` : ''}`); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
 // held.json writes held.json.started, then answers once the test writes held.json.go.
@@ -249,3 +249,8 @@ lib.validity.personaOf = async (s) => process.env.STUB_READ_PERSONA ? Promise.re
 lib.session.whoAmI = async (s) => s.user || s.tokenUserId;
 // Action Toast_Only opens no dialog and raises a toast, as a headless quick action does.
 lib.action.launch = async (s, recordId, apiName) => (apiName === 'Toast_Only' ? { toasts: [{ type: 'success', title: 'Bumped' }] } : null);
+// STUB_SAVE_MS: a scenario end that saves its route waits this long, so a test can cancel it or start the session again. STUB_SAVE_FAILS: its org read fails.
+if (process.env.STUB_SAVE_FAILS) lib.validity.personaOf = async () => { throw new lib.SfUiError('API_ERROR', 'stub: 503'); };
+// STUB_QUIT_MS: the browser takes this long to quit.
+if (process.env.STUB_QUIT_MS) { const quit = lib.session.end; lib.session.end = async (s) => { await sleep(Number(process.env.STUB_QUIT_MS)); return quit(s); }; }
+if (process.env.STUB_SAVE_MS) { const { personaOf } = lib.validity; lib.validity.personaOf = async (...a) => { await sleep(Number(process.env.STUB_SAVE_MS)); return personaOf(...a); }; }

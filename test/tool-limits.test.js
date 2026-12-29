@@ -231,7 +231,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   // The agent makes that call after any verdict: a check that since did not select is in no line, and one with no covers ends the call.
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /Two things `since` cannot select, so with either one make that second call after any verdict: a persona's changed profile \(the line `not checkable yet: profiles\/<name>`; a check of that persona that fails in the second call is inside the change\), and an object `grants` check of a persona with no permission set \(it has no `covers` key to give, so put it in the second call only, or the first one ends `not run`\)/);
   assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
-  assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until sf_end or a start that is not a live restart/);
+  assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart/);
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
