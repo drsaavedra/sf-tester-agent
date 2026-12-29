@@ -1453,7 +1453,7 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`.
-- `NO_ENTRY`: the route does not open its own page, so it cannot replay alone.
+- `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
 `sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what

@@ -166,7 +166,8 @@ test('a route with back is saved only when it opened the page back lands on', { 
   await route('One, then two', [go({ to: 'home' }), go({ to: 'component', name: 'two' })]);
   assert.equal((await route('Starts with back', [go({ to: 'back' })])).reason, 'NO_ENTRY');
   await route('One again', [go({ to: 'home' })]);
-  assert.equal((await route('Two and back', [go({ to: 'chatter' }), go({ to: 'back' })])).reason, 'NO_ENTRY');
+  const refused = await route('Two and back', [go({ to: 'chatter' }), go({ to: 'back' })]);
+  assert.deepEqual([refused.reason, /sf_go back/.test(refused.message)], ['NO_ENTRY', true]);
   await route('A page', [go({ to: 'home' })]);
   assert.equal((await route('A window closed', [go({ to: 'component', name: 'Popup' }), go({ to: 'back' })])).saved, true);
   assert.equal((await route('After the window', [click])).saved, true, 'the page under it is as it was');

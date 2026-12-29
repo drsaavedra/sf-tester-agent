@@ -509,4 +509,10 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-module.exports = { SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, reportOf, recordOnly, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
+// One key for the URLs of one page, which Lightning rewrites once it shows it: a record, a list view of an object, else the path.
+function pageKey(url) {
+  const { pathname, searchParams } = new URL(url);
+  return recordIdOf(url)?.slice(0, 15) ?? `${pathname}${/^\/lightning\/o\/\w+\/list/.test(pathname) ? ` ${searchParams.get('filterName')}` : ''}`;
+}
+
+module.exports = { pageKey, SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, reportOf, recordOnly, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };

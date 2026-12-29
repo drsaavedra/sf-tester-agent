@@ -158,4 +158,6 @@ test('a route is checked for the limits of sf_go, the keys and a report id befor
     const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, step] });
     assert.deepEqual([r.code, r.evidence?.step, r.evidence?.done], ['BAD_ARGS', 1, undefined], JSON.stringify(r));
   }
+  const modal = await call('sf_run_route', { steps: [{ tool: 'sf_launch_action', args: { recordId: '001000000000001', apiName: 'Quick' } }, { tool: 'sf_click', args: { inModal: true, recordId: '00O000000000001', name: 'Go' } }] });
+  assert.equal(modal.code, undefined, `in a modal the id is not used: ${JSON.stringify(modal)}`);
 });
