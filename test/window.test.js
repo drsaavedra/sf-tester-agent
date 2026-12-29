@@ -297,3 +297,16 @@ test('a tool that names the record under a window goes back to it and does not r
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   assert.equal((await call('sf_click', { recordId: '001000000000002', name: 'Ask alert' })).ok, true, 'another record opens on the first page');
 });
+
+test('sf_launch_action goes on in the window its action opens, and only then says navigated', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const launch = (apiName) => call('sf_launch_action', { recordId: '001000000000001', apiName });
+  const [print, ms] = await timed(() => launch('Print'));
+  assert.ok(ms < 12_000, `the window ends the wait for a dialog: ${ms} ms`);
+  assert.deepEqual([print.navigated, print.url], [true, 'http://org.test/second'], JSON.stringify(print));
+  const file = await launch('Export');
+  assert.deepEqual([file.navigated, file.toasts, file.downloaded], [undefined, [], ['a.txt']], JSON.stringify(file));
+  await call('sf_click', { name: 'Open late' }); // its window comes while the launch opens the record
+  const quick = await launch('Quick');
+  assert.match(JSON.stringify(quick), /button.*Go/, 'its dialog');
+});

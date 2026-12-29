@@ -26,6 +26,7 @@ const STATUS = '<div role="status" aria-label="All">1 item</div>';
 const SPLIT_PANE = `<table role="grid" aria-label="${nav.SPLIT}"><tr><th role="rowheader"><a href="/lightning/r/${ID}/view">probe one</a></th></tr></table>`;
 const KANBAN = '<h2>Fruit (1)</h2><ul><li>probe one</li></ul>';
 const list = require('../src/list');
+const window = require('../src/window');
 const c = { s: {}, objectApiName: 'SfUiProbe__c' }; // confirmField reads only api.call
 
 test('sf_open_list opens a list shown as Split View or as Kanban, and refuses one whose URL names another list', { timeout: 30_000 }, async (t) => {
@@ -183,6 +184,21 @@ test('mass counts a dialog only when one more shows after the click, so an open 
   await assert.rejects(list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Refresh', timeout: 1_000 }), (e) => e.code === 'ACTION_NOT_OPENED' && e.evidence.dialogsBefore === 1);
   const r = await list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Change Owner', timeout: 2_000 });
   assert.match(r.dialog, /Change Owner/);
+});
+
+test('mass takes a window its button opens as the page it opened, and no window from before the press', { timeout: 30_000 }, async (t) => {
+  stub(t, LISTS);
+  const s = await page(t, TABLE().replace('<button>Refresh', `<button onclick="window.open('').document.write('<main>Printed</main>')">Print</button><button>Refresh`));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  Object.assign(s, { context: s.page.context(), browser: s.page.context().browser() });
+  await window.track(s);
+  const list1 = s.page;
+  const r = await list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Print', timeout: 2_000 });
+  assert.deepEqual([r.selected, r.url, await s.page.locator('main').innerText()], [1, 'about:blank', 'Printed']);
+  await window.home(s);
+  assert.equal(s.page, list1);
+  await list1.evaluate(() => { window.open('').document.write('<main>Late</main>'); });
+  await assert.rejects(list.ACTIONS.mass[0](s, { rows: ['probe one'], button: 'Refresh', timeout: 1_000 }), { code: 'ACTION_NOT_OPENED' });
 });
 
 // A Task list header counts its overflow ("Show 3 more actions"); mass finds the button in it as in "Show more actions".

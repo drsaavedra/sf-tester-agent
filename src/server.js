@@ -1089,9 +1089,7 @@ tool('sf_launch_action', 'Open a record action by API name (from sf_actions), fr
   async ({ recordId, apiName }) => {
     const dialog = await lib.action.launch(need(), recordId, apiName);
     if (dialog?.toasts) return { toasts: dialog.toasts };
-    if (dialog) return lib.modal.read(dialog, snapshot);
-    await lib.window.settle(state.s);
-    return { navigated: true, url: state.s.page.url() };
+    return dialog ? lib.modal.read(dialog, snapshot) : { navigated: true, url: state.s.page.url() };
   });
 
 tool('sf_form_model', 'The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. For the New form, objectApiName with mode Create and no recordId (the Create layout, no page opened): with several record types it models the user\'s default one, while sf_create_record still needs recordType there.',

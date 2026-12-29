@@ -10,6 +10,7 @@ const nav = require('./nav');
 const { MORE } = require('./action');
 const { composed } = require('./composed');
 const A = require('./anchors');
+const windows = require('./window');
 
 // The list the page shows, from its URL (a split view record keeps the list in its sv parameter).
 function listOf(url) {
@@ -524,13 +525,14 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
   const before = s.page.url();
   const dialogs = () => s.page.getByRole('dialog').locator('visible=true').count();
   const had = await dialogs();
+  const beside = windows.opens(s);
   const direct = c.main.getByRole('button', { name: button, exact: true });
   if (await direct.count()) await act.click(c.main, { name: button });
   else {
     await act.click(c.main, { name: MORE });
     await act.click(s.page, { role: 'menuitem', name: button });
   }
-  const opened = await until(async () => ({ dialogs: await dialogs(), url: s.page.url() }), (x) => x.dialogs > had || x.url !== before,
+  const opened = await until(async () => ({ dialogs: await dialogs(), url: s.page.url() }), (x) => x.dialogs > had || x.url !== before || beside(),
     { timeout, code: 'ACTION_NOT_OPENED', message: () => `${button} opened no dialog and no page` }).catch((e) => {
     throw Object.assign(e, { evidence: { button, url: s.page.url(), toasts: act.raised(s.page), dialogsBefore: had } });
   });
@@ -539,7 +541,8 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
     const r = await modal.read(await modal.find(s, { timeout, body: true }), act.snapshot);
     return { selected, recordIds, button, dialog: r.snapshot ?? r.text, ...(r.hiddenBy && { hiddenBy: r.hiddenBy }) };
   }
-  return { selected, recordIds, button, url: opened.url };
+  if (beside()) await windows.settle(s);
+  return { selected, recordIds, button, url: s.page.url() };
 }
 
 // Change Owner on the selected rows, through the dialog mass opens: the owner picked by its exact name, the notification

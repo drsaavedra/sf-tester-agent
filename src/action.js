@@ -9,6 +9,7 @@ const A = require('./anchors');
 const { armToasts, raised } = require('./act');
 const { settledCount, lastClickOf, controlsOf } = require('./session');
 const { ask } = require('./wait');
+const windows = require('./window');
 
 // A click timeout also covers the wait after the click lands, so only the page can say whether it arrived. The listener
 // runs after Playwright's, which stops a swallowed click at the window. A page too busy to answer is 'busy', not a hang.
@@ -76,19 +77,19 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
 }
 
 // Opens a record action by API name (SfUiProbe__c.Bump, Edit) and returns the dialog it opens, null when the action
-// navigates instead (Printable View), or { toasts } when it only raised toasts. Edit opens "Edit <name>", not "Edit".
+// navigates instead (Printable View), or { toasts } when it only raised toasts or downloaded a file. Edit opens "Edit <name>", not "Edit".
 async function launch(s, recordId, apiName, { timeout = 15_000, settle = 2_000 } = {}) {
   const actions = await discover.actions(s, recordId); // it opens the record
   const found = actions.find((a) => a.apiName === apiName);
   if (!found) throw new SfUiError('ACTION_NOT_AVAILABLE', `${recordId} offers no action ${apiName} to this user`, { recordId, apiName, actions: actions.map((a) => a.apiName) });
   const twins = actions.filter((a) => a.label === found.label);
   if (twins.length > 1) throw new SfUiError('AMBIGUOUS', `${twins.length} actions are labelled ${found.label}, so the page cannot tell them apart`, { label: found.label, actions: twins.map((a) => a.apiName) });
-  const url = s.page.url();
-  const beside = () => s.opening?.size > 0 || s.arriving?.length > 0;
-  const moved = () => s.page.url() !== url || beside();
+  const { page } = s;
+  const url = page.url();
+  const beside = windows.opens(s);
   await press(s, found.label, { recordId }); // it arms the toasts at its click
   // Wait for a dialog or the first toast; after a toast, a dialog gets `settle` more. No dialog counts as navigation
-  // only when the page moved or a window opened (it ends the wait: the page under it shows no more), and as done when the action raised a toast (a headless action).
+  // only when the page moved or a window opened, which ends the wait; done is a toast (a headless action) or a download.
   // 0 mid-navigation; any other error (a closed page) is thrown at once.
   const shown = () => s.page.getByRole('dialog').locator('visible=true').count().catch((e) => { if (/context was destroyed/i.test(e.message)) return 0; throw e; });
   const end = Date.now() + timeout;
@@ -98,9 +99,10 @@ async function launch(s, recordId, apiName, { timeout = 15_000, settle = 2_000 }
     const dialog = await modal.open(s, { timeout: settle, body: true });
     if (dialog) return dialog;
   }
-  if (moved()) return null;
+  if (beside()) await windows.settle(s);
+  if (s.page !== page || page.url() !== url) return null;
   const toasts = raised(s.page);
-  if (toasts.length) return { toasts };
+  if (toasts.length || beside()) return { toasts };
   throw new SfUiError('TIMEOUT', `${apiName} opened no dialog within ${timeout} ms and did not navigate`, { apiName, url });
 }
 

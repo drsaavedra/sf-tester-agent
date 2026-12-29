@@ -22,7 +22,6 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
   <button onclick="alert('Noted'); say('noted')">Ask alert</button><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const PAGES = {
   '/lightning/n/First': FIRST,
-  '/lightning/r/Account/001000000000001/view': FIRST,
   '/lightning/r/Account/001000000000002/view': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
   '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',
@@ -34,7 +33,10 @@ lib.session.fromAlias = async () => ({});
 lib.session.loginAsEnabled = async () => ({ loginAs: true });
 lib.form.editRecord = async (s) => ({ page: s.page, missing: [], model: { source: 'pageLayout', fields: [] } });
 lib.form.cancel = async () => {};
+const ACTIONS = { Print: "window.open('/second')", Export: "window.open('/file')", Quick: "setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Quick><button>Go</button></div>'), 1000)" };
+lib.discover.actions = async (s, id) => { await lib.nav.openRecord(s, id); await new Promise((ok) => { setTimeout(ok, 700); }); return Object.keys(ACTIONS).map((apiName) => ({ apiName, label: apiName })); };
 lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.goto(`${s.origin}/lightning/r/Account/${id}/view`); return { objectApiName: 'Account' }; };
+PAGES['/lightning/r/Account/001000000000001/view'] = `${FIRST}<records-highlights2>${Object.entries(ACTIONS).map(([name, run]) => `<button onclick="${run}">${name}</button>`).join('')}</records-highlights2>`;
 lib.session.start = async () => {
   const browser = await require('playwright-core').chromium.launch({ channel: lib.session.browserChannel(), headless: true });
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });

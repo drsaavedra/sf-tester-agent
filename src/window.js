@@ -12,14 +12,14 @@ const blank = (page) => /^(about:blank)?$/.test(page.url());
 const open = (s) => s.windows.filter((p) => !p.isClosed());
 
 async function track(s) {
-  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: [] });
+  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: [], born: 0 });
   // A download through a tab Chrome closes itself is heard on the page that opened the tab.
   const files = (page) => page.on('download', (d) => s.files.push(d.suggestedFilename()));
   files(s.page);
   // Chrome names a new window before the click that opens it returns; Playwright's page event comes about 250 ms later.
   const cdp = await s.browser.newBrowserCDPSession();
   cdp.on('Target.targetDestroyed', ({ targetId }) => s.opening.delete(targetId));
-  cdp.on('Target.targetCreated', ({ targetInfo: t }) => { if (t.type === 'page' && !t.subtype) s.opening.set(t.targetId, Date.now()); });
+  cdp.on('Target.targetCreated', ({ targetInfo: t }) => { if (t.type === 'page' && !t.subtype) { s.born += 1; s.opening.set(t.targetId, Date.now()); } });
   await cdp.send('Target.setDiscoverTargets', { discover: true });
   s.opening.clear(); // the targets there before
   s.context.on('page', (page) => {
@@ -105,6 +105,9 @@ async function settle(s, { timeout = LOAD_MS } = {}) {
   front(s);
 }
 
+// Taken before a press, says whether a window opened since: one an earlier click opened does not count.
+const opens = (s) => { const had = s.born; return () => s.born > had; };
+
 // Drops the windows that closed; the last one left is the session's page. With none left the page stays dead, for need().
 function front(s) {
   if (!s.windows) return s.page;
@@ -152,4 +155,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, track, settle, take, front, base, home, resize, watching, answering };
+module.exports = { LOAD_MS, track, settle, take, opens, front, base, home, resize, watching, answering };
