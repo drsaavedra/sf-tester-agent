@@ -47,16 +47,24 @@ function expectSource(model, source) {
   return model;
 }
 
+// Where a form with that footer button opens: a dialog, or for a New in a console app a tab of its own (measured).
+const hostOf = (s, name) => {
+  const has = s.page.getByRole('button', { name, exact: true });
+  return s.page.getByRole('dialog').filter({ has }).or(s.page.locator(A.formTab).filter({ has }));
+};
+async function opened(s, action, button, { timeout }) {
+  await hostOf(s, button).first().waitFor({ timeout });
+  return hostOf(s, button);
+}
+
 async function editRecord(s, recordId, { timeout = 30_000, actionTimeout = 10_000, source } = {}) {
   await nav.openRecord(s, recordId);
   const model = expectSource(await discover.formModel(s, recordId, { mode: 'Edit', flexiPageApiName: await discover.renderedPage(s) }), source);
   await action.press(s, 'Edit', { actionTimeout, recordId });
-  const save = s.page.getByRole('button', { name: 'Save', exact: true });
-  await save.waitFor({ timeout });
-  return formOf(s, recordId, model, s.page.getByRole('dialog').filter({ has: save }));
+  return formOf(s, recordId, model, await opened(s, 'Edit', 'Save', { timeout, recordId }));
 }
 
-// The New dialog for an object, from the Create layout of the record type chosen, or from the record page the dialog
+// The New form for an object, from the Create layout of the record type chosen, or from the record page the dialog
 // follows when that page is Dynamic Forms (measured: it shows the page's fields).
 async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } = {}) {
   nav.segment(objectApiName);
@@ -108,7 +116,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
     await pressNew(item);
   }
   if (recordType != null) {
-    const picker = s.page.getByRole('dialog').filter({ has: s.page.getByRole('button', { name: 'Next', exact: true }) });
+    const picker = await opened(s, 'New', 'Next', { timeout, objectApiName });
     // The radio is a hidden Aura input; its label text takes the click, as a user's would. The radio read is that
     // label's own, never one found by name, since a type's description joins its name; gone or unchecked, in time.
     const text = picker.getByText(recordType, { exact: true });
@@ -117,14 +125,12 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
     if (!checked) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
     await picker.getByRole('button', { name: 'Next', exact: true }).click({ timeout });
   }
-  await s.page.getByRole('dialog').first().waitFor({ timeout });
+  const host = await opened(s, 'New', 'Save', { timeout, objectApiName });
   await requireEnglish(s);
-  const save = s.page.getByRole('button', { name: 'Save', exact: true });
-  await save.waitFor({ timeout });
   const recordTypeId = recordType != null ? types.find((r) => r.name === recordType).recordTypeId : undefined;
   const flexiPageApiName = await discover.renderedPage(s, { create: objectApiName });
   const model = await discover.formModel(s, null, { mode: 'Create', objectApiName, recordTypeId, flexiPageApiName });
-  return formOf(s, null, model, s.page.getByRole('dialog').filter({ has: save }));
+  return formOf(s, null, model, host);
 }
 
 // Inline edit: a view field's pencil ("Edit <label>") turns the detail panel into a form with a footer Save.

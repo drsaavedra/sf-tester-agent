@@ -591,6 +591,39 @@ test('createRecord picks the named record type when the radios carry description
   await assert.rejects(run([['Alpha', 'The first type', 'gone'], ['Beta']], 'Alpha'), { code: 'VALUE_NOT_SET' });
   assert.ok(Date.now() - began < 3_000, `no radio left answers inside the 3 s given, took ${Date.now() - began} ms`);
 });
+// A console app's tabs, as measured: New replaces the open tab's page with the picker, then the form, neither a dialog.
+const consoleTab = (inner) => `<div class="oneConsoleTabset"><div role="main"><section class="oneConsoleTab">${inner}</section></div></div>`;
+const formTab = (kind, inner) => `<div class="${kind} inlinePanel oneRecordActionWrapper">${inner}</div>`;
+const swap = (html) => `onclick="document.querySelector('section').innerHTML = ${JSON.stringify(html).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+const consoleStubs = (t, types) => {
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'renderedPage', async () => null);
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Thing__c', fields: [{ apiName: 'Name', label: 'Thing Name', dataType: 'String', editable: true }] }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Thing', recordTypeInfos: Object.fromEntries(types.map((n) => [n, { name: n, available: true, recordTypeId: `012${n}` }])) }));
+};
+
+test('createRecord in a console app takes the form and the record type picker from their tab, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const s = { page, origin: 'http://127.0.0.1:1' };
+  const fields = formTab('', '<input aria-label="Thing Name"><button onclick="this.closest(\'.inlinePanel\').remove()">Cancel</button><button>Save</button>');
+  const picker = formTab('', `<label><input type="radio" name="rt" onclick="document.title = 'Beta'"> <span>Beta</span></label><button ${swap(fields)}>Next</button>`);
+  // A hidden tab keeps a form of its own, and an open utility panel is a dialog: neither is this form.
+  const beside = `<section class="oneConsoleTab" style="display:none">${fields}</section><div role="dialog" aria-label="Notes"><button>Done</button></div>`;
+  for (const [types, recordType, first] of [[['Master'], undefined, fields], [['Alpha', 'Beta'], 'Beta', picker]]) {
+    consoleStubs(t, types);
+    await page.setContent(consoleTab(`<button ${swap(first)}>New</button>`) + beside);
+    const f = await form.createRecord(s, 'Thing__c', { recordType, timeout: 3_000 });
+    assert.deepEqual(f.missing, []);
+    await form.setFields(f, { Name: 'SMOKE TEST A' });
+    assert.equal(await page.locator('section').first().getByRole('textbox').inputValue(), 'SMOKE TEST A');
+    await form.cancel(f);
+    assert.equal(await page.getByRole('button', { name: 'Save' }).count(), 0, 'the tab\'s form is cancelled');
+    t.mock.restoreAll();
+  }
+  assert.equal(await page.title(), 'Beta');
+});
+
 test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

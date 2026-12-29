@@ -8,6 +8,8 @@ module.exports = Object.freeze({
   pageError: 'flexipage-error', // in no page object; measured on the fixture org
   recordHome: 'one-record-home-flexipage2', // global/recordHomeTemplateDesktop.utam.json
   recordAction: 'one-record-action-flexipage', // the New dialog's page host; in no page object, measured on sfui-pool-3
+  // in no page object; measured on a scratch org: a New form in a console app's tab
+  formTab: '.oneConsoleTab .oneRecordActionWrapper:not(.isModal, .overridePresent)',
   // records/lwcDetailPanel.utam.json; a Task page draws the Aura panel (measured on sfui-s4-flow)
   detailPanel: 'records-lwc-detail-panel, [data-aura-class~="forceDetailPanelDesktop"]',
   // in no page object; measured on sfui-s4-flow (inline edit, layout and Dynamic Forms; the Aura one on a Task page)
