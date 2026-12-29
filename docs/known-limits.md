@@ -100,7 +100,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with four exc
   - It cannot drag from one frame to a different frame.
   - An offset must end in the viewport.
   - It cannot find a drop area that has no role, no name and no text. Aim at an element in that area.
-  - The tool measures `moved` from the target. If a message opens between the source and the target, the result can show `moved` beside the text in `elsewhere`, but the drag did not move the source. Read the two together.
+  - The tool measures `moved` from the target. If a message opens between the source and the target, the result can show `moved` beside the text in `elsewhere`, but the drag did not move the source. Read the two together. The same occurs when the page scrolls after the first reading and only one of the two is in a sticky bar.
   - The result does not include a change that is only a colour, a shape or a drawing on a canvas. If nothing else changed, the answer is `DRAG_NO_EFFECT`.
   - It reads the page, not the server. Thus read a saved value with `sf_assert_field`.
 - **L32** `sf_lwc_read`, and each tool that you scope with `recordId` and `lwcApiName`: a custom Aura component. An Aura component has no host element to scope by its name. The tool answers `BAD_ARGS` with the reason `auraComponent` in a maximum of 2 s. Aim at the control with its role and its name on the page.

@@ -1376,8 +1376,8 @@ Some codes have cases that their message in the table does not show:
   each fact is a result. If the browser started an HTML5 drag but no `drop` event came, only a new `order` is a result, with
   `dropped: false`. If the page follows the mouse itself, a text in `elsewhere` alone is not a result.
 - `DRAG_STOPPED`: the tool pressed the mouse, then the target left the page, a second one appeared, or a different page opened (`url`).
-  The tool cancels an HTML5 drag with Escape. For other drags it moves the mouse back to the start before the release. The page can have
-  changed: read `saw` and the page before you drag again. `DRAG_BLOCKED` always occurs before the press.
+  The tool cancels an HTML5 drag with Escape. For other drags it moves the mouse back to the start before the release, thus the source
+  can get a click. The page can have changed: read `saw` and the page before you drag again. `DRAG_BLOCKED` always occurs before the press.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
   different, the call fails before the save. The tool drops a currency sign, a percent sign and the marks between thousands (`$1,500.5` is `1500.5`). A number with a decimal comma (`1500,5` or `0,500`) or with other text (`1.5k`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
