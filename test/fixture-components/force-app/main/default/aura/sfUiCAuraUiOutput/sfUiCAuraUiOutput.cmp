@@ -104,7 +104,7 @@
             <div data-id="ui:menuTrigger" class="slds-m-top_small">
                 <h3 class="slds-text-heading_small">ui:menuTrigger</h3>
                 <ui:menu>
-                    <ui:menuTrigger label="SFUIC ui Menu Trigger"/>
+                    <ui:menuTrigger>SFUIC ui Menu Trigger</ui:menuTrigger>
                     <ui:menuList>
                         <ui:menuItem label="SFUIC Menu Item"/>
                     </ui:menuList>
