@@ -404,16 +404,17 @@ async function openedBy(el, page, { mark: before, says }) {
   }, mark).catch(() => false);
   const fresh = (css) => page.locator(css).and(page.locator(`:not([data-sf-ui-shown="${before}"])`)).locator('visible=true');
   const item = page.locator('[role^=menuitem], [role=option], [role=treeitem]').locator('visible=true');
-  const pop = page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true');
+  const layers = page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true');
+  const pop = (found ? layers : layers.filter({ has: item })).last(); // no has in evaluateAll: synthetic shadow hides slotted items there
   for (const end = Date.now() + (found || says ? 2_000 : 0); ; await page.waitForTimeout(100)) {
     // A list is a popup when it, or a box over it that its dialog or the page around the control does not hold, is a layer:
     // one that is none (a dual listbox the click drew) is content.
     if (!found) {
-      await fresh(POPUPS).filter({ has: item }).evaluateAll(composed((els, [m, was]) => els.findLast((e) => {
+      await fresh(POPUPS).evaluateAll(composed((els, [m, was]) => els.filter((e) => {
         const over = chain(e);
         const edge = over.findIndex((n, i) => n === document.body || n.__sfUiHolds === was || (i && n.nodeType === 1 && n.matches('[role=dialog], [role=alertdialog]')));
         return e.getAttribute('role') === 'menu' || over.slice(0, edge).some((n) => n.nodeType === 1 && /absolute|fixed/.test(getComputedStyle(n).position));
-      })?.setAttribute('data-sf-ui-opened', m)), [mark, before]);
+      }).forEach((e) => e.setAttribute('data-sf-ui-opened', m))), [mark, before]);
     }
     if (await pop.count()) return cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500);
     // A dialog is what the control opened, unless it holds the menu or the control names one.

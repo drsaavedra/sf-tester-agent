@@ -845,6 +845,9 @@ test('a click that opens a menu no attribute ties to its button returns it as op
   assert.equal(await opened('Show Actions'), '- menu:\n - menuitem "Edit"\n - menuitem "Delete"');
   assert.equal(await opened('Show Navigation Menu'), '- menu:\n - menuitem "Home"', 'a button that declares nothing');
   assert.equal(await opened('Dead'), undefined, 'a button that says it opens a menu and opens none');
+  // Synthetic shadow hides a menu's slotted items from the page's own queries, as in a record's Show more actions.
+  await page.evaluate((h) => { document.querySelector('[role=menu]').remove(); document.getElementById('dead').onclick = () => { document.body.insertAdjacentHTML('beforeend', h); document.getElementById('slotted').querySelectorAll = () => []; }; }, menu('slotted', ['Clone']));
+  assert.match((await opened('Dead')) ?? '', /menuitem "Clone"/, 'slotted items');
   // Page content the click draws (a dual listbox) is no popup; a list that is a layer, by itself or in its box, is.
   const list = (at, style) => `<div ${at}><div role="listbox" aria-label="Available" ${style}><div role="option">One</div></div></div>`;
   const after = async (html, says = '') => {
