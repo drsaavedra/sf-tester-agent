@@ -84,7 +84,7 @@ async function drawn(c) {
     const bottom = (el) => el.getBoundingClientRect().bottom;
     return { hrefs: as.map((a) => a.getAttribute('href')), below: !!n && bottom(as.at(-1)) > bottom(n) };
   });
-  return { ids: hrefs.map(idOf).slice(0, PAGE), below, links: hrefs.length };
+  return { ids: hrefs.map(idOf).slice(0, PAGE), below };
 }
 const gridIds = async (c) => (await drawn(c)).ids;
 // The ids the server lists for this list view, sorted and searched as given, first page.
@@ -209,6 +209,9 @@ function rowsNamed(c, row) {
 }
 const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('link').first().getAttribute('href'));
 
+// Every data row, and every card, though it has no name link or cannot be moved.
+const rowsDrawn = (c) => c.grid.getByRole('row').filter({ hasNot: c.s.page.getByRole('columnheader') }).count();
+const cardsDrawn = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.locator('a[href*="/lightning/r/"]') }).count();
 // What a miss must say when the page counts more rows than it drew, or its count is hidden: the row can be one the user
 // scrolls to.
 async function undrawn(c, n, what, next) {
@@ -233,7 +236,7 @@ async function rowOf(c, row, timeout = 10_000) {
     const link = line.getByRole('rowheader').getByRole('link').first();
     if (await link.count()) candidates.push({ recordId: await idIn(line), name: (await link.textContent()).trim(), row: act.cut((await line.innerText()).replace(/\s+/g, ' ').trim(), 120) });
   }
-  const part = n ? '' : await undrawn(c, (await drawn(c)).links, 'rows', 'search for it, or sf_hover the last one to draw more');
+  const part = n ? '' : await undrawn(c, await rowsDrawn(c), 'rows', 'search for it, or sf_hover the last one to draw more');
   throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', n ? `${n} rows are named "${row}": give the record Id`
     : `no row ${part && 'drawn '}is named "${row}"${part}${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
     ...(!candidates.length && { near: await act.near(row, (re) => c.grid.getByRole('row').filter({ hasText: re })), snapshot: await act.snapshot(c.grid) }) });
@@ -701,7 +704,7 @@ async function move(s, { row, to, timeout = 15_000 }) {
   await card.first().waitFor({ timeout }).catch(() => {}); // a miss is counted below
   const n = await card.count();
   // Kanban drops a search, and the Refresh above drops the cards a scroll drew: only the sort order reaches further.
-  const part = n ? '' : await undrawn(c, await c.main.getByRole('button', { name: /^Change column for / }).count(), 'cards', 'sort the Table so that it comes first');
+  const part = n ? '' : await undrawn(c, await cardsDrawn(c), 'cards', 'sort the Table so that it comes first');
   if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards ${part && 'drawn '}are named "${row}" (a card is named in full)${part}`, { row, snapshot: await act.snapshot(c.main) });
   const recordId = idOf(await card.getByRole('link').first().getAttribute('href'));
   const picklists = await picklistsOf(c);

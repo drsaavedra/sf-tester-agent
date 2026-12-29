@@ -1514,9 +1514,14 @@ test('a row the page has not drawn is not reported as absent from the list', { t
   await assert.rejects(select(await longList(t, { n: 32 }), 'probe 30'), missed(/no row drawn is named "probe 30"; the page drew 22 of 32 rows: search for it, or sf_hover the last one/));
   await assert.rejects(select(await longList(t), 'probe 60'), missed(/drew 22 of 50\+ rows/));
   await assert.rejects(select(await longList(t, { n: 22 }), 'probe 30'), missed(/no row is named "probe 30"$/), 'every row is drawn');
-  const board = async (status) => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li></ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
+  const noLink = await longList(t, { n: 5, rows: upTo(5) });
+  await noLink.page.evaluate(() => document.querySelector('tbody a').replaceWith('no link'));
+  await assert.rejects(select(noLink, 'probe 30'), missed(/no row is named "probe 30"$/), 'a row with no name link is drawn too');
+  const board = async (status, more = '') => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li>${more}</ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
   await assert.rejects(list.ACTIONS.move[0](await board('2 items'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards drawn are named "probe 2".*drew 1 of 2 cards: sort the Table/));
   await assert.rejects(list.ACTIONS.move[0](await board('1 item'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards are named "probe 2" \(a card is named in full\)$/));
+  const fixed = await board('2 items', `<li><a href="/lightning/r/${ID2}/view">probe 2</a></li>`);
+  await assert.rejects(list.ACTIONS.move[0](fixed, { row: 'probe 2', to: 'x', timeout: 500 }), missed(/\(a card is named in full\)$/), 'a card that cannot be moved is drawn too');
 });
 
 // The grid keeps its old rows after the panel's Save, and the first 22 are the filtered list's too: only Refresh shows that.
