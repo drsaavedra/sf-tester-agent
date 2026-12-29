@@ -1749,11 +1749,48 @@ test('sf_list acts only on the list opened last: open in a console\'s side panel
   for (const [action, a] of Object.entries(args)) await assert.rejects(list.run(s, action, a), (e) => e.code === 'LIST_IN_PANEL' && /Things All/.test(e.message) && /Split view mode/.test(e.message), action);
   assert.equal(calls.mock.callCount(), before, 'none of them read or wrote another list');
   assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST A' })).recordId, ID);
-  await s.page.locator('h1 span').last().evaluate((e) => { e.textContent = 'Mine'; });
-  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST A' }), (e) => e.code === 'NOT_ON_LIST' && /no longer shows Things All/.test(e.message));
-  await s.page.goto(ORIGIN + RECORD); // another page: the panel is no longer the list opened last, though it shows
-  await s.page.waitForFunction(() => document.querySelector('[role=tab]').textContent === 'Restored');
-  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST A' }), { code: 'NOT_FOUND' }); // it goes for the open tab's own list
+});
+
+// Which list a delete would act on: the panel shows Things All, the open tab Accounts All, and both could hold the row.
+test('sf_list is held to the list opened last until the page has left: a failed open, a search, a reload and a closed panel, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t, async (path) => { if (/Typo|list-ui/.test(path)) throw Object.assign(new Error('gone'), { evidence: { status: 404 } }); if (/list-info\/Thing__c\/Mine/.test(path)) return { ...INFO, label: 'Mine' }; return undefined; });
+  const s = await page(t, consolePage({ url: ACCOUNTS, title: 'All', main: others, rows: ROW }));
+  const refused = (code, what) => assert.rejects(list.run(s, 'delete', { row: 'Acme' }), (e) => e.code === code && /Things? All|Thing__c Mine/.test(e.message), what);
+  await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
+  await assert.rejects(nav.openList(s, 'Thing__c', 'Typo', { timeout: 4_000 }), { code: 'LIST_UNAVAILABLE' });
+  await refused('LIST_IN_PANEL', 'an open that failed before it left the page');
+  await assert.rejects(nav.search({ ...s, page: { evaluate: async () => { throw new Error('stop'); } } }, 'x'), /stop/);
+  await refused('LIST_IN_PANEL', 'a search');
+  await s.page.reload();
+  await s.page.getByText('Acme').waitFor();
+  await refused('LIST_IN_PANEL', 'a reload');
+  // The panel is closed: the open tab still holds another list, until the user opens the asked one there.
+  await s.page.locator('.compact').evaluate((e) => { e.className = 'collapsed navexSplitViewWrapper'; e.hidden = true; });
+  await refused('NOT_ON_LIST', 'a closed panel');
+  await s.page.evaluate(() => history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=All'));
+  await assert.rejects(list.run(s, 'delete', { row: 'nobody' }), { code: 'ROW_NOT_FOUND' }); // it goes to the page
+  // An open that left the page and did not find its list holds sf_list to that list too.
+  await assert.rejects(nav.openList(s, 'Thing__c', 'Mine', { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' });
+  await refused('NOT_ON_LIST', 'an open that failed after it left the page');
+  await s.page.goto(ORIGIN + ACCOUNTS); // another page: what it shows is what the caller opened last
+  await s.page.getByText('Acme').waitFor();
+  await assert.rejects(list.run(s, 'delete', { row: 'nobody' }), { code: 'ROW_NOT_FOUND' });
+});
+
+test('sf_list open on a console\'s own list as Split View goes on from the panel it becomes beside the record, no org', { timeout: 30_000 }, async (t) => {
+  consoleApi(t);
+  // Measured: with no tab selected the panel is main's own list; a row opens in a tab and the panel stays, with no list in the URL.
+  const press = "event.preventDefault(); history.replaceState(null, '', this.getAttribute('href')); section.classList.add('active'); section.innerHTML = '<records-highlights2>h</records-highlights2>'";
+  const s = await page(t, consolePage({ url: RECORD, title: 'All', tabAt: null, rows: [ID, ID2].map((id, i) => `<li role="row"><a href="/lightning/r/Thing__c/${id}/view" onclick="${press}">SMOKE TEST ${i}</a></li>`).join('') }));
+  await s.page.goto(`${ORIGIN}/lightning/o/Thing__c/list?filterName=All`);
+  await s.page.waitForURL(`${ORIGIN}/lightning`);
+  await s.page.evaluate(() => history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=All'));
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 0' })).recordId, ID);
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 1' })).recordId, ID2);
+  await assert.rejects(list.run(s, 'delete', { row: 'SMOKE TEST 1' }), (e) => e.code === 'LIST_IN_PANEL' && /Things All/.test(e.message));
+  await assert.rejects(list.run(s, 'open', { row: 'nobody' }), (e) => e.code === 'ROW_NOT_FOUND' && /drew 2 rows/.test(e.message) && !e.evidence.hintUnread);
+  await s.page.locator('h1 span').last().evaluate((e) => { e.textContent = 'Mine'; }); // the user picks another list in the panel
+  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST 0' }), { code: 'NOT_ON_LIST' });
 });
 
 test('sf_list open on a console tab\'s own list never takes a row from the side panel, no org', { timeout: 60_000 }, async (t) => {
@@ -1769,10 +1806,4 @@ test('sf_list open on a console tab\'s own list never takes a row from the side 
   const own = await nav.openList(Object.assign(s, { page: Object.assign(s.page, { goto: async () => {} }) }), 'Thing__c', 'All', { timeout: 4_000 });
   assert.doesNotMatch(await own.ariaSnapshot(), /Panel row/);
   assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST A' })).recordId, ID);
-});
-
-test('a search ends the side panel as the list opened last, no org', { timeout: 30_000 }, async () => {
-  const s = { panelList: {}, page: { evaluate: async () => { throw new Error('stop'); } } };
-  await assert.rejects(nav.search(s, 'x'), /stop/);
-  assert.equal(s.panelList, null);
 });
