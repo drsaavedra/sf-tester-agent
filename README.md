@@ -94,7 +94,7 @@ The page tells you what a user gets. There's one MCP tool per user action, 51 in
 
 | What a user does | Tools |
 |---|---|
-| Reach a page | `sf_open_record`, `sf_open_tab`, `sf_open_list`, `sf_open_related_list`, `sf_search`, `sf_map_feature` |
+| Reach a page | `sf_open_record`, `sf_open_tab`, `sf_open_list`, `sf_open_related_list`, `sf_search`, `sf_go`, `sf_map_feature` |
 | Fill and save a form | `sf_create_record`, `sf_edit_record`, `sf_edit_inline`, `sf_set_fields`, `sf_fill`, `sf_save` |
 | Act on a page | `sf_actions`, `sf_launch_action`, `sf_list`, `sf_click`, `sf_drag`, `sf_press`, `sf_hover`, `sf_upload_file` |
 | Check what it sees | `sf_assert_field`, `sf_wait`, `sf_toasts`, `sf_modal`, `sf_measure`, `sf_on_top`, `sf_page_errors` |

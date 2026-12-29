@@ -1275,7 +1275,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 63 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 68 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1306,6 +1306,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
 | `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
+| `NOTHING_BACK` | 1 | `go.js` | this page is the first the session opened, so there is no page to go back to |
 | `NOTIFY_NOT_SET` | 1 | `list.js` | "Send notification email" stayed {...}; nothing was submitted |
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
@@ -1335,10 +1336,11 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `OWNER_ALREADY_SET` | 1 | `list.js` | every row is already owned by {owner}, so no change could be confirmed; nothing was submitted |
 | `OWNER_NOT_CHANGED` | 1 | `list.js` | {id} is owned by {x.name}, not {owner} |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
+| `PLACE_UNAVAILABLE` | 3 | `go.js` | {what} did not open: {...} |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
 | `RECORD_NOT_SHOWN` | 3 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
-| `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
+| `RECORD_UNAVAILABLE` | 4 | `go.js`, `nav.js` | {recordId} did not load |
 | `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
