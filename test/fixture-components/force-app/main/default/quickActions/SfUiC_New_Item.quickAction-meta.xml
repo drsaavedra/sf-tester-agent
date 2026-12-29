@@ -19,5 +19,6 @@
     </quickActionLayout>
     <label>SFUIC New Item</label>
     <optionsCreateFeedItem>false</optionsCreateFeedItem>
+    <targetRecordType>SfUiC_Item__c.SfUiC_Alpha</targetRecordType>
     <type>Create</type>
 </QuickAction>
