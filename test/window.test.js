@@ -260,7 +260,25 @@ test('a click whose window closed before its press is an error, not ok', { timeo
   await call('sf_click', { role: 'link', name: 'Open second' });
   await call('sf_click', { name: 'Close later' });
   const r = await call('sf_click', { name: 'Submit order' }); // disabled, so no press is sent
-  assert.deepEqual([r.code, r.evidence?.windowClosed], ['WINDOW_CLOSED', ['http://org.test/second']], JSON.stringify(r));
+  assert.deepEqual([r.code, r.evidence?.windowClosed, /do it again if/.test(r.message)], ['WINDOW_CLOSED', ['http://org.test/second'], true], JSON.stringify(r));
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  const fill = await call('sf_fill', { name: 'Box', value: 'x' }); // the typing closes it
+  assert.deepEqual([fill.code, /look at what it did/.test(fill.message)], ['WINDOW_CLOSED', true], JSON.stringify(fill));
+});
+
+test('an error of a tool that closed the window itself keeps its own code', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const recordId = '001000000000001';
+  await call('sf_click', { recordId, role: 'link', name: 'Open second' });
+  const r = await call('sf_click', { recordId, name: 'Quiet soon' }); // disabled, on the record under the window
+  assert.deepEqual([r.code, /Call log/.test(r.message), r.evidence?.windowClosed], ['LOCATOR_TIMEOUT', true, ['http://org.test/second']], JSON.stringify(r));
+  for (const [id, message] of [['closes it', /has been closed/], ['has a bug', /a bug/]]) {
+    await call('sf_click', { recordId, role: 'link', name: 'Open second' });
+    const own = await call('sf_actions', { recordId: id });
+    assert.deepEqual([own.code === 'WINDOW_CLOSED', message.test(own.message)], [false, true], JSON.stringify(own));
+  }
+});
+
 });
 
 test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {

@@ -1374,7 +1374,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `VERIFY_NOT_GREEN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VERIFY_NOT_RUN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VIEWER_UNKNOWN` | 1 | `validity.js` | a login failed, so nobody can say who this page runs as: sf_start again |
-| `WINDOW_CLOSED` | 1 | `server.js` | the window closed before {name} was done in it: do it again if it must be done |
+| `WINDOW_CLOSED` | 1 | `server.js` | the window closed before {name} was done in it: do it again if it must be done (or, after a tool that can have changed something, look at what it did before you do it again) |
 | `WRONG_USER` | 1 | `session.js` | page runs as {actual}, expected {userId} |
 
 An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw Playwright timeout, or as `UNEXPECTED`.

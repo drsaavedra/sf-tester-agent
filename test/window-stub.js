@@ -24,7 +24,7 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
 const PAGES = {
   '/lightning/n/First': FIRST,
   '/lightning/r/Account/001000000000002/view': FIRST,
-  '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
+  '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
   '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',
   '/stuck': '<title>Stuck</title><main><h1>Stuck</h1></main><script>const end = Date.now() + 15000; while (Date.now() < end);</script>',
   '/slow': '<title>Slow title</title><main><h1>Slow page</h1></main>',
@@ -36,8 +36,14 @@ lib.form.editRecord = async (s) => ({ page: s.page, missing: [], model: { source
 lib.form.cancel = async (f) => { await f.page.evaluate(() => { document.getElementById('out').textContent = 'cancelled'; }); };
 lib.discover.renderedPage = async () => 'Order_Record_Page';
 lib.discover.lwcOnPage = async () => null;
-const ACTIONS = { Print: "window.open('/second')", Export: "window.open('/file')", Quick: "setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Quick><button>Go</button></div>'), 1000)" };
-lib.discover.actions = async (s, id) => { await lib.nav.openRecord(s, id); await new Promise((ok) => { setTimeout(ok, 700); }); return Object.keys(ACTIONS).map((apiName) => ({ apiName, label: apiName })); };
+const DIALOG = "setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Quick><button>Go</button></div>'), 1000)";
+const ACTIONS = { Print: "window.open('/second')", Slow: "window.open('/slow')", Both: `window.open('/second'); ${DIALOG}`, Export: "window.open('/file')", Quick: DIALOG };
+lib.discover.actions = async (s, id) => {
+  const { page } = s;
+  if (id === 'closes it') { await lib.window.home(s); await page.title(); } // still on the window it closed
+  if (id === 'has a bug') { await page.close(); throw new TypeError('a bug'); }
+  await lib.nav.openRecord(s, id); await new Promise((ok) => { setTimeout(ok, 700); }); return Object.keys(ACTIONS).map((apiName) => ({ apiName, label: apiName }));
+};
 lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.goto(`${s.origin}/lightning/r/Account/${id}/view`); return { objectApiName: 'Account' }; };
 PAGES['/lightning/r/Account/001000000000001/view'] = `${FIRST}<records-highlights2>${Object.entries(ACTIONS).map(([name, run]) => `<button onclick="${run}">${name}</button>`).join('')}</records-highlights2>`;
 lib.session.start = async () => {

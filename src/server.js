@@ -368,9 +368,11 @@ function tool(name, description, shape, handler) {
       const more = await seen();
       return Object.keys(more).length ? { ...wrap(out), ...more } : out;
     } catch (err) {
+      // Closed under the tool: one that a tool closed itself is off the list already. A click or a key that was sent throws no such error.
+      const gone = page.isClosed() && beside.windows.includes(page) && /has been closed/.test(err.message) && !(err instanceof lib.SfUiError);
       const more = await seen();
-      const e = page.isClosed() && !beside.page.isClosed() && !(err instanceof lib.SfUiError)
-        ? new lib.SfUiError('WINDOW_CLOSED', `the window closed before ${name} was done in it: do it again if it must be done`, { url: page.url() }) : err;
+      const next = ARMS.includes(name) && !['sf_click', 'sf_press'].includes(name) ? 'look at what it did before you do it again' : 'do it again if it must be done';
+      const e = gone && !beside.page.isClosed() ? new lib.SfUiError('WINDOW_CLOSED', `the window closed before ${name} was done in it: ${next}`, { ...err.evidence, url: page.url() }) : err;
       if (Object.keys(more).length) e.evidence = { ...e.evidence, ...more };
       throw e;
     }
