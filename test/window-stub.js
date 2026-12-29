@@ -3,7 +3,8 @@
 // Preloaded into server.js (node -r) for the window and prompt tests: a real Chrome on a site served from here, no org.
 const lib = require('..');
 
-const FIRST = `<main><h1>First</h1><input aria-label="Note"><iframe title="inner" srcdoc="<button>Inner</button>"></iframe><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
+const FIRST = `<main><h1>First</h1><input aria-label="Note"><input type="checkbox" aria-label="Tick">
+  <button onkeydown="if (event.altKey) event.preventDefault()">Stops keys</button><button onkeydown="if (event.altKey && event.key === 'ArrowLeft') this.className = 'moved'">Marks keys</button><iframe title="inner" srcdoc="<button>Inner</button>"></iframe><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
   <button onclick="setTimeout(() => window.open('/second'), 1500)">Open late</button>
   <button onclick="setTimeout(() => window.open('/second'), 600); setTimeout(() => say('Export done'), 2500)">Export</button>
   <button onclick="window.open('/second'); window.open('/third')">Open two</button><button onclick="window.open('/second', '', 'width=500,height=400')">Open sized</button><button onclick="setTimeout(() => console.log('close me'), 500)">Close all</button>
@@ -25,15 +26,23 @@ const FIRST = `<main><h1>First</h1><input aria-label="Note"><iframe title="inner
 const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b></div><script>setTimeout(() => { b.innerHTML = '<h1>${h1}</h1><p>Total Records 3</p><a href=/third>Drill in</a>'; }, 600)</script></body>"></iframe></main>`;
 const PAGES = {
   '/lightning/page/home': `<main><h1>Home</h1><button onclick="history.pushState({}, '', '/lightning/r/X/001'); document.querySelector('main').innerHTML = '<h1>Record</h1>'">Go inside</button></main>
-    <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Home again</h1>'; }, 500));</script>`,
+    <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Home again</h1>'; }, 2_500));</script>`,
+  '/lightning/page/chatter': `<main><h1>Chatter</h1><button onclick="history.pushState({}, '', '/lightning/page/chatter?post=1')">Stay</button></main>`,
+  '/lightning/flow/Hidden_First': '<main style="display:none">Old tab</main><main id="f">Loading</main><script>setTimeout(() => { f.innerHTML = "<h1>Step</h1>"; }, 2_500)</script>',
+  '/lightning/flow/Late_Main': '<p>Header</p><script>setTimeout(() => { document.body.insertAdjacentHTML("beforeend", "<main>Flow \\"x\\" is not found or doesn\'t have an active version</main>"); }, 2_500)</script>',
+  '/lightning/flow/French': '<main>Flux introuvable</main><script>window.$A = { get: () => "fr" };</script>',
+  '/lightning/cmp/c__shadowCard': '<main><div id="h"></div></main><script>h.attachShadow({ mode: "open" }).innerHTML = "<style>h1 { color: red }</style><h1>Native</h1>";</script>',
   '/lightning/flow/Good_Flow': '<div role="main"><article role="main" id="f">Loading</article></div><p>Header</p><script>setTimeout(() => { f.innerHTML = "<h1>Step</h1><p>one</p>"; }, 2_500)</script>',
   '/lightning/flow/No_Flow': '<main>Flow "No_Flow" is not found or doesn\'t have an active version. Contact your admin for more information.</main>',
   '/lightning/cmp/c__myCard': '<main><h1>Card</h1></main>',
   '/lightning/r/Report/00O000000000001/view': REPORT('Report: Sales'),
+  '/lightning/r/Report/00O000000000002/view': REPORT('Report: Plain').replace('title="Analytics"', 'name="rep:1"'),
+  '/lightning/r/Report/00O000000000003/view': REPORT('Report: Quoted').replace('title="Analytics"', "title='The &quot;big&quot; one'"),
+  '/lightning/r/Report/00O000000000004/view': REPORT('Report: Bare').replace('title="Analytics"', ''),
   '/lightning/r/Dashboard/01Z000000000001/view': REPORT('Looks like something went wrong.'),
   '/lightning/n/First': FIRST,
   '/lightning/r/Account/001000000000002/view': FIRST,
-  '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
+  '/second': '<title>Second title</title><main><h1>Second</h1><a href="/third">On to third</a><button onclick="window.addEventListener(\'beforeunload\', (e) => e.preventDefault())">Hold</button><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
   '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',
   '/stuck': '<title>Stuck</title><main><h1>Stuck</h1></main><script>const end = Date.now() + 15000; while (Date.now() < end);</script>',
   '/slow': '<title>Slow title</title><main><h1>Slow page</h1></main>',
@@ -43,6 +52,7 @@ lib.session.fromAlias = async () => ({});
 lib.session.loginAsEnabled = async () => ({ loginAs: true });
 lib.form.editRecord = async (s) => ({ page: s.page, missing: [], model: { source: 'pageLayout', fields: [] } });
 lib.form.cancel = async (f) => { await f.page.evaluate(() => { document.getElementById('out').textContent = 'cancelled'; }); };
+lib.form.save = async (f) => ({ outcome: 'saved', touched: !!f.touched });
 lib.discover.renderedPage = async () => 'Order_Record_Page';
 lib.discover.lwcOnPage = async () => null;
 const DIALOG = "setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Quick><button>Go</button></div>'), 1000)";

@@ -473,7 +473,7 @@ test('a click for a download closes the empty tab the file came through, tracked
 // A first page and a window over it, which record what is asked of them; every read of the first answers body.
 function two(body = {}) {
   const page = (url) => {
-    const p = { asked: [], closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; } };
+    const p = { asked: [], closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; }, waitForEvent: async () => {} };
     const no = (what) => async () => { p.asked.push(what); throw new Error(`${url}: ${what}`); };
     return Object.assign(p, { goto: no('goto'), evaluate: async () => { p.asked.push('evaluate'); return { status: 200, text: JSON.stringify(body) }; }, waitForFunction: no('waitForFunction'), locator: () => { throw new Error(`${url}: locator`); } });
   };

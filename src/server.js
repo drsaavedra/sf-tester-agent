@@ -16,7 +16,7 @@ const { keyed } = checks;
 const { explain } = require('./explain');
 const { UNHELD } = require('./explain/field');
 const { gather } = require('./explain/gather');
-const { CLASSES, NOT_CAPTURED, NO_PAGE, opensPage, PAGE_OPENERS, LOOKS } = require('./tool-limits');
+const { CLASSES, NOT_CAPTURED, NO_PAGE, MOVES, opensPage, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
 // Sessions by id, each with its browser (s), open form and Apex recorder. A call with no session input uses
 // 'default', as before ids existed; sf_start with session "new" opens another, so testers can run in parallel.
@@ -207,8 +207,9 @@ const captured = (name, run) => async (args, extra = {}) => {
     && !(readsRecords(name, args) && !args.expect); // step 8's list of the run's records, read before the last scenario ends, is no step of it
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
-  // Back to a page no entry of this run may name; one it closed a window over is the page it was.
-  if (led && name === 'sf_go' && lib.go.MOVES.includes(args.to)) Object.assign(led, { readings: [] }, args.to === 'back' && !out.windowClosed && { lastEntry: undefined, lost: true });
+  // Back to a page no entry of this run may name, unless it closed a window: the page under it is as it was.
+  const back = name === 'sf_go' && args.to === 'back';
+  if (led && name === 'sf_go' && MOVES.includes(args.to)) Object.assign(led, { readings: [] }, back && !out.closed && { lastEntry: undefined, lost: true });
   if (recorded) {
     const own = stored(name, args);
     const since = name === 'sf_wait' ? led.waits.get(waitKey(args)) : undefined;
@@ -1065,13 +1066,14 @@ tool('sf_open_related_list', 'Open a record\'s related list by relationship name
   { recordId: z.string(), relationship: z.string() },
   async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
 
-tool('sf_go', 'Go where no other tool goes. back: the page before, as the browser\'s Back does, or out of a window a click opened (it closes); NOTHING_BACK on the session\'s first page. reload: load the page again. Or a page: home, chatter, flow (a screen flow run on its own page, name its API name, recordId its recordId input) or component (one with its own URL, name its API name; recordId arrives as the c__recordId state). Returns url and snapshot once drawn; PLACE_UNAVAILABLE with the page\'s own words when it does not open.',
+tool('sf_go', 'Go where no other tool goes. back: the page before, as the browser\'s Back does, in a window too; one with no page before closes (closed); NOTHING_BACK on the session\'s first page. reload: load the page again. Or a page: home, chatter, flow (a screen flow run on its own page, name its API name, recordId its recordId input) or component (one with its own URL, name its API name; recordId arrives as the state c__recordId, or ns__recordId in a namespace). Returns url and snapshot once drawn, with frame for a report or dashboard; PLACE_UNAVAILABLE with the page\'s own words when it does not open.',
   { to: z.enum(lib.go.TO), name: z.string().min(1).optional().describe('flow or component: its API name'), recordId: z.string().optional().describe('flow or component: the record to give it') },
   async ({ to, name, recordId }) => {
-    await lib.go.go(need(), { to, name, recordId });
+    const r = await lib.go.go(need(), { to, name, recordId });
     const url = state.s.page.url();
     const shown = lib.nav.recordIdOf(url);
-    return { url, ...(shown && { recordId: shown }), snapshot: await snapshot(await lib.act.mainOf(state.s.page)) };
+    const { root = await lib.act.mainOf(state.s.page), ...more } = r;
+    return { url, ...(shown && { recordId: shown }), ...more, snapshot: await snapshot(root) };
   });
 
 // sf_list: one tool for the actions on an open list view (src/list.js), each confirmed by a second signal.
@@ -1309,7 +1311,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     return expect ? checks.expectReading(out, expect) : out;
   });
 
-tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
+tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_go, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
 tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. A wait on the page also looks in a window that opens; on is then the url that met it. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
