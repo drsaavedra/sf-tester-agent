@@ -34,6 +34,8 @@ test('sf_go opens a flow once it has drawn, with its record, and reads only its 
   assert.equal((await call('sf_go', { to: 'flow', name: 'Late_Main' })).code, 'PLACE_UNAVAILABLE', 'a header is not the page');
   assert.equal((await call('sf_go', { to: 'flow', name: 'French' })).code, 'UNSUPPORTED_LANGUAGE');
   assert.match(String((await call('sf_go', { to: 'component', name: 'shadowCard' })).snapshot), /Native/, 'text in a native shadow root');
+  const contents = await call('sf_go', { to: 'component', name: 'contents' });
+  assert.match(String(contents.snapshot), /Inside contents/, `a main with no box of its own: ${JSON.stringify(contents)}`);
   assert.equal((await call('sf_go', { to: 'component', name: 'myCard', recordId: '001000000000001' })).url, 'http://org.test/lightning/cmp/c__myCard?c__recordId=001000000000001');
 });
 
@@ -57,7 +59,52 @@ test('back with nowhere to go is an error; back inside a page waits for the page
   await call('sf_go', { to: 'chatter' });
   await call('sf_click', { name: 'Stay' });
   const same = await call('sf_go', { to: 'back' });
-  assert.deepEqual([same.url, /still shows the text/.test(same.warning)], ['http://org.test/lightning/page/chatter', true], JSON.stringify(same));
+  assert.deepEqual([same.url, /still shows what it showed/.test(same.warning)], ['http://org.test/lightning/page/chatter', true], JSON.stringify(same));
+});
+
+test('back waits for the page it returns to, whatever the page it leaves does meanwhile', { timeout: 90_000 }, async (t) => {
+  const call = await server(t);
+  const at = (recordId) => call('sf_open_record', { recordId }); // the stub opens a path as it is
+  await at('/lightning/page/ticks');
+  await call('sf_click', { name: 'On' });
+  const ticks = await call('sf_go', { to: 'back' });
+  assert.deepEqual([/Came back/.test(ticks.snapshot), ticks.warning], [true, undefined], `text that changes: ${JSON.stringify(ticks)}`);
+  await at('/lightning/o/X/list');
+  await call('sf_click', { name: 'To report' });
+  const list = await call('sf_go', { to: 'back' });
+  assert.deepEqual([/List again/.test(list.snapshot), list.frame, list.warning], [true, undefined, undefined], `from a report: ${JSON.stringify(list)}`);
+  await at('/one/one.app');
+  await at('/lightning/page/chatter');
+  const results = await call('sf_go', { to: 'back' });
+  assert.match(String(results.snapshot), /Results/, 'search results need their main too');
+});
+
+test('back out of a window over a report gives the frame of the report', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_open_record', { recordId: '00O000000000001' });
+  await call('sf_click', { role: 'link', name: 'Own window', frame: r.frame });
+  const back = await call('sf_go', { to: 'back' });
+  assert.deepEqual([back.closed, back.frame, /Total Records 3/.test(back.snapshot)], ['http://org.test/second', r.frame, true], JSON.stringify(back));
+});
+
+test('back takes the page it goes to from the history, since the address can lag behind', async () => {
+  const entries = [{ url: 'https://x/lightning/page/home' }, { url: 'https://x/lightning/r/Report/00O000000000002/view' }];
+  let currentIndex = 1;
+  const body = { evaluate: async () => ({ text: 'Home', left: false }), locator: () => assert.fail('it waited for a report') };
+  const inner = { locator: () => ({ evaluate: async () => null }), getByRole: () => assert.fail('it waited for a report') };
+  const frame = { locator: () => frame, first: () => frame, contentFrame: () => inner };
+  const page = { url: () => entries[1].url, locator: (sel) => (sel === 'body' ? body : frame), evaluate: async () => { currentIndex = 0; } };
+  const s = { page, context: { newCDPSession: async () => ({ send: async () => ({ currentIndex, entries }), detach: async () => {} }) } };
+  assert.deepEqual(await go.go(s, { to: 'back' }), {});
+});
+
+test('a page that hangs does not hold back past its time', { timeout: 30_000 }, async () => {
+  const never = () => new Promise(() => {});
+  const entries = [{ url: 'https://x/lightning/r/Report/00O000000000001/view' }, { url: 'https://x/lightning/r/Report/00O000000000002/view' }];
+  const locator = () => { const l = { evaluate: never, locator: () => l, first: () => l, count: never, contentFrame: () => l }; return l; };
+  const s = { page: { url: () => entries[1].url, locator, evaluate: never }, context: { newCDPSession: async () => ({ send: async () => ({ currentIndex: 1, entries }), detach: async () => {} }) } };
+  const ended = go.go(s, { to: 'back' }, { timeout: 1_000 }).then(() => 'back', (e) => e.code);
+  assert.equal(await Promise.race([ended, new Promise((ok) => { setTimeout(ok, 5_000, 'still waiting'); })]), 'PLACE_UNAVAILABLE');
 });
 
 test('back in a window goes back in it, then closes it, and the page under it is as it was', { timeout: 60_000 }, async (t) => {
@@ -142,7 +189,7 @@ test('sf_press sends a back or reload key and warns when it cannot be read that 
   await warns('F5', 'a page that does not answer');
 });
 
-test('a key nothing took does not count as a change to the open form', { timeout: 30_000 }, async (t) => {
+test('a browser key counts as a change to the open form, as any key does', { timeout: 30_000 }, async (t) => {
   const call = await server(t);
   await call('sf_open_tab', { tab: 'First' });
   await call('sf_edit_record', { recordId: '001000000000001' });

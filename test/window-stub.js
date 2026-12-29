@@ -23,7 +23,7 @@ const FIRST = `<main><h1>First</h1><input aria-label="Note"><input type="checkbo
   <button onclick="setTimeout(() => { confirm('One?'); setTimeout(() => confirm('Two?'), 150); }, 300)">Ask twice</button>
   <button onclick="alert('Noted'); say('noted')">Ask alert</button>
   <span style="position:relative"><input type="checkbox" id="agree" style="width:16px;height:16px;margin:0" onclick="say('agree ' + confirm('Agree?'))"><label for="agree"><span style="position:absolute;left:0;top:0;width:16px;height:16px;background:#ccc"></span>Agree</label></span><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
-const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b></div><script>setTimeout(() => { b.innerHTML = '<h1>${h1}</h1><p>Total Records 3</p><a href=/third>Drill in</a>'; }, 600)</script></body>"></iframe></main>`;
+const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b></div><script>setTimeout(() => { b.innerHTML = '<h1>${h1}</h1><p>Total Records 3</p><a href=/third>Drill in</a><a href=/second target=_blank>Own window</a>'; }, 600)</script></body>"></iframe></main>`;
 const PAGES = {
   '/lightning/page/home': `<main><h1>Home</h1><button onclick="history.pushState({}, '', '/lightning/r/X/001'); document.querySelector('main').innerHTML = '<h1>Record</h1>'">Go inside</button></main>
     <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Home again</h1>'; }, 2_500));</script>`,
@@ -70,7 +70,7 @@ lib.discover.actions = async (s, id) => {
   if (id === 'has a bug') { await page.close(); throw new TypeError('a bug'); }
   await lib.nav.openRecord(s, id); await new Promise((ok) => { setTimeout(ok, 700); }); return Object.keys(ACTIONS).map((apiName) => ({ apiName, label: apiName }));
 };
-lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.goto(`${s.origin}/lightning/r/Account/${id}/view`); return { objectApiName: 'Account' }; };
+lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.goto(s.origin + (id.startsWith('/') ? id : `/lightning/r/Account/${id}/view`)); return { objectApiName: 'Account' }; };
 PAGES['/lightning/r/Account/001000000000001/view'] = `${FIRST}<records-highlights2>${Object.entries(ACTIONS).map(([name, run]) => `<button onclick="${run}">${name}</button>`).join('')}</records-highlights2>`;
 lib.session.start = async () => {
   const browser = await require('playwright-core').chromium.launch({ channel: lib.session.browserChannel(), headless: true });
