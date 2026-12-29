@@ -40,18 +40,20 @@ async function answer(s, d) {
   const ok = type === 'alert' || (usual ? type === 'beforeunload' : given !== false);
   const text = type === 'prompt' && ok ? (typeof given === 'string' ? given : d.defaultValue()) : undefined;
   const [yes, no] = type === 'beforeunload' ? ['Leave', 'Stay'] : ['OK', 'Cancel'];
-  s.prompts.push({ type, message: d.message(), ...(type === 'prompt' && { default: d.defaultValue() }), answer: ok ? yes : no, ...(text !== undefined && { text }) });
-  await (ok ? d.accept(text) : d.dismiss()).catch(() => {}); // its page closed first
+  const told = { type, message: d.message(), ...(type === 'prompt' && { default: d.defaultValue() }), answer: ok ? yes : no, ...(text !== undefined && { text }) };
+  s.prompts.push(told);
+  await (ok ? d.accept(text) : d.dismiss()).catch(() => { told.answer = 'none: its page closed first'; delete told.text; });
 }
 
-// Runs a click whose prompts get this answer, and waits for the first; prompted says whether one showed.
+// Runs a click that says when it presses: the prompts from then until this returns get this answer. It waits for the first,
+// then until none came for 300 ms, since one can follow another; prompted says whether any showed.
 async function answering(s, given, run, { timeout = 10_000 } = {}) {
-  const before = s.prompts.length;
-  s.answer = given;
+  let seen;
   try {
-    const out = await run();
-    for (const end = Date.now() + timeout; s.prompts.length === before && Date.now() < end;) await tick();
-    return { out, prompted: s.prompts.length > before };
+    const out = await run(() => { seen = s.prompts.length; s.answer = given; });
+    const before = seen;
+    for (let end = Date.now() + timeout; Date.now() < end; await tick()) if (s.prompts.length > seen) { seen = s.prompts.length; end = Date.now() + 300; }
+    return { out, prompted: seen > before };
   } finally { delete s.answer; }
 }
 

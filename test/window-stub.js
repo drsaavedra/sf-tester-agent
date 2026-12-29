@@ -15,6 +15,10 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
   <button onclick="say('prompt ' + prompt('Name it', 'Draft'))">Ask prompt</button>
   <button onclick="setTimeout(() => say('late ' + confirm('Still there?')), 800)">Ask late</button>
   <button onclick="window.addEventListener('beforeunload', (e) => e.preventDefault()); say('guarded')">Guard</button><a href="/third">Go third</a>
+  <button onclick="setTimeout(() => say('old ' + confirm('Old question?')), 900)">Ask old</button>
+  <button class="soon" disabled>Quiet soon</button><button class="soon" disabled onclick="say(document.getElementById('out').textContent + ', new ' + confirm('Delete all?'))">Delete soon</button>
+  <button onclick="const set = (off) => document.querySelectorAll('.soon').forEach((b) => { b.disabled = off; }); set(true); setTimeout(set, 2000, false)">Enable</button>
+  <button onclick="setTimeout(() => { confirm('One?'); setTimeout(() => confirm('Two?'), 150); }, 300)">Ask twice</button>
   <button onclick="alert('Noted'); say('noted')">Ask alert</button><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const PAGES = {
   '/lightning/n/First': FIRST,

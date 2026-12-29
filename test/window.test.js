@@ -250,3 +250,27 @@ test('a click or a key that closed its own window is ok, and one sent to a close
   await assert.rejects(act.press(shown, { key: 'Enter' }), /has been closed/);
   assert.equal(await act.waitFor(await page(), { text: 'never there', timeout: 60_000, stop: () => true }), undefined, 'a wait another page ended');
 });
+
+test('an answer is for the prompts from its press on, all of them, and not for an older one', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Enable' });
+  await call('sf_click', { name: 'Ask old' });
+  const r = await call('sf_click', { name: 'Delete soon', answer: true }); // it waits to be enabled while the old prompt shows
+  assert.deepEqual(r.prompts?.map((p) => [p.message, p.answer]), [['Old question?', 'Cancel'], ['Delete all?', 'OK']], JSON.stringify(r));
+  const twice = await call('sf_click', { name: 'Ask twice', answer: true });
+  assert.deepEqual(twice.prompts?.map((p) => p.answer), ['OK', 'OK'], JSON.stringify(twice));
+  assert.equal((await call('sf_click', { name: 'Ask confirm' })).prompts?.[0].answer, 'Cancel', 'the answer ends with its call');
+  await call('sf_click', { name: 'Enable' });
+  await call('sf_click', { name: 'Ask old' });
+  const none = await call('sf_click', { name: 'Quiet soon', answer: true }); // its own press raises none
+  assert.equal(none.code, 'NO_PROMPT', JSON.stringify(none));
+});
+
+test('a prompt whose answer did not arrive is not said to be answered', async () => {
+  const heard = {};
+  const s = { page: { on: () => {} }, context: { on: (name, run) => { heard[name] = run; } }, browser: { newBrowserCDPSession: async () => ({ on: () => {}, send: async () => {} }) } };
+  await window.track(s);
+  s.answer = 'Mine';
+  await heard.dialog({ type: () => 'prompt', message: () => 'Name it', defaultValue: () => 'Draft', accept: async () => { throw new Error('closed'); } });
+  assert.deepEqual((await window.take(s)).prompts, [{ type: 'prompt', message: 'Name it', default: 'Draft', answer: 'none: its page closed first' }]);
+});

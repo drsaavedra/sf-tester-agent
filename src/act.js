@@ -305,7 +305,7 @@ async function toasts(page, { timeout = 5_000 } = {}) {
   return raised(page);
 }
 
-async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, timeout = 10_000 } = {}) {
+async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, pressing, timeout = 10_000 } = {}) {
   const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
   const popups = await popupsOf(target, target.page());
@@ -336,6 +336,7 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   });
   const downloading = download && downloadFrom(target.page(), timeout);
   // force: at its centre, whatever takes the press there.
+  if (pressing) { await target.click({ trial: true, timeout, force: under }); pressing(); } // the wait to be clickable comes before the press
   // A click that closed its own window can end as an error: Playwright's log says whether the press was sent.
   await target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
   const saved = download && (await savedDownload(await downloading, { name, text }));
