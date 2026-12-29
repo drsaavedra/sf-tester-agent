@@ -139,6 +139,42 @@ function customHome(s, objectApiName, timeout) {
   return { object: objectApiName, answer: m.get(objectApiName) };
 }
 
+// A console app lists an object of its navigation bar in a panel beside the open tab, outside main, and the URL stays
+// that tab's (measured); any other object opens as a tab of its own.
+const consolePanel = (page) => page.locator(A.consolePanel).filter({ visible: true }).first();
+const BLANK_MS = 8_000; // a console drew its panel or a tab 1 to 3 s after its page loaded
+// The panel once it shows the asked list, or null when main does (or no console is open): main can hold another
+// object's list beside the panel, so main counts only while the URL names the object.
+async function inConsolePanel(s, objectApiName, label, timeout) {
+  const end = Date.now() + timeout;
+  const main = s.page.getByRole('main');
+  const failed = s.page.getByRole('heading', { name: 'Something went wrong' });
+  const tabs = s.page.locator(A.consoleTabs);
+  await main.or(failed).filter({ visible: true }).or(consolePanel(s.page)).first().waitFor({ timeout }); // no tab open: main is empty
+  if (!(await tabs.count())) return null;
+  await requireEnglish(s);
+  const { labelPlural } = await api.call(s, `/ui-api/object-info/${objectApiName}`);
+  const title = require('./discover').escRe(`${labelPlural} ${label ?? ''}`); // late: discover loads this file
+  const panel = consolePanel(s.page).filter({ has: s.page.getByRole('heading', { level: 1, name: new RegExp(`^${title}${label ? '$' : ''}`) }) });
+  const drawn = panel.getByRole('grid').or(panel.getByText('No items to display.', { exact: true })).filter({ visible: true }).first();
+  const { Table, Kanban } = displays(s.page, label);
+  const own = Table.or(Kanban).or(main.getByRole('heading', { name: 'No record selected' })).or(failed).first();
+  // A console can stay blank, with no tab and an empty panel, however long one waits; a reload draws it (measured).
+  let blankAt = Date.now() + BLANK_MS;
+  for (; Date.now() < end; await s.page.waitForTimeout(250)) {
+    if (Date.now() > blankAt && !(await tabs.getByRole('tab').or(consolePanel(s.page).getByRole('heading')).or(main.getByRole('heading')).count())) {
+      await s.page.reload({ timeout: Math.max(1, end - Date.now()) });
+      blankAt = Infinity; // once
+    }
+    if (await drawn.isVisible()) {
+      return Object.assign(panel, { consolePanel: true, warning: 'the list shows in the console\'s side panel, beside the open tab: there sf_list takes only open. For its other actions, hide the panel with sf_click "Split view mode", then open the list again' });
+    }
+    // The page's own location, read after the list: page.url() can lag it, and name the object asked for a moment longer.
+    if ((await own.isVisible()) && (await s.page.evaluate(() => window.location.pathname)).startsWith(`/lightning/o/${objectApiName}/`)) return null;
+  }
+  throw new SfUiError('LIST_UNAVAILABLE', `the console showed ${objectApiName} ${label || 'home'} neither in a tab nor in its side panel within ${timeout} ms`, { objectApiName, url: s.page.url() });
+}
+
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
 // A list-info 404 falls back to the one view that pickName finds (name any case, label, name after ns__).
 async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
@@ -162,7 +198,9 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
   }
   const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
-  const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], home);
+  const end = Date.now() + timeout;
+  const panel = home && (await home.answer) === true ? null : await inConsolePanel(s, objectApiName, info && info.label, timeout);
+  const main = panel || await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, Math.max(1, end - Date.now()), info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], home);
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
 }
@@ -406,4 +444,4 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-module.exports = { SPLIT, splitPane, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
+module.exports = { SPLIT, splitPane, consolePanel, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };

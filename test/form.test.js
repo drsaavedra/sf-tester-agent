@@ -624,6 +624,18 @@ test('createRecord in a console app takes the form and the record type picker fr
   assert.equal(await page.title(), 'Beta');
 });
 
+test('createRecord presses New in the overflow menu of a console\'s side panel, not the open tab\'s, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  consoleStubs(t, ['Master']);
+  t.mock.method(nav, 'openList', async () => Object.assign(page.locator('.panel'), { consolePanel: true }));
+  await page.setContent(`<div class="panel"><button onclick="document.getElementById('m').hidden = false">Show more actions</button></div>
+    ${consoleTab('<button onclick="document.title = \'wrong New\'">New</button>')}
+    <div role="menu" id="m" hidden><div role="menuitem" ${swap(formTab('', '<input aria-label="Thing Name"><button>Save</button>'))}>New</div></div>`);
+  await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 3_000 });
+  assert.equal(await page.title(), '');
+});
+
 test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

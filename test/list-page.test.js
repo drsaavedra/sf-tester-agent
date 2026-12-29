@@ -1600,3 +1600,55 @@ test('sort reads a long list whose grid is in a shadow root', { timeout: 30_000 
     window.sorted = () => table.querySelector('#h').setAttribute('aria-sort', 'ascending'); table.querySelector('#h button').setAttribute('onclick', 'sorted()'); });
   assert.deepEqual([(await sortLong(s)).rows, (await sortLong(s)).serverRows], [22, 50]);
 });
+
+// A console app's page, as measured: the list panel beside main, which holds the open tab at url. The tab and its URL are
+// restored together, a moment after the load.
+const consolePage = ({ url, title, main = '', rows = '', more = '' }) => `<div class="oneConsoleTabset" style="height:0"><div class="split-left"><div class="compact navexSplitViewWrapper">
+  <h1><span>Things</span> <span>${title}</span></h1><button aria-haspopup="true" onclick="document.getElementById('m').hidden = false">Show more actions</button>
+  ${rows && `<ul role="grid" aria-label="Select an item from this list to open it.">${rows}</ul>`}${rows ? '' : '<p>No items to display.</p>'}</div></div>
+  <div role="main" class="split-right"></div></div><div role="menu" id="m" hidden>${more}</div>
+  <script>setTimeout(() => { history.replaceState(null, '', ${JSON.stringify(url)}); document.querySelector('[role=main]').innerHTML = ${JSON.stringify(main)}; }, 300)</script>`;
+const consoleApi = (t) => t.mock.method(api, 'call', async (s, path) => (/object-info/.test(path) ? { labelPlural: 'Things' }
+  : /list-info/.test(path) ? { ...INFO, label: 'All' } : { actionOverrides: [] }));
+const others = '<h1>Accounts</h1><h1>Accounts All</h1><table role="grid" aria-label="All"><tr><td>Acme</td></tr></table>';
+
+test('sf_open_list in a console app takes the side panel that shows the list, never another object\'s list in main, no org', { timeout: 40_000 }, async (t) => {
+  consoleApi(t);
+  const row = '<li role="row"><a href="/x">SMOKE TEST A</a></li>';
+  for (const [view, title] of [['All', 'All'], [undefined, 'Recently Viewed']]) {
+    const s = await page(t, consolePage({ url: '/lightning/o/Account/list?filterName=All', title, main: others, rows: row }));
+    const got = await nav.openList(s, 'Thing__c', view, { timeout: 4_000 });
+    assert.match(await got.ariaSnapshot(), /SMOKE TEST A/);
+    assert.doesNotMatch(await got.ariaSnapshot(), /Acme/);
+    assert.match(got.warning, /side panel/);
+  }
+  const empty = await page(t, consolePage({ url: `/lightning/r/Thing__c/${ID}/view`, title: 'All' }));
+  assert.match(await (await nav.openList(empty, 'Thing__c', 'All', { timeout: 4_000 })).ariaSnapshot(), /No items to display/);
+  const wrong = await page(t, consolePage({ url: '/lightning/o/Account/list?filterName=All', title: 'Mine', main: others, rows: row }));
+  await assert.rejects(nav.openList(wrong, 'Thing__c', 'All', { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' }); // neither shows it
+});
+
+test('sf_open_list reloads a console that stays blank, once, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  const p = await localPage(t);
+  let loads = 0;
+  let draws = 2;
+  const blank = '<div class="oneConsoleTabset" style="height:0"><h1>My Console</h1><div class="split-left"><div class="compact navexSplitViewWrapper"><button>Split view mode</button></div></div><div role="main"></div></div>';
+  const drawn = consolePage({ url: `/lightning/r/Thing__c/${ID}/view`, title: 'All', rows: '<li role="row">SMOKE TEST A</li>' });
+  await p.route(`${ORIGIN}/**`, (r) => { loads += 1; return r.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${loads >= draws ? drawn : blank}</body>` }); });
+  const s = { page: p, origin: ORIGIN };
+  assert.match(await (await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).ariaSnapshot(), /SMOKE TEST A/);
+  assert.equal(loads, 2);
+  [loads, draws] = [0, 9]; // control: a console blank after its reload too ends coded, with no second reload
+  await assert.rejects(nav.openList(s, 'Thing__c', 'All', { timeout: 18_000 }), { code: 'LIST_UNAVAILABLE' });
+  assert.equal(loads, 2);
+});
+
+test('sf_open_list in a console app takes main for a list that opens as a tab of its own, no org', { timeout: 30_000 }, async (t) => {
+  consoleApi(t);
+  const s = await page(t, consolePage({ url: '/lightning/o/Thing__c/list?filterName=All', title: 'Mine', rows: '<li role="row">Panel row</li>',
+    main: '<h1>Things</h1><table role="grid" aria-label="All"><tr><td>Tab row</td></tr></table>' }));
+  const got = await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
+  assert.match(await got.ariaSnapshot(), /Tab row/);
+  assert.equal(got.warning, undefined);
+});

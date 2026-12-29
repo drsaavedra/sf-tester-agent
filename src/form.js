@@ -82,7 +82,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   // A custom page in place of the home has its own New, whose dialog is no standard form: never pressed.
   if (home?.customHome) throw new SfUiError('CUSTOM_HOME', `the ${objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill`, { objectApiName, url: s.page.url(), snapshot: await snapshot(home) });
   const label = esc(String(info.label || '').trim());
-  const main = s.page.getByRole('main');
+  const main = home?.consolePanel ? home : s.page.getByRole('main'); // the side panel has a New of its own, beside another tab
   // New or New <label>, as a button or a menu item; both showing, the exact New, so neither clashes; two of the one
   // pressed are AMBIGUOUS naming each (F23): pressing the first would be a guess.
   const news = (at, role) => ({ exact: at.getByRole(role, { name: 'New', exact: true }), named: at.getByRole(role, { name: new RegExp(`^New${label ? ` ${label}` : ''}$`) }) });
