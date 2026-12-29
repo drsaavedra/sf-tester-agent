@@ -155,11 +155,7 @@ jobs:
       - name: Log in to the validation org
         env:
           AUTH_URL: ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
-        run: |
-          if [ -z "$AUTH_URL" ]; then echo "Set the SF_TESTER_VALIDATION_AUTH_URL secret (sf org auth show-sfdx-auth-url)"; exit 1; fi
-          # The logs are public: mask the org's username and Id here, since later steps (a deploy) print them too.
-          login=$(printf '%s' "$AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin - --alias sf-tester-validation --json) || { jq -r .message <<< "$login"; exit 1; }
-          jq -r '.result | .username, .orgId[:15] | . // error("no username or org Id in the login result") | "::add-mask::\(.)"' <<< "$login"
+        run: .github/login-org.sh sf-tester-validation
       # Each deploy sends all of force-app and adds a version to every flow, and Salesforce stops at 50 per flow. So a PR
       # deploys only if its diff touches the fixture, and a run on main only if main's did in the last 8 days (a week plus one).
       - name: Deploy the fixture if it changed
@@ -182,6 +178,12 @@ jobs:
         env:
           SINCE: ${{ needs.plan.outputs.since }}
         run: node src/cli.js replay --org sf-tester-validation --app LightningSales --catalogue src/combinations.json --junit replay.xml ${SINCE:+--since "$SINCE"}
+      # A mask does not reach the report: a failed login or page load puts the org's address in its error text.
+      - name: Take the org's identity out of the replay report
+        if: always()
+        run: |
+          if [ ! -f replay.xml ]; then exit 0; fi
+          while IFS= read -r value; do sed -i.bak "s|$value|***|g" replay.xml; done < "$RUNNER_TEMP/org-identity"
       - name: Keep the replay report
         if: always()
         uses: actions/upload-artifact@v4

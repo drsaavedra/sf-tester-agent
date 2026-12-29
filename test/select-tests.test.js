@@ -85,7 +85,7 @@ test('the command prints one file a line, ALL, or nothing, from argv or stdin', 
 // Every test file reaches src/, automation-scan/ or its cases in test/automation-scan/, or is listed as self-contained,
 // so an unselectable test is noticed.
 // The one dynamic require loads the sf CLI's @salesforce/core, not repo code.
-const SELF_CONTAINED = ['test/bench-ram.test.js'];
+const SELF_CONTAINED = ['test/bench-ram.test.js', 'test/login-org.test.js'];
 const SOURCE = /^(src|automation-scan|test\/automation-scan)(\/|$)/;
 test('in this repo every test file is reached from src, and the dynamic requires are known', () => {
   const real = graph();
