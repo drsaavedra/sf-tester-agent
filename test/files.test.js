@@ -259,7 +259,7 @@ test('an upload that names no one input lists the names there, and sets no file'
 // No org: like Notes & Attachments, an Upload Files link that opens the picker on an input no page holds, and stores what it takes.
 const stores = `const dialog = () => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="Upload Files">1 of 1 file uploaded<button onclick="this.parentNode.remove()">Done</button></div>');
   const pickFiles = (store) => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => { window.took = i.files[0].name; if (store) dialog(); }; i.click(); };`;
-const listOf = (body, store = true) => `<script>${stores}</script><a role="button" href="#" onclick="event.preventDefault(); pickFiles(${store})">Upload Files</a>${body}`;
+const listOf = (body, store = true, bar = 'forceActionsContainer') => `<script>${stores}</script><ul class="${bar}"><li><a role="button" href="#" onclick="event.preventDefault(); pickFiles(${store})">Upload Files</a></li></ul>${body}`;
 const zone = (style) => `<div style="${style}"><label for="z">Upload Files Or drop files</label><input type="file" id="z" onchange="dialog()"></div>`;
 const other = '<label for="o">Contract</label><input type="file" id="o">';
 const listPage = async (t, html, path = 'lightning/r/Account/001/view') => {
@@ -303,6 +303,29 @@ test('an Upload Files button that opens no dialog for the file is UPLOAD_FAILED,
   assert.equal(await took(p), 'files.test.js', 'the control: the picker gave the file');
   assert.equal(e.code, 'UPLOAD_FAILED', JSON.stringify(e));
   assert.deepEqual(Object.keys(e[AT]), ['fileSet']);
+  const own = await listPage(t, listOf('', false, 'mine'), 'lightning/r/Account/001/related/CombinedAttachments/view');
+  assert.deepEqual([(await upload(own)).dialog, await took(own)], [false, 'files.test.js'], "a component's own button of that name answers on the page");
+});
+
+test('an input that renders late is the nth, and one that cannot be read is an error, not left out', { timeout: 60_000 }, async (t) => {
+  const p = await listPage(t, `<input type="file" id="a"><script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<input type="file" id="b">'), 1500)</script>`);
+  assert.equal((await upload(p, { nth: 2 })).dialog, false);
+  assert.deepEqual(await holding(p), ['b']);
+  // The first of three is held back past each read of it: the second is then not the first.
+  const busy = await listPage(t, SEVERAL);
+  const slow = (loc) => new Proxy(loc, { get: (tg, k) => {
+    if (k === 'all') return async () => (await tg.all()).map((x, i) => (i ? x : { evaluate: async () => { throw Object.assign(new Error('Timeout 2000ms exceeded'), { name: 'TimeoutError' }); } }));
+    return typeof tg[k] === 'function' ? (...a) => { const out = tg[k](...a); return ['or', 'and', 'locator'].includes(k) ? slow(out) : out; } : tg[k];
+  } });
+  const scope = new Proxy(busy, { get: (tg, k) => (k === 'locator' ? (...a) => slow(tg.locator(...a)) : typeof tg[k] === 'function' ? tg[k].bind(tg) : tg[k]) });
+  const e = await files.upload({ page: busy }, scope, [__filename], { nth: 2 }).then(() => null, (x) => x);
+  assert.deepEqual([e?.name, await holding(busy)], ['TimeoutError', []], String(e));
+});
+
+test('a lone input that hides its label is no way in, and says so at once', { timeout: 30_000 }, async (t) => {
+  const p = await listPage(t, '<label for="h" style="display:none">Hidden</label><input type="file" id="h">');
+  const e = await files.upload({ page: p }, p, [__filename], { timeout: 1_000 }).then((r) => r, (x) => x);
+  assert.equal(e.code, 'NO_SINGLE_FILE_INPUT', String(e));
 });
 
 test('a Files list with only Add Files answers at once with the way in', { timeout: 30_000 }, async (t) => {
