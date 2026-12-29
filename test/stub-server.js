@@ -222,8 +222,10 @@ const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky'
 lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5, drawnOpacity: 1,
   ...(styles.length ? { styles: Object.fromEntries(styles.map((s) => [s, STUB_STYLES[s] ?? ''])) } : {}) }] });
 lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
-lib.navmap.build = async () => ({ seconds: 0, rounds: 0, pages: {}, components: {} }); // sf_map_feature maps nothing
-lib.navmap.route = async () => ({ steps: [] });
+// sf_map_feature maps one page with one card and the help it renders; seconds counts the builds.
+let builds = 0;
+lib.navmap.build = async () => ({ seconds: builds += 1, rounds: [], pages: { Stub_Page: [{ component: 'card', componentName: 'c:card', tabs: ['Details'], tabsets: [] }] },
+  components: { card: { children: ['help'], buttons: [], dialogs: [] }, help: { children: [], buttons: [], dialogs: [] } } });
 // The pre-run check: a saved FlexiPage named Stale_Page has changed in the org, any other saved part has not.
 const realCheck = lib.validity.check;
 lib.validity.check = async (s, saved) => {

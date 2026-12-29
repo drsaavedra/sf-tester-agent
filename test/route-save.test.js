@@ -356,8 +356,8 @@ test('reads before the scenario opens its page are dropped, and what is left mus
   const same = await run(call, 'Same id twice', 'PASS', [['sf_api', { path: '/created' }], ['sf_api', { path: '/created' }], ['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }], ['sf_api', check]]);
   assert.equal(same.body.route.saved, true, JSON.stringify(same.body));
   assert.deepEqual(saved().at(-1).route.map((x) => x.args.path ?? x.args.recordId), ['/created', '{{step0.recordId}}', check.path]);
-  // The planners are never steps: the agent acts on their answer with steps of its own.
-  const planned = await run(call, 'Planned', 'PASS', [['sf_map_feature', {}], ['sf_route', { to: 'x' }], open, ['sf_route', { to: 'y' }], ['sf_api', check]]);
+  // The planner is never a step: the agent acts on their answer with steps of its own.
+  const planned = await run(call, 'Planned', 'PASS', [['sf_map_feature', {}], open, ['sf_map_feature', { to: 'card' }], ['sf_api', check]]);
   assert.equal(planned.body.route.saved, true, JSON.stringify(planned.body));
   assert.deepEqual(saved().at(-1).route, [opened, { tool: 'sf_api', args: check }]);
 });

@@ -3,7 +3,7 @@
 // What each sf_* tool can do to the org and the disk: a record for the reader, except localFile, which sets NOT_A_STEP.
 // docs/tool-guidelines.md says how to class one; test/tool-limits.test.js fails on a tool with no class.
 const CLASSES = {
-  read: ['sf_whoami', 'sf_object_context', 'sf_toasts', 'sf_viewport', 'sf_modal', 'sf_apex', 'sf_page_errors', 'sf_page_snapshot', 'sf_map_feature', 'sf_route',
+  read: ['sf_whoami', 'sf_object_context', 'sf_toasts', 'sf_viewport', 'sf_modal', 'sf_apex', 'sf_page_errors', 'sf_page_snapshot', 'sf_map_feature',
     'sf_combinations', 'sf_improvements', 'sf_cancel', 'sf_end', 'sf_set_fields'],
   // These open a record page or an object home, directly or to reach a component.
   readSideEffect: ['sf_actions', 'sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_assert_field',
@@ -24,8 +24,8 @@ const CLASSES = {
 const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', 'sf_preflight', 'sf_improvements', ...CLASSES.localFile.filter((t) => t !== 'sf_screenshot')];
 
 // What a scenario's route never holds: the tools that cannot be steps, the ones that change who or what a route is about, and
-// the planners (sf_map_feature, sf_route) whose answer the agent acts on with steps of its own, so no replayed step reads it.
-const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_map_feature', 'sf_route'];
+// the planner (sf_map_feature) whose answer the agent acts on with steps of its own, so no replayed step reads it.
+const NOT_CAPTURED = [...NOT_A_STEP, 'sf_login_as', 'sf_screenshot', 'sf_combinations', 'sf_map_feature'];
 
 // The tools that drive no page: a call to any other one with no session is refused while a named session is open. sf_end
 // is none of them: it would close the default browser of another tester.

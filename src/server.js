@@ -1294,24 +1294,26 @@ tool('sf_screenshot', 'A screenshot for a pixel question the CSS cannot answer, 
   });
 
 // A navigation map of the org under test, built for this session from its own metadata and dropped with it.
-tool('sf_map_feature', 'Map a feature from this org\'s own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one): the components placed on the FlexiPages named, with the tab path to each, the components each renders, and the dialogs its buttons open (an inline dialog or a LightningModal). Returns rounds (components read and found per round), seconds, each page\'s places, each component\'s children and dialogs. Then sf_route gives the steps to a place.',
-  { flexiPages: z.array(z.string()).optional().describe('FlexiPage API names, e.g. the record page'), lwcs: z.array(z.string()).optional().describe('component API names to map from as well') },
-  async ({ flexiPages, lwcs }) => {
-    const map = await lib.navmap.build(need(), { flexiPages, lwcs });
-    state.map = map;
+tool('sf_map_feature', 'Map a feature from this org\'s own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one): the components placed on the FlexiPages named, with the tab path to each, the components each renders, and the dialogs its buttons open (an inline dialog or a LightningModal). Returns rounds (components read and found per round), seconds, each page\'s places, each component\'s children and dialogs. With to it also returns route: the steps to that place, opening the record page first, in the shape sf_run_route takes, with via: each hop and how it is known (metadata from the page, code from a component\'s source). For another place on the same map send to with no flexiPages or lwcs: only the route comes back. NO_MAP when the session has none; NOT_FOUND lists the places and dialogs the map has.',
+  {
+    flexiPages: z.array(z.string()).optional().describe('FlexiPage API names, e.g. the record page'), lwcs: z.array(z.string()).optional().describe('component API names to map from as well'),
+    to: z.string().optional().describe('a component (its API name) or a dialog (its label)'),
+    recordId: z.string().optional().describe('with to: the record whose page holds it; {{recordId}} when left out'),
+  },
+  async ({ flexiPages, lwcs, to, recordId }) => {
+    const s = need();
+    const kept = to !== undefined && !flexiPages?.length && !lwcs?.length;
+    if (kept && !state.map) throw new lib.SfUiError('NO_MAP', 'this session has no map: name flexiPages or lwcs beside to');
+    const map = kept ? state.map : await lib.navmap.build(s, { flexiPages, lwcs });
+    state.map = map; // before the route, so a NOT_FOUND still leaves the map for another to
+    const route = to !== undefined && { route: lib.navmap.route(map, { to, recordId }) };
+    if (kept) return route;
     return {
       seconds: map.seconds, rounds: map.rounds, items: lib.navmap.items(map),
       pages: Object.fromEntries(Object.entries(map.pages).map(([page, placed]) => [page, placed.map((p) => ({ component: p.component, tabs: p.tabs, ...(p.conditional && { conditional: true }) }))])),
       components: Object.fromEntries(Object.entries(map.components).map(([name, c]) => [name, { children: c.children, dialogs: c.dialogs.map((d) => `${d.label} (button ${d.button})`) }])),
+      ...route,
     };
-  });
-
-tool('sf_route', 'The steps to a component (its API name) or a dialog (its label) from this session\'s sf_map_feature map, opening the record page first, in the shape sf_run_route takes, with via: each hop and how it is known (metadata from the page, code from a component\'s source). recordId is the record whose page holds it ({{recordId}} when left out). NO_MAP before sf_map_feature; NOT_FOUND lists the places and dialogs the map has.',
-  { to: z.string(), recordId: z.string().optional() },
-  async ({ to, recordId }) => {
-    need();
-    if (!state.map) throw new lib.SfUiError('NO_MAP', 'call sf_map_feature first');
-    return lib.navmap.route(state.map, { to, recordId });
   });
 
 // A known route as one call, so a tester spends one turn on it instead of one per step.
@@ -1395,7 +1397,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
     if (check?.state === 'stale') {
       // A Draft names one route, so another stale route (not the one named) waits for a scenario of its own.
       const next = staleNext({ negative, open: led?.open, id, remap });
-      throw new lib.SfUiError('STALE_ROUTE', `changed since this route was saved: ${check.stale.join('; ')}. Remap it: find the route again (sf_map_feature, sf_route) and run that; ${next}`, { decision: 'remap', ...check, ...(remap && { replaces: remap }) });
+      throw new lib.SfUiError('STALE_ROUTE', `changed since this route was saved: ${check.stale.join('; ')}. Remap it: find the route again (sf_map_feature with to) and run that; ${next}`, { decision: 'remap', ...check, ...(remap && { replaces: remap }) });
     }
     // Read once, where the route ended or failed, so no step's timing changes.
     // A route that opened no page reads its app and persona but not the page: the session still shows the last route's.
