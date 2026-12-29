@@ -176,9 +176,9 @@ async function actsAs(s, id) {
   const query = queryAs(s);
   const [[user], sets] = await Promise.all([
     query(`SELECT Profile.Name FROM User WHERE Id = '${id}'`),
-    query(`SELECT PermissionSet.Type, ${SET_FIELDS} FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND PermissionSet.IsOwnedByProfile = false`),
+    query(`SELECT PermissionSet.Type, PermissionSet.HasActivationRequired, ${SET_FIELDS} FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND PermissionSet.IsOwnedByProfile = false`),
   ]);
-  const named = (session) => sets.filter((r) => (r.PermissionSet.Type === 'Session') === session).map(permName);
+  const named = (session) => sets.filter(({ PermissionSet: p }) => (p.Type === 'Session' || p.HasActivationRequired) === session).map(permName);
   return { profile: user.Profile.Name, permissionSets: named(false), session: named(true) };
 }
 

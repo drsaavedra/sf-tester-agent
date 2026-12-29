@@ -1411,9 +1411,9 @@ no browser then, and `sf_end` only gives back what it recorded. The verdict is i
 session. It finds the checks by the `requirement`: the text in the plan and the text in the check must be the same, but case, spaces,
 quotes and a full stop at the end do not count.
 
-- A `[verified]` FAIL line for a persona that the scenario ran as changes a PASS to a FAIL, for a positive and for a negative
+- A `[verified]` FAIL line for a persona that a step of the scenario ran as changes a PASS to a FAIL, for a positive and for a negative
   scenario. `end` returns the line in `access`, with `overruled: true`. When the org does not tell the persona, the line counts too,
-  and the result has `personaUnread: true`. A permission set that needs a session activation is not compared.
+  and `personaUnread` in the result says why. A permission set that needs a session activation is not compared.
 - A FAIL line that is `[predicted]`, or that is for another persona, does not change the verdict. `end` returns it in `accessWarning`.
 - A `[verified]` PASS for the same line of the same check removes the FAIL. The same check has the same `id`, `kind`, `requirement`,
   `persona` and `expect`. If the check then asks about another object or field, or that line gives NEEDS BROWSER, the old FAIL becomes a

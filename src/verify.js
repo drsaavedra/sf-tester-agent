@@ -2265,7 +2265,7 @@ function accessChecks(c, proj, all = []) {
   return c.covers.filter((k) => k.startsWith('classes/')).map(classOf).filter((name) => {
     // The act names the class, and no check that runs already asks the same of this persona; the class is found at any depth.
     if (!new RegExp(`\\b${name}\\b`, 'i').test(act)) return false;
-    if (all.some((x) => x.kind === 'classAccess' && x.expect.access === true && samePersona(x.persona, c.persona) && named(x).includes(bare(name)))) return false;
+    if (all.some((x) => x.kind === 'classAccess' && x.expect.access === true && samePersona(x.persona, c.persona, proj.namespace) && named(x).includes(bare(name)))) return false;
     const f = classFile(proj, name, '.cls');
     return f && auraMethod(readIn(f, 'utf8'));
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
@@ -2569,7 +2569,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     log(timeLine(time, Math.round(performance.now() - began)));
     // A generated check shares its id with others of its apex check, so its class tells it apart.
     const askedBy = (r) => generated.find((g) => g.id === r.check && g.class === r.name) ?? file.checks.find((c) => c.id === r.check);
-    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass'), rows: results.filter((r) => !r.aside).map((r) => ({ name: r.name, status: r.status, evidence: r.evidence, line: fmt(r), check: askedBy(r) })) });
+    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass'), rows: results.filter((r) => !r.aside).map((r) => ({ name: r.name, status: r.status, evidence: r.evidence, line: fmt(r), check: askedBy(r), namespace: proj.namespace })) });
     log(`${mappedKeys ? 'mapped' : 'changed'} ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
   }
   // Nothing ran is never green, unless --only or a deletion left a covered item with nothing to run, which was printed.

@@ -194,6 +194,20 @@ test('a permission set group goes by its own name, which holds across orgs', { t
   assert.deepEqual((await validity.read(on({ loggedInAs: '005a' }))).persona.permissionSets, ['ns__Sales_Group']);
 });
 
+test('actsAs reads a user\'s profile and sets now, with the sets that need a session activation apart', { timeout: 30_000 }, async (t) => {
+  const set = (Name, more) => ({ PermissionSet: { Name, Type: 'Regular', HasActivationRequired: false, ...more } });
+  const asked = [];
+  let sets = [set('A'), set('S', { Type: 'Session' }), set('H', { HasActivationRequired: true }), { ...set('X0P1', { Type: 'Group' }), PermissionSetGroup: { DeveloperName: 'G', NamespacePrefix: 'ns' } }];
+  personaOrg(t, (q) => { asked.push(q); return q.includes('FROM User') ? [{ Profile: { Name: 'P' } }] : sets; });
+  const s = on({ loggedInAs: '005a' });
+  assert.deepEqual(await validity.actsAs(s, '005b'), { profile: 'P', permissionSets: ['A', 'ns__G'], session: ['S', 'H'] });
+  assert.ok(asked.length === 2 && asked.every((q) => q.includes("'005b'")), JSON.stringify(asked));
+  for (const field of ['PermissionSet.Type', 'PermissionSet.HasActivationRequired']) assert.ok(asked.some((q) => q.includes(`${field},`)), field);
+  sets = [set('B')];
+  assert.deepEqual((await validity.actsAs(s, '005b')).permissionSets, ['B'], 'read again, never kept');
+  await assert.rejects(validity.actsAs(s, 'unknown'), { code: 'VIEWER_UNKNOWN' });
+});
+
 test('after a failed login a read keeps no page, and a save is refused', { timeout: 30_000 }, async (t) => {
   personaOrg(t, people);
   assert.equal(await validity.read(on({ loggedInAs: 'unknown' })), null);

@@ -18,7 +18,7 @@ const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.wea
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
 // cannot lose them. checks holds only the open scenario's records; begin and finish swap in a new array, which is what names an instance.
-const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, gen: 0, checks: [], steps: [], kinds: new Map(), waits: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
+const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, ranAs: new Set(), gen: 0, checks: [], steps: [], kinds: new Map(), waits: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
 // The tool errors a run met, newest 20 and a count of older ones, so sf_end can ask for each one to be accounted for.
 const ERRORS_KEPT = 20;
 const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one
@@ -45,7 +45,7 @@ function begin(led, title) {
   if (led.open === title) return; // a retried start has already been applied
   if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is still open: end it before starting "${title}"`, { open: led.open, start: title });
   led.open = title;
-  led.ranAs = []; // the users before the one its end runs as
+  led.ranAs = new Set(); // each user a step of it ran as
   led.checks = [];
   led.missed = []; // saves that did not hold, and saves blocked, for explain
   led.blocked = [];
@@ -57,42 +57,52 @@ function begin(led, title) {
 const words = (t) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/^["'\u201c\u2018 ]+|["'\u201d\u2019. ]+$/g, '');
 // A value as text with its keys sorted at every level, so two orders are one value.
 const keyed = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([m], [n]) => (m < n ? -1 : m > n ? 1 : 0))) : v));
-// A set's prefix can be left out on one side; two prefixes that differ are two sets.
-const bare = (n) => n.replace(/^\w+?__/, '');
-const sameSet = (m, n) => m === n || (bare(m) === bare(n) && (m === bare(m) || n === bare(n)));
-// One profile and the same sets, in any case and order. session: sets that count only once activated, so neither side counts them.
-function samePersona(a, b) {
-  const low = (names) => [...new Set((names ?? []).map((n) => n.toLowerCase()))];
-  const off = low([...(a.session ?? []), ...(b.session ?? [])]);
-  const [x, y] = [a, b].map((p) => low(p.permissionSets).filter((n) => !off.some((o) => sameSet(o, n))));
-  return a.profile.toLowerCase() === b.profile.toLowerCase() && x.every((n) => y.some((m) => sameSet(n, m))) && y.every((n) => x.some((m) => sameSet(n, m)));
+// One profile and the same sets, in any case and order; ns: the project's namespace, which a name can leave out, as another
+// package's prefix cannot. session: sets that count only once activated, so neither side counts them.
+function samePersona(a, b, ns) {
+  const own = (names) => (names ?? []).map((n) => n.toLowerCase()).map((n) => (ns && n.startsWith(`${ns.toLowerCase()}__`) ? n.slice(ns.length + 2) : n));
+  const off = own([...(a.session ?? []), ...(b.session ?? [])]);
+  const [x, y] = [a, b].map((p) => keyed([p.profile.toLowerCase(), [...new Set(own(p.permissionSets))].filter((n) => !off.includes(n)).sort()]));
+  return x === y;
 }
 const accessKey = (c) => keyed([c.id, c.kind, words(c.requirement), c.expect, c.cases?.map((k) => k.expect)]);
-// Each access answer that failed last, by its check, persona and name (what it asked: "edit Account.Rating", a case). Only a
-// verified fail decides a verdict, and only a verified pass of the same answer clears it.
+// What a check reads, and what its case of this name reads: neither what it expects nor how long it waits.
+function targetOf({ id, kind, requirement, persona, expect, covers, keys, selects, members, timeoutMs, handoff, cases, ...reads }, name) {
+  const { expect: want, handoff: owner, ...own } = cases?.find((k) => k.name === name) ?? {};
+  return { check: keyed(reads), row: keyed(own) };
+}
+// Each access answer that failed last, by its check, persona and name (what it asked: "edit Account.Rating", a case). A
+// verified one decides a verdict until a verified pass of the same answer clears it, or until settled makes it a warning.
 function noteAccess(led, rows) {
   const asked = new Map();
   for (const r of rows) if (r.check) { const key = accessKey(r.check); asked.set(key, [...(asked.get(key) ?? []), r]); }
   let kept = led.access ?? [];
+  const is = (r, ...statuses) => statuses.includes(r.status);
   for (const [key, all] of asked) {
-    const { requirement, persona } = all[0].check;
-    const mine = kept.filter((f) => f.key === key && samePersona(f.persona, persona));
-    const answered = all.some((r) => r.status === 'pass' && r.evidence === 'verified') && !all.some((r) => ['fail', 'error'].includes(r.status));
+    const { check, namespace } = all[0];
+    const mine = kept.filter((f) => f.key === key && samePersona(f.persona, check.persona, namespace));
+    const clean = !all.some((r) => is(r, 'fail', 'error')) && all.some((r) => is(r, 'pass'));
     const cleared = new Set();
     for (const f of mine) {
       const now = all.filter((r) => r.name === f.name);
-      if (now.some((r) => ['fail', 'error'].includes(r.status))) continue;
-      // The check asks something else now, or only the page can answer: a warning is left.
-      if (!now.length ? answered : now.some((r) => r.status === 'handoff')) f.verified = false;
-      else if (now.length && (!f.verified || now.every((r) => r.evidence === 'verified'))) cleared.add(f);
+      const target = targetOf((now[0] ?? all[0]).check, f.name);
+      if (now.some((r) => is(r, 'fail', 'error'))) continue;
+      const proof = (now.length ? now : all).some((r) => is(r, 'pass') && r.evidence === 'verified');
+      if (now.some((r) => is(r, 'handoff'))) f.settled = true; // only the page can answer now
+      else if (now.length && target.check === f.target.check && target.row === f.target.row) { if (proof || !f.verified) cleared.add(f); }
+      // The check reads something else now, or has no such line: a predicted fail of a check that is clean goes, a verified one warns.
+      else if (!f.verified && clean && target.check === f.target.check) cleared.add(f);
+      else if (clean && proof) f.settled = true;
     }
     kept = kept.filter((f) => !cleared.has(f));
-    for (const { status, evidence, name, line } of all) {
+    for (const { status, evidence, name, line, check: of } of all) {
       if (status !== 'fail') continue;
       const verified = evidence === 'verified';
       const old = mine.find((f) => f.name === name);
-      if (!old) kept.push({ key, requirement, persona, name, verified, line, met: false });
-      else if (verified || !old.verified) Object.assign(old, { verified, line, met: old.met && old.verified === verified });
+      const target = targetOf(of, name);
+      const same = old && old.verified === verified && !old.settled && keyed(old.target) === keyed(target);
+      if (!old) kept.push({ key, requirement: of.requirement, persona: of.persona, namespace, name, target, verified, line, met: false });
+      else if (verified || !old.verified) Object.assign(old, { target, verified, line, settled: false, met: same && old.met });
     }
   }
   led.access = kept;
@@ -113,15 +123,15 @@ function finish(led, title, result, personas) {
   }
   const checks = led.checks;
   // gen moves: a verify that ran across a scenario is not the run's access check (one still open is refused by open).
-  Object.assign(led, { checks: [], open: null, gen: led.gen + 1, used: Date.now() });
+  Object.assign(led, { checks: [], open: null, ranAs: new Set(), gen: led.gen + 1, used: Date.now() });
   const page = decide(checks, led.kinds.get(title), result);
   // A verified access fail of the scenario's persona stands over a PASS, a negative scenario's too; any other only warns.
   // met: a scenario of that persona had it, so the session's close does not list it.
   const access = [], accessWarning = [];
   for (const f of accessOf(led, title)) {
-    const own = !personas || personas.some((p) => samePersona(p, f.persona));
+    const own = !personas || personas.some((p) => samePersona(p, f.persona, f.namespace));
     if (own) f.met = true;
-    (own && f.verified ? access : accessWarning).push(f.line);
+    (own && f.verified && !f.settled ? access : accessWarning).push(f.line);
   }
   const verdict = access.length ? 'FAIL' : page;
   // unplanned: no plan on this session named the title (a recovered session starts with none), so it was judged as positive.

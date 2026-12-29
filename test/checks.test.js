@@ -464,9 +464,9 @@ test('at reads a dotted path and gives undefined where nothing is', () => {
 
 // Access checks: a row is one answer of verify, with the check that asked it.
 const REQ = 'Reps can edit the amount';
-const REP = { profile: 'Rep', permissionSets: ['B', 'ns__A'], session: ['S'] };
+const REP = { profile: 'Rep', permissionSets: ['B', 'ns__A'], session: ['S'] }; // ns is the project's own namespace
 const asked = (more) => ({ id: 'edit', kind: 'grants', requirement: REQ, persona: { profile: 'Rep', permissionSets: ['B', 'A'] }, expect: { read: true, edit: true }, ...more });
-const row = (status, evidence = 'verified', more = {}, name = 'edit Amount') => ({ name, status, evidence, line: `${status} [${evidence}]`, check: asked(more) });
+const row = (status, evidence = 'verified', more = {}, name = 'edit Amount') => ({ name, status, evidence, line: `${status} [${evidence}]`, check: asked(more), namespace: 'ns' });
 const access = (runs, { kind = 'positive', result = 'PASS', requirement = REQ, personas = [REP] } = {}) => {
   const led = checks.ledger(new Map(), 'default');
   led.kinds.set('A', kind);
@@ -502,11 +502,13 @@ test('an access fail counts for a scenario that ran as its persona, and warns an
   assert.deepEqual(access([[row('fail')]], { personas: null }), denied, 'nobody could read who');
 });
 
-test('a set is one set with its prefix or without, and two prefixes are two; a session-based set is not compared', () => {
-  const same = (mine, yours, session) => checks.samePersona({ profile: 'P', permissionSets: mine, session }, { profile: 'P', permissionSets: yours });
+test('a set is one set with the project\'s prefix or without, never with another package\'s; a session-based set is not compared', () => {
+  const same = (mine, yours, session) => checks.samePersona({ profile: 'P', permissionSets: mine, session }, { profile: 'P', permissionSets: yours }, 'NS');
   assert.equal(same(['ns__A'], ['A']), true);
   assert.equal(same(['A'], ['NS__a']), true);
   assert.equal(same(['x__A'], ['y__A']), false);
+  assert.equal(same(['x__A'], ['A']), false);
+  assert.equal(same(['x__A', 'ns__A'], ['A']), false);
   assert.equal(same(['A'], ['A', 'S']), false, 'control');
   assert.equal(same(['A'], ['A', 'S'], ['ns__S']), true);
 });
@@ -537,7 +539,13 @@ test('only a verified pass of the same access answer clears its fail', () => {
   assert.deepEqual(after('pass'), stands);
   assert.deepEqual(after('pass', 'verified', { persona: { profile: 'rep', permissionSets: ['ns__a', 'B', 'b'] } }), stands, 'the persona written another way');
   assert.deepEqual(after('pass', 'verified', { expect: { edit: true, read: true } }), stands, 'the order of the keys of expect');
-  assert.deepEqual(after('pass', 'verified', { timeoutMs: 9, covers: ['x'] }), stands, 'keys that are not what it asks');
+  assert.deepEqual(after('pass', 'verified', { timeoutMs: 9, covers: ['x'], handoff: 'me', members: ['m'], keys: [], selects: [] }), stands, 'keys that are not what it asks');
+  assert.deepEqual(after('pass', 'verified', { object: 'Account' }), warned, 'the same line about another object: a warning is left');
+  const twice = access([[row('fail')], [row('pass', 'verified', { object: 'Account' })], [row('pass', 'verified', { object: 'Account' })]]);
+  assert.deepEqual(twice, warned, 'also when that check runs again');
+  assert.deepEqual(access([[row('fail')], [row('handoff', undefined)], [row('fail')]]), denied, 'a new fail decides again');
+  assert.deepEqual(access([[row('fail', 'predicted')], [row('pass', 'predicted', {}, 'F data')]]), stands, 'a predicted fail whose line is gone from a clean check');
+  assert.deepEqual(access([[row('fail', 'predicted')], [row('pass', 'predicted', { object: 'Account' }, 'F data')]]), { ...stands, accessWarning: ['fail [predicted]'] }, 'but not from a check of something else');
   assert.deepEqual(after('pass', 'verified', {}, 'edit Total'), warned, 'it asks about another field: a warning is left');
   assert.deepEqual(after('handoff', undefined), warned, 'only the page can answer now');
   assert.deepEqual(access([[row('fail', 'predicted')], [row('pass', 'predicted')]]), stands, 'a predicted fail by a predicted pass');
@@ -547,6 +555,9 @@ test('only a verified pass of the same access answer clears its fail', () => {
   const cased = (saves, status) => [row(status, 'verified', { expect: undefined, cases: [{ name: 'a', expect: { saves } }] })];
   assert.equal(access([cased(true, 'fail'), cased(true, 'pass')]).verdict, 'PASS');
   assert.equal(access([cased(true, 'fail'), cased(false, 'pass')]).verdict, 'FAIL', 'the expectation of a case was turned round');
+  const saves = (status, fields, others = []) => [row(status, 'verified', { expect: undefined, cases: [{ name: 'saves', fields, expect: { saves: true } }, ...others] }, 'saves')];
+  assert.deepEqual(access([saves('fail', { A: 1 }), saves('pass', { A: 1 })]), stands);
+  assert.deepEqual(access([saves('fail', { A: 1 }), saves('pass', { B: 1 })]), warned, 'the case saves other fields now');
 });
 
 test('each answer of an access check is kept on its own', () => {

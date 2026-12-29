@@ -3073,10 +3073,12 @@ test('a compile error in one act names that check; the others say the class did 
 test('a generated classAccess check needs the act to name the class, and yields to an identical check of the user', { timeout: 30_000 }, async (t) => {
   const AURA = (n) => `public class ${n} { @AuraEnabled public static String ping(Id i) { return null; } }`;
   const sf = async (a) => (a[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c0_1'], {}));
-  const generated = async (checks) => {
+  let rows;
+  const generated = async (checks, namespace) => {
     const p = project(t, checks);
+    if (namespace) fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace, packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
     for (const n of ['SfUiProbeController', 'OrderController']) put(p, `classes/${n}.cls`, AURA(n));
-    const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS, grantedBy: ['0PSnamed'] }).api, sf });
+    const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS, grantedBy: ['0PSnamed'] }).api, sf, counts: (c) => { rows = c.rows; } });
     return r.out.filter((l) => /^(PASS|FAIL|ERROR) \S+\/classAccess /.test(l)).map((l) => l.split(' ').slice(1, 3).join(' '));
   };
   const both = ['classes/SfUiProbeController', 'classes/OrderController'];
@@ -3088,6 +3090,11 @@ test('a generated classAccess check needs the act to name the class, and yields 
   // The user's own check for the same class, persona and access true stands in; one that expects false does not.
   assert.deepEqual(await generated([apex('probe-ping'), klass('mine')]), []);
   assert.deepEqual(await generated([apex('probe-ping'), klass('mine', { expect: { access: false } })]), ['probe-ping/classAccess SfUiProbeController']);
+  // The project's own prefix is no other set; another package's is.
+  const named = (set) => [apex('probe-ping'), klass('mine', { persona: { profile: 'Standard Platform User', permissionSets: [set] } })];
+  assert.deepEqual(await generated(named('ns__SfUi_Probe'), 'ns'), []);
+  assert.deepEqual(await generated(named('pkg__SfUi_Probe'), 'ns'), ['probe-ping/classAccess SfUiProbeController']);
+  assert.deepEqual([...new Set(rows.map((x) => x.namespace))], ['ns'], 'each row names the project\'s namespace');
   // A class in a subfolder is read at its cover key.
   const nested = project(t, [apex('probe-ping', { covers: ['classes/services/Nested'], act: 'return Nested.ping(null);' })]);
   put(nested, 'classes/services/Nested.cls', AURA('Nested'));
