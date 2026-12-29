@@ -1692,7 +1692,7 @@ test('sf_open_list reloads a console that stays blank, once, and says so, no org
 });
 
 test('sf_open_list in a console app takes main for a list or a page that opens as a tab of its own, no org', { timeout: 60_000 }, async (t) => {
-  consoleApi(t, async (path) => { if (/object-info\/Dashboard/.test(path)) throw Object.assign(new Error('INVALID_TYPE'), { code: 'API_ERROR' }); });
+  consoleApi(t, async (path) => { if (/object-info\/Dashboard/.test(path)) throw Object.assign(new Error('INVALID_TYPE'), { code: 'API_ERROR', evidence: { status: 400 } }); if (/object-info\/Down__c/.test(path)) throw Object.assign(new Error('down'), { code: 'API_ERROR', evidence: { status: 503 } }); });
   const own = (object, main) => page(t, consolePage({ url: `/lightning/o/${object}/list?filterName=All`, title: 'Mine', rows: '<li role="row">Panel row</li>', main }));
   const table = '<h1>Things</h1><table role="grid" aria-label="All"><tr><td>Tab row</td></tr></table>';
   for (const [object, view] of [['Thing__c', 'All'], ['Dashboard', undefined]]) { // no object-info for a Dashboard (measured)
@@ -1700,6 +1700,7 @@ test('sf_open_list in a console app takes main for a list or a page that opens a
     assert.match(await got.ariaSnapshot(), /Tab row/);
     assert.equal(got.warning, undefined);
   }
+  await assert.rejects(nav.openList(await own('Down__c', table), 'Down__c', undefined, { timeout: 2_000 }), { code: 'API_ERROR' }, 'any other failed read is told');
   const began = Date.now();
   await assert.rejects(nav.openList(await own('Thing__c', '<h2>Something went wrong</h2>'), 'Thing__c', 'All', { timeout: 20_000 }), { code: 'LIST_UNAVAILABLE' });
   assert.ok(Date.now() - began < 10_000, `the error card ends it at once, not at its timeout: ${Date.now() - began} ms`);

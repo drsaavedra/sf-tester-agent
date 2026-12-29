@@ -178,8 +178,8 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
   if (!(await tabs.count())) return {};
   const at = { objectApiName, view: label, title: `${objectApiName} ${label || 'home'}` };
   await hold(s, at); // before a read or a wait below can fail
-  // An object the UI API does not serve (Dashboard, 400) has no label to match a panel by: main decides.
-  const { labelPlural: plural } = await api.call(s, `/ui-api/object-info/${objectApiName}`).catch(() => ({}));
+  // An object the UI API does not serve answers 400 (Dashboard) and has no label to match a panel by: main decides.
+  const { labelPlural: plural } = await api.call(s, `/ui-api/object-info/${objectApiName}`).catch((e) => { if (e.evidence?.status !== 400) throw e; return {}; });
   const ofObject = consolePanel(s.page).filter({ has: s.page.getByRole('button', { name: `Select a List View: ${plural}`, exact: true }) });
   const panel = ofObject.filter({ has: s.page.getByRole('heading', { level: 1, name: label && `${plural} ${label}`, exact: true }) });
   // Its rows' links get their record ids a moment after the rows.
