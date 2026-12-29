@@ -335,7 +335,8 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
   const downloading = download && downloadFrom(target.page(), timeout);
-  await target.click({ timeout, force: under }); // force: at its centre, whatever takes the press there
+  // force: at its centre, whatever takes the press there. A click can close its own window.
+  await target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed()) throw e; });
   const saved = download && (await savedDownload(await downloading, { name, text }));
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {
@@ -444,6 +445,7 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
 async function press(page, { key }) {
   await armToasts(page);
   await page.keyboard.press(key).catch((e) => {
+    if (page.isClosed?.()) return; // the key closed its own window
     throw /Unknown key/.test(e.message) ? new SfUiError('BAD_ARGS', `unknown key "${key}"; use names like Tab, Enter, Escape, ArrowDown, Shift+Tab`, { key }) : e;
   });
   return { [AT]: { pressed: new Date().toISOString() } };

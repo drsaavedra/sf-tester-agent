@@ -21,6 +21,7 @@ module.exports = {
   assert: require('./assert'),
   wait: require('./wait'),
   watch: require('./watch'),
+  window: require('./window'),
   validity: require('./validity'),
   SfUiError: require('./errors').SfUiError,
   AT: require('./errors').AT,

@@ -78,7 +78,7 @@ const need = () => {
   if (!state.s) throw state.id === 'default' ? new lib.SfUiError('NO_SESSION', 'call sf_start first') : noSession(state.id);
   // A person closed the headed window, or Chrome died: the session is gone, not an unexpected error. macOS keeps a
   // headed Chrome running after its last window closes, so the page is closed while the browser stays connected.
-  if (state.s.browser?.isConnected?.() === false || state.s.page?.isClosed?.()) {
+  if (state.s.browser?.isConnected?.() === false || lib.window.front(state.s)?.isClosed?.()) {
     const id = state.id;
     // Only the entry this call started on: a restart on the same id must not lose its new browser to a stale call.
     if (sessions.get(id) === current.getStore().entry) close(id).catch((e) => console.error(`sf-tester: closing session ${id} failed: ${e?.message || e}`)); // the ledger stays for sf_end
@@ -347,7 +347,28 @@ const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: sh
 // A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 function tool(name, description, shape, handler) {
-  const run = async (args, extra) => { if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page); return handler(args, extra); };
+  const run = async (args, extra) => {
+    const beside = !['sf_start', 'sf_end'].includes(name) && state.s?.windows ? state.s : null;
+    if (beside) await lib.window.settle(beside); // a window that opened since the last call
+    if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page);
+    if (!beside) return handler(args, extra);
+    const seen = async () => { await lib.window.settle(beside); return lib.window.take(beside); };
+    try {
+      const { page } = beside;
+      const out = await handler(args, extra).catch(async (e) => {
+        if (e.code === 'NOT_FOUND' && !args.recordId) await lib.window.settle(beside);
+        if (beside.page === page || page.isClosed() || e.code !== 'NOT_FOUND') throw e;
+        return handler(args, extra); // the target was in a window that opened during the call
+      });
+      const more = await seen();
+      if (out?.download) delete more.downloaded; // the same file, already in download
+      return Object.keys(more).length ? { ...wrap(out), ...more } : out;
+    } catch (e) {
+      const more = await seen();
+      if (Object.keys(more).length) e.evidence = { ...e.evidence, ...more };
+      throw e;
+    }
+  };
   // The checking tools (checks.FAIL) are recorded here, once, so the MCP call and a route step both leave their check.
   const checking = name in checks.FAIL ? checks.recorded(ledgers, () => state.id, name, run) : run;
   const recording = NOT_CAPTURED.includes(name) ? checking : captured(name, checking);
@@ -378,7 +399,7 @@ function tool(name, description, shape, handler) {
         if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
         if (led && !extra.signal?.aborted && !e.unscoped && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
         const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: shownEvidence(name, e.evidence) }
-          : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined, ...e.evidence } }) };
+          : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined, ...e.evidence } }), ...(e.name !== 'TimeoutError' && e.evidence && { evidence: e.evidence }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
       } finally {
         entry.busy -= 1;
@@ -889,7 +910,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
     const held = sessions.get(id);
     const was = held?.s;
-    const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
+    const live = !!was && was.browser?.isConnected?.() !== false && !lib.window.front(was)?.isClosed?.();
     // A start that names no session can come from another tester, so it never closes a browser of another user or org, live or still starting.
     if (!asked && held && (live || !was) && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
     const entry = { id, org, user, s: null, form: null, rec: null, used: Date.now() };
@@ -1061,7 +1082,9 @@ tool('sf_launch_action', 'Open a record action by API name (from sf_actions), fr
   async ({ recordId, apiName }) => {
     const dialog = await lib.action.launch(need(), recordId, apiName);
     if (dialog?.toasts) return { toasts: dialog.toasts };
-    return dialog ? lib.modal.read(dialog, snapshot) : { navigated: true, url: state.s.page.url() };
+    if (dialog) return lib.modal.read(dialog, snapshot);
+    await lib.window.settle(state.s);
+    return { navigated: true, url: state.s.page.url() };
   });
 
 tool('sf_form_model', 'The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. For the New form, objectApiName with mode Create and no recordId (the Create layout, no page opened): with several record types it models the user\'s default one, while sf_create_record still needs recordType there.',
@@ -1111,9 +1134,12 @@ tool('sf_edit_inline', 'Open inline edit from the pencil on one view field of a 
   });
 
 // The form sf_edit_record, sf_edit_inline or sf_create_record opened in this session.
+// A window that a click opened covers the form, and nothing done in the window touches it.
+const formHere = () => !!state.form && (state.form.page ?? state.s.page) === state.s.page;
 const openForm = () => {
   need();
   if (!state.form) throw new lib.SfUiError('NO_FORM', 'call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click');
+  if (!formHere()) throw new lib.SfUiError('NO_FORM', 'the open form is on the page under this window: close the window to get back to it', { url: state.s.page.url(), formUrl: state.form.page.url() });
   return state.form;
 };
 
@@ -1176,11 +1202,11 @@ tool('sf_upload_file', 'Give files to the one file input in a component (recordI
 // Narrowing shared by the tools that aim at one element: the table row with some text, the cell under a header.
 const aim = { row: z.string().optional().describe('the whole text of a cell, or of cells side by side, in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };
 
-tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list over the page returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
+tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list over the page returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nA window it opens becomes the page every tool works on: any result can carry window (url, title) for one that just opened, late ones too, or windowClosed and the page now in front; a tool that opens a page closes it.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
   { name: z.string().optional(), role: z.string().optional().describe('ARIA role, default button (menuitem, link, tab, checkbox...)'), text: z.string().optional().describe('exact text, in place of role and name, for an element the snapshot shows only as text'), download: z.boolean().optional().describe('the click starts a file download: save it and return its name, path and bytes'), ...aim, ...where },
   async ({ name, role, text, row, column, nth, download, ...at }) => {
     const scope = await scopeOf(need(), at);
-    if (state.form) state.form.touched = true; // it can change a box the form does not track
+    if (formHere()) state.form.touched = true; // it can change a box the form does not track
     return lib.act.click(scope, { name, role, text, row, column, nth, download });
   });
 
@@ -1188,14 +1214,14 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
   { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const tag = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
-    if (state.form) lib.form.filled(state.form, name, value, tag); // a left save then checks it
+    if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 
 tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name; at.pressed says when.',
   { key: z.string() },
   async ({ key }) => {
     const { page } = need();
-    if (state.form && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
+    if (formHere() && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
     return lib.act.press(page, { key });
   });
 
@@ -1265,7 +1291,14 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     timeoutMs: z.number().optional().describe('default 30000; 0 checks once and does not wait'),
     ...where,
   },
-  async ({ text, gone, any, timeoutMs, ...at }) => lib.act.waitFor(await scopeOf(need(), at), { text, gone, any, timeout: timeoutMs }));
+  async ({ text, gone, any, timeoutMs, ...at }) => {
+    const s = need();
+    const end = Date.now() + (timeoutMs ?? 30_000);
+    let first = true;
+    const wait = async () => { const timeout = first ? timeoutMs : Math.max(0, end - Date.now()); first = false; return lib.act.waitFor(await scopeOf(s, at), { text, gone, any, timeout }); };
+    // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
+    return at.recordId || at.inModal || at.frame || gone || any?.some((c) => c.gone) ? wait() : lib.window.follow(s, wait);
+  });
 
 tool('sf_modal','Read the newest open modal (snapshot) or close it. With no dialog showing after timeoutMs (default 5000) it answers { open: false } instead of throwing, so it also checks that a dialog closed. close answers behind, naming it, when another dialog waits behind it. A drawn dialog the page hides from assistive tech (an aria-hidden ancestor) has no snapshot: it answers hiddenBy, that ancestor, and text, the dialog\'s text, and inModal steps still reach inside it.',
   { action: z.enum(['snapshot', 'close']), timeoutMs: z.number().optional() },
@@ -1303,8 +1336,8 @@ tool('sf_watch', 'Watch the page over time, for a progress bar, a spinner or a r
   },
   async ({ action, selector, on, everyMs, attrs, styles, events, ...at }) => {
     const s = need();
-    if (action === 'start') return lib.watch.start(await scopeOf(s, at), { selector, on, everyMs, attrs, styles, events });
-    return lib.watch.read(s.page, { stop: action === 'stop' });
+    if (action === 'start') { const scope = await scopeOf(s, at); await lib.watch.start(scope, { selector, on, everyMs, attrs, styles, events }); s.watched = s.page; return; }
+    return lib.watch.read(s.watched?.isClosed?.() === false ? s.watched : s.page, { stop: action === 'stop' }); // the page it started on, a window over it or not
   });
 
 tool('sf_assert_field', 'Check a field value through the UI API, the record page, or both. A date, datetime or time is given as its ISO value on every side; via ui reads the stored value too, to match it to the page\'s text. A part of an Address (Billing City) is found inside the address the page shows, and via ui reads the stored part too, so a value that is only another part\'s text fails. A text of several lines matches with LF or CRLF line ends, and the page side reads a run of spaces or tabs as one space. A number or percent matches as the number, typed bare or as the page shows it (12,345 or 25%). A checkbox matches as true or false, typed bare or as the page shows it (True or False). Throws FIELD_VALUE_MISMATCH, and FIELD_NOT_SHOWN (with the page\'s tabs) when the record page shows the field on neither its landing tab nor Details, after up to 13 s; hidden: true means a copy is in the page but not visible (a collapsed section, another tab, or another console tab); a field the page hides within 1 s of showing it counts as hidden (the first load after the user collapses its section shows it open a moment). Both are failed checks, so a scenario ended PASS over either is FAIL.',
@@ -1519,7 +1552,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       }
       const url = state.s?.page.url();
       opened ||= isEntry({ tool: name, args }) || url !== start || reuses(name, args, url);
-      done.push({ tool: name, ...(last?.[lib.AT] && { at: last[lib.AT] }) });
+      done.push({ tool: name, ...(last?.[lib.AT] && { at: last[lib.AT] }), ...(last?.window && { window: last.window }) });
       last = wrap(last);
       results.push(last);
       stepMs.push(Math.round(performance.now() - began));

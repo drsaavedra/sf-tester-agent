@@ -1,0 +1,20 @@
+<apex:page showHeader="false" sidebar="false" standardStylesheets="false" lightningStylesheets="false">
+    <!-- What a click opens outside its page: a browser prompt, a window now or late, and a window that closes itself. -->
+    <div style="margin:8px;font:14px Arial" role="main">
+        <h1 id="which">First page</h1>
+        <button type="button" onclick="alert('Saved for later'); say('alert closed')">Ask alert</button>
+        <button type="button" onclick="say('confirm ' + confirm('Delete the draft?'))">Ask confirm</button>
+        <button type="button" onclick="say('prompt ' + prompt('Name the draft', 'Draft 1'))">Ask prompt</button>
+        <button type="button" onclick="say('two ' + confirm('First question?') + ' ' + confirm('Second question?'))">Ask twice</button>
+        <button type="button" onclick="setTimeout(function () { say('late ' + confirm('Late question?')); }, 1500)">Ask late</button>
+        <button type="button" onclick="window.addEventListener('beforeunload', function (e) { e.preventDefault(); e.returnValue = 'x'; }); say('guarded')">Guard the page</button>
+        <a href="/apex/SfUiWindows?child=1" target="_blank">Open in a new window</a>
+        <button type="button" onclick="setTimeout(function () { window.open('/apex/SfUiWindows?child=1'); }, 2500)">Open late</button>
+        <button type="button" onclick="window.close()">Close this window</button>
+        <p id="out"></p>
+    </div>
+    <script>
+        function say(text) { document.getElementById('out').textContent = text; }
+        if (/child=1/.test(location.search)) document.getElementById('which').textContent = 'Second page';
+    </script>
+</apex:page>

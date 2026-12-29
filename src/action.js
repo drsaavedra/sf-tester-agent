@@ -83,15 +83,16 @@ async function launch(s, recordId, apiName, { timeout = 15_000, settle = 2_000 }
   if (!found) throw new SfUiError('ACTION_NOT_AVAILABLE', `${recordId} offers no action ${apiName} to this user`, { recordId, apiName, actions: actions.map((a) => a.apiName) });
   const twins = actions.filter((a) => a.label === found.label);
   if (twins.length > 1) throw new SfUiError('AMBIGUOUS', `${twins.length} actions are labelled ${found.label}, so the page cannot tell them apart`, { label: found.label, actions: twins.map((a) => a.apiName) });
-  const [url, pages] = [s.page.url(), s.context.pages().length];
-  const moved = () => s.page.url() !== url || s.context.pages().length > pages;
+  const url = s.page.url();
+  const beside = () => s.opening?.size > 0 || s.arriving?.length > 0;
+  const moved = () => s.page.url() !== url || beside();
   await press(s, found.label, { recordId }); // it arms the toasts at its click
   // Wait for a dialog or the first toast; after a toast, a dialog gets `settle` more. No dialog counts as navigation
-  // only when the page or the tab count moved, and as done when the action raised a toast (a headless action).
+  // only when the page moved or a window opened (it ends the wait: the page under it shows no more), and as done when the action raised a toast (a headless action).
   // 0 mid-navigation; any other error (a closed page) is thrown at once.
   const shown = () => s.page.getByRole('dialog').locator('visible=true').count().catch((e) => { if (/context was destroyed/i.test(e.message)) return 0; throw e; });
   const end = Date.now() + timeout;
-  while (!(await shown()) && !raised(s.page).length && Date.now() < end) await new Promise((ok) => { setTimeout(ok, 100); });
+  while (!(await shown()) && !raised(s.page).length && !beside() && Date.now() < end) await new Promise((ok) => { setTimeout(ok, 100); });
   if (await shown()) return modal.find(s, { timeout: Math.max(1_000, end - Date.now()), body: true });
   if (raised(s.page).length) {
     const dialog = await modal.open(s, { timeout: settle, body: true });

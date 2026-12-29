@@ -7,6 +7,7 @@ const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
 const { floored } = require('./wait');
+const windows = require('./window');
 
 // A tool argument that goes into a page URL is one path segment: a slash or a ? would open another page.
 const segment = (...values) => { for (const v of values) if (v !== undefined && !/^\w+$/.test(v)) throw new SfUiError('BAD_ARGS', `not an id or an API name: ${v}`, { value: v }); };
@@ -19,6 +20,7 @@ const FOCUS_MS = 3_000;
 async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {}) {
   segment(recordId, objectApiName);
   const path = `/lightning/r/${objectApiName ? `${objectApiName}/` : ''}${recordId}/view`;
+  await windows.home(s);
   await s.page.goto(s.origin + path, { timeout });
   const loaded = s.page.locator(`${A.highlights}, ${A.pageError}`).first();
   const home = s.page.locator(`${A.recordHome} > *`).locator('visible=true').first();
@@ -247,6 +249,7 @@ async function goToList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
     }
   }
   const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
+  await windows.home(s);
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
   const end = Date.now() + timeout;
   const views = info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id];
@@ -342,6 +345,7 @@ function pickTab(items, tab) {
 async function openTab(s, tab, { timeout = 60_000 } = {}) {
   if (/^\.+$/.test(tab)) throw new SfUiError('BAD_ARGS', `not a tab: ${tab}`, { tab }); // the URL parser would read it as a step up
   const go = async (name) => {
+    await windows.home(s);
     await s.page.goto(`${s.origin}/lightning/n/${encodeURIComponent(name)}`);
     const main = s.page.getByRole('main');
     const missing = s.page.getByRole('heading', { name: "Page doesn't exist" });
@@ -405,6 +409,7 @@ async function search(s, text, { timeout = 60_000 } = {}) {
   const failed = (message) => new SfUiError('SEARCH_FAILED', message, { text, url: s.page.url(), ...(notMarked && { notMarked }) });
   // The 100 ms floor of wait.floored; a spent deadline ends the call, so its waits after the box opens overrun by one floor at most (DK8).
   const left = () => { if (end - Date.now() < 0) throw failed(`searching for "${text}" ran past its ${timeout} ms deadline`); return floored(end); };
+  await windows.home(s);
   await requireEnglish(s);
   // The open box sits in the search dialog, not #oneHeader: scoped there so a page's own "Search..." input is never typed in.
   const box = s.page.locator('.forceSearchAssistantDialog').locator('input[placeholder="Search..."]').locator('visible=true');

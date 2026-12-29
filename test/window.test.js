@@ -1,0 +1,121 @@
+'use strict';
+
+// Windows a click opens, through the MCP server on a real Chrome and a stub site: no org.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+const { window } = require('..');
+const { connectClient } = require('./helpers');
+
+async function server(t) {
+  const client = new Client({ name: 'window-test', version: '0' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-window-'));
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'window-stub.js'), path.join(__dirname, '..', 'src', 'server.js')],
+    env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'improvements.jsonl'), SF_TESTER_COMBINATIONS: path.join(dir, 'routes.json') } }));
+  const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
+  await call('sf_start', { org: 'stub', saveRoutes: false });
+  await call('sf_open_tab', { tab: 'First' });
+  return call;
+}
+const heading = async (call) => (await call('sf_page_snapshot')).snapshot.match(/heading "(\w+)"/)?.[1];
+
+test('a link to a new window puts every tool in it, and its own Close button goes back', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_click', { role: 'link', name: 'Open second' });
+  assert.deepEqual(r.window, { url: 'http://org.test/second', title: 'Second title' }, JSON.stringify(r));
+  assert.equal(await heading(call), 'Second');
+  await call('sf_click', { name: 'Fail' });
+  assert.match(JSON.stringify(await call('sf_page_errors')), /from second/, 'errors are heard in the new window');
+  await call('sf_click', { name: 'Toast' });
+  assert.equal((await call('sf_toasts')).toasts?.[0]?.title, 'Raised', 'toasts are heard in the new window');
+  const closed = await call('sf_click', { name: 'Close me' });
+  assert.deepEqual([closed.windowClosed, closed.page], [['http://org.test/second'], 'http://org.test/lightning/n/First'], JSON.stringify(closed));
+  assert.equal(await heading(call), 'First');
+});
+
+test('settle waits for a window that says it is closed before Playwright hears it', async () => {
+  const page = (url, says) => { let closed = false; return { url: () => url, isClosed: () => closed, evaluate: async () => says, waitForEvent: async () => { closed = true; } }; };
+  const [first, second] = [page('first', false), page('second', true)];
+  const s = { windows: [first, second], page: second, opening: new Set(), arriving: [], opened: [], left: [], files: [] };
+  await window.settle(s);
+  assert.equal(s.page, first);
+  assert.deepEqual(await window.take(s), { windowClosed: ['second'], page: 'first' });
+});
+
+test('a window that closes itself between two calls leaves the session on its opener', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  await call('sf_click', { name: 'Close soon' });
+  await new Promise((r) => { setTimeout(r, 900); });
+  const r = await call('sf_page_snapshot');
+  assert.match(r.snapshot, /First/, JSON.stringify(r));
+  assert.deepEqual(r.windowClosed, ['http://org.test/second']);
+});
+
+test('a late window is said by the next result that sees it, and a wait or a click goes on in it', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  assert.equal((await call('sf_click', { name: 'Open late' })).window, undefined);
+  const waited = await call('sf_wait', { text: 'Close soon', timeoutMs: 6_000 });
+  assert.equal(waited.window?.title, 'Second title', JSON.stringify(waited));
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Open late' });
+  const clicked = await call('sf_click', { name: 'Close me' }); // it is not on the first page: found in the window
+  assert.equal(clicked.window?.title ?? clicked.windowClosed?.[0], 'http://org.test/second', JSON.stringify(clicked));
+  await call('sf_click', { name: 'Open late' });
+  await new Promise((r) => { setTimeout(r, 2_500); });
+  const seen = await call('sf_page_snapshot');
+  assert.equal(seen.window?.title, 'Second title', JSON.stringify(seen));
+  assert.match(seen.snapshot, /Second/);
+});
+
+test('a tool that opens a page closes the windows and says so', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const two = await call('sf_click', { name: 'Open two' });
+  assert.deepEqual([two.window?.title, two.windowsUnder?.map((w) => w.title)], ['Third title', ['Second title']], JSON.stringify(two));
+  const r = await call('sf_open_tab', { tab: 'First' });
+  assert.deepEqual(r.windowClosed, ['http://org.test/second', 'http://org.test/third'], JSON.stringify(r));
+  assert.match(r.snapshot, /First/);
+});
+
+test('a window its opener writes counts, and a tab that is only a download does not', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const file = await call('sf_click', { role: 'link', name: 'Open file' });
+  assert.deepEqual([file.downloaded, file.window], [['a.txt'], undefined], JSON.stringify(file));
+  assert.equal(await heading(call), 'First');
+  const kept = await call('sf_click', { name: 'Blank file' }); // Chrome leaves this tab open, blank
+  assert.deepEqual([kept.downloaded, kept.window], [['a.txt'], undefined], JSON.stringify(kept));
+  assert.equal(await heading(call), 'First');
+  const saved = await call('sf_click', { role: 'link', name: 'Open file', download: true });
+  assert.deepEqual([saved.download?.name, saved.downloaded, saved.windowClosed], ['a.txt', undefined, undefined], JSON.stringify(saved));
+  await call('sf_click', { name: 'Write one' });
+  assert.equal(await heading(call), 'Written');
+});
+
+test('a resize holds in a window, and a watch is read on the page it started on', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_viewport', { width: 640, height: 500 });
+  await call('sf_watch', { action: 'start', selector: 'h1' });
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  assert.equal((await call('sf_measure', { selector: 'h1' })).viewport.width, 640);
+  assert.equal((await call('sf_watch', { action: 'stop' })).samples?.[0].text, 'First');
+});
+
+test('a route reports the window of each step', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, { tool: 'sf_click', args: { role: 'link', name: 'Open second' } }, { tool: 'sf_wait', args: { text: 'Close soon' } }] });
+  assert.equal(r.steps?.[1].window?.title, 'Second title', JSON.stringify(r));
+});
+
+test('a form under a window is not saved or cancelled from the window, and is there again after it', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_edit_record', { recordId: '001000000000001' });
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  const r = await call('sf_cancel');
+  assert.deepEqual([r.code, r.evidence?.formUrl], ['NO_FORM', 'http://org.test/lightning/n/First'], JSON.stringify(r));
+  await call('sf_click', { name: 'Close me' });
+  assert.equal((await call('sf_cancel')).ok, true);
+});
