@@ -845,7 +845,23 @@ test('a click that opens a menu no attribute ties to its button returns it as op
     return [await opened('Go'), Date.now() - t0];
   };
   assert.equal((await after(`<div role="dialog" style="position:fixed"><p>Pick</p>${list('', '')}</div>`))[0], undefined, 'a list in what the click drew');
-  for (const layer of [list('style="position:absolute"', ''), list('', 'style="position:fixed"')]) assert.match((await after(layer))[0] ?? '', /listbox "Available"/);
+  for (const layer of [list('style="position:absolute"', ''), list('', 'style="position:fixed"'), `<div style="position:absolute"><div>${list('', '')}</div></div>`]) assert.match((await after(layer))[0] ?? '', /listbox "Available"/);
+  // The host of a shadow root is the layer; a list that is placed as a layer a moment after it draws.
+  const later = async (js, says = 'aria-haspopup="true"', more = '') => { await page.setContent(`<button ${says}>Go</button>${more}`); await page.evaluate((f) => { document.querySelector('button').onclick = new Function(f); }, js); const t0 = Date.now(); return [await opened('Go'), Date.now() - t0]; };
+  const add = (html) => `document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(html)});`;
+  assert.match((await later(`${add('<x-l style="position:absolute"></x-l>')} document.querySelector('x-l').attachShadow({ mode: 'open' }).innerHTML = '${list('', '')}'`))[0] ?? '', /listbox "Available"/, 'a shadow host');
+  assert.match((await later(`${add(`<section>${list('', '')}</section>`)} setTimeout(() => { document.querySelector('section').style.position = 'absolute'; }, 400)`))[0] ?? '', /listbox "Available"/, 'placed later');
+  // The box that holds the button too is the page's own (Lightning draws every page in one), so a list in it is content.
+  await page.setContent('<main style="position:absolute"><button>Go</button></main>');
+  await page.evaluate((h) => { document.querySelector('button').onclick = () => document.querySelector('main').insertAdjacentHTML('beforeend', h); }, list('', ''));
+  assert.equal(await opened('Go'), undefined, 'a list in the page\'s own box');
+  // A popover that is a dialog and fills its menu late; a dialog that shows while the menu the control names, or one
+  // that no attribute names, is still to come: the last with a dialog open before the click.
+  const fills = "setTimeout(() => { document.querySelector('[role=menu]').innerHTML = '<a role=menuitem href=#>Edit</a>'; document.querySelector('[role=menu]').hidden = false; }, 600)";
+  assert.match((await later(`${add('<div role="dialog">Pick<div role="menu"></div></div>')} ${fills}`))[0] ?? '', /menuitem "Edit"/, 'in a dialog');
+  assert.match((await later(`this.setAttribute('aria-expanded', 'true'); ${add('<div role="dialog">Tip</div><div role="menu" id="m" hidden></div>')} ${fills}`, 'aria-haspopup="true" aria-controls="m"'))[0] ?? '', /menuitem "Edit"/, 'named by the control');
+  assert.match((await later(`${add('<div role="menu"></div>')} ${fills}`, 'aria-haspopup="true"', '<div role="dialog">Notes</div>'))[0] ?? '', /menuitem "Edit"/, 'beside an open dialog');
+  assert.match((await later(add('<div role="menu"><div role="treeitem">Region</div></div>')))[0] ?? '', /treeitem "Region"/, 'tree items');
   // A button that says it opens a menu and opens a dialog, or closes its own menu, costs no 2 s.
   const [none, ms] = await after('<div role="dialog">Filters</div>', 'aria-haspopup="true"');
   assert.deepEqual([none, ms < 1_500], [undefined, true], `took ${ms} ms`);

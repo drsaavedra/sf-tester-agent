@@ -377,13 +377,16 @@ async function savedDownload(d, { name, text }) {
   return { name: d.suggestedFilename(), path: file, bytes: fs.statSync(file).size };
 }
 
-// The menus, lists and dialogs shown before a click, marked, and whether the control says it opens a menu or a list (and
-// is not open now).
+// The menus, lists and dialogs shown before a click, and the boxes that hold its control, marked, and whether the control
+// says it opens a menu or a list (and is not open now).
 const [POPUPS, DIALOGS] = ['[role=menu], [role=listbox]', '[role=dialog], [role=alertdialog]'];
 async function popupsOf(el, page) {
   const mark = `p${(marks += 1)}`;
   await page.locator(`${POPUPS}, ${DIALOGS}`).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
-  const says = await el.evaluate((e) => !/^(false|dialog)?$/.test(e.getAttribute('aria-haspopup') || '') && e.getAttribute('aria-expanded') !== 'true').catch(() => false);
+  const says = await el.evaluate(composed((e, m) => {
+    for (const n of chain(e)) n.__sfUiHolds = m;
+    return !/^(false|dialog)?$/.test(e.getAttribute('aria-haspopup') || '') && e.getAttribute('aria-expanded') !== 'true';
+  }), mark).catch(() => false);
   return { mark, says };
 }
 
@@ -399,13 +402,21 @@ async function openedBy(el, page, { mark: before, says }) {
     return !!pop;
   }, mark).catch(() => false);
   const fresh = (css) => page.locator(css).and(page.locator(`:not([data-sf-ui-shown="${before}"])`)).locator('visible=true');
-  const item = page.locator('[role^=menuitem], [role=option]').locator('visible=true');
-  const pop = (found ? page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true') : fresh(POPUPS).filter({ has: item })).last();
+  const item = page.locator('[role^=menuitem], [role=option], [role=treeitem]').locator('visible=true');
+  const pop = page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true');
   for (const end = Date.now() + (found || says ? 2_000 : 0); ; await page.waitForTimeout(100)) {
-    // A list that is no layer over the page (a dual listbox the click drew) is content: marked, as if shown before.
-    await fresh('[role=listbox]').evaluateAll((els, m) => els.filter((e) => ![e, e.parentElement].some((n) => n && /absolute|fixed/.test(getComputedStyle(n).position))).forEach((e) => e.setAttribute('data-sf-ui-shown', m)), before);
+    // A list is a popup when it, or a box over it that its dialog or the page around the control does not hold, is a layer:
+    // one that is none (a dual listbox the click drew) is content.
+    if (!found) {
+      await fresh(POPUPS).filter({ has: item }).evaluateAll(composed((els, [m, was]) => els.findLast((e) => {
+        const over = chain(e);
+        const edge = over.findIndex((n, i) => n === document.body || n.__sfUiHolds === was || (i && n.nodeType === 1 && n.matches('[role=dialog], [role=alertdialog]')));
+        return e.getAttribute('role') === 'menu' || over.slice(0, edge).some((n) => n.nodeType === 1 && /absolute|fixed/.test(getComputedStyle(n).position));
+      })?.setAttribute('data-sf-ui-opened', m)), [mark, before]);
+    }
     if (await pop.count()) return cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500);
-    if (Date.now() >= end || (await fresh(DIALOGS).count())) return undefined;
+    // A dialog is what the control opened, unless it holds the menu or the control names one.
+    if (Date.now() >= end || (!found && (await fresh(DIALOGS).count()) && !(await fresh(DIALOGS).locator(POPUPS).count()))) return undefined;
   }
 }
 
