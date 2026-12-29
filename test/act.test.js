@@ -745,6 +745,27 @@ test('a checkbox under the box its own label draws is clicked there, and one und
   await page.setContent(html('<div style="position:fixed;inset:0"></div>'));
   await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
   assert.equal(await page.locator('#c').isChecked(), false);
+  await page.setContent(html('').replace('type="checkbox"', 'type="radio"'));
+  await act.click(page, { role: 'radio', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true);
+  // A disabled one is refused, as a user finds it.
+  await page.setContent(html('').replace('type="checkbox"', 'type="checkbox" disabled'));
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  // A component that takes the press on the label and passes none to the input: no CLICK_MISSED.
+  await page.setContent(html(''));
+  await page.evaluate(() => { document.querySelector('label').addEventListener('click', (e) => { e.preventDefault(); document.body.dataset.taken = 1; }); });
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.evaluate(() => document.body.dataset.taken), '1');
+  // Drawn anew between the look and the press (the mark set on a shown menu comes between them): the new one is clicked.
+  await page.setContent(html('<div role="menu">Menu</div>'));
+  await page.evaluate(() => { const l = document.querySelector('label');
+    new MutationObserver((_, o) => { o.disconnect(); l.outerHTML = l.outerHTML; }).observe(document.querySelector('[role=menu]'), { attributes: true }); });
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true, 'the redrawn one');
+  // Gone from the page by the look: its root is no document. The press then finds it covered, not a raw error.
+  await page.setContent(html(''));
+  await page.evaluate(() => { document.getElementById('c').getRootNode = () => document.createElement('i'); });
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
 });
 
 test('a click that opens a menu no attribute ties to its button returns it as opened, no org', { timeout: 30_000 }, async (t) => {

@@ -314,25 +314,23 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     if (!err) break;
     if (tries > 1 || !/not attached/i.test(err.message)) throw err;
   }
-  const before = await el.evaluate((e) => {
+  // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label draws, which is
+  // what a user clicks: under says so, and the press goes there. Any other layer over it still refuses the click.
+  const { under, ...before } = await el.evaluate((e) => {
     e.__sfUiClicked = false;
     e.__sfUiReleased = false; // a release the element saw: a handler that stops the click is no miss
-    e.addEventListener('click', () => { e.__sfUiClicked = true; }, { once: true, capture: true });
-    e.addEventListener('mouseup', () => { e.__sfUiReleased = true; }, { once: true, capture: true });
+    const labels = [...(e.labels || [])]; // a component can take the press on the label and pass none to the input
+    for (const n of [e, ...labels]) {
+      n.addEventListener('click', () => { e.__sfUiClicked = true; }, { once: true, capture: true });
+      n.addEventListener('mouseup', () => { e.__sfUiReleased = true; }, { once: true, capture: true });
+    }
     const r = e.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
+    const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
+    return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
-  // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label draws, which is
-  // what a user clicks: that element takes the click. Any other layer over it still refuses the click.
-  const drawn = (await el.evaluateHandle((e) => {
-    if (e.localName !== 'input' || !/^(checkbox|radio)$/.test(e.type)) return null;
-    const r = e.getBoundingClientRect();
-    const hit = e.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    return hit !== e && [...(e.labels || [])].some((l) => l.contains(hit)) ? hit : null;
-  })).asElement();
   const popups = await popupsOf(el, target.page());
   const downloading = download && downloadFrom(target.page(), timeout);
-  await (drawn || target).click({ timeout });
+  await target.click({ timeout, force: under }); // force: at its centre, whatever takes the press there
   const saved = download && (await savedDownload(await downloading, { name, text }));
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate((e) => {
