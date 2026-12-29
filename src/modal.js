@@ -6,7 +6,7 @@
 
 const { requireEnglish } = require('./session');
 const { floored } = require('./wait');
-const { cut } = require('./act');
+const { cut, DIALOG_MAX } = require('./act');
 
 // A true modal (aria-modal) while one shows: an open utility panel or docked composer is a dialog too, and may sit
 // after it in the page.
@@ -56,7 +56,7 @@ function hider(d) {
 // What sf_modal snapshot answers: the snapshot, or for a dialog the page hides from assistive tech, its text and the hider.
 async function read(dialog, snapshot) {
   if (!dialog.hiddenBy) return { snapshot: await snapshot(dialog) };
-  return { hiddenBy: dialog.hiddenBy, text: cut(await dialog.innerText(), 6000) };
+  return { hiddenBy: dialog.hiddenBy, text: cut(await dialog.innerText(), DIALOG_MAX) };
 }
 
 // In the page: a field or a button besides close or Cancel, as before, and every body (a quick action nests one) holds

@@ -688,7 +688,8 @@ test('a save that another save overtook gives the conflict dialog, says where it
   assert.equal(small.outcome, 'conflict');
   assert.match(small.snapshot, /Your value 1 beside the value of the other user$/);
   assert.match((await save(2, '<div style="position:absolute;inset:0;background:#fff"></div>')).snapshot, /\n- covered: "Your value 0 beside/);
-  assert.match((await save(300)).snapshot, /\n\[cut at 6000 of \d+ characters\]$/);
+  assert.match((await save(200)).snapshot, /Your value 199 beside the value of the other user$/); // about 12,000 characters
+  assert.match((await save(600)).snapshot, /\n\[cut at 20000 of \d+ characters\]/);
   const { ariaSnapshot } = Object.getPrototypeOf(page.locator('main'));
   t.after(() => { Object.getPrototypeOf(page.locator('main')).ariaSnapshot = ariaSnapshot; });
   Object.getPrototypeOf(page.locator('main')).ariaSnapshot = async () => { throw new Error('the dialog could not be read'); };
