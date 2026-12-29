@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { unxml } = require('./replay');
 const { Usage } = require('./errors');
-const { inKey } = require('../bench/paths');
+const { inKey, keyList } = require('../bench/paths');
 
 // Comments and string literals out in one left-to-right pass, so a // inside a string is not a comment.
 const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) => (m[0] === "'" ? "''" : ' '));
@@ -71,7 +71,8 @@ const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((
 const linkedFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return false; throw e; } };
 // A file read at its real path; one in the bench key is bad usage, unnamed, as the guard refuses and names only the link.
 // ponytail: a swap between this realpath and the read is not seen; the guard's walk runs earlier, so this is the last check.
-const readIn = (f, enc) => { const r = fs.realpathSync.native(f); if (inKey(r)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); return fs.readFileSync(r, enc); };
+// key: the list one scan of many files made once, since making it reads the home folder.
+const readIn = (f, enc, key) => { const r = fs.realpathSync.native(f); if (inKey(r, key)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); return fs.readFileSync(r, enc); };
 // .git and node_modules are not walked, as the guard's walk skips them.
 const NOT_WALKED = new Set(['.git', 'node_modules']);
 const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : under(p)) : e.isFile() || (e.isSymbolicLink() && linkedFile(p)) ? [p] : []; });
@@ -83,16 +84,16 @@ const rootLabel = (xml) => { const i = (xml.match(/^([ \t]+)<(?:apiVersion|proce
 // labels: every active flow a save's test log can hold (a subflow too; no screen or scheduled flow), by item key and label.
 // The flow types a save can start, so its test log can name them; a screen, survey or other UI flow cannot.
 const RUNS_IN_SAVE = new Set(['AutoLaunchedFlow', 'Workflow', 'InvocableProcess', 'CustomEvent']);
-function onSaveScan(proj) {
+function onSaveScan(proj, key = keyList()) {
   const triggers = [];
   for (const f of files(proj, 'triggers', '.trigger')) {
-    const obj = (stripCode(readIn(f, 'utf8')).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
+    const obj = (stripCode(readIn(f, 'utf8', key)).match(/\btrigger\s+\w+\s+on\s+(\w+)/i) || [])[1];
     const meta = `${f}-meta.xml`;
-    if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(readIn(meta, 'utf8')))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
+    if (obj && (!fs.existsSync(meta) || /<status>Active<\/status>/.test(readIn(meta, 'utf8', key)))) triggers.push({ obj: obj.toLowerCase(), key: `triggers/${path.basename(f, '.trigger')}` });
   }
   const [flows, labels] = [[], []];
   for (const f of files(proj, 'flows', '.flow-meta.xml')) {
-    const xml = readIn(f, 'utf8');
+    const xml = readIn(f, 'utf8', key);
     const start = (xml.match(/<start>[\s\S]*?<\/start>/) || [''])[0];
     const obj = (start.match(/<object>([^<]*)<\/object>/) || [])[1];
     const name = path.basename(f, '.flow-meta.xml');
@@ -106,13 +107,13 @@ function onSaveScan(proj) {
 }
 
 // An object's active validation rules, triggers and record-triggered flows on the branch, as item keys; resolveCI finds its folder
-// in any case, labels gets each flow's label, and scan is onSaveScan's result, read once per map.
-function onSave(proj, obj, resolveCI, labels, scan = onSaveScan(proj)) {
+// in any case, labels gets each flow's label, and key and scan (onSaveScan's result) are made once per map.
+function onSave(proj, obj, resolveCI, labels, key = keyList(), scan = onSaveScan(proj, key)) {
   const items = [];
   for (const d of proj.dirs) {
     for (const dir of resolveCI({ ...proj, dirs: [d] }, `objects/${obj}/validationRules`, true)) {
       for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.validationRule-meta.xml'))) {
-        if (/<active>true<\/active>/.test(readIn(path.join(dir, f), 'utf8'))) items.push(`objects/${path.basename(path.dirname(dir))}/validationRules/${f.replace('.validationRule-meta.xml', '')}`);
+        if (/<active>true<\/active>/.test(readIn(path.join(dir, f), 'utf8', key))) items.push(`objects/${path.basename(path.dirname(dir))}/validationRules/${f.replace('.validationRule-meta.xml', '')}`);
       }
     }
   }
@@ -135,17 +136,16 @@ function cascade(proj, starts, h, coveredBy) {
   const gaps = new Set();
   const seen = new Map();
   const labels = new Map();
+  const key = keyList();
   let scanned;
   // The links the lines say, as MetadataComponentDependency would name them, for the cross-check.
   const edges = [];
   const noSuffix = (n) => own(n).replace(/__c$/i, '');
   // The type the dependency table gives an object: a standard one is a StandardEntity, except User, which has its own.
   const typeOfObject = (n) => (own(n).includes('__') ? 'CustomObject' : /^user$/i.test(n) ? 'User' : 'StandardEntity');
-  // Each class name is looked up once per map: classFile walks every package's classes tree.
-  const found = new Map();
-  const file = (name) => { const n = own(name); if (!found.has(n)) found.set(n, h.classFile(proj, n, '.cls')); return found.get(n); };
+  const file = (name) => h.classFile(proj, own(name), '.cls');
   const read = (name) => {
-    if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(readIn(f, 'utf8'))); }
+    if (!seen.has(name)) { const f = file(name); seen.set(name, f && scan(readIn(f, 'utf8', key))); }
     return seen.get(name);
   };
   const emit = (via, writes) => {
@@ -156,7 +156,7 @@ function cascade(proj, starts, h, coveredBy) {
       // A name with a prefix other than the project's own is managed: its automation is not in this source.
       if (/^\w+?__\w+__\w+$/.test(w) && !w.toLowerCase().startsWith(`${(ns ?? '').toLowerCase()}__`)) { limits.add(`${w} is in a managed package, so its automation is not mapped`); continue; }
       objects.add(own(w));
-      for (const k of onSave(proj, own(w), h.resolveCI, labels, (scanned ??= onSaveScan(proj)))) {
+      for (const k of onSave(proj, own(w), h.resolveCI, labels, key, (scanned ??= onSaveScan(proj, key)))) {
         reached.add(k);
         const by = coveredBy(k);
         if (!by.length) gaps.add(k);
@@ -236,4 +236,4 @@ function crossCheck(edges, rows, cut = false) {
   return out;
 }
 
-module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, linkedFile, readIn, NOT_WALKED };
+module.exports = { cascade, scan, onSave, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, under, readIn, keyList };

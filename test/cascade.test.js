@@ -353,7 +353,7 @@ test('the dependency check also names a link to a standard object or User that t
     'NOTE cascade MetadataComponentDependency only: ApexClass A -> StandardEntity Account (a read, or a link the source reader missed)', 'NOTE cascade MetadataComponentDependency only: ApexClass A -> User User (a read, or a link the source reader missed)']);
 });
 
-test('a class name is looked up once per map, however many starts and helpers name it', { timeout: 30_000 }, (t) => {
+test('the classes folder is walked once per map, however many starts and helpers name a class', { timeout: 30_000 }, (t) => {
   const proj = mini(t, {
     'classes/A.cls': 'public class A { void f() { Helper.go(); System.debug(1); } }',
     'classes/B.cls': 'public class B { void f() { Helper.go(); System.debug(1); } }',
@@ -361,10 +361,19 @@ test('a class name is looked up once per map, however many starts and helpers na
     'classes/Other.cls': 'public class Other { static void go() {} }',
   });
   const v = require('../src/verify');
-  const asked = [];
-  require('../src/cascade').cascade(proj, ['classes/A', 'classes/B'], { apexImports: v.apexImports, classFile: (p, n, e) => { asked.push(n); return v.classFile(p, n, e); }, resolveCI: v.resolveCI }, () => []);
-  assert.ok(asked.includes('Helper'), 'control: the helper was looked up');
-  assert.deepEqual(asked.filter((n, i) => asked.indexOf(n) !== i), []);
+  const real = fs.readdirSync;
+  let walks = 0;
+  let packages = 0;
+  t.mock.method(fs, 'readdirSync', (d, ...a) => { if (String(d).endsWith('/classes')) walks += 1; if (d === path.join(proj.root, 'force-app')) packages += 1; return real(d, ...a); });
+  const m = mapOf(proj, ['classes/A', 'classes/B']);
+  assert.ok(m.edges.some(([, , , to]) => to === 'X'), 'control: the helper was read');
+  assert.equal(walks, 1);
+  const listed = packages;
+  for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(proj.root, D, `classes/C${i}.cls`), `public class C${i} { void f() { Other.go(); System.debug(1); Math.abs(${i}); } }`);
+  packages = 0;
+  mapOf({ ...proj }, ['A', 'B', ...Array.from({ length: 20 }, (_, i) => `C${i}`)].map((n) => `classes/${n}`));
+  assert.ok(listed > 0, 'control: the package folder is read');
+  assert.equal(packages, listed, 'and not again for each name looked up');
 });
 
 test('a trigger or flow file is read once per map, however many objects the map reaches', { timeout: 30_000 }, (t) => {
@@ -376,11 +385,19 @@ test('a trigger or flow file is read once per map, however many objects the map 
   const real = fs.readFileSync;
   const reads = [];
   t.mock.method(fs, 'readFileSync', (f, ...a) => { reads.push(String(f)); return real(f, ...a); });
+  const list = fs.readdirSync;
+  let homes = 0;
+  t.mock.method(fs, 'readdirSync', (d, ...a) => { if (d === os.homedir()) homes += 1; return list(d, ...a); });
   const m = mapOf(proj, ['classes/A']);
   assert.deepEqual(m.lines.filter((l) => l.includes(' > flows/') || l.includes(' > triggers/')).map((l) => l.split(' > ').slice(1).join(' > ').replace(': GAP', '')), ['P__c > flows/FP', 'P__c > triggers/TP', 'Q__c > flows/FQ', 'Q__c > triggers/TQ']);
   const hits = (ext) => reads.filter((f) => f.endsWith(ext));
   assert.equal(hits('.flow-meta.xml').length, 2, 'control: the flows were read');
   assert.deepEqual(hits('.flow-meta.xml').concat(hits('.trigger')).filter((f, i, all) => all.indexOf(f) !== i), []);
+  assert.equal(homes, 1, 'the bench key list is made once per map');
+  for (const n of ['R1', 'R2', 'R3']) { const f = path.join(proj.root, D, `objects/P__c/validationRules/${n}.validationRule-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '<ValidationRule><active>true</active></ValidationRule>'); }
+  homes = 0;
+  assert.equal(mapOf({ ...proj }, ['classes/A']).lines.filter((l) => /validationRules\/R\d/.test(l)).length, 3, 'control: the rules were read');
+  assert.equal(homes, 1, 'however many rules an object has');
 });
 
 test('a class the branch deletes starts no map, so it prints no "not in this project" limit', { timeout: 30_000 }, async (t) => {

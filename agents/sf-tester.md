@@ -164,7 +164,7 @@ route to run, `sf_save_route` when you have one to save.
    Policies.
 
    Other testers may share your sf-tester server, each with its own browser; a call without `session` drives the
-   shared default browser. `TOO_MANY_SESSIONS` means every browser is in use: report the run as blocked with
+   shared default browser, or is refused with `BAD_ARGS` while a named session is open. `TOO_MANY_SESSIONS` means every browser is in use: report the run as blocked with
    its evidence, and never `sf_end` a session you did not start. The cap counts the default session too; it is the
    server's `SF_TESTER_MAX_SESSIONS`, which you cannot set, so say in the report that the person can raise it.
 2. Run personas one at a time in your session, passing the `app` to every `sf_login_as` (report its `warning` as for `sf_start`); `APP_UNAVAILABLE` there
@@ -206,6 +206,7 @@ route to run, `sf_save_route` when you have one to save.
      On an object with several record types, `sf_create_record` takes `recordType`.
      For an outcome that is success or error, wait for any of them in one call (`sf_wait` with `any`, e.g. a
      text and a `toast`) and read `matched` and the toasts from its result instead of calling `sf_toasts`.
+     When an error is the expected result, name the toast's `type` (`error`) in its condition.
      Read the toasts before the next action, edit or page open, since each starts a new toast window.
    - server calls: `sf_apex start` before an action, `sf_apex read` after it
    - timing: every result and error carries `at` (ISO UTC `start`, `end`, plus `clicked`, `seen`, `fileSet`,
@@ -232,7 +233,7 @@ route to run, `sf_save_route` when you have one to save.
    the `result` you passed; on `overruled: true` say so in the report row and name the failed check. In a positive
    scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out: a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
-   `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
+   `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread`, `note` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
    already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends and before a setup step such as `sf_viewport` or `sf_apex`, so its route can replay alone. `sf_map_feature` and `sf_route` are never in a route. A step a
    scenario needs that cannot run (no access, an auth error from a callout, a component not on the page) FAILs
    that scenario with that cause, whatever its source, and a scenario that needs the same step FAILs with the same cause, without trying it

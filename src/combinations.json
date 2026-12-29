@@ -4747,11 +4747,30 @@
       "component": "checkbox shown as True or False",
       "container": "standard Edit dialog (page layout)",
       "interaction": "set fields, save, assert via both",
-      "task": "On the SF UI Probe record {{probeId}}, edit the record, untick Done, save, and confirm through the API and the record page that Done is False, typed as the page shows it.",
+      "task": "On the SF UI Probe record {{probeId}}, tick Done and save, then edit the record again, untick Done, save, and confirm through the API and the record page that Done is False, typed as the page shows it.",
       "needs": [
         "probeId"
       ],
       "route": [
+        {
+          "tool": "sf_edit_record",
+          "args": {
+            "recordId": "{{probeId}}",
+            "source": "pageLayout"
+          }
+        },
+        {
+          "tool": "sf_set_fields",
+          "args": {
+            "values": {
+              "Done__c": true
+            }
+          }
+        },
+        {
+          "tool": "sf_save",
+          "args": {}
+        },
         {
           "tool": "sf_edit_record",
           "args": {

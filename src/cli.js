@@ -75,15 +75,19 @@ function tabLabels(files, base, git, top, dirs = []) {
 
 // The first five of a list, then "and N more".
 const shown = (from) => (from.length > 5 ? `${from.slice(0, 5).join(', ')} and ${from.length - 5} more` : from.join(', '));
-// A route that needed a rerun says so, with its first red's first line unless the rerun repeated it, so a pass hides no flake.
-const rerun = ({ status, step, error, retried: t }) => {
-  const first = (status === 'fail' && t.step === step && t.error === error) ? '' : tried(t).split('\n')[0];
-  return `(${status === 'pass' ? 'passed on rerun' : 'red on rerun too'}${first && `; first try: ${first}`})`;
+const waits = (n) => (n === 1 ? '1 route waits for a person' : `${n} routes wait for a person`);
+// A route that needed a rerun says so: a pass with its first red's first line, so it hides no flake, and a red, whose line
+// leads with the first try, with the rerun's when it differs.
+const rerun = ({ status, retried: first, rerun: again }) => {
+  const red = status !== 'pass';
+  const other = red ? again : first;
+  const said = red && tried(again) === tried(first) ? '' : tried(other).split('\n')[0];
+  return `(${red ? 'red on rerun too' : 'passed on rerun'}${said && `; ${red ? 'rerun' : 'first try'}: ${said}`})`;
 };
 // A red names the requirement its route proves, so the reader sees what broke, not only which step.
 // A red on a changed page is still a red: STALE leads the line so the reader looks at the page first.
 const word = (r) => (r.stale && r.status === 'fail' ? 'STALE' : r.status.toUpperCase());
-const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.ranAs && `(ran as ${r.ranAs})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), r.rerunRefused && `(rerun could not start: ${r.rerunRefused.split('\n')[0]})`, r.noRerun && `(no rerun: ${r.noRerun})`, isRed(r) && r.requirement && `(requirement: ${r.requirement})`, r.explain && `(explain: ${r.explain.join('; ')})`].filter(Boolean).join(' ');
+const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.ranAs && `(ran as ${r.ranAs})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), r.rerunRefused && `(rerun could not start: ${r.rerunRefused.split('\n')[0]})`, r.noRerun && `(no rerun: ${r.noRerun})`, r.rerunEmpty && `(the rerun proved nothing: ${r.rerunEmpty})`, isRed(r) && r.requirement && `(requirement: ${r.requirement})`, r.explain && `(explain: ${r.explain.join('; ')})`].filter(Boolean).join(' ');
 
 async function main(argv, { log = console.log, warn = console.error, git = gitRun, ...inject } = {}) {
   let opts;
@@ -124,6 +128,10 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     }
   }
   log(`catalogue ${opts.file}`);
+  const listed = combinations.list({ file: opts.file });
+  // Candidates never replay, so --since does not narrow them; said first, so a run that ends early says it too.
+  const waiting = listed.filter((e) => e.status === 'candidate' && (!opts.only || opts.only.test(e.id)));
+  if (waiting.length) log(`${waits(waiting.length)} to promote (sf_promote_route), not replayed: ${shown(waiting.map((e) => e.id))}`);
   if (since) {
     log(`since ${since.ref} (merge base ${since.base.slice(0, 7)}), ${since.files.length} files changed`);
     for (const r of since.reasons) log(`  ${r.reason} ${r.ids.length}${r.from.length ? `: ${shown(r.from)}` : ''}`);
@@ -135,10 +143,11 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     opts.ids = new Set(since.ids);
   }
   // One verdict for --plan and the run: what --since and --only keep, less the sideEffects routes a replay skips.
-  const all = combinations.list({ file: opts.file }).filter((e) => e.status === 'tested' && (!opts.ids || opts.ids.has(e.id)));
+  const all = listed.filter((e) => e.status === 'tested' && (!opts.ids || opts.ids.has(e.id)));
   const kept = all.filter((e) => !opts.only || opts.only.test(e.id));
   const skipped = opts.sideEffects ? [] : kept.filter((e) => e.sideEffects);
   const runs = kept.length - skipped.length;
+  const why = waiting.length && !kept.length ? `no tested route to run, and ${waits(waiting.length)}` : 'check the catalogue and --only';
   // Printed by a replay as by --plan, so the run's head shows what it will run.
   if (opts.only) log(`--only ${opts.only.source} keeps ${kept.length} of ${all.length}`);
   log(`total ${runs}${skipped.length ? ` (${skipped.length} sideEffects skipped)` : ''}`);
@@ -149,7 +158,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   }
   if (plan) {
     if (runs || (since && !since.ids.length)) return 0;
-    warn('no route ran: check the catalogue and --only');
+    warn(`no route ran: ${why}`);
     return 2;
   }
   // Collected as they come, so a run that throws still prints its count and writes its JUnit.
@@ -187,7 +196,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   const flaky = results.filter((r) => r.retried && r.status === 'pass').length;
   const undone = cleanup.filter((c) => c.route);
   const records = cleanup.filter((c) => !c.route);
-  log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${count('error') ? `, errored ${count('error')}` : ''}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${records.length ? `, left ${records.length} records` : ''}${undone.length ? `, ${undone.length} route cleanups failed` : ''}${errors.length ? `, ${errors.length} errors` : ''}`);
+  log(`checked ${results.length}, passed ${count('pass')}, failed ${count('fail')}, skipped ${count('skip')}${count('error') ? `, errored ${count('error')}` : ''}${flaky ? `, ${flaky} passed on rerun` : ''}${remap ? `, ${remap} stale to remap` : ''}${moved ? `, ${moved} on a changed page` : ''}${records.length ? `, left ${records.length} records` : ''}${undone.length ? `, ${undone.length} route cleanups failed` : ''}${errors.length ? `, ${errors.length} errors` : ''}${waiting.length ? `, ${waits(waiting.length)}` : ''}`);
   // A record left, or a route cleanup that failed, is red in the exit code, so it is an error case in the report too.
   if (opts.junit) fs.writeFileSync(opts.junit, junit(results, [...errors, ...cleanup.map((c) => ({ name: `cleanup ${what(c)}`, message: c.error }))]));
   // A catalogue that cannot fill a route, an --org with no auth here, or one that cannot be read at connect (as verify)
@@ -199,7 +208,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   if (!results.some((r) => r.status !== 'skip')) {
     if (remap) { warn(`no route ran: ${remap} stale, remap them with the tester`); return 1; }
     // A production run skips a persona's route, so a run of those (and sideEffects skips) is not a catalogue fault.
-    warn(results.some((r) => r.reason?.startsWith('persona:')) && results.every((r) => /^(persona|sideEffects):/.test(r.reason)) ? 'no route ran: only persona routes, which a production run does not replay' : 'no route ran: check the catalogue and --only');
+    warn(results.some((r) => r.reason?.startsWith('persona:')) && results.every((r) => /^(persona|sideEffects):/.test(r.reason)) ? 'no route ran: only persona routes, which a production run does not replay' : `no route ran: ${why}`);
     return 2;
   }
   // A stale route is skipped in the summary and a failure in JUnit: a page change must not merge green, so exit 1.

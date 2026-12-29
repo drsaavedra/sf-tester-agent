@@ -10,26 +10,29 @@ const TOKEN = '00Dstub!tok-secret';
 const timeout = (url) => Object.assign(new Error(`page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to "${url}"`), { name: 'TimeoutError' });
 const frontdoor = `https://x/secur/frontdoor.jsp?sid=${TOKEN}&retURL=%2F`;
 if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_START_MS); // a short start deadline
-// stub-alias, closed-stub and shut-stub (a dead browser, as closed and shut) are aliases of the username stub; unresolvable is an alias whose file cannot be read.
-lib.session.aliasUsername = async (alias) => { if (alias === 'unresolvable') throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
+// stub-alias, closed-stub and shut-stub (a dead browser, as closed and shut) are aliases of the username stub; unresolvable and unresolvable-too are aliases whose file cannot be read.
+lib.session.aliasUsername = async (alias) => { if (['unresolvable', 'unresolvable-too'].includes(alias)) throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
-// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast.
+// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done.
 let raiseToast = () => {};
 const realPress = lib.act.press;
 lib.act.press = async (page, opts) => {
   if (!page.toasts) return realPress(page, opts);
   await lib.act.armToasts(page);
   if (opts.key === 'Toast') raiseToast({ type: 'success', title: 'Saved' });
+  if (opts.key === 'Late') setTimeout(raiseToast, 700, { type: 'success', title: 'Saved', ...JSON.parse(process.env.STUB_LATE || '{}') }); // a slow save
   return {};
 };
 lib.session.start = async ({ alias }, opts = {}) => {
   if (alias === 'leak') throw timeout(frontdoor);
+  if (alias === 'slowstart') await new Promise((r) => setTimeout(r, 1_000)); // a browser still launching
   if (alias === 'bare') throw new Error(`stub: launch failed holding ${TOKEN}`);
   if (alias === 'toasts') {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };
     await lib.act.recordToasts(context);
-    return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }) } };
+    return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }),
+      getByText: (text) => ({ locator: () => ({ count: async () => Number(text === 'Done'), nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) }) }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.
@@ -51,7 +54,7 @@ lib.validity.read = async (s, limit, alias, withPage = true) => {
 lib.validity.readParts = async (s, limit, alias, withPage) => ({ read: await lib.validity.read(s, limit, alias, withPage), unread: JSON.parse(process.env.STUB_READ_UNREAD || '[]') });
 const readParts = lib.validity.readParts;
 lib.validity.readParts = async (...a) => { const out = await readParts(...a); return { ...out, read: Object.keys(out.read || {}).length ? out.read : null }; }; // as the real read: null when empty
-lib.session.end = async (s) => { if (s.alias?.startsWith('noquit')) throw new Error(`stub: Chrome would not quit${s.alias === 'noquit-leak' ? `${'x'.repeat(266)}${TOKEN}${'y'.repeat(5000)}` : ''}`); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
+lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000); if (s.alias?.startsWith('noquit')) throw new Error(`stub: Chrome would not quit${s.alias === 'noquit-leak' ? `${'x'.repeat(266)}${TOKEN}${'y'.repeat(5000)}` : ''}`); if (s.browser?.alive) s.browser.alive = false; }; // alias dies: ending its browser disconnects it
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
 // held.json writes held.json.started, then answers once the test writes held.json.go.
@@ -96,6 +99,9 @@ let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 lib.act.fill = async () => {};
+// STUB_APEX: the calls sf_apex reads, each [sent, got] in characters; sent below 0 puts the token after that many.
+// STUB_APEX_STOPS: a file that gets a line for each stop.
+lib.apex.record = () => ({ stop: () => { if (process.env.STUB_APEX_STOPS) require('node:fs').appendFileSync(process.env.STUB_APEX_STOPS, 'stop\n'); }, calls: JSON.parse(process.env.STUB_APEX || '[]').map(([sent, got], i) => ({ classname: 'Stub', method: `m${i}`, params: { id: i, body: sent < 0 ? `${'p'.repeat(-sent)}${TOKEN}${'p'.repeat(9000)}` : 'p'.repeat(sent) }, state: 'SUCCESS', returnValue: 'r'.repeat(got), ms: 1 })) });
 // STUB_NS: the object has a namespace, as stackng__Squawk__c has; a 005 id is a User.
 const STUB_OBJECT = process.env.STUB_NS ? 'ns__Stub__c' : 'Stub__c';
 // A Name read's object, with no describe: found only when read as admin under a deadline; STUB_OBJECT=bug is a code bug.
@@ -127,6 +133,13 @@ lib.api.call = async (s, path, opts) => {
   if (path === '/coded-timeout') throw new lib.SfUiError('TIMEOUT', 'stub');
   if (path === '/leak-bearer') throw new lib.SfUiError('API_ERROR', 'stub', { cause: `Bearer ${TOKEN}` });
   if (path === '/leak-ok') return { seen: `Bearer ${TOKEN}` };
+  // An answer past what a tester is shown: a query of n records.
+  if (path.startsWith('/rows/')) return { totalSize: Number(path.slice(6)), done: true, records: Array.from({ length: Number(path.slice(6)) }, (_, i) => ({ Id: `001ROW${String(i).padStart(9, '0')}`, Note__c: 'n'.repeat(100) })) };
+  if (path.startsWith('/typed/')) return { totalSize: Number(path.slice(7)), done: true, records: Array.from({ length: Number(path.slice(7)) }, (_, i) => ({ attributes: { type: 'Account', url: `/services/data/v60.0/sobjects/Account/001T${i}` }, Id: `001T${i}` })) };
+  // The token across the cut of a text, at each place one can be: the 300th character of a message, the last of an answer.
+  if (path.startsWith('/leak-at/')) return { body: `${'x'.repeat(Number(path.slice(9)))}${TOKEN}${'y'.repeat(9000)}` };
+  // A session id that is not this session's token, as a page's own link carries it: 15 and 18 character org Ids, then encoded once and twice.
+  if (path === '/leak-other') return { links: ['sessionId=00D000000000001!AQ.fake_secret&x=1', 'sessionId=00D000000000001AAA!AQ.fake_secret&x=1', 'u%3FsessionId%3D00D000000000001%21AQ.fake_secret%26x', '00D000000000001%2521AQ.fake_secret'], org: '00D000000000001AAA', prose: 'in 00D000000000001! Done' };
   if (path.startsWith('/cut/')) throw new Error(`${'x'.repeat(Number(path.slice(5)))} ${TOKEN}`);
   // STUB_NAME_FIELD: the name field, listed after FirstName as a Contact lists its own; STUB_NAME_TYPE its dataType.
   if (path === `/ui-api/object-info/${STUB_OBJECT}` && process.env.STUB_NAME_FIELD) { const f = process.env.STUB_NAME_FIELD; return { nameFields: ['FirstName', f], fields: { FirstName: { dataType: 'String', nameField: false }, [f]: { dataType: process.env.STUB_NAME_TYPE || 'String', nameField: true } } }; }
@@ -181,6 +194,20 @@ lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'Cust
   ? { customHome: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
   : realOpenList(s, objectApiName, ...rest));
 lib.form.createRecord = async () => ({ missing: [], model: { fields: [] } }); // the New dialog opens
+// STUB_SAVES: the form tools and the list edits save, with no page. A create makes a0X5g00000NeWrEcAF; a list row is its record's Id. A Name of block, conflict or held gives the next save that outcome (held: unchanged).
+if (process.env.STUB_SAVES) {
+  const form = (recordId) => ({ recordId, missing: [], model: { source: 'pageLayout', objectApiName: 'Stub__c', fields: [] } });
+  lib.form.createRecord = async () => form();
+  lib.form.editRecord = lib.form.editInline = async (s, recordId) => form(recordId);
+  lib.form.setFields = async (f, values) => { f.next = values.Name; };
+  lib.form.save = async (f) => {
+    const { next } = f;
+    f.next = undefined;
+    if (['block', 'conflict'].includes(next)) return { outcome: next === 'block' ? 'blocked' : next, toasts: [], fieldErrors: [], pageErrors: ['stub'] };
+    return { outcome: 'saved', recordId: f.recordId ?? 'a0X5g00000NeWrEcAF', ...(next === 'held' && { unchanged: ['Name'] }), toasts: [], fieldErrors: [], pageErrors: [] };
+  };
+  require('../src/list').run = async (s, action, { row, rows }) => ({ action, ...(rows ? { recordIds: rows } : { recordId: row }) });
+}
 lib.session.pageErrors = async () => ({ errors: [] }); // sf_page_errors finds none
 const realVerifyLive = lib.deploy.verifyLive; // sf_verify_live finds the marker live, any other is STALE_BUILD as before
 lib.deploy.verifyLive = async (s, recordId, lwcApiName, marker, o) => marker === 'live' || realVerifyLive(s, recordId, lwcApiName, marker, o);

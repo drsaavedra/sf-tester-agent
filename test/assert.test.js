@@ -228,6 +228,8 @@ test('assert, no org: a Number of 1,000 or more and a Percent match as the numbe
     await red('F_Pct__c', 26, via);
   }
   for (const v of ['1,2345', '12345%', '']) await red('Count__c', v, 'api'); // digits grouped wrong, a % on a Number, empty
+  stored.Count__c = 500;
+  await red('Count__c', '0,500', 'api'); // a half with a decimal comma, not 500
   await red('Code__c', 12345, 'ui'); // a text field compares the page text whole
 });
 

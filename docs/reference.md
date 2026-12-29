@@ -51,12 +51,15 @@ camel case without its namespace or `__c`, then `Id`, `Name` or the field (`squa
 second record of the same object gets `2` (`squawk2Id`), an Id whose object cannot be read gets `record1Id`, and a name
 that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
 `needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
-replay on the same org runs as saved, and `end` returns them as `placeholders`. On another org, give each its value with
+replay on the same org uses the same records, and `end` returns them as `placeholders`. On another org, give each its value with
 `--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no
 `since`, thus a replay checks the access of the persona before it opens the page,
-unless the route already runs the same call.
+unless the route already runs the same call. When an `sf_wait` ran out and the same wait then passed with no action between,
+the saved wait holds the time that the page had in total, which can be more than any one call had, to a maximum of 120 s (a call
+that asked for more keeps its own time). A wait with `any` keeps only the condition that matched, with the type of its toast. Thus a
+wait for "success or error" that met the success does not pass on the error in a replay.
 
-`SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left as
+`SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left and no doubt (see below) as
 `tested`, and the tester promotes a route it judges sound when it saves the route with `sf_save_route` and `promote`.
 `end`'s result says `promoted`. `manual` leaves every route to a person: it is saved as a `candidate`, which replays and
 CI skip until the person promotes it with `sf_promote_route`. An unknown value reads as `manual`, and the result carries a
@@ -70,6 +73,22 @@ or URL-encoded in a step's arguments. A name field that is a picklist, such as a
 free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
 whose Id no step held is not caught by its Name. Cutting dead ends and one passing replay with no model are not built
 yet.
+
+`end` leaves out a blocked `sf_save` when a later save of the same form is correct. An `sf_set_fields` or an `sf_fill` must come
+between the two saves, and no other step than these and a read. `end` keeps a route a candidate when a replay of it can fail or
+can prove nothing. There are four reasons:
+
+- The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
+  the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can
+  already hold the new value. Then the save fails (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`) or proves nothing.
+- An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
+  one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
+  of the toast, so a replay that shows an error toast in its place fails.
+- An `sf_save` was blocked, was in conflict or changed no value, and `end` did not leave it out. A replay fails on such a save.
+- `end` left out a blocked save. If the requirement is that the org blocks that save, the route does not test it.
+
+`note` in the result names each such step and its reason. Read the route and correct it before you promote it with
+`sf_promote_route`. For an edited record that the route does not make, change its placeholder to one with `create` and `perRoute`. Then each run has a new record.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
@@ -344,7 +363,8 @@ keep such a check in a check file.
   a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
   runs the validate one more time without the carried files. The other checks keep the second result, and each
   `grants` row of that persona is an ERROR that names the set and the deploy error. A persona whose own sets did not
-  fail keeps its result, from the org's copy of its sets, and the row says so. A set that the branch deletes stays out. A `record` persona has the grants of the org, except
+  fail keeps its result, from the org's copy of its sets, and the row says so. A set that the branch deletes stays out. If a changed class, rule, field or flow is
+  deleted after the run reads the diff, each of these checks is an ERROR that names it, because the org's old copy could answer for it. A rule, field or flow that moves gives the same ERROR. A `record` persona has the grants of the org, except
   for a set that a `grants` check also names. A PASS ends with `not checked:` and what `runAs` cannot see: Apex class access, the page layer, real records and
   their sharing, and the role and groups of a real user. An `apex` PASS adds that `runAs` ignores class access, so
   pair it with a `classAccess` check. A `flow` PASS adds flow access.
@@ -834,6 +854,18 @@ FAIL record-picker@sidebar 13459ms step 2 sf_click: NOT_FOUND: 0 options named "
 checked 2, passed 1, failed 1, skipped 0
 ```
 
+A replay does not run a candidate. When the catalogue holds candidates, a line before the first route, also with
+`--plan`, counts them and names the first five. The last line of a run gives the count again. `--only` limits this count, and `--since` does not.
+The count does not change the exit code. When no route runs because each one is a candidate, the message says so:
+
+```
+2 routes wait for a person to promote (sf_promote_route), not replayed: combobox@modal, checkbox@edit-dialog
+checked 2, passed 1, failed 1, skipped 0, 2 routes wait for a person
+```
+
+A step that saves a form must change the record. An `sf_save` that is blocked, is in conflict or changes no value fails the
+route (`SAVE_BLOCKED`, `SAVE_CONFLICT` or `SAVE_UNCHANGED`). See [Error codes](#error-codes).
+
 A route that cannot run because the test setup is not ready prints `ERROR` and counts as `errored N`: no user with
 the persona (`NO_PERSONA_USER`) or a failed user query, an `sf_login_as` or session restart that fails, or a
 validity check that threw. `--junit` writes it as an `<error>`, not a `<failure>`, because the defect is not in the
@@ -845,16 +877,20 @@ It exits 0 when every route passes, and 1 when a route fails or errors, any rout
 record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
 reason other than a stale route (an `--only` that matches nothing). A failed route runs once more, on fresh per-route
-records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. A
+records and a fresh session: `N passed on rerun` in the count is a flake that passed, and a route that fails twice stays failed. The
+line of such a route leads with the failure of the first try, and gives the failure of the rerun after it when the two differ. A
+failed `sf_wait` for a toast also names the toasts that showed. A
 `sideEffects` route, a refusal before the route (a login, an app, a placeholder record), a route stale to remap, a
 route whose validity check threw, a `STALE` failure on a changed page and a run that was stopped get no rerun.
 A catalogue entry can have a `cleanup` list of steps. Use it for a change that the route saves through the UI and
 removes at its end, for example a list view filter. After each failed try that reached the route, `replay` runs the
 cleanup steps in the same session, with the values of that try. This occurs before the rerun and after a failed rerun.
-A last cleanup step that finds nothing to remove (`FILTER_NOT_FOUND`) is not a failure. The same result on an earlier
+A last cleanup step that finds nothing to undo is not a failure: no filter to remove (`FILTER_NOT_FOUND`), or a field or an owner that already has its initial value (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`). But if the try stopped at a save that the
+tool could not confirm (`NOT_SAVED`, `OWNER_NOT_CHANGED` or `SAVE_UNCONFIRMED`), these three codes are a failure: that save can still complete. The same result on an earlier
 step stops the steps after it, so it is a failure: give a cleanup only one step that can find nothing, as its last
 step. A cleanup that fails prints `CLEANUP FAIL route <id> <error>`, and the run exits 1. After a failed cleanup, the
-route gets no rerun, and its line says `no rerun: its cleanup failed`. If the `sf_run_route` call of a try does not
+route gets no rerun, and its line says `no rerun: its cleanup failed`. When a rerun stops on one of these three codes and the
+first try did not, the first failure stays, and the line says `the rerun proved nothing`: the record already held the values that the first try saved. If the `sf_run_route` call of a try does not
 answer, the route can still run, so `replay` does not run the cleanup. It prints `CLEANUP FAIL` for that try.
 `replay --since` selects a route by its cleanup steps as well as by its route steps.
 `--only <regex>` replays the ids that match. `--app <app>` replays in that Lightning app rather than the alias owner's
@@ -1018,7 +1054,9 @@ jobs:
       - run: npm ci --prefix sf-tester
       - run: npm install -g @salesforce/cli
       - run: echo "${{ secrets.SFDX_AUTH_URL }}" > auth.txt
-      - run: sf org login sfdx-url --sfdx-url-file auth.txt --alias ci
+      # The login prints the org's username and Id. A failed route can still show its address in the log and in
+      # replay.xml. For a public repo, copy the login, scrub and upload steps of this repo's replay-routes job instead.
+      - run: sf org login sfdx-url --sfdx-url-file auth.txt --alias ci > /dev/null
       - run: rm auth.txt
       - run: node sf-tester/src/cli.js replay --org ci --junit replay.xml
       - uses: actions/upload-artifact@v4
@@ -1136,7 +1174,14 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_promote_route` | `localFile` | Promote a candidate route in your own catalogue to tested, so replays and CI run it ... |
 | `sf_end` | `read` | Close the browser session: the default one, or the one session names. |
 
-Every tool also takes `session`: the id sf_start returned; leave out for the default session.
+Every tool also takes `session`: the id sf_start returned; leave out for the default session, only while no other is open.
+
+A call with no `session` could change the page of another tester. Thus the server refuses these calls with `BAD_ARGS`:
+
+- A call to a tool that uses the page, to `sf_run_route` or to `sf_end`, while a named session is open. The message lists the open
+  sessions. Give your `session`, or `"default"` for the default session.
+- An `sf_start` while the default session is open, or starts, for a different user or org. Give `session: "new"` for a browser of
+  your own, or `"default"` to replace the open one.
 
 ### Timings
 
@@ -1154,10 +1199,28 @@ check refuses) has no `timings`.
 | `sf_login_as` | `user` (the user id), `login`, `whoami` (the read of the user that the page runs as), `app` |
 | `sf_run_route` | `check` (the check of a saved validity), `steps`, `end` (the read of the app and page where the route ended), and `stepMs`, one time for each step in step order |
 
+### Large results
+
+Some tools can read more than a tester can use. Their results have a limit of about 8,000 characters. The limit applies
+only to the text that the agent sees. A check with `expect`, a saved route and a `{{stepN.path}}` value use the full
+answer. A session token is removed before a result is cut.
+
+| Tool | What the result shows when the answer is larger than the limit |
+|---|---|
+| `sf_api` | `cut` is the first key. `cut.parts` gives, for each part, its path (`at`) and how much of it the result shows (`shown`, `of`, `unit`). A list ends where the limit is. `leftOut` gives the names of the fields and keys that are not shown, and `notNamed` is the number of the other ones. The evidence of a `VALUE_MISMATCH` has the same limit. |
+| `sf_apex` | The result lists each call in its order, thus its size increases with the number of calls. The calls divide the limit between them. A failed call gets its part first, and its error message comes before its other values. In a list, a `returnValue` stops at 300 characters, or before that when the calls are many. `cut` on a call names its parts that are not complete. To read one call with the full limit, use `call`: its place in the list, from 0. This is also possible after `stop`, until the next `start`. A `read` of the full list after `stop` gives `NOT_RECORDING`. A saved route cannot contain `call`: a scenario does not save that step, and `sf_save_route` refuses it. |
+| `sf_combinations` | The routes that agree with the filter have no `route`, but the entry whose id you give is complete. If the entries are too large without their routes, the result is the index, with only the containers of each component if the index is also too large. `placeholders` has only those that the routes use when all of them do not fit. `cut.next` tells you to give an id. With no filter, the result is the full index, and it has no limit. |
+| `sf_scenario`, `sf_end` | A check that compared a value of more than 1,000 characters shows a part of it, and `cut` is on that check. |
+
+When `sf_run_route` ends on one of these tools, `last` has the same limit.
+
+A row that `sf_api` gets from a query does not show `attributes` if the row has an `Id` or is an aggregate result. This is
+also true for the child rows of a subquery. A row with no `Id` shows it, because the URL in it is then the only id of the record.
+
 ### `sf_start` parameters
 
 - `org` (string, required): sf CLI alias or username
-- `session` (string, optional): "new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session
+- `session` (string, optional): "new" opens a browser of your own beside the others; an id sf_start returned restarts it; leave out for the default session, or give "default" to replace one of another user or org
 - `app` (string, optional): the Lightning app to test in, by developer name or label (any case), which a later sf_login_as re-opens; pages and components can differ by app. Without it, the user's last-used app
 - `appLabel` (string, optional): with app as a developer name, the app label the brief quotes: a saved route names it, so its replay fails on a rename
 - `headed` (boolean, optional): true opens a visible browser window, for a person who wants to watch; headless by default
@@ -1180,12 +1243,12 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
 | `AMBIGUOUS` | 14 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
-| `AMBIGUOUS_ROW` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
+| `AMBIGUOUS_ROW` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 55 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 60 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1219,7 +1282,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 1 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 4 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
-| `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first |
+| `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |
 | `NOT_TABLE` | 1 | `list.js` | the list shows as {display}, not as a Table: show it with sf_list display Table first |
@@ -1240,13 +1303,16 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `OWNER_NOT_CHANGED` | 1 | `list.js` | {id} is owned by {x.name}, not {owner} |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
-| `RECORD_NOT_SHOWN` | 1 | `list.js` | {recordId} is not open beside the split view list |
+| `RECORD_NOT_SHOWN` | 2 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
 | `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
-| `ROW_NOT_FOUND` | 2 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
-| `ROW_STILL_SHOWN` | 1 | `list.js` | {recordId} is deleted but its row is still in the list |
+| `ROW_NOT_FOUND` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
+| `ROW_STILL_SHOWN` | 2 | `list.js` | {recordId} is deleted but its row is still in the list |
+| `SAVE_BLOCKED` | 1 | `server.js` | nothing was saved: {said} |
+| `SAVE_CONFLICT` | 1 | `server.js` | another save changed the record since the form opened, so nothing was saved |
+| `SAVE_UNCHANGED` | 1 | `server.js` | the record already held every value set ({...}), so this save proves nothing |
 | `SAVE_UNCONFIRMED` | 7 | `form.js` | the dialog still shows "Review the errors on this page." with no error listed, and did not close within {timeout} ms of the Save |
 | `SEARCH_FAILED` | 5 | `nav.js` | searching for "{text}" did not open the results page |
 | `SEARCH_NOT_APPLIED` | 1 | `list.js` | the search box holds "{box}", not "{text}" |
@@ -1273,7 +1339,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `VALUE_ALREADY_SET` | 1 | `list.js` | {...} already {...} {...} in {field}: there is no change to save |
 | `VALUE_MISMATCH` | 1 | `server.js` | {expect.path} is {...}, not {...} |
 | `VALUE_NOT_FOUND` | 9 | `act.js`, `form.js` | {name} offers no "{value}" |
-| `VALUE_NOT_SET` | 7 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
+| `VALUE_NOT_SET` | 9 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
 | `VERIFY_NOT_GREEN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VERIFY_NOT_RUN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VIEWER_UNKNOWN` | 1 | `validity.js` | a login failed, so nobody can say who this page runs as: sf_start again |
@@ -1283,6 +1349,21 @@ An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw P
 
 Some codes have cases that their message in the table does not show:
 
+- `SAVE_BLOCKED`, `SAVE_CONFLICT` and `SAVE_UNCHANGED` occur only for an `sf_save` step of `sf_run_route`, thus in a replay too. A direct
+  `sf_save` does not fail in these cases: it returns `outcome` `blocked` or `conflict`, or `saved` with `unchanged`, which lists the
+  fields. The tool gives `unchanged` only when it is sure. If an `sf_click`, or an `sf_press` of a key other than Tab, occurred while the form was open, it does not.
+- `RECORD_NOT_SHOWN` from `sf_list` `search`: no row shows. `ROW_STILL_SHOWN` from `sf_list` `search` with `noRow: true`: a row shows.
+  The search index can be late, thus the tool first waits for the server to give the expected answer. If the server gives it, the tool searches one more time.
+  The other case of `RECORD_NOT_SHOWN` is `open`, when the record does not open beside the split view list. The other case of
+  `ROW_STILL_SHOWN` is `delete`, when the row stays.
+- `ROW_NOT_FOUND` and `AMBIGUOUS_ROW` from `sf_list`: a `row` is the full name of the record or its Id. A part of a name finds no row. `move` takes only the full name of the card.
+  `candidates` in the evidence gives the Id and the name of each row that has the name or holds the text, to a maximum of 10. `open` also takes a part of the text.
+- `ROW_NOT_FOUND` from `sf_click`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
+  side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
+- `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
+  example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
+  different, the call fails before the save. The tool drops a currency sign, a percent sign and the marks between thousands (`$1,500.5` is `1500.5`). A number with a decimal comma (`1500,5` or `0,500`) or with other text (`1.5k`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
+- `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, or a `type` with no `toast`. A route is refused before its first step.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
   when `sf_start` started to open the app. `APP_NOT_OPENED` is for an app that did not open in its own 60 s, and for
@@ -1313,7 +1394,9 @@ Some codes have cases that their message in the table does not show:
 - `SAVE_ROUTES_OFF`: `sf_start`'s `saveRoutes` is off, which is the default on a production org.
 - `NO_STEPS`: the scenario holds no step.
 - `NEGATIVE`: a negative scenario saves no route, because its step that fails on purpose is never captured.
-- `NO_CHECK`: no check ran in the scenario, or none ran after its page opened.
+- `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
+  a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
+  types are `success`, `error`, `warning` and `info`.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
