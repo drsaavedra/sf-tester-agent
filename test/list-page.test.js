@@ -1493,6 +1493,8 @@ test('a status line gone during the wait is read again: the sort passes once it 
   assert.equal((await list.ACTIONS.sort[0](back, { column: 'Kind', timeout: 6_000 })).rows, 22);
   await back.page.evaluate(() => document.querySelector('[role=status]').remove());
   await assert.rejects(list.ACTIONS.sort[0](back, { column: 'Kind', timeout: 2_500 }), mismatch(/the page gives no count/));
+  await back.page.evaluate(() => document.querySelector('[role=main]').insertAdjacentHTML('afterbegin', '<div role="status" aria-label="All">50+ items</div>'.repeat(2)));
+  await assert.rejects(sortLong(back), /strict mode violation/, 'only a timeout means no count');
 });
 
 // With rows ticked the status line counts those only; the header's checkbox still counts every row loaded.
