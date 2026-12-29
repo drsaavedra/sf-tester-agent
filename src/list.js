@@ -166,6 +166,18 @@ async function sort(s, { column, direction = 'ascending', timeout = 15_000 }) {
   return { column, field, direction, ...rowsOut(seen) };
 }
 
+// The old rows stay, and can agree, until the reload that press starts ends: its spinner shows at once or a moment
+// later, then goes. One that shows before the press is let go first. A list in full view must match row for row anyway.
+async function reload(c, press, { left, code, what }) {
+  const spinner = c.main.locator('.slds-spinner').filter({ visible: true });
+  const still = () => until(async () => ({ spinners: await spinner.count() }), (x) => !x.spinners, { timeout: left(), code, message: () => `${what} did not finish loading` });
+  await still();
+  await press();
+  if (!(await drawn(c)).below) return;
+  const came = await spinner.first().waitFor({ timeout: 1_000 }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+  if (came) await still();
+}
+
 // Two empty lists agree, so a search with no row fails unless the caller says with noRow that none is expected.
 async function search(s, { text, noRow = false, timeout = 15_000 }) {
   const c = await context(s);
@@ -177,7 +189,7 @@ async function search(s, { text, noRow = false, timeout = 15_000 }) {
     // Refresh first: without it a search can run over rows loaded before a record was made (catalogue route list-search@list-view).
     await act.click(c.main, { name: 'Refresh' });
     await act.fill(c.main, { role: 'searchbox', name: 'Search this list...', value: text });
-    await act.press(s.page, { key: 'Enter' });
+    await reload(c, () => act.press(s.page, { key: 'Enter' }), { left: () => timeout, code: 'SEARCH_NOT_APPLIED', what });
     return confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what });
   };
   const expected = (ids) => (ids.length === 0) === noRow;
@@ -646,18 +658,16 @@ async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
 
 // Second signals for a filter change: the saved list-info, then the rows the server lists under it.
 async function filtered(c, field, operator, value, n, timeout) {
+  const end = Date.now() + timeout;
+  const left = () => Math.max(1, end - Date.now());
   const info = await confirmFilters(c, field, operator, value, n, timeout);
   const want = { sortBy: sortOf(c), searchTerm: await termOf(c) };
   // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh unless the
   // whole page is drawn and matches, since old rows can begin as the filtered ones do.
   if (!same(await gridIds(c), await serverIds(c, want))) {
-    await act.click(c.main, { name: 'Refresh' });
-    // The old rows stay, and can agree, until the reload ends: its spinner comes at once or a moment later, then goes.
-    const spinner = c.main.locator('.slds-spinner').first();
-    const came = await spinner.waitFor({ state: 'attached', timeout: 1_000 }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
-    if (came) await until(() => spinner.count(), (k) => k === 0, { timeout, code: 'LIST_MISMATCH', message: () => 'the filtered list did not finish its Refresh' });
+    await reload(c, () => act.click(c.main, { name: 'Refresh' }), { left, code: 'LIST_MISMATCH', what: 'the filtered list' });
   }
-  const seen = await confirmRows({ ...c, info }, { ...want, timeout, what: 'the filtered list' });
+  const seen = await confirmRows({ ...c, info }, { ...want, timeout: left(), what: 'the filtered list' });
   return { field, value, filters: (info.filteredByInfo || []).length, ...rowsOut(seen) };
 }
 
@@ -747,7 +757,7 @@ async function open(s, { row, timeout = 30_000 }) {
   const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
     // The pane draws 50 rows and the next ones on a scroll.
     const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
-    if (e.code === 'ROW_NOT_FOUND') await context(s).then(hint).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hint: x.message }; });
+    if (e.code === 'ROW_NOT_FOUND') await context(s).then(hint).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hintUnread: x.message }; });
     throw e;
   });
   const recordId = idOf(await link.getAttribute('href'));

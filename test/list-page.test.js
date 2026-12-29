@@ -498,7 +498,7 @@ test('open finds the split view row through act.resolve: no row ROW_NOT_FOUND, t
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/the page drew 2 of 3 rows/), 'a header row is not a row drawn');
   let infos = 0;
   stub(t, async () => { if ((infos += 1) > 1) throw Object.assign(new Error('API_ERROR 503'), { code: 'API_ERROR' }); return INFO; });
-  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), (e) => miss(/rows contain "nobody"$/)(e) && e.evidence.hint === 'API_ERROR 503' && !!e.evidence.snapshot, 'the miss outlives a hint that fails');
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), (e) => miss(/rows contain "nobody"$/)(e) && e.evidence.hintUnread === 'API_ERROR 503' && !!e.evidence.snapshot, 'the miss outlives a hint that fails');
   stub(t);
   // It writes nothing, so a text in the row is enough: the link is pressed, and no record page follows here.
   await s.page.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.hit = a.textContent; })));
@@ -1543,7 +1543,7 @@ test('filter and removeFilter on a long list press Refresh once and wait for its
   const panel = `<button aria-pressed="true">Filters</button><button onclick="document.querySelector('[role=dialog]').hidden = false">Add Filter</button>
 <button onclick="window.touched = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.touched">Save</button>
 <div role="dialog" aria-label="Edit Filter" hidden><div role="combobox" tabindex="0" aria-label="Field">Kind</div>${option('Kind')}<div role="combobox" tabindex="0" aria-label="Operator">equals</div>${option('equals')}
-<input aria-label="Value"><button onclick="window.touched = true; this.parentElement.hidden = true">Save</button></div>`;
+<input aria-label="Value"><button onclick="window.touched = true; this.parentElement.hidden = true">Save</button></div><div class="slds-spinner" style="display:none">another's</div>`;
   for (const action of ['filter', 'removeFilter']) {
     const s = await longList(t, { extra: panel });
     const KIND = [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }];
@@ -1552,18 +1552,36 @@ test('filter and removeFilter on a long list press Refresh once and wait for its
       if (p.startsWith('/ui-api/list-records')) return { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) };
       return { ...INFO, filteredByInfo: saved === (action === 'filter') ? KIND : [] };
     });
-    // The reload ends 1.5 s after the click, its spinner shown from 200 ms on; stuck leaves the spinner there.
-    await s.page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Refresh').addEventListener('click', () => {
-      setTimeout(() => document.querySelector('[role=main]').insertAdjacentHTML('beforeend', '<div class="slds-spinner"></div>'), 200);
-      setTimeout(() => { if (window.stuck) return; window.reloaded = true; draw(shown); document.querySelector('.slds-spinner').remove(); }, 1_500);
-    }));
-    const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 3_000 });
-    assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => [window.refreshes, window.reloaded])], [action, 22, 50, [1, true]]);
+    // The Save's spinner goes after 700 ms. The reload ends 1.5 s after the click, its spinner shown from 200 ms on; stuck leaves it there.
+    await s.page.evaluate(() => {
+      const spin = (id) => document.querySelector('[role=main]').insertAdjacentHTML('beforeend', `<div class="slds-spinner" id="${id}">Loading</div>`);
+      const on = (text, run) => [...document.querySelectorAll('button')].filter((b) => b.textContent === text).at(-1).addEventListener('click', run);
+      for (const b of [...document.querySelectorAll('button')].filter((x) => x.textContent === 'Save')) b.addEventListener('click', () => { spin('saving'); setTimeout(() => document.querySelector('#saving').remove(), 700); });
+      on('Refresh', () => {
+        window.early = !!document.querySelector('#saving');
+        setTimeout(() => spin('reloading'), 200);
+        setTimeout(() => { if (window.stuck) return; window.reloaded = true; draw(shown); document.querySelector('#reloading').remove(); }, 1_500);
+      });
+    });
+    const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 5_000 });
+    assert.deepEqual([action, r.rows, r.serverRows, await s.page.evaluate(() => [window.refreshes, window.reloaded, window.early])], [action, 22, 50, [1, true, false]]);
     if (action === 'removeFilter') {
       await s.page.evaluate(() => { window.stuck = true; window.saved = window.touched = false; });
-      await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'LIST_MISMATCH' && /did not finish its Refresh/.test(e.message));
+      await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'LIST_MISMATCH' && /did not finish loading/.test(e.message));
     }
   }
+});
+
+test('search on a long list waits for its reload, though the old rows drawn begin as the found ones do', { timeout: 30_000 }, async (t) => {
+  const s = await longList(t);
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) } : INFO));
+  await s.page.evaluate(() => document.querySelector('input[type=search]').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    setTimeout(() => document.querySelector('[role=main]').insertAdjacentHTML('beforeend', '<div class="slds-spinner">Loading</div>'), 200);
+    setTimeout(() => { window.reloaded = true; draw(shown); document.querySelector('.slds-spinner').remove(); }, 1_500);
+  }));
+  const r = await list.ACTIONS.search[0](s, { text: 'probe', timeout: 5_000 });
+  assert.deepEqual([r.rows, r.serverRows, await s.page.evaluate(() => window.reloaded)], [22, 50, true]);
 });
 
 // On an org the grid and its links sit in shadow roots, the scroller outside them.
