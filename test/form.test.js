@@ -636,6 +636,36 @@ test('createRecord presses New in the overflow menu of a console\'s side panel, 
   assert.equal(await page.title(), '');
 });
 
+test('createRecord names a component that overrides New at once, with its snapshot, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const custom = formTab('overridePresent', '<h2>My New</h2><input aria-label="Thing Name"><button>Save</button>');
+  const picker = formTab('', `<label><input type="radio" name="rt"> <span>Beta</span></label><button ${swap(custom)}>Next</button>`);
+  for (const [types, recordType, first] of [[['Master'], undefined, custom], [['Alpha', 'Beta'], 'Beta', picker]]) {
+    for (const wrap of [consoleTab, (x) => `<main><section>${x}</section></main>`]) {
+      if (recordType && wrap !== consoleTab) continue; // a standard app's picker is a dialog
+      consoleStubs(t, types);
+      await page.setContent(wrap(`<button ${swap(first)}>New</button>`));
+      const began = Date.now();
+      await assert.rejects(form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { recordType, timeout: 8_000 }), (e) => e.code === 'CUSTOM_FORM' && /My New/.test(e.evidence.snapshot));
+      assert.ok(Date.now() - began < 5_000, `answered in ${Date.now() - began} ms`);
+      t.mock.restoreAll();
+    }
+  }
+});
+
+test('editRecord names a component that overrides Edit at once, and takes a standard dialog, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  consoleStubs(t, ['Master']);
+  t.mock.method(nav, 'openRecord', async () => {});
+  t.mock.method(require('../src/action'), 'press', async () => {});
+  await page.setContent(consoleTab(formTab('overridePresent', '<h2>My Edit</h2><input aria-label="Thing Name"><button>Save</button>')));
+  await assert.rejects(form.editRecord({ page }, '001000000000001AAA', { timeout: 5_000 }), (e) => e.code === 'CUSTOM_FORM' && /overrides Edit/.test(e.message));
+  await page.setContent(`${consoleTab('')}<div role="dialog">${formTab('isModal', '<input aria-label="Thing Name"><button>Save</button>')}</div>`);
+  assert.deepEqual((await form.editRecord({ page }, '001000000000001AAA', { timeout: 5_000 })).missing, []);
+});
+
 test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

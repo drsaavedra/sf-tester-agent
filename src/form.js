@@ -52,9 +52,13 @@ const hostOf = (s, name) => {
   const has = s.page.getByRole('button', { name, exact: true });
   return s.page.getByRole('dialog').filter({ has }).or(s.page.locator(A.formTab).filter({ has }));
 };
-async function opened(s, action, button, { timeout }) {
-  await hostOf(s, button).first().waitFor({ timeout });
-  return hostOf(s, button);
+// Waits for it, or ends at once on a component that overrides the action: that opens as a page, no standard form.
+async function opened(s, action, button, { timeout, ...what }) {
+  const custom = s.page.locator(A.overrideForm).filter({ visible: true }).first();
+  await hostOf(s, button).or(custom).first().waitFor({ timeout });
+  if (!(await custom.isVisible())) return hostOf(s, button);
+  await custom.getByRole('textbox').or(custom.getByRole('combobox')).first().waitFor({ timeout: 5_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; }); // it draws late
+  throw new SfUiError('CUSTOM_FORM', `a custom component overrides ${action} here, and it is open now in place of the standard form: go on with sf_fill and sf_click, then read the record with sf_api`, { ...what, url: s.page.url(), snapshot: await snapshot(custom) });
 }
 
 async function editRecord(s, recordId, { timeout = 30_000, actionTimeout = 10_000, source } = {}) {
