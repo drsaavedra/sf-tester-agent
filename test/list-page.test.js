@@ -1650,7 +1650,7 @@ test('sf_open_list in a console app takes the side panel that shows the list, ne
   }
 });
 
-test('sf_open_list reloads a console that stays blank, once, no org', { timeout: 90_000 }, async (t) => {
+test('sf_open_list reloads a console that stays blank, once, and says so, no org', { timeout: 90_000 }, async (t) => {
   consoleApi(t);
   const p = await localPage(t);
   let [loads, draws, wrapper] = [0, 2, 'compact'];
@@ -1662,7 +1662,7 @@ test('sf_open_list reloads a console that stays blank, once, no org', { timeout:
   for (wrapper of ['compact', 'collapsed']) {
     loads = 0;
     const got = await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 });
-    assert.deepEqual([got.consolePanel, loads], [true, 2]);
+    assert.deepEqual([got.consolePanel, got.reloaded, loads], [true, true, 2]);
   }
   [loads, draws] = [0, 1];
   assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, undefined);

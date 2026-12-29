@@ -678,6 +678,7 @@ test('createRecord takes the form its press opened, never a form or an override 
     await page.setContent(`<div class="oneConsoleTabset"><div role="main"><button ${open}>New</button><section class="oneConsoleTab old">${formTab(kind, '<input aria-label="Thing Name"><button>Save</button>')}</section><section class="oneConsoleTab new"></section></div></div>`);
     const f = await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 5_000 });
     assert.equal(await f.scope.locator('#fresh').count(), 1, kind || 'form');
+    assert.equal(f.reloaded, true);
     t.mock.restoreAll();
   }
 });

@@ -220,6 +220,7 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
     s.panelList = { title, panel }; // the list sf_list acts on, until the next page load
     s.page.once('load', () => { s.panelList = null; });
   }
+  if (reloaded) main.reloaded = true;
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
 }

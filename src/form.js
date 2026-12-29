@@ -145,7 +145,7 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   const recordTypeId = recordType != null ? types.find((r) => r.name === recordType).recordTypeId : undefined;
   const flexiPageApiName = await discover.renderedPage(s, { create: objectApiName });
   const model = await discover.formModel(s, null, { mode: 'Create', objectApiName, recordTypeId, flexiPageApiName });
-  return formOf(s, null, model, host);
+  return Object.assign(await formOf(s, null, model, host), home?.reloaded && { reloaded: true });
 }
 
 // Inline edit: a view field's pencil ("Edit <label>") turns the detail panel into a form with a footer Save.
