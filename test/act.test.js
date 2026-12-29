@@ -636,6 +636,37 @@ test('modal.find takes a non-modal panel painted over the form it hid, not one u
   assert.equal(await found(1), 'New Task', 'under the form');
 });
 
+test('a step in the newest dialog follows it when another replaces it or closes before it, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const box = (label, body, modal_ = true) => `<div role="dialog" ${modal_ ? 'aria-modal="true"' : ''} aria-label="${label}">${body}</div>`;
+  // The dialogs before, and 400 ms after the step began.
+  const start = async (before, after) => {
+    await page.setContent(`<main id="m">${before}</main>`);
+    const m = await modal.find({ page }, { timeout: 2_000 });
+    await page.evaluate((h) => { setTimeout(typeof h === 'string' ? () => { document.getElementById('m').innerHTML = h; } : () => document.querySelector('[role=dialog]').remove(), 400); }, after ?? null);
+    return m;
+  };
+  const next = box('Second', '<button onclick="document.body.dataset.pressed = 1">Save</button><p>Item Name</p>');
+  const timed = async (run) => { const t0 = Date.now(); await run(); assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`); };
+  const covers = `<div aria-hidden="true">${box('First', 'Pick a type')}</div>${next}`;
+  const first = await start(box('First', 'Pick a type'), covers);
+  await timed(() => act.click(first, { name: 'Save', timeout: 5_000 }));
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1');
+  const waiting = await start(box('First', 'Pick a type'), covers);
+  await timed(() => act.waitFor(waiting, { text: 'Item Name', timeout: 5_000 }));
+  // The second of two shown dialogs, when the first closes and the button draws after that.
+  const late = await start(box('Alert', 'Read me', false) + box('Form', '<p>Loading</p>', false));
+  await page.evaluate(() => { setTimeout(() => { document.querySelector('[aria-label=Form]').innerHTML = '<button>Cancel</button>'; }, 700); });
+  await timed(() => act.click(late, { name: 'Cancel', timeout: 5_000 }));
+  // gone stays with the dialog the wait began in: a panel that opens over it does not make its text gone.
+  const saving = await start(box('Form', 'Working'), box('Form', 'Working') + box('Panel', 'Pick'));
+  await assert.rejects(act.waitFor(saving, { text: 'Working', gone: true, timeout: 1_500 }), { code: 'TIMEOUT' });
+  // Control: nothing replaced it, so a miss is still a miss, read from it.
+  await page.setContent(box('Only', '<button>Save</button>'));
+  await assert.rejects(act.click(await modal.find({ page }, { timeout: 2_000 }), { name: 'Send', timeout: 1_000 }), (e) => e.code === 'NOT_FOUND' && /Save/.test(e.evidence.snapshot));
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });

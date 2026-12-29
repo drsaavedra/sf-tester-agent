@@ -145,7 +145,28 @@ const rolesOf = (includeHidden) => (at, r, opts) => {
 // The one element with that role and name (or, for an element with no role, that exact text), in the row and the
 // cell under the column header when named. includeHidden also reaches what an open modal hides, if it renders; it is
 // the default in a dialog modal.find marked hiddenBy (an Aura template page hides its own dialogs, F-fixtures-26).
-async function resolve(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
+async function resolve(scope, aim) {
+  if (!scope.newest) return resolveIn(scope, aim);
+  // Finding presses nothing, so a look in a dialog that another one replaced or covers is dropped for one in the newest.
+  for (const end = Date.now() + aim.timeout; ;) {
+    let done = false;
+    const look = resolveIn(scope, { ...aim, timeout: Math.max(1, end - Date.now()) }).finally(() => { done = true; });
+    look.catch(() => {});
+    const held = await scope.elementHandle({ timeout: 1_000 }).catch(() => null);
+    let next;
+    while (!done && Date.now() < end && !next) {
+      await Promise.race([look.catch(() => {}), new Promise((ok) => { setTimeout(ok, 250); })]);
+      const newest = !done && (await scope.newest());
+      // The same dialog, at a place that a closed one shifted, is looked for again as well.
+      if (newest && !((await scope.count()) && (await newest.evaluate((e, h) => e === h, held, { timeout: 1_000 }).catch(() => true)))) next = newest;
+    }
+    await held?.dispose();
+    if (!next || done) return look;
+    scope = next;
+  }
+}
+
+async function resolveIn(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
   if (name == null && text == null && !row) throw new SfUiError('BAD_ARGS', 'give a name ("" for an unnamed icon button), a text, or a row for a role alone');
   const byRole = rolesOf(includeHidden);
@@ -715,8 +736,10 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
     }, [norm(text), m]).catch((e) => { if (lost(e)) return 0; throw e; });
     return n ? [scope.locator(`[data-sf-ui-across="${m}"]`), n] : null;
   };
+  const began = scope; // a gone is asked of the dialog the wait began in
   const holds = async (c, index) => {
     if (c.toast != null) return toastsFor(page, c).length > 0;
+    if (began.newest) scope = c.gone ? began : (await began.newest()) || scope;
     let shown = scope.getByText(c.text).locator('visible=true');
     const doc = c.gone && (await docOf());
     let n = await shown.count();

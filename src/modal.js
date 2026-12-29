@@ -42,6 +42,8 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   // Marks the dialog so act.resolve reaches inside it and read gives its text: its accessibility snapshot is empty.
   const by = await dialog.evaluate(hider, null, { timeout: left() });
   if (by) dialog.hiddenBy = by;
+  // One dialog can replace or cover another while a step looks in it: act.js then asks for the newest again.
+  dialog.newest = () => open(s, { timeout: 0 });
   return dialog;
 }
 
