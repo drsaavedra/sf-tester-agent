@@ -5,7 +5,7 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { armToasts, raised, boxValue, readBack, replaceText, NUMBER, hostNumber, plainNumber, typeNumber, openRich, richGroup, lost, snapshot, within } = require('./act');
+const { armToasts, raised, boxValue, readBack, replaceText, NUMBER, hostNumber, plainNumber, typeNumber, openRich, richGroup, lost, snapshot, cut, DIALOG_MAX, marked, within } = require('./act');
 const lwc = require('./lwc');
 const action = require('./action');
 const { requireEnglish, controlsOf, lastClickOf, settledCount } = require('./session');
@@ -753,7 +753,10 @@ async function save(f, { timeout = 30_000 } = {}) {
     throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
   });
   if (await conflict.isVisible()) {
-    return { outcome: 'conflict', snapshot: (await conflict.ariaSnapshot()).slice(0, 3000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
+    // A read that fails is an error here: an empty snapshot would tell the tester nothing of what to choose.
+    // Its message claims no more than was seen: by then the dialog may be gone, or hidden, and the page may not answer.
+    const dialog = await conflict.ariaSnapshot({ timeout: 10_000 }).catch((e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', 'another save changed the record and the dialog Choose values to keep showed, but it could not be read in 10 s. Look with sf_modal before you choose or save again', { recordId: f.recordId, url: page.url(), toasts: raised(page) }) : e; });
+    return { outcome: 'conflict', snapshot: await marked(conflict, cut(dialog, DIALOG_MAX)), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
   // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
   // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it.

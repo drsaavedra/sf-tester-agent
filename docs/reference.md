@@ -1311,7 +1311,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
-| `TIMEOUT` | 8 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
+| `TIMEOUT` | 9 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
@@ -1370,6 +1370,9 @@ Some codes have cases that their message in the table does not show:
   options. UNVERIFIED: no org measurement shows which of these markers Lightning uses.
 - `TIMEOUT` from `sf_set_fields` on a picklist: the box takes no click in the call's timeout, because an item covers it
   or it is not fully drawn. The message says "box took no click".
+- `TIMEOUT` from `sf_save` with "Choose values to keep" in the message: another save changed the record, and the tool
+  could not read that dialog in 10 s. Look at the page with `sf_modal` before you choose a value or save again. With
+  "took no click" in the message, the Save button did not accept the click, and there is no conflict.
 
 `sf_scenario` `end` does not throw when it cannot save a route. It returns `saved: false` with a `reason`:
 
