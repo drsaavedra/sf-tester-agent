@@ -320,7 +320,6 @@ test('an sf_assert_field in the page and sf_actions are entries; a component rea
   assert.deepEqual(await entry('Reads the New form', ['sf_form_model', { objectApiName: 'Stub__c', mode: 'Create' }]), { saved: false, reason: 'NO_ENTRY' }); // no recordId: no page opened
   // A component read reuses an open page, so a route starting with one would replay on a page it never opened.
   assert.deepEqual(await entry('Reads a component', ['sf_lwc_read', { ...id, lwcApiName: 'long' }]), { saved: false, reason: 'NO_ENTRY' });
-  assert.deepEqual(await entry('Verifies live', ['sf_verify_live', { ...id, lwcApiName: 'long', marker: 'live' }]), { saved: false, reason: 'NO_ENTRY' });
   assert.equal((await entry('Asserts in the page', ['sf_assert_field', { ...id, field: 'Name', expected: 'x', via: 'ui' }])).saved, true);
   assert.equal((await entry('Asserts both', ['sf_assert_field', { ...id, field: 'Name', expected: 'x' }])).saved, true);
   assert.equal((await entry('Reads a record form', ['sf_form_model', { recordId: '001000000000STB', mode: 'Edit' }])).saved, true);
@@ -357,8 +356,8 @@ test('reads before the scenario opens its page are dropped, and what is left mus
   const same = await run(call, 'Same id twice', 'PASS', [['sf_api', { path: '/created' }], ['sf_api', { path: '/created' }], ['sf_assert_field', { recordId: '001STUB', field: 'Name', expected: 'x', via: 'ui' }], ['sf_api', check]]);
   assert.equal(same.body.route.saved, true, JSON.stringify(same.body));
   assert.deepEqual(saved().at(-1).route.map((x) => x.args.path ?? x.args.recordId), ['/created', '{{step0.recordId}}', check.path]);
-  // The planners are never steps: the agent acts on their answer with steps of its own.
-  const planned = await run(call, 'Planned', 'PASS', [['sf_map_feature', {}], ['sf_route', { to: 'x' }], open, ['sf_route', { to: 'y' }], ['sf_api', check]]);
+  // The planner is never a step: the agent acts on its answer with steps of its own.
+  const planned = await run(call, 'Planned', 'PASS', [['sf_map_feature', {}], open, ['sf_map_feature', { to: 'card' }], ['sf_api', check]]);
   assert.equal(planned.body.route.saved, true, JSON.stringify(planned.body));
   assert.deepEqual(saved().at(-1).route, [opened, { tool: 'sf_api', args: check }]);
 });
@@ -567,6 +566,13 @@ test('steps run through sf_run_route are captured with resolved args, and sf_run
   const end = await run(call, 'Routed', 'PASS', [['sf_run_route', { steps }]]);
   assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
   assert.deepEqual(saved()[0].route, [opened, { tool: 'sf_api', args: { path: '/own-at' } }, { tool: 'sf_api', args: { path: '/null?n=1' } }, { tool: 'sf_api', args: check }]);
+});
+
+test('a route step that names no tool of the server says so, apart from a tool that cannot be a step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const refused = async (tool) => (await call('sf_run_route', { steps: [{ tool }] })).body;
+  assert.deepEqual([(await refused('sf_verify_live')).code, (await refused('sf_verify_live')).message], ['BAD_ARGS', 'BAD_ARGS: step 0: sf_verify_live is not an sf-tester tool: correct the name, or find a saved route again']);
+  assert.match((await refused('sf_start')).message, /sf_start cannot be a route step/);
 });
 
 test('an sf_verify_checks step runs on the session\'s org, takes absolute paths only, and fails the route unless green', { timeout: 30_000 }, async (t) => {

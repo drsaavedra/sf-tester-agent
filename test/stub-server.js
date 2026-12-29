@@ -71,8 +71,6 @@ require('../src/access').run = async ({ org, checksFile, project }) => {
   const red = /red\.json$/.test(checksFile ?? '');
   return { verdict: red ? 'red' : 'green', exit: Number(red), lines: [`${red ? 'FAIL' : 'PASS'} ${org} ${checksFile ?? project}`] };
 };
-// A build check that fails, so a test can record a failed check with no org.
-lib.deploy.verifyLive = async (s, recordId, lwcApiName, marker) => { throw new lib.SfUiError('STALE_BUILD', 'stub', { recordId, lwcApiName, marker }); };
 
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const slowFound = deferred();
@@ -210,8 +208,6 @@ if (process.env.STUB_SAVES) {
   require('../src/list').run = async (s, action, { row, rows }) => ({ action, ...(rows ? { recordIds: rows } : { recordId: row }) });
 }
 lib.session.pageErrors = async () => ({ errors: [] }); // sf_page_errors finds none
-const realVerifyLive = lib.deploy.verifyLive; // sf_verify_live finds the marker live, any other is STALE_BUILD as before
-lib.deploy.verifyLive = async (s, recordId, lwcApiName, marker, o) => marker === 'live' || realVerifyLive(s, recordId, lwcApiName, marker, o);
 lib.discover.actions = async () => []; // the real one opens the record page; the stub opens none
 lib.assert.fieldValue = async () => ({}); // sf_assert_field passes
 lib.discover.formModel = async () => ({ fields: [] }); // the New form: the layout, no page
@@ -226,8 +222,10 @@ const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky'
 lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5, drawnOpacity: 1,
   ...(styles.length ? { styles: Object.fromEntries(styles.map((s) => [s, STUB_STYLES[s] ?? ''])) } : {}) }] });
 lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
-lib.navmap.build = async () => ({ seconds: 0, rounds: 0, pages: {}, components: {} }); // sf_map_feature maps nothing
-lib.navmap.route = async () => ({ steps: [] });
+// sf_map_feature maps one page with one card and the help it renders; seconds counts the builds.
+let builds = 0;
+lib.navmap.build = async () => ({ seconds: builds += 1, rounds: [], pages: { Stub_Page: [{ component: 'card', componentName: 'c:card', tabs: ['Details'], tabsets: [] }] },
+  components: { card: { children: ['help'], buttons: [], dialogs: [] }, help: { children: [], buttons: [], dialogs: [] } } });
 // The pre-run check: a saved FlexiPage named Stale_Page has changed in the org, any other saved part has not.
 const realCheck = lib.validity.check;
 lib.validity.check = async (s, saved) => {

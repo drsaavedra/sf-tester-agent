@@ -16,7 +16,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
-- [All tools](#all-tools): the 52 tools with their safety class, and the `sf_start` parameters
+- [All tools](#all-tools): the 50 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Tests](#tests)
@@ -1105,7 +1105,7 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 ## All tools
 
-The server has 52 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
+The server has 50 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
 
 The safety class says what a tool can do to the org and the disk. The classes are defined in [tool-guidelines.md](tool-guidelines.md):
 
@@ -1162,13 +1162,11 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_apex` | `read` | Record the Apex calls the page makes: start, read what was logged so far, or stop. |
 | `sf_watch` | `readSideEffect` | Watch the page over time, for a progress bar, a spinner or a result event. |
 | `sf_assert_field` | `readSideEffect` | Check a field value through the UI API, the record page, or both. |
-| `sf_verify_live` | `readSideEffect` | Prove a component runs the deployed build by finding text only that build renders. |
 | `sf_api` | `apiRead` | Read through REST or UI API: /query, /queryAll, /tooling/query, /tooling/queryAll, /sobjects, /tooling/sobjects, /recent, /limits, /search, /ui-api only. |
 | `sf_page_errors` | `read` | Uncaught errors and console errors the page produced since the last call (a component can crash without showing anything); reading clears them. |
 | `sf_page_snapshot` | `read` | Accessibility snapshot of the current page main area: what a screen reader sees. |
 | `sf_screenshot` | `localFile` | A screenshot for a pixel question the CSS cannot answer, never for navigation; a layout or style check reads the CSS with sf_measure. |
 | `sf_map_feature` | `read` | Map a feature from this org's own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one) ... |
-| `sf_route` | `read` | The steps to a component (its API name) or a dialog (its label) from this session's sf_map_feature map, opening the record page first, in the shape sf_run_route takes ... |
 | `sf_run_route` | `runsTools` | Run a known route in one call: steps, each another sf-tester tool and its arguments, in order, on one session (session goes on the route, not on a step). |
 | `sf_save_route` | `localFile` | Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. |
 | `sf_promote_route` | `localFile` | Promote a candidate route in your own catalogue to tested, so replays and CI run it ... |
@@ -1248,7 +1246,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 60 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `deploy.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 59 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1293,7 +1291,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NO_DOWNLOAD` | 1 | `act.js` | "{...}" started no download |
 | `NO_FORM` | 1 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first |
 | `NO_HIGHLIGHTS` | 1 | `nav.js` | {recordId}'s page drew no record page and no error card within {timeout} ms: a slow page, or an object the user cannot read |
-| `NO_MAP` | 1 | `server.js` | call sf_map_feature first |
+| `NO_MAP` | 1 | `server.js` | this session has no map: name flexiPages or lwcs beside to |
 | `NO_PERSONA_USER` | 1 | `validity.js` | no active user with profile {profile} has exactly these perm sets: {...} |
 | `NO_SESSION` | 3 | `server.js` | call sf_start first |
 | `NO_SF_CLI` | 1 | `session.js` | no sf CLI found on PATH: install it (npm install -g @salesforce/cli) and log in to the org, or npm install @salesforce/core beside sf-tester |
@@ -1322,8 +1320,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `SF_CORE_LOAD_FAILED` | 1 | `session.js` | the sf CLI's @salesforce/core did not load on Node v{node}: {e.message}. {next} |
 | `SORT_NOT_APPLIED` | 2 | `list.js` | the {column} header shows {sorted}, not {direction} |
 | `SOURCE_MISMATCH` | 1 | `form.js` | the form comes from {model.source}, not {source} |
-| `STALE_BUILD` | 1 | `deploy.js` | {lwcApiName} does not render "{marker}" even with the cache disabled |
-| `STALE_ROUTE` | 1 | `server.js` | changed since this route was saved: {...}. Remap it: find the route again (sf_map_feature, sf_route) and run that; {next} |
+| `STALE_ROUTE` | 1 | `server.js` | changed since this route was saved: {...}. Remap it: find the route again (sf_map_feature with to) and run that; {next} |
 | `START_FAILED` | 1 | `replay.js` | sf_start {org}: {started.text} |
 | `START_TIMEOUT` | 2 | `server.js`, `session.js` | the start deadline left under {...} s to open {app} |
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |

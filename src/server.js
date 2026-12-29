@@ -727,7 +727,7 @@ const UNSAVED_FOR_GOOD = ['NEGATIVE', 'SAVE_ROUTES_OFF', 'NO_CATALOGUE', 'DUPLIC
 const needsMore = ({ overruled, weak, route }) => (overruled ? 'a failed check overruled the result: the FAIL stands, unless that check was aimed at the wrong thing, then run the scenario again'
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
     : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_verify_live, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -1258,10 +1258,6 @@ tool('sf_assert_field', 'Check a field value through the UI API, the record page
   { recordId: z.string(), field: z.string(), expected: z.union([z.string(), z.number(), z.boolean(), z.null()]), via: z.enum(['api', 'ui', 'both']).optional() },
   async ({ recordId, field, expected, via }) => lib.assert.fieldValue(need(), recordId, field, expected, { via }));
 
-tool('sf_verify_live', 'Prove a component runs the deployed build by finding text only that build renders. The marker matches as a whole word, case included: V21 is found in "Build V21, deployed 12 Nov", not in V210, XV21, ÜV21 or v21. The word edge holds only where the marker begins or ends with a letter or digit (#21 is found in Build#21), and a space in it matches any whitespace, a source line wrap included. A leading or trailing space is trimmed. Throws STALE_BUILD. A marker with no non-space character is refused as an invalid argument before any page opens (BAD_ARGS in a route step).',
-  { recordId: z.string(), lwcApiName: z.string(), marker: z.string().regex(/\S/, 'needs a non-space character') },
-  async ({ recordId, lwcApiName, marker }) => ({ live: await lib.deploy.verifyLive(need(), recordId, lwcApiName, marker) }));
-
 tool('sf_api', `Read through REST or UI API: ${lib.api.READ_ROOTS.map((r) => `/${r}`).join(', ')} only. as=user, the default, runs in the page as the current user (UI API only). as=admin uses the sf_start alias's token (queries, tooling); readAs in its answer names an alias user who is no admin, so what that user cannot see is missing. Write the q of a query after ?q=, raw or encoded: % + & # in a literal stay as written (a + is a plus), but a raw literal that is also an escape (LIKE 'A%20B') decodes. An answer that is a list, a string, a number, a boolean, null, {} or has its own at key arrives as { result }.\nWith expect, throws VALUE_MISMATCH unless the value at expect.path (dotted keys into that answer, { result } included) equals expect.equals, so a route can fail on what only an API shows. A wrong field or object name in a query gives realName, matches or nearest in evidence.`,
   {
     path: z.string().describe('path after /services/data/vXX.X, e.g. /ui-api/object-info/Account'),
@@ -1298,24 +1294,26 @@ tool('sf_screenshot', 'A screenshot for a pixel question the CSS cannot answer, 
   });
 
 // A navigation map of the org under test, built for this session from its own metadata and dropped with it.
-tool('sf_map_feature', 'Map a feature from this org\'s own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one): the components placed on the FlexiPages named, with the tab path to each, the components each renders, and the dialogs its buttons open (an inline dialog or a LightningModal). Returns rounds (components read and found per round), seconds, each page\'s places, each component\'s children and dialogs. Then sf_route gives the steps to a place.',
-  { flexiPages: z.array(z.string()).optional().describe('FlexiPage API names, e.g. the record page'), lwcs: z.array(z.string()).optional().describe('component API names to map from as well') },
-  async ({ flexiPages, lwcs }) => {
-    const map = await lib.navmap.build(need(), { flexiPages, lwcs });
-    state.map = map;
+tool('sf_map_feature', 'Map a feature from this org\'s own metadata (Tooling API, read-only), kept for this session until it closes or an sf_start that restarts it (map again after one): the components placed on the FlexiPages named, with the tab path to each, the components each renders, and the dialogs its buttons open (an inline dialog or a LightningModal). Returns rounds (components read and found per round), seconds, each page\'s places, each component\'s children and dialogs. With to it also returns route: the steps to that place, opening the record page first, in the shape sf_run_route takes, with via: each hop and how it is known (metadata from the page, code from a component\'s source). For another place on the same map send to with no flexiPages or lwcs: only the route comes back. NO_MAP when the session has none; NOT_FOUND lists the places and dialogs the map has.',
+  {
+    flexiPages: z.array(z.string()).optional().describe('FlexiPage API names, e.g. the record page'), lwcs: z.array(z.string()).optional().describe('component API names to map from as well'),
+    to: z.string().optional().describe('a component (its API name) or a dialog (its label)'),
+    recordId: z.string().optional().describe('with to: the record whose page holds it; {{recordId}} when left out'),
+  },
+  async ({ flexiPages, lwcs, to, recordId }) => {
+    const s = need();
+    const kept = to !== undefined && !flexiPages?.length && !lwcs?.length;
+    if (kept && !state.map) throw new lib.SfUiError('NO_MAP', 'this session has no map: name flexiPages or lwcs beside to');
+    const map = kept ? state.map : await lib.navmap.build(s, { flexiPages, lwcs });
+    state.map = map; // before the route, so a NOT_FOUND still leaves the map for another to
+    const route = to !== undefined && { route: lib.navmap.route(map, { to, recordId }) };
+    if (kept) return route;
     return {
       seconds: map.seconds, rounds: map.rounds, items: lib.navmap.items(map),
       pages: Object.fromEntries(Object.entries(map.pages).map(([page, placed]) => [page, placed.map((p) => ({ component: p.component, tabs: p.tabs, ...(p.conditional && { conditional: true }) }))])),
       components: Object.fromEntries(Object.entries(map.components).map(([name, c]) => [name, { children: c.children, dialogs: c.dialogs.map((d) => `${d.label} (button ${d.button})`) }])),
+      ...route,
     };
-  });
-
-tool('sf_route', 'The steps to a component (its API name) or a dialog (its label) from this session\'s sf_map_feature map, opening the record page first, in the shape sf_run_route takes, with via: each hop and how it is known (metadata from the page, code from a component\'s source). recordId is the record whose page holds it ({{recordId}} when left out). NO_MAP before sf_map_feature; NOT_FOUND lists the places and dialogs the map has.',
-  { to: z.string(), recordId: z.string().optional() },
-  async ({ to, recordId }) => {
-    need();
-    if (!state.map) throw new lib.SfUiError('NO_MAP', 'call sf_map_feature first');
-    return lib.navmap.route(state.map, { to, recordId });
   });
 
 // A known route as one call, so a tester spends one turn on it instead of one per step.
@@ -1339,7 +1337,7 @@ function planRoute(steps) {
   const shots = new Map(); // a screenshot path to the step that writes it: the file check cannot see a second step on it
   return steps.map(({ tool: name, args = {} }, i) => {
     const h = !NOT_A_STEP.includes(name) && (name === 'sf_verify_checks' ? verifyStep : handlers.get(name));
-    if (!h) throw new lib.SfUiError('BAD_ARGS', `step ${i}: ${name} cannot be a route step`, { step: i, tool: name });
+    if (!h) throw new lib.SfUiError('BAD_ARGS', `step ${i}: ${name} ${handlers.has(name) ? 'cannot be a route step' : 'is not an sf-tester tool: correct the name, or find a saved route again'}`, { step: i, tool: name });
     const { session, ...own } = args;
     const parsed = h.schema.safeParse(own);
     if (!parsed.success) throw new lib.SfUiError('BAD_ARGS', `step ${i} ${name}: ${parsed.error.issues.map((x) => `${x.path.join('.') || 'args'} ${x.message}`).join('; ')}`, { step: i, tool: name });
@@ -1399,7 +1397,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
     if (check?.state === 'stale') {
       // A Draft names one route, so another stale route (not the one named) waits for a scenario of its own.
       const next = staleNext({ negative, open: led?.open, id, remap });
-      throw new lib.SfUiError('STALE_ROUTE', `changed since this route was saved: ${check.stale.join('; ')}. Remap it: find the route again (sf_map_feature, sf_route) and run that; ${next}`, { decision: 'remap', ...check, ...(remap && { replaces: remap }) });
+      throw new lib.SfUiError('STALE_ROUTE', `changed since this route was saved: ${check.stale.join('; ')}. Remap it: find the route again (sf_map_feature with to) and run that; ${next}`, { decision: 'remap', ...check, ...(remap && { replaces: remap }) });
     }
     // Read once, where the route ended or failed, so no step's timing changes.
     // A route that opened no page reads its app and persona but not the page: the session still shows the last route's.

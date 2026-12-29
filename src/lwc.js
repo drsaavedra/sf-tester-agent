@@ -55,8 +55,7 @@ const scope = async (...args) => (await locate(...args)).host;
 // (lightning-card for card). ponytail: a fixed list of platform namespaces, the last eight seen on a scratch org's pages;
 // a customer package with one of these namespaces reads as platform, so its components are not found.
 const PLATFORM = '(?:lightning|force|ui|aura|one|records|flexipage|forcegenerated|runtime_[a-z0-9_]*|lst|laf|record_flexipage|navex|sales_yukon|sales_pathways|sentos_common|devops_center)';
-const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const tagPattern = (lwcApiName) => `^(?!${PLATFORM}-)[a-z0-9_]+-${escRe(discover.kebab(lwcApiName))}$`;
+const tagPattern = (lwcApiName) => `^(?!${PLATFORM}-)[a-z0-9_]+-${discover.escRe(discover.kebab(lwcApiName))}$`;
 
 // A component rendered by another component is not on the FlexiPage: walk the shadow roots for a showing host
 // of any namespace. ponytail: tabs are not opened for it; open its parent first (sf_lwc_read) if it sits in one.
@@ -107,4 +106,4 @@ async function openTabs(s, { tabs, tabsets = [], visibilityRule }, { timeout = 3
   }
 }
 
-module.exports = { scope, locate, onRecord, openTabs, tagPattern, nested, why, escRe };
+module.exports = { scope, locate, onRecord, openTabs, tagPattern, nested, why };

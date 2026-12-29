@@ -76,6 +76,23 @@ test('build tries a Tooling page once more after a blip', { timeout: 30_000 }, a
   assert.deepEqual(map.components.one.buttons, ['Go']);
 });
 
+test('sf_map_feature with to returns the route beside the map, and to alone reads the map the session has', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-navmap-stub', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (args) => JSON.parse((await client.callTool({ name: 'sf_map_feature', arguments: args })).content[0].text);
+  const page = { flexiPages: ['Stub_Page'] };
+  await client.callTool({ name: 'sf_start', arguments: { org: 'stub' } });
+  assert.equal((await call({ to: 'card' })).code, 'NO_MAP');
+  const missed = await call({ ...page, to: 'elsewhere' });
+  assert.deepEqual([missed.code, missed.evidence.places], ['NOT_FOUND', ['card', 'card', 'help']]);
+  const alone = await call({ to: 'help', recordId: '001x' }); // the map of the call that missed is kept
+  assert.deepEqual(Object.keys(alone), ['route', 'at'], 'the map is not sent again');
+  assert.deepEqual(alone.route.steps.map((x) => [x.tool, x.args.recordId, x.args.lwcApiName]), [['sf_open_record', '001x', undefined], ['sf_lwc_read', '001x', 'card'], ['sf_lwc_read', '001x', 'help']]);
+  const both = await call({ ...page, to: 'card' });
+  assert.deepEqual([both.seconds, both.items, both.route.needs], [2, ['flexipages/Stub_Page', 'lwc/card', 'lwc/help'], ['recordId']], 'a named page is mapped again; to alone built nothing');
+  assert.equal('route' in await call(page), false, 'the control: no to, no route');
+});
+
 test('navmap on the fixture org', { skip, timeout: 300_000 }, async (t) => {
   const client = new Client({ name: 'sf-ui-navmap', version: '0' });
   await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, '..', 'src', 'server.js')], env: process.env }), { end: true });
@@ -85,7 +102,7 @@ test('navmap on the fixture org', { skip, timeout: 300_000 }, async (t) => {
   const { id } = await rest('/sobjects/SfUiProbe__c', { method: 'POST', body: JSON.stringify({ Name: `sf-ui navmap ${Date.now()}`, Tags__c: 'Alpha' }) });
   t.after(() => fetch(`${admin.instanceUrl}/services/data/v60.0/sobjects/SfUiProbe__c/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${admin.accessToken}` } }));
   await call('sf_start', { org: env.org });
-  assert.equal((await call('sf_route', { to: 'Inline dialog' })).body.code, 'NO_MAP', 'the control: no map before sf_map_feature');
+  assert.equal((await call('sf_map_feature', { to: 'Inline dialog' })).body.code, 'NO_MAP', 'the control: no map before a page is named');
 
   const built = await call('sf_map_feature', { flexiPages: ['SfUi_Probe_Record_Page'] });
   assert.equal(built.isError, false, JSON.stringify(built.body).slice(0, 500));
@@ -95,8 +112,8 @@ test('navmap on the fixture org', { skip, timeout: 300_000 }, async (t) => {
   assert.ok(built.body.rounds.length >= 3 && built.body.rounds.length <= 5, JSON.stringify(built.body.rounds));
   console.log(`navmap rounds ${JSON.stringify(built.body.rounds)} in ${built.body.seconds} s, ${JSON.stringify(built.body).length} chars`);
 
-  const r = await call('sf_route', { to: 'Inline dialog', recordId: id });
+  const r = await call('sf_map_feature', { to: 'Inline dialog', recordId: id });
   assert.equal(r.isError, false, JSON.stringify(r.body));
-  const ran = await call('sf_run_route', { steps: r.body.steps });
+  const ran = await call('sf_run_route', { steps: r.body.route.steps });
   assert.equal(ran.isError, false, JSON.stringify(ran.body).slice(0, 600));
 });
