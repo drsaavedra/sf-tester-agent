@@ -1451,6 +1451,9 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
   if (name === 'sf_wait') lib.act.conditions(rest);
   if (name === 'sf_drag') lib.drag.check(rest);
+  if (name === 'sf_press' && plain(rest.key)) lib.act.refuseTabKey(rest.key);
+  if (name === 'sf_go') { lib.go.check({ ...rest, recordId }); lib.nav.segment(...[rest.name].filter(plain)); }
+  else if (name !== 'sf_open_record' && !LOOKS.includes(name) && rest.via !== 'api' && plain(recordId)) lib.nav.recordOnly(recordId);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules
   // A step runs around the agent's guard hook, which judges the catalogue file of a call only.
   if (name === 'sf_combinations' && rest.catalogue !== undefined) throw new lib.SfUiError('BAD_ARGS', 'a route step reads the route session\'s catalogue: leave catalogue out', { catalogue: rest.catalogue });
