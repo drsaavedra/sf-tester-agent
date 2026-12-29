@@ -694,6 +694,11 @@ test('a save that another save overtook gives the conflict dialog, says where it
   t.after(() => { Object.getPrototypeOf(page.locator('main')).ariaSnapshot = ariaSnapshot; });
   Object.getPrototypeOf(page.locator('main')).ariaSnapshot = async () => { throw new Error('the dialog could not be read'); };
   await assert.rejects(save(2), /the dialog could not be read/);
-  Object.getPrototypeOf(page.locator('main')).ariaSnapshot = async () => { throw Object.assign(new Error('ran out'), { name: 'TimeoutError' }); };
+  let bound;
+  const ranOut = (gone) => async (opts) => { bound = opts?.timeout; if (gone) await page.evaluate(() => document.getElementById('keep').remove()); throw Object.assign(new Error('ran out'), { name: 'TimeoutError' }); };
+  Object.getPrototypeOf(page.locator('main')).ariaSnapshot = ranOut(false);
   await assert.rejects(save(2), (e) => e.code === 'TIMEOUT' && /Choose values to keep is open and nothing is written yet/.test(e.message) && e.evidence.recordId === id);
+  assert.equal(bound, 10_000, 'the read ends well inside a client limit of 60 s');
+  Object.getPrototypeOf(page.locator('main')).ariaSnapshot = ranOut(true);
+  await assert.rejects(save(2), (e) => e.code === 'SAVE_UNCONFIRMED' && /left before it could be read/.test(e.message));
 });
