@@ -571,7 +571,7 @@ test('steps run through sf_run_route are captured with resolved args, and sf_run
 test('a route step that names no tool of the server says so, apart from a tool that cannot be a step', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   const refused = async (tool) => (await call('sf_run_route', { steps: [{ tool }] })).body;
-  assert.deepEqual([(await refused('sf_verify_live')).code, (await refused('sf_verify_live')).message], ['BAD_ARGS', 'BAD_ARGS: step 0: sf_verify_live is not an sf-tester tool, so find this route again']);
+  assert.deepEqual([(await refused('sf_verify_live')).code, (await refused('sf_verify_live')).message], ['BAD_ARGS', 'BAD_ARGS: step 0: sf_verify_live is not an sf-tester tool: correct the name, or find a saved route again']);
   assert.match((await refused('sf_start')).message, /sf_start cannot be a route step/);
 });
 

@@ -1337,7 +1337,7 @@ function planRoute(steps) {
   const shots = new Map(); // a screenshot path to the step that writes it: the file check cannot see a second step on it
   return steps.map(({ tool: name, args = {} }, i) => {
     const h = !NOT_A_STEP.includes(name) && (name === 'sf_verify_checks' ? verifyStep : handlers.get(name));
-    if (!h) throw new lib.SfUiError('BAD_ARGS', `step ${i}: ${name} ${handlers.has(name) ? 'cannot be a route step' : 'is not an sf-tester tool, so find this route again'}`, { step: i, tool: name });
+    if (!h) throw new lib.SfUiError('BAD_ARGS', `step ${i}: ${name} ${handlers.has(name) ? 'cannot be a route step' : 'is not an sf-tester tool: correct the name, or find a saved route again'}`, { step: i, tool: name });
     const { session, ...own } = args;
     const parsed = h.schema.safeParse(own);
     if (!parsed.success) throw new lib.SfUiError('BAD_ARGS', `step ${i} ${name}: ${parsed.error.issues.map((x) => `${x.path.join('.') || 'args'} ${x.message}`).join('; ')}`, { step: i, tool: name });
