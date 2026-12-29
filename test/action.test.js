@@ -231,8 +231,6 @@ test('action', { skip, timeout: 300_000 }, async (t) => {
   });
 });
 
-// On a Dynamic Actions page (the break fixture's gate and Account pages) the panel's own list and rules decide, not the
-// layout's: measured on sfui-s4-flow, the gate record at Level 3 with a Note shows Edit only.
 test('discover.actions lists the activity actions a Dynamic Actions panel draws, and none of a layout\'s, no org', { timeout: 30_000 }, async (t) => {
   const id = '001000000000001AAA';
   const page = await localPage(t);
@@ -254,6 +252,8 @@ test('discover.actions lists the activity actions a Dynamic Actions panel draws,
   assert.deepEqual(await names(), ['Edit']);
 });
 
+// On a Dynamic Actions page (the break fixture's gate and Account pages) the panel's own list and rules decide, not the
+// layout's: measured on sfui-s4-flow, the gate record at Level 3 with a Note shows Edit only.
 test('discover.actions lists a Dynamic Actions page\'s actions, as its ribbon shows them', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const ribbon = async () => {
