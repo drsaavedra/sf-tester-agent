@@ -8,7 +8,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { window } = require('..');
+const { chromium } = require('playwright-core');
+const { window, act, session } = require('..');
 const { connectClient } = require('./helpers');
 
 async function server(t) {
@@ -223,4 +224,29 @@ test('sf_wait looks on the page it was asked about and in a window that opened, 
   await call('sf_click', { name: 'Open late' });
   const [never, spent] = await timed(() => call('sf_wait', { text: 'never there', timeoutMs: 3_000 }));
   assert.ok(never.code === 'TIMEOUT' && spent < 4_300, `the window's part ends with the wait: ${spent} ms ${JSON.stringify(never)}`);
+});
+
+test('a click whose window closed before its press is an error, not ok', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  await call('sf_click', { name: 'Close later' });
+  const r = await call('sf_click', { name: 'Submit order' }); // disabled, so no press is sent
+  assert.deepEqual([r.code, r.evidence?.windowClosed], ['WINDOW_CLOSED', ['http://org.test/second']], JSON.stringify(r));
+});
+
+test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {
+  const browser = await chromium.launch({ channel: session.browserChannel(), headless: true });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  const page = async () => { const p = await context.newPage(); await p.setContent('<button>Go</button>'); return p; };
+  const gone = (log) => async function closes() { await (this.page?.() ?? shown).close(); throw new Error(`Target page, context or browser has been closed\nCall log:\n${log}`); };
+  let shown = await page();
+  const pressing = t.mock.method(Object.getPrototypeOf(shown.locator('a')), 'click', gone('  -   performing click action'));
+  assert.ok(await act.click(shown, { name: 'Go' }));
+  pressing.mock.restore();
+  shown = await page();
+  t.mock.method(shown.keyboard, 'press', gone(''));
+  assert.ok(await act.press(shown, { key: 'Enter' }));
+  await assert.rejects(act.press(shown, { key: 'Enter' }), /has been closed/);
+  assert.equal(await act.waitFor(await page(), { text: 'never there', timeout: 60_000, stop: () => true }), undefined, 'a wait another page ended');
 });

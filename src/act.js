@@ -335,8 +335,9 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
   const downloading = download && downloadFrom(target.page(), timeout);
-  // force: at its centre, whatever takes the press there. A click can close its own window.
-  await target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed()) throw e; });
+  // force: at its centre, whatever takes the press there.
+  // A click that closed its own window can end as an error: Playwright's log says whether the press was sent.
+  await target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
   const saved = download && (await savedDownload(await downloading, { name, text }));
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {
@@ -444,8 +445,9 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
 // or closes a dropdown. It starts a new toast window, as a click does, so a save by Enter reads only its own.
 async function press(page, { key }) {
   await armToasts(page);
+  const sent = !page.isClosed?.();
   await page.keyboard.press(key).catch((e) => {
-    if (page.isClosed?.()) return; // the key closed its own window
+    if (sent && page.isClosed?.()) return; // the key closed its own window
     throw /Unknown key/.test(e.message) ? new SfUiError('BAD_ARGS', `unknown key "${key}"; use names like Tab, Enter, Escape, ArrowDown, Shift+Tab`, { key }) : e;
   });
   return { [AT]: { pressed: new Date().toISOString() } };

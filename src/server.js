@@ -358,8 +358,8 @@ function tool(name, description, shape, handler) {
     if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page);
     if (!beside) return handler(args, extra);
     const seen = async () => { await settle(); return lib.window.take(beside); };
+    const { page } = beside;
     try {
-      const { page } = beside;
       const out = await handler(args, extra).catch(async (e) => {
         if (e.code === 'NOT_FOUND' && !args.recordId) await settle();
         if (beside.page === page || page.isClosed() || e.code !== 'NOT_FOUND') throw e;
@@ -368,8 +368,10 @@ function tool(name, description, shape, handler) {
       const more = await seen();
       if (out?.download) delete more.downloaded; // the same file, already in download
       return Object.keys(more).length ? { ...wrap(out), ...more } : out;
-    } catch (e) {
+    } catch (err) {
       const more = await seen();
+      const e = page.isClosed() && !beside.page.isClosed() && !(err instanceof lib.SfUiError)
+        ? new lib.SfUiError('WINDOW_CLOSED', `the window closed before ${name} was done in it: do it again if it must be done`, { url: page.url() }) : err;
       if (Object.keys(more).length) e.evidence = { ...e.evidence, ...more };
       throw e;
     }
