@@ -1016,7 +1016,8 @@ jobs:
       - run: npm ci --prefix sf-tester
       - run: npm install -g @salesforce/cli
       - run: echo "${{ secrets.SFDX_AUTH_URL }}" > auth.txt
-      - run: sf org login sfdx-url --sfdx-url-file auth.txt --alias ci
+      # The login prints the org's username and Id, which a public repo's logs would show.
+      - run: sf org login sfdx-url --sfdx-url-file auth.txt --alias ci > /dev/null
       - run: rm auth.txt
       - run: node sf-tester/src/cli.js replay --org ci --junit replay.xml
       - uses: actions/upload-artifact@v4
