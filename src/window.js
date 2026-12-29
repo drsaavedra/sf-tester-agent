@@ -23,9 +23,8 @@ async function track(s) {
   await cdp.send('Target.setDiscoverTargets', { discover: true });
   s.opening.clear(); // the targets there before
   s.context.on('page', (page) => {
-    const [id, at = Date.now()] = [...s.opening][0] ?? [];
-    s.opening.delete(id);
-    const w = { page, at };
+    s.opening.delete([...s.opening.keys()][0]);
+    const w = { page, at: Date.now() };
     files(page);
     page.once('download', (d) => { w.download = d; });
     s.arriving.push(w);
@@ -129,19 +128,23 @@ async function home(s) {
   front(s);
 }
 
-// A wait on the page goes on in a window that opens over it meanwhile.
-async function follow(s, run) {
-  if (!s.windows) return run();
-  let done = false;
-  const came = (async () => { while (!done) { if (s.opening.size || s.arriving.length) return true; await tick(); } return false; })();
-  const waiting = run();
-  const first = await Promise.race([waiting.then(() => false, () => false), came]);
-  done = true;
-  if (!first) return waiting;
-  waiting.catch(() => {}); // left on the page under the window
-  const page = s.page;
-  await settle(s);
-  return s.page === page ? waiting : follow(s, run);
+// Runs a wait on the session's page and on each window that opens meanwhile, until one holds: on names its page then.
+async function watching(s, run) {
+  const [asked, waits, seen] = [s.page, [], new Set()];
+  let [won, failed] = [null, null];
+  const watch = (page) => {
+    seen.add(page);
+    waits.push(run(page, () => !!won).then((out) => { won ??= { out, page }; }, (e) => { if (page === asked) failed = e; }));
+  };
+  watch(asked);
+  for (;;) {
+    for (const w of s.arriving ?? []) if (!seen.has(w.page) && await shows(w, 100)) watch(w.page);
+    if (won || failed) break;
+    await tick();
+  }
+  if (!won) await Promise.all(waits); // a window's last look can end just after
+  if (!won) throw failed;
+  return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, track, settle, take, front, base, home, follow, answering };
+module.exports = { LOAD_MS, track, settle, take, front, base, home, watching, answering };

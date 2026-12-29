@@ -746,7 +746,8 @@ function conditions({ text, gone = false, any }) {
 }
 // The toasts raised since the last action or page open that hold a condition.
 const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
-async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
+// stop ends it early with nothing: another page met the condition first.
+async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
   const conds = conditions({ text, gone, any });
   const page = typeof scope.page === 'function' ? scope.page() : scope;
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
@@ -832,6 +833,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
+    if (stop()) return undefined;
     const hits = held ? [held] : [];
     let pendingBelow = Infinity; // lowest index of a gone whose first zero is this poll
     for (const [index, c] of conds.entries()) {

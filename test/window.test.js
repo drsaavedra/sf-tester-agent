@@ -21,6 +21,7 @@ async function server(t) {
   await call('sf_open_tab', { tab: 'First' });
   return call;
 }
+const timed = async (run) => { const from = Date.now(); const r = await run(); return [r, Date.now() - from]; };
 const heading = async (call) => (await call('sf_page_snapshot')).snapshot.match(/heading "(\w+)"/)?.[1];
 
 test('a link to a new window puts every tool in it, and its own Close button goes back', { timeout: 60_000 }, async (t) => {
@@ -40,8 +41,9 @@ test('a link to a new window puts every tool in it, and its own Close button goe
 test('settle waits for a window that says it is closed before Playwright hears it', async () => {
   const page = (url, says) => { let closed = false; return { url: () => url, isClosed: () => closed, evaluate: async () => says, waitForEvent: async () => { closed = true; } }; };
   const [first, second] = [page('first', false), page('second', true)];
-  const s = { windows: [first, second], page: second, opening: new Set(), arriving: [], opened: [], left: [], files: [], prompts: [] };
-  await window.settle(s);
+  const s = { windows: [first, second], page: second, opening: new Map([['never named', Date.now() - 6_000]]), arriving: [], opened: [], left: [], files: [], prompts: [] };
+  const [, ms] = await timed(() => window.settle(s));
+  assert.ok(ms < 1_000, `a window Playwright never names held it ${ms} ms`);
   assert.equal(s.page, first);
   assert.deepEqual(await window.take(s), { windowClosed: ['second'], page: 'first' });
 });
@@ -152,8 +154,6 @@ test('a form under a window is not saved or cancelled from the window, and is th
   assert.equal((await call('sf_cancel')).ok, true);
 });
 
-const timed = async (run) => { const from = Date.now(); const r = await run(); return [r, Date.now() - from]; };
-
 test('a window that does not answer holds no call: not a wait of 0, and not a tool that drives no page', { timeout: 60_000 }, async (t) => {
   const call = await server(t);
   await call('sf_click', { name: 'Open busy' });
@@ -198,4 +198,29 @@ test('the wait for a window counts inside the timeout the caller gave', { timeou
   await new Promise((ok) => { setTimeout(ok, 500); });
   const [r, ms] = await timed(() => call('sf_modal', { action: 'snapshot', timeoutMs: 700 }));
   assert.ok(ms < 1_200, `${ms} ms ${JSON.stringify(r)}`);
+});
+
+test('sf_wait looks on the page it was asked about and in a window that opened, and says where', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Export' });
+  const here = await call('sf_wait', { text: 'Export done', timeoutMs: 6_000 });
+  assert.deepEqual([here.ok, here.on, here.window?.title], [true, 'http://org.test/lightning/n/First', 'Second title'], JSON.stringify(here));
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Export' });
+  await new Promise((ok) => { setTimeout(ok, 1_300); }); // the window shows before the wait is called
+  const [after, ms] = await timed(() => call('sf_wait', { text: 'Export done', timeoutMs: 6_000 }));
+  assert.equal(after.on, 'http://org.test/lightning/n/First', JSON.stringify(after));
+  assert.ok(ms < 3_000, `${ms} ms`);
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Open slow' });
+  const there = await call('sf_wait', { any: [{ text: 'no such text' }, { text: 'Slow page' }], timeoutMs: 8_000 });
+  assert.deepEqual([there.matched?.index, there.on], [1, 'http://org.test/slow'], JSON.stringify(there));
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Export' });
+  await new Promise((ok) => { setTimeout(ok, 1_300); });
+  assert.equal((await call('sf_wait', { text: 'Close me', timeoutMs: 0 })).on, 'http://org.test/second', 'one look looks in the window too');
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Open late' });
+  const [never, spent] = await timed(() => call('sf_wait', { text: 'never there', timeoutMs: 3_000 }));
+  assert.ok(never.code === 'TIMEOUT' && spent < 4_300, `the window's part ends with the wait: ${spent} ms ${JSON.stringify(never)}`);
 });

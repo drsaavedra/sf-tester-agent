@@ -352,8 +352,9 @@ function tool(name, description, shape, handler) {
     // The waits for a window count inside a timeoutMs the call gives.
     const end = Date.now() + (args.timeoutMs ?? Infinity);
     const settle = () => lib.window.settle(beside, { timeout: Math.min(end - Date.now(), lib.window.LOAD_MS) });
-    if (beside) await settle(); // a window that opened since the last call
-    if (beside && args.timeoutMs) args = { ...args, timeoutMs: Math.max(0, end - Date.now()) };
+    // A window that opened since the last call; sf_wait is about the page as it was, and looks in the window too.
+    if (beside && name !== 'sf_wait') await settle();
+    if (beside && name !== 'sf_wait' && args.timeoutMs) args = { ...args, timeoutMs: Math.max(0, end - Date.now()) };
     if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page);
     if (!beside) return handler(args, extra);
     const seen = async () => { await settle(); return lib.window.take(beside); };
@@ -1290,7 +1291,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
-tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
+tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. A wait on the page also looks in a window that opens; on is then the url that met it. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
   {
     text: z.string().optional(),
     gone: z.boolean().optional(),
@@ -1301,11 +1302,11 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
   },
   async ({ text, gone, any, timeoutMs, ...at }) => {
     const s = need();
-    const end = Date.now() + (timeoutMs ?? 30_000);
-    let first = true;
-    const wait = async () => { const timeout = first ? timeoutMs : Math.max(0, end - Date.now()); first = false; return lib.act.waitFor(await scopeOf(s, at), { text, gone, any, timeout }); };
+    const end = Date.now() + (timeoutMs ?? lib.act.WAIT_MS);
+    const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, any, timeout: timeoutMs, ...more });
     // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
-    return at.recordId || at.inModal || at.frame || gone || any?.some((c) => c.gone) ? wait() : lib.window.follow(s, wait);
+    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) return wait(await scopeOf(s, at));
+    return lib.window.watching(s, (page, stop) => wait(page, { stop, ...(page !== s.page && { timeout: Math.max(0, end - Date.now()) }) }));
   });
 
 tool('sf_modal','Read the newest open modal (snapshot) or close it. With no dialog showing after timeoutMs (default 5000) it answers { open: false } instead of throwing, so it also checks that a dialog closed. close answers behind, naming it, when another dialog waits behind it. A drawn dialog the page hides from assistive tech (an aria-hidden ancestor) has no snapshot: it answers hiddenBy, that ancestor, and text, the dialog\'s text, and inModal steps still reach inside it.',
