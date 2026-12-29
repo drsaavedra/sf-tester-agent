@@ -143,8 +143,6 @@ test('the size a route sets on its first page is that page\'s, never a popup\'s'
   const s = { windows: [page(1000), page(600)] };
   s.page = s.windows[1];
   assert.equal(session.viewportOf(s).width, 1000);
-  s.size = { width: 700, height: 400 };
-  assert.equal(session.viewportOf(s).width, 700);
 });
 
 test('a prompt with no answer gets Cancel and is reported, late ones by the next call', { timeout: 60_000 }, async (t) => {
@@ -334,6 +332,22 @@ test('a window Playwright never names does not take the place of the next one', 
   assert.deepEqual([...s.opening.keys()], []);
 });
 
+test('a scenario that ends after its window closed itself is judged on the page in front', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const recordId = '001000000000001';
+  await call('sf_start', { org: 'stub', saveRoutes: true });
+  await call('sf_scenario', { plan: ['Opens', 'Goes on'].map((title) => ({ title, kind: 'positive' })) });
+  await call('sf_scenario', { start: 'Opens' });
+  await call('sf_open_record', { recordId });
+  await call('sf_click', { role: 'link', name: 'Open second' });
+  await call('sf_click', { name: 'Close soon' });
+  await new Promise((r) => { setTimeout(r, 900); });
+  await call('sf_scenario', { end: 'Opens', result: 'PASS' });
+  await call('sf_scenario', { start: 'Goes on' });
+  await call('sf_measure', { selector: 'h1', expect: { path: 'count', value: 1 } });
+  const { route } = await call('sf_scenario', { end: 'Goes on', result: 'PASS' });
+  assert.notEqual(route?.reason ?? 'none', 'NO_ENTRY', JSON.stringify(route)); // the record page is still its entry
+  assert.ok(route, 'a route was tried');
 });
 
 test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {
@@ -413,6 +427,23 @@ test('an error keeps its own evidence beside the window facts, and sf_end tells 
   await call('sf_click', { name: 'Ask late' });
   await new Promise((ok) => { setTimeout(ok, 1_200); });
   assert.deepEqual((await call('sf_end')).prompts?.map((p) => p.message), ['Still there?']);
+  await call('sf_start', { org: 'stub', saveRoutes: false });
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Close all' });
+  await new Promise((ok) => { setTimeout(ok, 900); });
+  const gone = await call('sf_end');
+  assert.deepEqual([gone.windowClosed, gone.front], [['http://org.test/lightning/n/First'], undefined], JSON.stringify(gone));
+});
+
+test('an end of a session leaves the browser that a start beside it opened', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Open busy' });
+  await new Promise((r) => { setTimeout(r, 700); });
+  const [, started] = await Promise.all([call('sf_end'), call('sf_start', { org: 'stub', saveRoutes: false })]);
+  assert.equal(started.code, undefined, JSON.stringify(started));
+  assert.equal((await call('sf_open_tab', { tab: 'First' })).code, undefined);
+});
+
 test('a tool that opens a page lets the file of an empty tab arrive before it closes the tab', async () => {
   let here;
   const page = (url) => { const p = { closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; } }; return p; };

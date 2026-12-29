@@ -348,6 +348,7 @@ const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: sh
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 function tool(name, description, shape, handler) {
   const run = async (args, extra) => {
+    if (state.s) lib.window.front(state.s); // sf_scenario end reads the page too
     const beside = ![...NO_PAGE, 'sf_end'].includes(name) && state.s?.windows ? state.s : null;
     // The waits for a window count inside a timeoutMs the call gives.
     const end = Date.now() + (args.timeoutMs ?? Infinity);
@@ -763,8 +764,8 @@ async function saveRun(led, title, steps, weak, from) {
 async function endOf(id) {
   const { s } = sessions.get(id) ?? {};
   if (s?.windows) await lib.window.settle(s, { timeout: 0 });
-  const held = s?.windows && !s.page.isClosed() ? await lib.window.take(s) : {}; // what no result told yet
-  await close(id);
+  const held = s?.windows ? await lib.window.take(s) : {}; // what no result told yet
+  if (sessions.get(id)?.s === s) await close(id); // not the browser of a start that came meanwhile
   if (sessions.has(id)) return held; // started again while the browser quit: the ledger is that run's now
   const led = ledgers.get(id);
   const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
@@ -1628,7 +1629,7 @@ tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tes
   { id: z.string().min(1).describe('the candidate\'s id, component@container'), catalogue: catalogueInput },
   async ({ id, catalogue }) => lib.combinations.promote(id, { file: catalogueOf(catalogue) }));
 
-tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns access, the FAIL lines of sf_verify_checks on a requirement no ended scenario had. Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
+tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns access, the FAIL lines of sf_verify_checks on a requirement no ended scenario had. Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns the window, download and prompt keys of sf_click that no result had told. Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
   if (session && !known(session)) throw noSession(session);
   return endOf(session || 'default');
 });

@@ -57,6 +57,7 @@ lib.session.start = async () => {
     if (/^\/(slow)?file/.test(pathname)) return r.fulfill({ body: 'x', headers: { 'content-disposition': `attachment; filename="${pathname === '/file' ? 'a' : 'b'}.txt"` } });
     return r.fulfill(PAGES[pathname] ? { contentType: 'text/html', body: PAGES[pathname] } : { status: 404, body: '' });
   });
+  context.on('console', (m) => { if (m.text() === 'close me') m.page().close(); }); // as a person closes the only window
   const toasts = await lib.act.recordToasts(context);
   const s = { browser, context, page: await context.newPage(), toasts, origin: 'http://org.test', instanceUrl: 'http://org.test', apiVersion: '60.0', tokenUserId: '005', errors: [], dropped: 0 };
   lib.session.hear(s);
