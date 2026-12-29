@@ -626,6 +626,16 @@ test('modal.close presses the only OK of a notice, and refuses a dialog with a c
   assert.equal(await page.getByRole('dialog').count(), 1, 'a refused dialog stays');
 });
 
+test('modal.find takes a non-modal panel painted over the form it hid, not one under that form, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const pageOf = (z) => `<div aria-hidden="true"><div role="dialog" aria-modal="true" aria-label="New Task" style="position:fixed;inset:0;z-index:2;background:#fff">Comments</div></div>
+    <div role="dialog" aria-label="Quick Text" style="position:fixed;left:50px;top:50px;width:300px;height:200px;z-index:${z};background:#eee">Pick</div>`;
+  const found = async (z) => { await page.setContent(pageOf(z)); return (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'); };
+  assert.equal(await found(3), 'Quick Text', 'over the form');
+  assert.equal(await found(1), 'New Task', 'under the form');
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });

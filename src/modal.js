@@ -21,12 +21,14 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   const any = role().locator('visible=true');
   await any.last().waitFor({ state: 'visible', timeout: left() });
   // A shown dialog before one the page hid when a newer one opened over it: DOM order is not stacking order (R7).
-  // ponytail: a shown non-modal dialog over a hidden aria-modal one reads as a utility panel beside the drawn
-  // F-fixtures-26 dialog, so it loses (D8); no measured page has it, add a stacking signal if one does.
+  // A shown non-modal dialog beside a hidden aria-modal one is a utility panel and loses (D8, F-fixtures-26); one that
+  // takes the mouse over it (the Quick Text panel, a duplicate alert over a New form, measured) is the newest layer.
   const modal = (hidden) => s.page.locator('[aria-modal="true"]').and(role(hidden)).locator('visible=true');
   let dialog = any.last();
-  for (const l of [modal(false), modal(true), role(false).locator('visible=true')]) {
+  const shown = role(false).locator('visible=true');
+  for (const l of [modal(false), shown, modal(true), shown]) {
     if (!(await l.count())) continue;
+    if (l === shown && (await modal(true).count()) && !(await l.last().evaluate(over, await modal(true).last().elementHandle({ timeout: left() }), { timeout: left() }))) continue;
     // Held by its place in `any`: a locator of shown dialogs loses it when the page hides it a moment later (R9).
     const at = await any.evaluateAll((els, h) => els.indexOf(h), await l.last().elementHandle({ timeout: left() }));
     if (at >= 0) dialog = any.nth(at);
@@ -41,6 +43,17 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   const by = await dialog.evaluate(hider, null, { timeout: left() });
   if (by) dialog.hiddenBy = by;
   return dialog;
+}
+
+// In the page: true when the middle of d lies in the box of form and, through shadow roots, takes the mouse there.
+function over(d, form) {
+  const [r, f] = [d.getBoundingClientRect(), form.getBoundingClientRect()];
+  const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+  if (x < f.left || x > f.right || y < f.top || y > f.bottom) return false;
+  let at = document.elementFromPoint(x, y);
+  for (let in_; at?.shadowRoot && (in_ = at.shadowRoot.elementFromPoint(x, y)) && in_ !== at;) at = in_;
+  for (let n = at; n; n = n.assignedSlot || n.parentNode || n.host) if (n === d) return true;
+  return false;
 }
 
 // In the page: the nearest ancestor, across shadow roots, that hides d from assistive tech, as an opening tag.
