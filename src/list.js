@@ -88,10 +88,10 @@ async function drawn(c) {
 }
 const gridIds = async (c) => (await drawn(c)).ids;
 // The ids the server lists for this list view, sorted and searched as given, first page.
-async function serverIds(c, { sortBy, searchTerm } = {}) {
-  const q = new URLSearchParams({ pageSize: String(PAGE), ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
-  const r = await api.call(c.s, `/ui-api/list-records/${c.objectApiName}/${c.listView}?${q}`);
-  return r.records.map((x) => x.id);
+const serverIds = async (c, want) => (await listRecords(c, want)).map((x) => x.id);
+async function listRecords(c, { sortBy, searchTerm, pageSize = PAGE } = {}) {
+  const q = new URLSearchParams({ pageSize: String(pageSize), ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
+  return (await api.call(c.s, `/ui-api/list-records/${c.objectApiName}/${c.listView}?${q}`)).records;
 }
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const searchOf = (c) => c.main.getByRole('searchbox', { name: 'Search this list...' }).inputValue({ timeout: 2_000 });
@@ -220,6 +220,19 @@ async function undrawn(c, n, what, next) {
   return more || items > n ? `; the page drew ${n} of ${items}${more ? '+' : ''} ${what}: ${next}` : '';
 }
 
+// The one row drawn of that name can have a twin that is not drawn: the list's records with that name on the server (up to
+// 2000), read unless every row is drawn (with a hidden count: when the last one is out of view). More than one is refused.
+async function refuseTwin(c, recordId, name, n, next) {
+  const { items, more, hidden } = await loadedOf(c);
+  // No count at all is a page still loading, as after move's Refresh: the server is asked.
+  if (!(hidden ? (await drawn(c)).below : items === null || more || items > n)) return;
+  const records = await listRecords(c, { searchTerm: await termOf(c), pageSize: 2000 });
+  const me = records.find((r) => r.id === recordId);
+  const field = (c.info.displayColumns || []).map((d) => d.fieldApiName).find((f) => valueOf(me?.fields?.[f]).includes(name));
+  const twins = field ? records.filter((r) => valueOf(r.fields[field]).includes(name)) : [];
+  if (twins.length > 1) throw new SfUiError('AMBIGUOUS_ROW', `${twins.length} records of the list are named "${name}", not all of them drawn: ${next}`, { row: name, candidates: twins.slice(0, 10).map((r) => ({ recordId: r.id, name })) });
+}
+
 // The one row of that name or Id, and its record id. Refused with the candidates: the rows of that name, or else those
 // that only hold the text.
 async function rowOf(c, row, timeout = 10_000) {
@@ -228,6 +241,7 @@ async function rowOf(c, row, timeout = 10_000) {
   for (const end = Date.now() + Math.min(10_000, timeout); !(n = await rows.count()) && Date.now() < end;) await sleep(100);
   if (n === 1) {
     const recordId = await idIn(rows);
+    if (!recordId.startsWith(row)) await refuseTwin(c, recordId, row, await rowsDrawn(c), 'give the record Id');
     return { recordId, line: lineOf(c, recordId) };
   }
   const like = n ? rows : await act.rowsOf(c.grid, row, { part: true });
@@ -707,6 +721,7 @@ async function move(s, { row, to, timeout = 15_000 }) {
   const part = n ? '' : await undrawn(c, await cardsDrawn(c), 'cards', 'sort the Table so that it comes first');
   if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards ${part && 'drawn '}are named "${row}" (a card is named in full)${part}`, { row, snapshot: await act.snapshot(c.main) });
   const recordId = idOf(await card.getByRole('link').first().getAttribute('href'));
+  await refuseTwin(c, recordId, row, await cardsDrawn(c), 'move takes a name only, so it cannot tell them apart');
   const picklists = await picklistsOf(c);
   const before = await readPicklists(c, recordId, picklists);
   let over = false; // NOT_MOVED thrown: a retry still running clicks and presses nothing more
