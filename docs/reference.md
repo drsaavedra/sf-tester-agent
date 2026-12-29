@@ -1242,7 +1242,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
 | `AMBIGUOUS` | 14 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
-| `AMBIGUOUS_ROW` | 4 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
+| `AMBIGUOUS_ROW` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
@@ -1358,10 +1358,10 @@ Some codes have cases that their message in the table does not show:
   `candidates` in the evidence gives the Id and the name of each row that has the name or holds the text, to a maximum of 10. `open` also takes a part of the text.
   If the message says that the page drew only some of the rows, the record can be in the list. Search for the row, or use `sf_hover` on
   the last row to draw more. For `move`, sort the Table so that the card comes first, because Kanban does not keep a search.
-  `AMBIGUOUS_ROW` also occurs when a second record of the same name is in the list but the page did not draw it.
-- `rows` in an `sf_list` result is the number of rows that the page drew. Lightning draws the next rows when the user scrolls.
-  `sort`, `search`, `filter` and `removeFilter` add `serverRows` when the server lists more rows, to a maximum of 50. They do a check of
-  the drawn rows only. `countHidden` shows that ticked rows hid the number of rows in the list, thus that number had no check.
+  A second record of the same name that the page did not draw gives no `AMBIGUOUS_ROW` (L44 in `docs/known-limits.md`). Give the record Id.
+- `rows` in an `sf_list` result is the number of drawn rows, to a maximum of 50. Lightning draws the next rows when the user scrolls.
+  `sort`, `search`, `filter` and `removeFilter` do a check of these rows only. They add `serverRows`, the number of rows in the first page
+  of the server (maximum 50), when it is more than `rows`. `countHidden` shows that ticked rows hid the number of rows in the list, thus that number had no check.
 - `ROW_NOT_FOUND` from `sf_click`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
