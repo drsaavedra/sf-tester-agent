@@ -870,12 +870,10 @@ test('modal.find sees a hidden box in the shadow root a dialog is slotted into, 
   });
 });
 
-// Page functions cannot share a helper, so the climb is written out in each file: one fixed alone leaves the others wrong.
-test('the composed-parent climb is the same line in every file, no org', () => {
+// A second copy of the climb, fixed or not alone, would leave the others wrong.
+test('the composed-parent climb is written in one file, no org', () => {
   const src = path.join(__dirname, '../src');
-  const lines = fs.readdirSync(src).filter((f) => f.endsWith('.js')).flatMap((f) => fs.readFileSync(path.join(src, f), 'utf8').split('\n').filter((l) => /const up = \(n\)/.test(l)).map((l) => l.trim()));
-  assert.ok(lines.length >= 3, `${lines.length} found`);
-  assert.equal(new Set(lines).size, 1, lines.join('\n'));
+  assert.deepEqual(fs.readdirSync(src).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(src, f), 'utf8').includes('createTreeWalker')), ['composed.js']);
 });
 
 test('a missed click does not blame the button\'s own content that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {

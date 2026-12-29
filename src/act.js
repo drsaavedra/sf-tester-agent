@@ -4,6 +4,7 @@
 // table row containing some text. A miss or a tie throws with what was there, so the agent can re-aim.
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
 const { SfUiError, AT } = require('./errors');
+const { composed } = require('./composed');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
@@ -337,18 +338,15 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   await target.click({ timeout, force: under }); // force: at its centre, whatever takes the press there
   const saved = download && (await savedDownload(await downloading, { name, text }));
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
-  const after = await el.evaluate((e) => {
+  const after = await el.evaluate(composed((e) => {
     if (!e.isConnected) return null;
     const r = e.getBoundingClientRect();
     // What sits on its centre now, if not itself: the layer to blame for a miss (through shadow hosts).
     let over = e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
-    // The composed parent, as in layer.js: parentNode jumps from an Aura component.
-    const tree = document.createTreeWalker(document);
-    const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
-    for (let n = over; n; n = up(n)) if (n === e) over = null;
+    if (chain(over).includes(e)) over = null;
     return { clicked: e.__sfUiClicked, released: e.__sfUiReleased, disabled: e.disabled === true || e.getAttribute('aria-disabled') === 'true',
       over: over && { tag: over.localName, ...(over.id && { id: over.id }) }, box: { x: r.x, y: r.y, width: r.width, height: r.height } };
-  }).catch(() => null);
+  })).catch(() => null);
   if (after && !after.clicked && (after.box.x !== before.x || after.box.y !== before.y)) {
     const dy = Math.round(after.box.y - before.y);
     throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name: name instanceof RegExp ? String(name) : name, text, before, after: after.box });

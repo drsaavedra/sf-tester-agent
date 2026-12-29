@@ -7,6 +7,7 @@
 const { requireEnglish } = require('./session');
 const { floored } = require('./wait');
 const { cut, DIALOG_MAX, lost } = require('./act');
+const { composed } = require('./composed');
 const { SfUiError } = require('./errors');
 
 // One deadline for both waits; 0 is one short look (Playwright reads a 0 timeout as none, so it would wait for ever).
@@ -44,19 +45,13 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
 // composer is a dialog too, and may sit after it in the page. DOM order is not stacking order: a modal the page hid when
 // a newer one opened over it loses to that one (R7), and to a panel painted over it (the Quick Text panel, a duplicate
 // alert over a New form, measured), but not to a utility panel beside it (D8, F-fixtures-26).
-function newest(els, mark) {
-  // The composed parent, as in layer.js: parentElement jumps from an Aura component.
-  const tree = document.createTreeWalker(document);
-  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
-  const chain = (n) => { const out = []; for (; n; n = up(n)) out.push(n); return out; };
+const newest = composed((els, mark) => {
   // The middle of d lies in the box of form and, through shadow roots, takes the mouse there.
   const over = (d, form) => {
     const [r, f] = [d.getBoundingClientRect(), form.getBoundingClientRect()];
     const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
     if (x < f.left || x > f.right || y < f.top || y > f.bottom) return false;
-    let at = document.elementFromPoint(x, y);
-    for (let in_; at?.shadowRoot && (in_ = at.shadowRoot.elementFromPoint(x, y)) && in_ !== at;) at = in_;
-    return chain(at).includes(d);
+    return chain(hitAt(x, y)).includes(d);
   };
   const all = els.map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: chain(d).find((e) => e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') }));
   const form = all.findLast((x) => x.modal);
@@ -64,7 +59,7 @@ function newest(els, mark) {
   if (!top) return null;
   if (!top.d.hasAttribute('data-sf-ui-dialog')) top.d.setAttribute('data-sf-ui-dialog', mark);
   return { mark: top.d.getAttribute('data-sf-ui-dialog'), hiddenBy: top.by && `<${top.by.tagName.toLowerCase()}${top.by.className ? ` class="${String(top.by.className).slice(0, 60)}"` : ''}>` };
-}
+});
 
 // What sf_modal snapshot answers: the snapshot, or for a dialog the page hides from assistive tech, its text and the hider.
 async function read(dialog, snapshot) {
