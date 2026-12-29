@@ -2143,3 +2143,9 @@ test('toasts reads a lightning/toast toast in its container, once, no org', { ti
   assert.deepEqual((await act.toasts(page, { timeout: 2_000 })).map(({ type, title, message }) => ({ type, title, message })),
     [{ type: 'warning', title: 'Sticky', message: 'It stays' }]);
 });
+
+test('the text of a dialog hidden from assistive technology says where it was cut', async () => {
+  const hidden = (n) => ({ hiddenBy: '<div>', innerText: async () => 'x'.repeat(n) });
+  assert.equal((await modal.read(hidden(6000))).text, 'x'.repeat(6000));
+  assert.equal((await modal.read(hidden(7000))).text, `${'x'.repeat(6000)}\n[cut at 6000 of 7000 characters]`);
+});
