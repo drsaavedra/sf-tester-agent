@@ -40,7 +40,7 @@ jobs:
         working-directory: test/fixture
         run: |
           sf project deploy start -o preview --source-dir force-app --wait 30
-          sf org assign permset --name SfUi_Probe -o preview
+          sf org assign permset --name SfUi_Probe --name SfUi_Windows -o preview
           sf org create user -o preview --definition-file config/platform-user-def.json
           sf data query -o preview --query "SELECT Id FROM User WHERE FirstName = 'Probe' AND LastName = 'Platform' FOR VIEW"
       # ponytail: card-move@kanban needs the admin's one-time Kanban Settings (README step 4), which a new org lacks;

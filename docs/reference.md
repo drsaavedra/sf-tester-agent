@@ -1110,7 +1110,8 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 1. Deploy the fixture: `sf project deploy start -o <alias> --source-dir force-app --test-level RunSpecifiedTests
    --tests SfUiProbeControllerTest --tests S4Fix_StampTest`, from `test/fixture`.
-2. Give the org's admin the probe fields: `sf org assign permset --name SfUi_Probe -o <alias>`.
+2. Give the org's admin the probe fields and the SF UI Windows tab: `sf org assign permset --name SfUi_Probe
+   --name SfUi_Windows -o <alias>`. Do this again on an org from before that tab. `test/window-org.test.js` opens it.
 3. Store its auth URL as the `SF_TESTER_VALIDATION_AUTH_URL` secret of this repo.
 4. Open the SF UI Probes "Kanban Probes" list view as Kanban once and set Group By to Kind. Salesforce asks for
    it the first time a user shows that list as Kanban, and keeps it per user, so no deploy carries it.
