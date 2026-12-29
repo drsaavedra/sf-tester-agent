@@ -22,12 +22,15 @@ const FIRST = `<main><h1>First</h1><input aria-label="Note"><iframe title="inner
   <button onclick="setTimeout(() => { confirm('One?'); setTimeout(() => confirm('Two?'), 150); }, 300)">Ask twice</button>
   <button onclick="alert('Noted'); say('noted')">Ask alert</button>
   <span style="position:relative"><input type="checkbox" id="agree" style="width:16px;height:16px;margin:0" onclick="say('agree ' + confirm('Agree?'))"><label for="agree"><span style="position:absolute;left:0;top:0;width:16px;height:16px;background:#ccc"></span>Agree</label></span><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
+const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b></div><script>setTimeout(() => { b.innerHTML = '<h1>${h1}</h1><p>Total Records 3</p><a href=/third>Drill in</a>'; }, 600)</script></body>"></iframe></main>`;
 const PAGES = {
   '/lightning/page/home': `<main><h1>Home</h1><button onclick="history.pushState({}, '', '/lightning/r/X/001'); document.querySelector('main').innerHTML = '<h1>Record</h1>'">Go inside</button></main>
     <script>addEventListener('popstate', () => setTimeout(() => { document.querySelector('main').innerHTML = '<h1>Home again</h1>'; }, 500));</script>`,
   '/lightning/flow/Good_Flow': '<div role="main"><article role="main" id="f">Loading</article></div><p>Header</p><script>setTimeout(() => { f.innerHTML = "<h1>Step</h1><p>one</p>"; }, 2_500)</script>',
   '/lightning/flow/No_Flow': '<main>Flow "No_Flow" is not found or doesn\'t have an active version. Contact your admin for more information.</main>',
   '/lightning/cmp/c__myCard': '<main><h1>Card</h1></main>',
+  '/lightning/r/Report/00O000000000001/view': REPORT('Report: Sales'),
+  '/lightning/r/Dashboard/01Z000000000001/view': REPORT('Looks like something went wrong.'),
   '/lightning/n/First': FIRST,
   '/lightning/r/Account/001000000000002/view': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',

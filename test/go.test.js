@@ -1,6 +1,6 @@
 'use strict';
 
-// sf_go and the browser's keys, through the MCP server on a real Chrome and a stub site: no org.
+// sf_go, a report by id and the browser's keys, through the MCP server on a real Chrome and a stub site: no org.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -58,6 +58,20 @@ test('back in a window a click opened closes it, and the page under it is as it 
   const r = await call('sf_go', { to: 'back' });
   assert.deepEqual([r.url, r.windowClosed], ['http://org.test/lightning/n/First', ['http://org.test/second']], JSON.stringify(r));
   assert.match(r.snapshot, /textbox "Note"[^\n]*: kept/);
+});
+
+test('sf_open_record opens a report in its frame, and another tool names it instead of waiting', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_open_record', { recordId: '00O000000000001' });
+  assert.deepEqual([r.objectApiName, r.frame, /Total Records 3/.test(r.snapshot)], ['Report', 'iframe[title="Analytics"]', true], JSON.stringify(r));
+  await call('sf_click', { role: 'link', name: 'Drill in', frame: r.frame });
+  await call('sf_wait', { text: 'Third', frame: r.frame });
+  const back = await call('sf_go', { to: 'back' });
+  assert.equal(back.url, r.url, `back inside the iframe: ${JSON.stringify(back)}`);
+  assert.equal((await call('sf_wait', { text: 'Total Records 3', frame: r.frame, timeoutMs: 5_000 })).ok, true);
+  assert.equal((await call('sf_open_record', { recordId: '01Z000000000001' })).code, 'RECORD_UNAVAILABLE');
+  const other = await call('sf_actions', { recordId: '00O000000000001' });
+  assert.deepEqual([other.code, /sf_open_record/.test(other.message)], ['BAD_ARGS', true], JSON.stringify(other));
 });
 
 test('sf_press refuses a key the browser takes, but not one that edits the text box in focus', { timeout: 60_000 }, async (t) => {

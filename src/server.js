@@ -1042,9 +1042,13 @@ tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page
   return { userId, ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
 });
 
-tool('sf_open_record', 'Open a record page and wait until it has loaded. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',
+tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) and wait until it has loaded. A report or dashboard sits in an iframe: it returns frame, to pass to the tools that take one, and the snapshot inside it. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',
   { recordId: z.string(), objectApiName: z.string().optional() },
   async ({ recordId, objectApiName }) => {
+    if (lib.nav.reportOf(recordId)) {
+      const { root, ...r } = await lib.go.openReport(need(), recordId);
+      return { ...r, snapshot: await snapshot(root) };
+    }
     const r = await lib.nav.openRecord(need(), recordId, { objectApiName });
     return { ...r, flexiPage: await lib.discover.renderedPage(state.s) };
   });

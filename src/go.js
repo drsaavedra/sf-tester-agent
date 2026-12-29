@@ -83,10 +83,26 @@ async function move(s, to, { timeout = 60_000 }) {
   await drawn(body(s), { timeout: left(end), what: `the page after ${to}` });
 }
 
+// A report or a dashboard by its id: Lightning draws it in an iframe, on a page of its own and not a record page.
+async function openReport(s, recordId, { timeout = 60_000 } = {}) {
+  nav.segment(recordId);
+  const what = nav.reportOf(recordId);
+  const end = Date.now() + timeout;
+  await windows.home(s);
+  await s.page.goto(`${s.origin}/lightning/r/${what}/${recordId}/view`, { timeout });
+  const iframe = s.page.locator('iframe').locator('visible=true').first();
+  const title = iframe.contentFrame().getByRole('heading', { level: 1 }).first();
+  await title.waitFor({ timeout: left(end) }).catch((e) => { throw e.name === 'TimeoutError' ? new SfUiError('RECORD_UNAVAILABLE', `${what} ${recordId} drew nothing within ${timeout / 1000} s`, { recordId, url: s.page.url() }) : e; });
+  const root = iframe.contentFrame().locator('body');
+  const text = await drawn(root, { timeout: left(end), what: `${what} ${recordId}` });
+  if (/^Looks like something went wrong/.test((await title.innerText()).trim())) throw new SfUiError('RECORD_UNAVAILABLE', `${what} ${recordId} did not load`, { recordId, text: text.slice(0, 300) });
+  return { recordId, objectApiName: what, url: s.page.url(), frame: `iframe[title="${await iframe.getAttribute('title')}"]`, root };
+}
+
 const go = (s, { to, name, recordId, ...opts }) => {
   if (!MOVES.includes(to)) return place(s, to, { name, recordId, ...opts });
   if (name || recordId) throw new SfUiError('BAD_ARGS', `${to} takes no name or recordId`, { to, name, recordId });
   return move(s, to, opts);
 };
 
-module.exports = { TO: [...MOVES, ...Object.keys(PLACES)], MOVES, go };
+module.exports = { TO: [...MOVES, ...Object.keys(PLACES)], MOVES, go, openReport };

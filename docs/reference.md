@@ -1157,7 +1157,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_start` | `login` | Start a browser session logged into Lightning as the owner of an sf CLI alias; one open on the same id ends first. |
 | `sf_login_as` | `login` | Become another user for this whole session, until sf_start returns it to the alias owner. |
 | `sf_whoami` | `read` | The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read ... |
-| `sf_open_record` | `readSideEffect` | Open a record page and wait until it has loaded. |
+| `sf_open_record` | `readSideEffect` | Open a record page, a report (00O) or a dashboard (01Z) and wait until it has loaded. |
 | `sf_open_tab` | `readSideEffect` | Open a custom tab by its API name, its label, or its API name without a managed package's ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. |
 | `sf_open_list` | `readSideEffect` | Open an object's list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out ... |
 | `sf_open_related_list` | `readSideEffect` | Open a record's related list by relationship name (Contacts, Things__r). |
