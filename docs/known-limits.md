@@ -44,7 +44,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page, with three exceptions: L41, L43 and L44 can give a wrong PASS. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search.
+A limit does not give a wrong PASS or a wrong FAIL about the page, with three exceptions: L41, L43 and L44 can give a wrong PASS. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, and L44 from the check of long lists.
 
 ### Forms and fields
 
@@ -67,7 +67,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with three ex
 
 - **L14** `sf_click`: the row checkbox of an Aura list or grid, for example the Recycle Bin list and the Add Products picker. The call gives a raw `LOCATOR_TIMEOUT` after 10 s and the box gets no tick. In the Recycle Bin, use "Show Actions" on the row. The picker has no workaround.
 - **L43** `sf_list` with `action: "search"` and `noRow: true`: a record that a user made a short time before. The search index of Salesforce can be late, and then the list shows no row for a record that the user can see. The page and the server agree, thus the check passes. Use `noRow` for a record that a search found before, for example as a different user.
-- **L44** `sf_list`: two records of the list have the same name, and the page drew only one of them. The tool compares a name with the drawn rows only, thus the action uses the drawn record and gives no `AMBIGUOUS_ROW`. Give the record Id. `move` takes only a name: make sure that the name is unique in the list.
+- **L44** `sf_list`: two records of the list have the same name, and the page drew only one of them. The tool compares a name with the drawn rows only, thus the action uses the drawn record and gives no `AMBIGUOUS_ROW`. Give the record Id. `move` and `open` do not take an Id: make sure that the text is unique in the list.
 
 ### Flows
 
