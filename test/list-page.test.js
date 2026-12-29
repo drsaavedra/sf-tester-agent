@@ -1428,3 +1428,58 @@ test('sf_open_list with a list view named never reads the overrides, whatever th
   await assert.rejects(nav.openList(s, 'ns__Thing__c', 'All', { timeout: 6_000 }), (e) => e.name === 'TimeoutError');
   assert.equal(asked.length, 0);
 });
+
+// A list of n records at the size measured on an org: the server's page holds 50, the page draws 22 rows of 38 px in a
+// 598 px scroller and the next 22 on a scroll to its end. rows: the ids drawn; more: false draws no more; spacer: px of blank.
+const idAt = (i) => `a03${String(i).padStart(12, '0')}AAA`;
+const upTo = (n) => Array.from({ length: n }, (_, i) => idAt(i + 1));
+const longList = async (t, { n = 68, rows = upTo(22), status = n > 50 ? '50+ items' : `${n} items`, more = true, spacer = 0 } = {}) => {
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: upTo(Math.min(n, 50)).map((id) => ({ id })) } : INFO));
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><input type="search" aria-label="Search this list...">
+<div id="view" style="height:598px;overflow-y:auto"><table role="grid" aria-label="All" style="border-spacing:0"><thead style="position:sticky;top:0"><tr><th role="columnheader" aria-label="Kind" aria-sort="none" id="h">
+<button onclick="document.getElementById('h').setAttribute('aria-sort', 'ascending')">Sort by: Kind</button></th></tr></thead><tbody></tbody></table><div style="height:${spacer}px"></div></div></div>
+<script>const all = ${JSON.stringify(upTo(n))}; const view = document.getElementById('view');
+const draw = (ids) => { document.querySelector('tbody').innerHTML = ids.map((id) => '<tr style="height:38px"><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/' + id + '/view">probe ' + Number(id.slice(3, 15)) + '</a></th></tr>').join(''); };
+let shown = ${JSON.stringify(rows)}; draw(shown);
+if (${more}) view.onscroll = () => { if (view.scrollTop + view.clientHeight >= view.scrollHeight - 1) draw(shown = all.slice(0, shown.length + 22)); };</script>`);
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  return s;
+};
+const sortLong = (s) => list.ACTIONS.sort[0](s, { column: 'Kind', timeout: 1_000 });
+const mismatch = (why) => (e) => e.code === 'LIST_MISMATCH' && why.test(e.message);
+
+test('sort passes a list longer than the rows drawn, and says how many of the server\'s rows it checked', { timeout: 60_000 }, async (t) => {
+  const s = await longList(t);
+  assert.deepEqual(await sortLong(s), { column: 'Kind', field: 'Kind__c', direction: 'ascending', rows: 22, serverRows: 50 });
+  await s.page.evaluate(() => { document.getElementById('view').scrollTop = 1e6; });
+  await s.page.getByText('probe 44', { exact: true }).waitFor();
+  assert.deepEqual([(await sortLong(s)).rows, (await sortLong(s)).serverRows], [44, 50], 'after one scroll');
+  const mid = await longList(t, { n: 32 });
+  assert.deepEqual([(await sortLong(mid)).rows, (await sortLong(mid)).serverRows], [22, 32]);
+  const ticked = await longList(t, { status: '1 item selected' });
+  assert.equal((await sortLong(ticked)).rows, 22, 'the status line counts only the ticked rows');
+});
+
+test('sort fails a long list whose drawn rows are out of order or lack one', { timeout: 30_000 }, async (t) => {
+  const rows = upTo(22);
+  await assert.rejects(sortLong(await longList(t, { rows: [...rows.slice(0, 20), rows[21], rows[20]] })), mismatch(/22 rows on the page, 50 from the server; row 21 differs/));
+  await assert.rejects(sortLong(await longList(t, { rows: upTo(23).filter((id) => id !== idAt(5)) })), mismatch(/row 5 differs/));
+});
+
+test('sort fails a long list that drew too few rows: none, a part of the view, or no more at the end of the scroll', { timeout: 30_000 }, async (t) => {
+  await assert.rejects(sortLong(await longList(t, { rows: [] })), mismatch(/0 rows on the page, 50 from the server; the list did not draw the rest/));
+  await assert.rejects(sortLong(await longList(t, { rows: upTo(8), spacer: 900 })), mismatch(/the list did not draw the rest/), 'blank below row 8, though it scrolls');
+  const stuck = await longList(t, { more: false });
+  await stuck.page.evaluate(() => { document.getElementById('view').scrollTop = 1e6; });
+  await assert.rejects(sortLong(stuck), mismatch(/22 rows on the page, 50 from the server; the list did not draw the rest/));
+});
+
+test('sort fails a long list whose status line does not count the rows not drawn', { timeout: 30_000 }, async (t) => {
+  await assert.rejects(sortLong(await longList(t, { status: '22 items' })), mismatch(/the status line counts 22\)/));
+  await assert.rejects(sortLong(await longList(t, { n: 32, status: '50+ items' })), mismatch(/the status line counts 50\+\)/), 'rows of a wider list');
+});
+
+test('search passes a result longer than the rows drawn and fails one out of order', { timeout: 30_000 }, async (t) => {
+  assert.deepEqual(await searchList(await longList(t)), { text: 'probe', items: 50, more: true, rows: 22, serverRows: 50 });
+  await assert.rejects(searchList(await longList(t, { rows: upTo(22).reverse() })), (e) => e.code === 'SEARCH_NOT_APPLIED' && /row 1 differs/.test(e.message));
+});

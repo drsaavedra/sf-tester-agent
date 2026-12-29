@@ -73,14 +73,23 @@ async function until(read, ok, { timeout, code, message }) {
 
 const statusOf = async (c) => counts(await c.status.innerText({ timeout: 10_000 }));
 const idOf = (href) => nav.recordIdOf(href || '');
-// The record ids of the grid's rows, in page order (the first 50 a page loads).
-async function gridIds(c) {
-  const links = c.grid.getByRole('rowheader').getByRole('link');
-  return (await links.evaluateAll((as) => as.map((a) => a.getAttribute('href')))).map(idOf).slice(0, 50);
+const PAGE = 50; // the rows of one server page
+// The record ids of the rows drawn, in page order, and below: the last of them is still out of view, under a scroll.
+// Lightning draws a batch by the window's height (22 rows at 956 px) and the next one only when the user scrolls down.
+async function drawn(c) {
+  const { hrefs, below } = await c.grid.getByRole('rowheader').getByRole('link').evaluateAll((as) => {
+    const up = (n) => n.assignedSlot || n.parentElement || n.getRootNode().host;
+    let n = as.at(-1);
+    while (n && !(/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight)) n = up(n);
+    const bottom = (el) => el.getBoundingClientRect().bottom;
+    return { hrefs: as.map((a) => a.getAttribute('href')), below: !!n && bottom(as.at(-1)) > bottom(n) };
+  });
+  return { ids: hrefs.map(idOf), below };
 }
+const gridIds = async (c) => (await drawn(c)).ids.slice(0, PAGE);
 // The ids the server lists for this list view, sorted and searched as given, first page.
 async function serverIds(c, { sortBy, searchTerm } = {}) {
-  const q = new URLSearchParams({ pageSize: '50', ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
+  const q = new URLSearchParams({ pageSize: String(PAGE), ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
   const r = await api.call(c.s, `/ui-api/list-records/${c.objectApiName}/${c.listView}?${q}`);
   return r.records.map((x) => x.id);
 }
@@ -90,14 +99,36 @@ const searchOf = (c) => c.main.getByRole('searchbox', { name: 'Search this list.
 const termOf = async (c) => ((await c.main.getByRole('searchbox', { name: 'Search this list...' }).count()) ? searchOf(c) : undefined);
 const sortOf = (c) => (c.info.orderedByInfo || []).map((o) => `${o.isAscending ? '' : '-'}${o.fieldApiName}`).join(',') || undefined;
 
-// The grid shows what the server lists for that sort and search, row for row: LIST_MISMATCH when it never does.
+// The grid beside the server's page, with the status line's count when only part of that page is drawn.
+async function compare(c, server) {
+  const { ids, below } = await drawn(c);
+  const grid = ids.slice(0, PAGE);
+  return { grid, server, ...(grid.length < server.length && { below, ...(below && { status: await statusOf(c) }) }) };
+}
+// Every row of the server's page in its order; or its first rows, the last one out of view, while the status line counts
+// the rest as loaded (it counts only the ticked rows when there are any).
+function agrees({ grid, server, below, status }) {
+  if (same(grid, server)) return true;
+  const loaded = () => status.selected > 0 || (server.length < PAGE ? status.items === server.length && !status.more : status.items >= PAGE);
+  return !!below && same(grid, server.slice(0, grid.length)) && loaded();
+}
+// Why they do not agree: the first row that differs, or a page that drew too few.
+function differs({ grid, server, below, status }) {
+  const i = grid.findIndex((id, k) => id !== server[k]);
+  if (i >= 0) return `row ${i + 1} differs`;
+  return below ? `the status line counts ${status.items}${status.more ? '+' : ''}` : 'the list did not draw the rest';
+}
+// serverRows only when the page has drawn fewer than the server's page: the rows past them are not checked.
+const rowsOut = ({ grid, server }) => ({ rows: grid.length, ...(grid.length < server.length && { serverRows: server.length }) });
+
+// The grid shows what the server lists for that sort and search (agrees): LIST_MISMATCH when it never does.
 async function confirmRows(c, { sortBy, searchTerm, timeout = 15_000, code = 'LIST_MISMATCH', what = 'the list' }) {
   let want = await serverIds(c, { sortBy, searchTerm });
   let reads = 0;
   return until(async () => {
     if ((reads += 1) % 8 === 0) want = await serverIds(c, { sortBy, searchTerm }); // a search index can lag a new record
-    return { grid: await gridIds(c), server: want };
-  }, (x) => same(x.grid, x.server), { timeout, code, message: (x) => `${what} does not show what the server lists (${x.grid.length} rows on the page, ${x.server.length} from the server)` });
+    return compare(c, want);
+  }, agrees, { timeout, code, message: (x) => `${what} does not show what the server lists (${x.grid.length} rows on the page, ${x.server.length} from the server; ${differs(x)})` });
 }
 
 // A column of the list by its header label: its field and its header cell.
@@ -120,8 +151,8 @@ async function sort(s, { column, direction = 'ascending', timeout = 15_000 }) {
   const sorted = await header.getAttribute('aria-sort');
   if (sorted !== direction) throw new SfUiError('SORT_NOT_APPLIED', `the ${column} header shows ${sorted}, not ${direction}`, { column, direction, sorted });
   const sortBy = `${direction === 'descending' ? '-' : ''}${field}`;
-  const { grid } = await confirmRows(c, { sortBy, searchTerm: await termOf(c), timeout, what: `the list sorted by ${column} ${direction}` });
-  return { column, field, direction, rows: grid.length };
+  const seen = await confirmRows(c, { sortBy, searchTerm: await termOf(c), timeout, what: `the list sorted by ${column} ${direction}` });
+  return { column, field, direction, ...rowsOut(seen) };
 }
 
 // Two empty lists agree, so a search with no row fails unless the caller says with noRow that none is expected.
@@ -136,24 +167,24 @@ async function search(s, { text, noRow = false, timeout = 15_000 }) {
     await act.click(c.main, { name: 'Refresh' });
     await act.fill(c.main, { role: 'searchbox', name: 'Search this list...', value: text });
     await act.press(s.page, { key: 'Enter' });
-    return (await confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what })).grid;
+    return confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what });
   };
   const expected = (ids) => (ids.length === 0) === noRow;
   const code = noRow ? 'ROW_STILL_SHOWN' : 'RECORD_NOT_SHOWN';
   const message = (ids) => (noRow ? `${what} still shows ${ids.length} row(s), and noRow expects none` : `${what} shows no row (noRow: true is for a search that must find none)`);
-  let grid = await apply();
-  if (!expected(grid)) {
+  let seen = await apply();
+  if (!expected(seen.grid)) {
     // A search index can lag a new or a deleted record: search again once the server's answer changes.
     await until(() => serverIds(c, want), expected, { timeout: Math.max(2_000, end - Date.now()), code, message });
-    grid = await apply();
-    if (!expected(grid)) throw new SfUiError(code, message(grid), { seen: grid });
+    seen = await apply();
+    if (!expected(seen.grid)) throw new SfUiError(code, message(seen.grid), { seen: seen.grid });
   }
   // A grid still loading is empty too: the status line must count no rows beside it.
   if (noRow) await until(() => statusOf(c), (x) => !x.items, { timeout, code: 'SEARCH_NOT_APPLIED', message: (x) => `${what} has no row on the server, and the status line still counts ${x.items}` });
   const box = await searchOf(c);
   if (box !== String(text)) throw new SfUiError('SEARCH_NOT_APPLIED', `the search box holds "${box}", not "${text}"`, { text, box });
   const { items, more } = await statusOf(c);
-  return { text, ...(noRow && { noRow }), items, ...(more && { more }), rows: grid.length };
+  return { text, ...(noRow && { noRow }), items, ...(more && { more }), ...rowsOut(seen) };
 }
 
 // The grid's rows whose name cell holds that link: found again at each use, so a re-render does not lose the row.
@@ -595,9 +626,9 @@ async function filtered(c, field, operator, value, n, timeout) {
   const info = await confirmFilters(c, field, operator, value, n, timeout);
   const want = { sortBy: sortOf(c), searchTerm: await termOf(c) };
   // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh on a mismatch.
-  if (!same(await gridIds(c), await serverIds(c, want))) await act.click(c.main, { name: 'Refresh' });
-  const { grid } = await confirmRows({ ...c, info }, { ...want, timeout, what: 'the filtered list' });
-  return { field, value, filters: (info.filteredByInfo || []).length, rows: grid.length };
+  if (!agrees(await compare(c, await serverIds(c, want)))) await act.click(c.main, { name: 'Refresh' });
+  const seen = await confirmRows({ ...c, info }, { ...want, timeout, what: 'the filtered list' });
+  return { field, value, filters: (info.filteredByInfo || []).length, ...rowsOut(seen) };
 }
 
 // What each display shows once it renders, with rows or none (nav.displays).
