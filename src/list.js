@@ -764,7 +764,10 @@ async function open(s, { row, timeout = 30_000 }) {
   const at = s.panelList;
   if (!at) await display(s, { display: 'Split View', timeout });
   else if (!(await at.panel.isVisible())) throw new SfUiError('NOT_ON_LIST', `the console's side panel no longer shows ${at.title}: open the list again with sf_open_list`, { url: s.page.url() });
-  const pane = at ? nav.splitPane(at.panel) : nav.mainPane(s.page); // in main or not by app
+  // In main or not by app. With no tab selected a console's panel is the open list's own; the row's tab then stands beside it.
+  const panel = at ? at.panel : nav.consolePanel(s.page);
+  const inPanel = at || (await nav.mainPane(s.page).and(nav.splitPane(panel)).isVisible());
+  const pane = inPanel ? nav.splitPane(panel) : nav.mainPane(s.page);
   const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
     // The pane draws 50 rows and the next ones on a scroll.
     const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
@@ -773,12 +776,12 @@ async function open(s, { row, timeout = 30_000 }) {
   });
   const recordId = idOf(await link.getAttribute('href'));
   await act.click(pane, { row, partRow: true, role: 'link', timeout: 10_000 });
-  await confirmSplit(s, recordId, timeout);
+  await confirmSplit(s, recordId, timeout, pane);
   return { recordId, url: s.page.url() };
 }
 // The record page shows that record, its highlights loaded, with the split view's list still beside it.
-const confirmSplit = (s, recordId, timeout) => until(async () => nav.showsRecord(s.page.url(), recordId)
-  && (await s.page.getByRole('main').locator(A.highlights).filter({ visible: true }).count()) > 0 && (await nav.splitPane(s.page).isVisible()),
+const confirmSplit = (s, recordId, timeout, pane = nav.mainPane(s.page)) => until(async () => nav.showsRecord(s.page.url(), recordId)
+  && (await s.page.getByRole('main').locator(A.highlights).filter({ visible: true }).count()) > 0 && (await pane.isVisible()),
 Boolean, { timeout, code: 'RECORD_NOT_SHOWN', message: () => `${recordId} is not open beside the split view list` });
 
 // Each action: its function, the arguments it needs and the ones it may take; any other is BAD_ARGS, never ignored.
