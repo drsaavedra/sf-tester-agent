@@ -1196,6 +1196,7 @@ const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, fra
     // A recordId alone is the record page: open it, never act on whichever record is open.
     if (!lib.nav.isId(recordId)) throw new lib.SfUiError('BAD_ARGS', `${recordId} is not a record id`, { recordId });
     await lib.lwc.onRecord(s, recordId);
+    scope = s.page; // not a window it closed
   }
   if (!frame) return scope;
   // Inside an iframe (a report, a Visualforce page): the one visible match.

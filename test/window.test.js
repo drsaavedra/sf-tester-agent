@@ -274,3 +274,14 @@ test('a prompt whose answer did not arrive is not said to be answered', async ()
   await heard.dialog({ type: () => 'prompt', message: () => 'Name it', defaultValue: () => 'Draft', accept: async () => { throw new Error('closed'); } });
   assert.deepEqual((await window.take(s)).prompts, [{ type: 'prompt', message: 'Name it', default: 'Draft', answer: 'none: its page closed first' }]);
 });
+
+test('a tool that names the record under a window goes back to it and does not reload it', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const recordId = '001000000000001';
+  await call('sf_click', { recordId, name: 'Ask alert' }); // opens the record, and writes on it
+  await call('sf_click', { recordId, role: 'link', name: 'Open second' });
+  const r = await call('sf_wait', { recordId, text: 'noted', timeoutMs: 1_000 }); // a reload would lose it
+  assert.deepEqual([r.ok ?? r.code, r.windowClosed], [true, ['http://org.test/second']], JSON.stringify(r));
+  await call('sf_click', { recordId, role: 'link', name: 'Open second' });
+  assert.equal((await call('sf_click', { recordId: '001000000000002', name: 'Ask alert' })).ok, true, 'another record opens on the first page');
+});

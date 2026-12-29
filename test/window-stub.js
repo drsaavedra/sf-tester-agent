@@ -22,6 +22,8 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
   <button onclick="alert('Noted'); say('noted')">Ask alert</button><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const PAGES = {
   '/lightning/n/First': FIRST,
+  '/lightning/r/Account/001000000000001/view': FIRST,
+  '/lightning/r/Account/001000000000002/view': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
   '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',
   '/stuck': '<title>Stuck</title><main><h1>Stuck</h1></main><script>const end = Date.now() + 15000; while (Date.now() < end);</script>',
@@ -32,6 +34,7 @@ lib.session.fromAlias = async () => ({});
 lib.session.loginAsEnabled = async () => ({ loginAs: true });
 lib.form.editRecord = async (s) => ({ page: s.page, missing: [], model: { source: 'pageLayout', fields: [] } });
 lib.form.cancel = async () => {};
+lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.goto(`${s.origin}/lightning/r/Account/${id}/view`); return { objectApiName: 'Account' }; };
 lib.session.start = async () => {
   const browser = await require('playwright-core').chromium.launch({ channel: lib.session.browserChannel(), headless: true });
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
