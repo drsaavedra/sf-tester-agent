@@ -154,11 +154,15 @@ A console app opens records, lists and New forms in tabs. sf-tester works in it 
   tab. `sf_open_list` then returns the panel with a `warning`, and `url` is that of the open tab. In the panel,
   `sf_list` takes only `open`. All other actions answer `LIST_IN_PANEL`, because the open tab can show the list of
   another object. To use them, hide the panel with `sf_click` "Split view mode" and open the list again.
-- **The list opened last.** `sf_list open` takes a row from the panel only when `sf_open_list` opened that list last.
-  The next page load ends this. Then `sf_list` uses the list of the open tab, or answers `NOT_ON_LIST`.
+- **The list opened last.** `sf_list` acts only on the list that `sf_open_list` opened last. An open that fails before it
+  leaves the page changes nothing. A search and a reload also keep that list. If no panel shows the list and the open tab
+  shows a different list, `sf_list` answers `NOT_ON_LIST` and names the two lists. The next page ends this. After
+  `sf_list open` on a list in the main area, the list moves to the panel, and `sf_list` uses it there.
+- **No open tab.** When all tabs are closed, the list shows in the panel and `url` ends in `/lightning`. `sf_open_list`
+  then waits 5 s, because a console can restore its tabs late.
 - **A blank page.** A console sometimes stays blank after its page loads. After 8 s with no tab and no list,
-  `sf_open_list` and `sf_create_record` load the page one more time and return `reloaded: true`. A user must also load
-  such a page again, so put it in the report.
+  `sf_open_list` and `sf_create_record` load the page one more time. Their result, or the evidence of their error, then has
+  `reloaded: true`. A user must also load such a page again, so put it in the report.
 
 ## Experience Cloud sites
 
@@ -1294,7 +1298,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `INVALID_VALUE` | 7 | `api.js`, `form.js` | q holds a lone surrogate, which no URL can carry |
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
-| `LIST_IN_PANEL` | 1 | `list.js` | {s.panelList.title} shows in the console's side panel: {nav.PANEL_WAY} |
+| `LIST_IN_PANEL` | 1 | `list.js` | {at.title} shows in the console's side panel: {nav.PANEL_WAY} |
 | `LIST_MISMATCH` | 2 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server; {differs(x)}) |
 | `LIST_UNAVAILABLE` | 8 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
@@ -1329,7 +1333,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `OWNER_NOT_CHANGED` | 1 | `list.js` | {id} is owned by {x.name}, not {owner} |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
-| `RECORD_NOT_SHOWN` | 2 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
+| `RECORD_NOT_SHOWN` | 3 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
 | `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |
