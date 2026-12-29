@@ -1084,18 +1084,22 @@ tool('sf_object_context', 'The Salesforce facts a tester cannot see on the page,
   },
   async ({ objectApiName, users, fields }) => lib.discover.objectContext(need(), objectApiName, { users, fields }));
 
-tool('sf_edit_record', 'Open the standard Edit dialog for a record as this user. Keeps the form open for sf_set_fields and sf_save.',
+// Keeps the form a tool opened; a component that opened in its place is no form, and leaves none.
+const keepForm = (f) => (state.form = f.customForm ? null : f);
+tool('sf_edit_record', 'Open the standard Edit dialog for a record as this user. Keeps the form open for sf_set_fields and sf_save. A component that overrides Edit returns customForm, as sf_create_record does.',
   { recordId: z.string(), source: z.enum(['pageLayout', 'dynamicForms']).optional().describe('the form model this route was checked on; another one throws SOURCE_MISMATCH') },
   async ({ recordId, source }) => {
-    state.form = await lib.form.editRecord(need(), recordId, { source });
+    const f = await lib.form.editRecord(need(), recordId, { source });
+    if (!keepForm(f)) return f;
     const editable = state.form.model.fields.filter((f) => f.editable).map((f) => `${f.apiName} (${f.dataType}) "${f.label}"`);
     return { source: state.form.model.source, missing: state.form.missing, editable };
   });
 
-tool('sf_create_record', 'Open the New form for an object as this user: New is pressed on the object home, as a user does: a button named New or New <object label>, or that item in the home\'s overflow menu (the Task home, a split view, has New Task under Show N more actions), an object home that is a custom page (a Tab override) throws CUSTOM_HOME with its snapshot and nothing pressed (open it with sf_open_list, then sf_click and sf_fill), a New that a custom component overrides throws CUSTOM_FORM with that component open and its snapshot (go on with sf_fill and sf_click), a home with none throws ACTION_NOT_AVAILABLE, one with two (two New, or two New <object label> and no New) at a second look a second apart AMBIGUOUS, controls naming each, with nothing pressed: no tool opens the form from one of them (after a New pressed with sf_click, sf_set_fields and sf_save are NO_FORM), so end BLOCKED naming both; the form is never opened by its URL. A Task create stays on the Task home and its toast holds no id, so sf_save returns the one Task this user created with the typed Subject during the save (recordIdFrom says so); none or more than one such Task is CREATE_UNCONFIRMED (tasksMade: the count), as is a failed read of them (unread says why), and an empty Subject is outcome blocked (the dialog requires one). Once its id is known the new record is read back and checked as an edit is (each field set, a lookup picked by name by the id of the option picked): a saved create carries values when a field was set (none: nothing was compared), a field it does not hold, or a lookup set by id or cleared that was not compared, is CREATE_UNCONFIRMED with recordId and values, and a failed read with recordId and unread: the record exists, so do not create it again. Once the form\'s dialog has closed, sf_set_fields and sf_save on it throw FORM_CLOSED and never reach another dialog; while another dialog stays over it, FORM_COVERED names that dialog. On an object with several record types, pass recordType (its label): New is pressed and that type chosen in the picker; without it, RECORD_TYPE_REQUIRED lists them. Keeps the form open for sf_set_fields; sf_save then returns the new recordId.',
+tool('sf_create_record', 'Open the New form for an object as this user: New is pressed on the object home, as a user does: a button named New or New <object label>, or that item in the home\'s overflow menu (the Task home, a split view, has New Task under Show N more actions), an object home that is a custom page (a Tab override) throws CUSTOM_HOME with its snapshot and nothing pressed (open it with sf_open_list, then sf_click and sf_fill), a New that a custom component overrides returns customForm with that component open and its snapshot (go on with sf_fill and sf_click), a home with none throws ACTION_NOT_AVAILABLE, one with two (two New, or two New <object label> and no New) at a second look a second apart AMBIGUOUS, controls naming each, with nothing pressed: no tool opens the form from one of them (after a New pressed with sf_click, sf_set_fields and sf_save are NO_FORM), so end BLOCKED naming both; the form is never opened by its URL. A Task create stays on the Task home and its toast holds no id, so sf_save returns the one Task this user created with the typed Subject during the save (recordIdFrom says so); none or more than one such Task is CREATE_UNCONFIRMED (tasksMade: the count), as is a failed read of them (unread says why), and an empty Subject is outcome blocked (the dialog requires one). Once its id is known the new record is read back and checked as an edit is (each field set, a lookup picked by name by the id of the option picked): a saved create carries values when a field was set (none: nothing was compared), a field it does not hold, or a lookup set by id or cleared that was not compared, is CREATE_UNCONFIRMED with recordId and values, and a failed read with recordId and unread: the record exists, so do not create it again. Once the form has closed, sf_set_fields and sf_save on it throw FORM_CLOSED and never reach another dialog; while another dialog stays over it, FORM_COVERED names that dialog. On an object with several record types, pass recordType (its label): New is pressed and that type chosen in the picker; without it, RECORD_TYPE_REQUIRED lists them. Keeps the form open for sf_set_fields; sf_save then returns the new recordId.',
   { objectApiName: z.string(), recordType: z.string().optional().describe('record type label, e.g. Partner Account') },
   async ({ objectApiName, recordType }) => {
-    state.form = await lib.form.createRecord(need(), objectApiName, { recordType });
+    const f = await lib.form.createRecord(need(), objectApiName, { recordType });
+    if (!keepForm(f)) return f;
     return { missing: state.form.missing, editable: state.form.model.fields.filter((f) => f.editable).map((f) => `${f.apiName} (${f.dataType}) "${f.label}"`) };
   });
 
@@ -1109,7 +1113,7 @@ tool('sf_edit_inline', 'Open inline edit from the pencil on one view field of a 
 // The form sf_edit_record, sf_edit_inline or sf_create_record opened in this session.
 const openForm = () => {
   need();
-  if (!state.form) throw new lib.SfUiError('NO_FORM', 'call sf_edit_record, sf_edit_inline or sf_create_record first');
+  if (!state.form) throw new lib.SfUiError('NO_FORM', 'call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click');
   return state.form;
 };
 

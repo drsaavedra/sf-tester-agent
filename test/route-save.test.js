@@ -111,6 +111,16 @@ test('a scenario that enters by an sf_open_list on a custom home, which warns, s
   assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
   assert.deepEqual(saved()[0].route, [home, { tool: 'sf_api', args: check }]);
 });
+test('a scenario that goes on in a component that overrides New saves the press that opens it, and leaves no form', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  await call('sf_create_record', { objectApiName: 'Stub__c' }); // an earlier form, which the component must not leave in use
+  await run(call, 'Overridden New', 'PASS', [['sf_create_record', { objectApiName: 'Custom__c' }], ['sf_api', check]]);
+  assert.deepEqual(saved()[0].route.map((x) => x.tool), ['sf_create_record', 'sf_api']);
+  const next = await call('sf_set_fields', { values: { Name: 'x' } });
+  assert.equal(next.body.code, 'NO_FORM');
+  assert.match(next.body.message, /customForm.*sf_fill and sf_click/);
+});
+
 test('a scenario that starts on the page the last one left saves a route that opens it', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const record = { tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } };
