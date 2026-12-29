@@ -148,16 +148,19 @@ function look(source, { target, keep }) {
   const crossed = (from0, from1, to0, to1) => split(split(from0, from1).only, split(to1, to0).only).both.length;
   if (own != null && (crossed(a0, a1, z0, z1) || crossed(z0, z1, a0, a1))) {
     const [was, is] = [[a0.concat(z0), a1.concat(z1)], [a1.concat(z1), a0.concat(z0)]].map(([a, b]) => split(a, b).both);
-    facts.order = cut(is.slice(Math.max(is.findIndex((x, i) => x.t !== was[i].t), 0)));
+    // From the first text that stands elsewhere to the last one.
+    for (const [end, drop] of [[0, 'shift'], [-1, 'pop']]) while (is.length > 1 && is.at(end).t === was.at(end).t) { is[drop](); was[drop](); }
+    facts.order = cut(is);
   }
   // The px onto a target are as seen from the target, so what carries both ends moves and sizes neither.
   const boxes = [source, target].map(boxOf);
   keep.boxes ??= boxes;
   if (boxes[0] && keep.boxes[0] && (!target || (boxes[1] && keep.boxes[1]))) {
     const [d, seen] = [0, 1].map((i) => (k) => (boxes[i] ? boxes[i][k] - keep.boxes[i][k] : 0));
-    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((k) => Math.round(d(k) - seen(k)));
+    const [x, y] = ['x', 'y'].map((k) => Math.round(d(k) - seen(k)));
+    const [width, height] = ['width', 'height'].map((k) => (Math.round(d(k) - seen(k)) ? Math.round(d(k)) : 0));
     if (x || y) facts.moved = { x, y };
-    if (width || height) facts.resized = { width: width && Math.round(d('width')), height: height && Math.round(d('height')) };
+    if (width || height) facts.resized = { width, height };
   }
   return { gone: { source: !source.isConnected, target: target?.isConnected === false }, box: boxes[0], facts, saw: Object.keys(saw).length ? saw : null };
 }
@@ -226,9 +229,8 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
   const over = async () => {
     let at = await show(dst, page);
     if (!at) {
-      const h = await found(toScope, to, timeout).catch(none);
-      at = h && (await show(h, page));
-      dst = h ?? dst;
+      dst = await found(toScope, to, timeout).catch(none);
+      at = dst && (await show(dst, page));
     }
     if (!at) throw Object.assign(new Error(`the target ${label(to)} left the page`), { code: 'LEFT' });
     return at;
@@ -289,7 +291,7 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
     effect = { url: went() };
   }
   if (effect) return { ...(seen.started && { dropped: seen.dropped }), ...effect, [AT]: { released } };
-  const why = by ? (now.gone.source ? `the page drew it again, and its aim now gives ${unsettled?.message}` : `it did not move or change size along ${px(by)}`)
+  const why = by ? (now.gone.source ? `the page drew it again, and its aim now gives ${unsettled?.message ?? 'an element that does not stay'}` : `it did not move or change size along ${px(by)}`)
     : seen.dropped ? 'the page took the drop event, but nothing on it changed'
       : seen.started ? 'the drag began, but the target did not accept the drop (no drop event)'
         : 'no HTML5 drag began, and nothing at the source or the target changed: aim at the part that is draggable';

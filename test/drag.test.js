@@ -33,7 +33,7 @@ const board = async (t) => { const page = await localPage(t); await page.goto(`d
 
 test('an HTML5 drop that the page keeps is an effect, and the DataTransfer carries its data', { timeout: 60_000 }, async (t) => {
   const page = await board(t);
-  assert.deepEqual(plain(await drag(page, { source: { text: 'Alpha' }, to: { text: 'Done' } })), { dropped: true, source: { lost: 'Alpha' }, target: { gained: 'Alpha' }, order: 'Beta | Done | Alpha | Locked | Ignored', moved: { x: -24, y: 171 }, resized: { width: 8, height: 0 } });
+  assert.deepEqual(plain(await drag(page, { source: { text: 'Alpha' }, to: { text: 'Done' } })), { dropped: true, source: { lost: 'Alpha' }, target: { gained: 'Alpha' }, order: 'Beta | Done | Alpha', moved: { x: -24, y: 171 }, resized: { width: 8, height: 0 } });
   assert.deepEqual(await page.evaluate(() => [window.log, document.querySelector('section').innerText.split(/\s+/)]), [['Alpha'], ['Done', 'Alpha']]);
 });
 
@@ -155,7 +155,7 @@ test('a list sorted by a drag gives its new order, also when the page draws the 
     const out = plain(await drag(page, toZone));
     // New nodes are read place by place: Card now stands where Zone did.
     if (redraw) assert.deepEqual(out.target, { lost: 'Zone', gained: 'Card' });
-    assert.deepEqual([out.dropped, out.order, out.moved], [true, 'Mid | Zone | Card | End', { x: 0, y: 90 }], 'two places down, as the target went one up');
+    assert.deepEqual([out.dropped, out.order, out.moved], [true, 'Mid | Zone | Card', { x: 0, y: 90 }], 'two places down, as the target went one up');
     assert.deepEqual(await page.locator('li').allInnerTexts(), ['Mid', 'Zone', 'Card', 'End']);
   }
 });
@@ -209,7 +209,7 @@ test('a drop goes to the part of a target that shows: a tall column, a zone long
     assert.deepEqual(plain(await drag(page, { source: { text: 'Card' }, to: { role: 'region', name: 'Zone' } })), { dropped: true, target: { gained: 'Got it' } }, html);
   }
   // And the press: the middle of this source's whole box is under the window.
-  const smooth = await at(t, `<style>html{scroll-behavior:smooth}</style>${CARD}<div style="height:900px"></div><div id="zone">Zone</div>`, "takes($('#zone'), (z) => { z.append(' Got it'); });");
+  const smooth = await at(t, `<style>html{scroll-behavior:smooth}</style>${CARD}<div style="height:9000px"></div><div id="zone">Zone</div>`, "takes($('#zone'), (z) => { z.append(' Got it'); });");
   assert.equal((await drag(smooth, toZone)).target?.gained, 'Got it', 'a page that scrolls smoothly');
   const page = await at(t, '<div draggable="true" role="group" aria-label="Tall" style="position:absolute;top:400px;height:2000px">Tall</div><div id="zone">Zone</div>', "takes($('#zone'), (z) => { z.append('Got it'); });");
   assert.equal((await drag(page, { source: { role: 'group', name: 'Tall' }, to: { text: 'Zone' } })).target.gained, 'Got it');
@@ -227,8 +227,9 @@ test('a target that the page draws again once a drag begins is found again, and 
   // Drawn lower down when the mouse comes over it: the zone at the first point is no longer there for the release.
   const late = await at(t, `${CARD}<main><div id="zone">Zone</div></main>`, "takes($('#zone'), () => {}); $('#zone').addEventListener('dragenter', () => setTimeout(() => { $('main').innerHTML = '<div style=height:200px></div><div id=zone>Zone</div>'; takes($('#zone'), (z) => { z.append(' Got it'); }); }), { once: true });");
   assert.deepEqual(texts(plain(await drag(late, toZone))), { dropped: true, target: { gained: 'Got it' } });
-  const gone = await at(t, `${CARD}<main><div id="zone">Zone</div></main>`, start("$('main').innerHTML = '';"));
-  await assert.rejects(drag(gone, { ...toZone, timeout: 2_000 }), code('DRAG_STOPPED', /"Card" was pressed, then the drag stopped: the target "Zone" left the page\. Escape was pressed and the mouse released at \d+, \d+/, (e) => e.saw.target.lost === 'Zone'));
+  // The card's own list takes drops too: the drag is cancelled, not dropped there.
+  const gone = await at(t, `<ul>${CARD}</ul><main><div id="zone">Zone</div></main>`, `takes($('ul'), (z) => { z.append(' dropped'); }); ${start("$('main').innerHTML = '';")}`);
+  await assert.rejects(drag(gone, { ...toZone, timeout: 2_000 }), code('DRAG_STOPPED', /"Card" was pressed, then the drag stopped: the target "Zone" left the page\. Escape was pressed and the mouse released at \d+, \d+/, (e) => { assert.deepEqual(e.saw, { target: { lost: 'Zone' } }); return true; }));
   // Gone when the mouse is over it: the release must not drop on what stands there now.
   const under = await at(t, `${CARD}<main><div id="zone">Zone</div></main>`, "takes($('#zone'), () => {}); $('#zone').addEventListener('dragenter', () => { $('main').innerHTML = '<div id=other style=height:80px>Other</div>'; takes($('#other'), (z) => { z.append(' dropped'); }); }, { once: true });");
   await assert.rejects(drag(under, { ...toZone, timeout: 2_000 }), code('DRAG_STOPPED', /left the page/));
@@ -294,16 +295,21 @@ test('a scroll or a layout shift that carries both ends is no move', { timeout: 
   const item = '<div class="box">Item</div>';
   for (const html of [`<main>${item}${far}${ZONE}</main>`, `<header style="position:fixed;top:0">Top</header><main>${item}${far}${ZONE}</main>`,
     `<div style="height:300px;overflow:auto"><main>${item}${far}${ZONE}</main></div>`,
-    // Only one end is in what scrolls: a list of its own, and a bar that stays where it is.
+    // Only one end is in what scrolls: a list of its own, and a bar that stays where it is. The page scrolls back on the release.
     `${item}<div style="height:300px;overflow:auto">${far}${ZONE}</div>`, `<div style="position:fixed;top:0">${item}</div><div style="height:60px"></div>${far}${ZONE}`]) {
-    await noEffect(await at(t, html), inert, /no HTML5 drag began/, (e) => !e.saw);
+    await noEffect(await at(t, html, "document.addEventListener('mouseup', () => { scrollTo(0, 0); document.querySelectorAll('div').forEach((d) => { d.scrollTop = 0; }); });"), inert, /no HTML5 drag began/, (e) => !e.saw);
   }
+  const scroller = await at(t, `<div class="box" role="group" aria-label="Item" style="overflow:auto"><div style="height:200px">Text</div></div>${ZONE}`, "document.addEventListener('mouseup', () => { $('.box').scrollTop = 50; });");
+  await noEffect(scroller, { source: { role: 'group', name: 'Item' }, to: { text: 'Zone' } }, /no HTML5 drag began/);
   await noEffect(await at(t, `<main>${CARD}${far}${ZONE}</main>`, "takes($('#zone'), () => {});"), toZone, /took the drop event, but nothing/);
   const onUp = (then) => `document.addEventListener('mouseup', () => { ${then} });`;
   const banner = await at(t, `<header>Top</header><main>${item}${ZONE}</main>`, onUp("$('header').insertAdjacentHTML('afterend', '<p>Not allowed</p>');"));
   await noEffect(banner, inert, /no HTML5 drag began/, (e) => e.saw.elsewhere.gained === 'Not allowed');
   const narrower = await at(t, `<style>main,main *{width:auto!important}</style><main>${item}${ZONE}</main>`, onUp("$('main').style.marginRight = '200px'; document.body.append('Not allowed');"));
   await noEffect(narrower, inert, /no HTML5 drag began/, (e) => e.saw.elsewhere.gained === 'Not allowed');
+  // Under half a px of the source's own, and over it as seen from the target: no size of 0 by 0.
+  const half = await at(t, `${item}${ZONE}`, onUp("$('.box').style.height = '30.3px'; $('#zone').style.height = '59.7px';"));
+  await noEffect(half, inert, /no HTML5 drag began/);
   // The known limit: a message between the ends moves one of them, and comes back beside it.
   const between = await at(t, `${item}<p id="says" style="margin:0"></p>${ZONE}`, onUp("$('#says').innerHTML = '<div style=height:34px>Not allowed</div>';"));
   assert.deepEqual(plain(await drag(between, inert)), { moved: { x: 0, y: -34 }, elsewhere: { gained: 'Not allowed' } });
@@ -325,6 +331,9 @@ test('a new order is named beside a message, inside a row, and in a list drawn a
   // A sibling that comes or goes before the card leaves it where it stood, also one with the same text as another.
   const same = await list((x) => x, "li()[1].addEventListener('dragenter', () => { $('ul').insertAdjacentHTML('afterbegin', '<li>Mid</li>'); }, { once: true }); li()[2].addEventListener('dragenter', () => $('ul').insertAdjacentHTML('afterbegin', '<li>New</li>'), { once: true });");
   await noEffect(same, toZone, /did not accept the drop/);
+  // Nor does a message that goes from above the list to below it.
+  const message = await at(t, `<p id="top">Not allowed</p><main><div class="box">Item</div>${ZONE}</main><p id="end"></p>`, "document.addEventListener('mouseup', () => { $('#top').textContent = ''; $('#end').textContent = 'Not allowed'; });");
+  await noEffect(message, { source: { text: 'Item' }, to: { text: 'Zone' } }, /no HTML5 drag began/);
 });
 
 test('a target that never stands still is scrolled to and dropped on', { timeout: 60_000 }, async (t) => {
@@ -350,8 +359,8 @@ test('an old and a new element with one aim is not settled yet, and is named whe
 });
 
 test('a page that opens another one during the drag is DRAG_STOPPED with its address', { timeout: 60_000 }, async (t) => {
-  const html = `${CARD}${ZONE}<script>document.querySelector('#card').addEventListener(EVENT, () => { location.href = '/next'; });</script>`;
-  for (const [event, args] of [['dragstart', toZone], ['mousedown', { source: { text: 'Card' }, by: { x: 50 } }]]) {
+  const html = `${CARD}<div class="box">Item</div>${ZONE}<script>document.addEventListener(EVENT, (e) => { if (e.type === 'dragstart' || (e.buttons && e.clientX > 540)) location.href = '/next'; });</script>`;
+  for (const [event, args] of [['dragstart', toZone], ['mousemove', { source: { text: 'Item' }, by: { x: 80 } }]]) {
     const page = await at(t, '');
     await page.route('https://sf.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('next') ? 'Next' : html.replace('EVENT', `'${event}'`) }));
     await page.goto('https://sf.test/first');
@@ -399,7 +408,7 @@ test('on an org: the HTML5 list, and a list column', { skip, timeout: 180_000 },
   await s.page.goto(`${s.origin}/lightning/cmp/c__sfUiDrag`);
   const c = s.page.locator('c-sf-ui-drag');
   await c.getByText('Alpha', { exact: true }).waitFor({ timeout: 60_000 });
-  const { elsewhere: _, ...out } = plain(await drag(c, { source: { text: 'Alpha' }, to: { text: 'Done' } }));
+  const { elsewhere: _, ...out } = texts(plain(await drag(c, { source: { text: 'Alpha' }, to: { text: 'Done' } })));
   assert.deepEqual(out, { dropped: true, source: { lost: 'Alpha' }, target: { gained: 'Alpha' } });
   assert.equal(await c.getByRole('status').innerText(), 'Dropped Alpha on Done');
   await assert.rejects(drag(c, { source: { text: 'Beta' }, to: { text: 'Locked' } }), code('DRAG_NO_EFFECT', /did not accept the drop/));

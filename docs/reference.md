@@ -1370,7 +1370,7 @@ Some codes have cases that their message in the table does not show:
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
 - `sf_drag` gives facts, not a verdict. `moved` is the distance in px of the source from its first place. For a drag to a target, the tool
   measures it from the target, thus a scroll or a layout change that moves the two is not a move. `resized` is the change of its size.
-  `order` gives the texts in their new sequence when the source stands at a different position. A fact with no change is not in the result.
+  `order` gives the texts in their new sequence, from the first to the last that changed, when the source stands at a different position. A fact with no change is not in the result.
   A page can take a drop and refuse it with a message: read `source`, `target` and `elsewhere`. Each list has a maximum of 400 characters.
 - `DRAG_NO_EFFECT`: the message tells how far the drag got, and `saw` in the evidence gives the text that changed. After a `drop` event,
   each fact is a result. If the browser started an HTML5 drag but no `drop` event came, only a new `order` is a result, with
