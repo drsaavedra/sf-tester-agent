@@ -61,7 +61,8 @@ lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000)
 // Inline checks: each gives one row with the status, evidence and line its stub key holds, as verify gives them.
 require('../src/access').run = async ({ org, checksFile, project, checks }, { rows } = {}) => {
   if (checks?.[0]?.stub) {
-    rows?.(checks.map((check) => ({ check, ...check.stub })));
+    if (checks[0].stub.ms) await new Promise((r) => setTimeout(r, checks[0].stub.ms));
+    rows?.(checks.map(({ stub, ...check }) => ({ check, ...stub })));
     const red = checks.some((c) => c.stub.status === 'fail');
     return { verdict: red ? 'red' : 'green', exit: Number(red), lines: checks.map((c) => c.stub.line) };
   }

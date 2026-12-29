@@ -11,6 +11,7 @@ const { SfUiError, Usage } = require('./errors');
 const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
+const { personaId } = require('./checks');
 const { scanGates } = require('./gate');
 const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, under: filesUnder, readIn, keyList } = require('./cascade');
 const ranlog = require('./cascade-log');
@@ -2257,8 +2258,8 @@ async function runClasses(checks, ctx) {
 function accessChecks(c, proj, all = []) {
   if (c.kind !== 'apex') return [];
   const act = stripCode(c.act);
-  // Profile and set names are not case-sensitive, and a class is compared without its ns__ prefix.
-  const who = (p) => JSON.stringify([p.profile, ...[...new Set(p.permissionSets.map((x) => x.toLowerCase()))].sort()].map((x) => x.toLowerCase()));
+  // A class is compared without its ns__ prefix.
+  const who = personaId;
   const bare = (n) => n.replace(/^\w+?__/, '').toLowerCase();
   // The classes a classAccess check asks about: its own, else those its covered bundles import.
   const named = (x) => (x.class ? [x.class] : x.covers.filter((k) => k.startsWith('lwc/')).flatMap((k) => apexImports(proj, k))).map(bare);

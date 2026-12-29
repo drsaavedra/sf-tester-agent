@@ -232,7 +232,7 @@ accounts that can edit only test records.
 A FAIL tells you that a requirement is not met. Explain tells you the likely cause. It runs after the verdict, and it
 never changes the verdict. It runs at two points:
 
-- `sf_scenario` `end` with the result FAIL. The lines are in the `explain` field of the result.
+- `sf_scenario` `end` with the result FAIL, except when failed access checks alone made the FAIL. The lines are in the `explain` field of the result.
 - A failed route in `replay`. The lines are on the route's CLI line (`(explain: ...)`) and in the JUnit `<system-out>`.
 
 Explain does not run on a PASS or on another result. A cause family that stops with an error gives a `NOT SEARCHED`
@@ -1410,11 +1410,13 @@ no browser then, and `sf_end` only gives back what it recorded. The verdict is i
 session. It finds the checks by the `requirement`: the text in the plan and the text in the check must be the same, but case, spaces,
 quotes and a full stop at the end do not count.
 
-- A `[verified]` FAIL line changes a PASS to a FAIL, for a positive and for a negative scenario. `end` returns the line in `access`, with
-  `overruled: true`.
-- A `[predicted]` FAIL line does not change the verdict. `end` returns it in `accessWarning`.
-- A `[verified]` PASS of the same check removes its FAIL. The same check has the same `id`, `requirement`, `persona` and `expect`.
-- `sf_end` returns in `access` each FAIL line whose requirement no ended scenario had.
+- A `[verified]` FAIL line for the persona that the scenario ran as changes a PASS to a FAIL, for a positive and for a negative
+  scenario. `end` returns the line in `access`, with `overruled: true`. When the org cannot tell the persona, the line counts too.
+- A FAIL line that is `[predicted]`, or that is for another persona, does not change the verdict. `end` returns it in `accessWarning`.
+- A `[verified]` PASS of the same check removes its FAIL. The same check has the same `id`, `kind`, `requirement`, `persona` and
+  `expect`. If the check then reads another object or field, or gives NEEDS BROWSER, its old FAIL becomes a warning.
+- `sf_end` returns in `access` each FAIL line that no ended scenario of its requirement and persona had.
+- A call of `sf_verify_checks` with no session, before `sf_start` or on another org counts for no scenario. Its answer says so in `note`.
 
 A route that `end` saves does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
 

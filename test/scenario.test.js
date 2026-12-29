@@ -108,26 +108,91 @@ test('a plan\'s kind reaches end: a positive scenario with a failed check is FAI
   }
 });
 
-test('a failed access check of the session fails the scenario of its requirement, and an unmatched one comes back at the close', { timeout: 30_000 }, async (t) => {
+// The stub's access check answers what each check's stub key holds; the stub's org says that the alias owner has the profile Alias.
+async function accessRun(t) {
   const client = new Client({ name: 'sf-ui-scenario-access', version: '0' });
   await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
-  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
-  const check = (id, requirement, status, evidence = 'verified') => ({ id, requirement, persona: { profile: 'Rep' }, expect: { edit: true }, stub: { status, evidence, line: `${status} ${id}` } });
-  const verify = (checks, org = 'stub') => call('sf_verify_checks', { org, project: '/p', checks });
+  const call = async (name, args, opts) => JSON.parse((await client.callTool({ name, arguments: args }, undefined, opts)).content[0].text);
+  const check = (id, requirement, status, more) => ({ id, requirement, persona: { profile: 'Alias' }, expect: { edit: true }, stub: { status, evidence: 'verified', line: `${status} ${id}` }, ...more });
+  const verify = (checks, more) => call('sf_verify_checks', { org: 'stub', project: '/p', checks, ...more });
   const passing = { path: '/string', expect: { path: 'result', equals: 'abc' } };
-  const scenario = async (title, more) => { await call('sf_scenario', { start: title }); await call('sf_api', passing); return call('sf_scenario', { end: title, result: 'PASS', ...more }); };
+  const scenario = async (title, more, session = {}) => { await call('sf_scenario', { start: title, ...session }); await call('sf_api', { ...passing, ...session }); return call('sf_scenario', { end: title, result: 'PASS', ...more, ...session }); };
+  const plan = (session) => call('sf_scenario', { ...session, plan: [{ title: 'A', kind: 'positive', requirement: 'Reps edit' }, { title: 'B', kind: 'positive', requirement: 'Reps read' }] });
   await call('sf_start', { org: 'stub' });
-  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive', requirement: 'Reps edit' }, { title: 'B', kind: 'positive', requirement: 'Reps read' }] });
-  const answer = await verify([check('other-org', 'Reps read', 'fail')], 'elsewhere');
-  assert.equal(answer.verdict, 'red', 'control: the check on the other org failed');
-  const first = await verify([check('edit', 'Reps edit', 'fail'), check('extra', 'Reps delete', 'fail')]);
-  assert.deepEqual([first.verdict, 'rows' in first], ['red', false]);
+  await plan();
+  return { call, check, verify, scenario, plan };
+}
+
+test('a failed access check of the session fails the scenario of its requirement, and an unmatched one comes back at the close', { timeout: 30_000 }, async (t) => {
+  const { call, check, verify, scenario } = await accessRun(t);
+  const first = await verify([check('edit', 'Reps edit', 'fail'), check('extra', 'Reps delete', 'fail'), check('support', 'Reps read', 'fail', { persona: { profile: 'Support' } })]);
+  assert.deepEqual([first.verdict, 'rows' in first, 'note' in first], ['red', false, false]);
   const denied = await scenario('A');
   assert.deepEqual([denied.verdict, denied.overruled, denied.access, 'explain' in denied], ['FAIL', true, ['fail edit'], false], JSON.stringify(denied));
-  assert.equal((await scenario('B')).verdict, 'PASS', 'another org\'s check, and another requirement\'s, fail nothing here');
+  const other = await scenario('B');
+  assert.deepEqual([other.verdict, other.accessWarning], ['PASS', ['fail support']], 'a fail of a persona the session does not run as');
   await verify([check('edit', 'Reps edit', 'pass')]);
   assert.equal((await scenario('A')).verdict, 'PASS', 'the same check passed');
   await verify([check('edit', 'Reps edit', 'fail')]);
   const last = await scenario('A', { close: true });
-  assert.deepEqual([last.verdict, last.access, last.closed.access], ['FAIL', ['fail edit'], ['fail extra']], JSON.stringify(last));
+  assert.deepEqual([last.verdict, last.closed], ['FAIL', false], JSON.stringify(last));
+  assert.match(last.stillOpen, /^a failed access check overruled the result/);
+  await verify([check('edit', 'Reps edit', 'pass')]);
+  const passed = await scenario('A');
+  assert.deepEqual([passed.verdict, 'accessWarning' in passed], ['PASS', false], JSON.stringify(passed));
+  assert.deepEqual((await call('sf_end', {})).access, ['fail extra', 'fail support']);
+});
+
+test('a cause is still looked for when a check on the page failed beside the access check', { timeout: 30_000 }, async (t) => {
+  const { call, check, verify } = await accessRun(t);
+  await verify([check('edit', 'Reps edit', 'fail')]);
+  await call('sf_scenario', { start: 'A' });
+  await call('sf_api', { path: '/string', expect: { path: 'result', equals: 'other' } });
+  const end = await call('sf_scenario', { end: 'A', result: 'PASS' });
+  assert.deepEqual([end.verdict, end.access, end.explain], ['FAIL', ['fail edit'], ['NO CAUSE: searched 0']], JSON.stringify(end));
+});
+
+test('an access fail counts for no scenario when its call was on another org, stopped, or with no session, and the answer says so', { timeout: 30_000 }, async (t) => {
+  const { call, check, verify, scenario, plan } = await accessRun(t);
+  const fails = [check('edit', 'Reps edit', 'fail')];
+  assert.match((await verify(fails, { org: 'elsewhere' })).note, /^no scenario counts these FAIL lines/);
+  assert.equal((await scenario('A')).verdict, 'PASS', 'another org');
+  const slow = [{ ...fails[0], stub: { ...fails[0].stub, ms: 400 } }];
+  await verify(slow);
+  assert.equal((await scenario('A')).verdict, 'FAIL', 'control: the slow call left alone counts');
+  await verify([check('edit', 'Reps edit', 'pass')]);
+  const stop = new AbortController();
+  const cut = call('sf_verify_checks', { org: 'stub', project: '/p', checks: slow }, { signal: stop.signal });
+  setTimeout(() => stop.abort(), 100);
+  await assert.rejects(cut);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal((await scenario('A')).verdict, 'PASS', 'the caller stopped the call');
+  const { session } = await call('sf_start', { org: 'stub', session: 'new' });
+  assert.match((await verify(fails)).note, /^no scenario counts/, 'no session beside a named one');
+  await plan({ session });
+  assert.equal((await scenario('A', {}, { session })).verdict, 'PASS');
+  assert.equal('note' in await verify(fails, { session }), false);
+  assert.equal((await scenario('A', {}, { session })).verdict, 'FAIL', 'control: the same call with its session');
+});
+
+test('a start on another org, or after the browser died, drops the access fails; a live restart keeps them', { timeout: 30_000 }, async (t) => {
+  const { call, check, verify, scenario } = await accessRun(t);
+  const fails = [check('edit', 'Reps edit', 'fail')];
+  await verify(fails);
+  await call('sf_start', { org: 'stub', session: 'default' });
+  assert.equal((await scenario('A')).verdict, 'FAIL', 'control: a live restart');
+  await call('sf_start', { org: 'closed-stub', session: 'default' }); // the same org, on a browser that is dead from here
+  await verify(fails);
+  await call('sf_start', { org: 'stub', session: 'default' });
+  assert.equal((await scenario('A')).verdict, 'PASS', 'the browser had died');
+  await verify(fails);
+  await call('sf_start', { org: 'other', session: 'default' });
+  assert.equal((await scenario('A')).verdict, 'PASS', 'another org');
+  await verify(fails, { org: 'other' });
+  assert.equal((await scenario('A')).verdict, 'FAIL', 'control: a check on that org counts');
+  // The org changes while the check runs: its answer is about the org left behind.
+  const late = verify([check('late', 'Reps read', 'fail', { stub: { status: 'fail', evidence: 'verified', line: 'fail late', ms: 500 } })], { org: 'other' });
+  await call('sf_start', { org: 'stub', session: 'default' });
+  assert.match((await late).note, /^no scenario counts/);
+  assert.equal((await scenario('B')).verdict, 'PASS');
 });

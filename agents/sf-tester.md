@@ -147,8 +147,9 @@ route to run, `sf_save_route` when you have one to save.
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
    the one at fault, so run that requirement in the browser too and report both. `end` makes a PASS a FAIL over a `[verified]`
-   FAIL line of the same requirement (`access`), so give `plan` and the check the same `requirement`. When the check was at
-   fault, correct it and run it again before that `end`, with its `id`, `requirement`, `persona` and `expect` unchanged. Every other requirement runs in the
+   FAIL line of the same requirement and persona (`access`), so give `plan` and the check the same `requirement`. When the
+   check was at fault (a wrong persona, object or field), correct it under the same `id` and run it again before that `end`;
+   its `expect` comes from the requirement, so a changed one leaves the FAIL. Every other requirement runs in the
    browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` or `not run`: report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
 1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line), filtered by the component or container
