@@ -438,9 +438,35 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
   return { [AT]: { hovered: new Date().toISOString() } };
 }
 
+// Keys the browser takes before the page: sent to the page here, they do nothing (26 pressed on a scratch org).
+const GO_KEY = /^((alt|meta)\+arrow|meta\+bracket)(left|right)$/;
+const RELOAD_KEY = /^((shift\+|control\+)?f5|(meta|control)\+(shift\+)?r)$/;
+const TAB_KEY = /^((meta|control)\+(shift\+)?[tnw]|control\+(shift\+)?tab)$/;
+// In a text field these edit it: a caret move by word or line, and on a Mac two letters swapped or a line down.
+const FIELD_KEY = /^((alt|meta)\+arrow(left|right)|control\+[tn])$/;
+// Whether the focus is in a text box, through shadow roots and iframes.
+async function typing(frame) {
+  const el = (await frame.evaluateHandle(() => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return at;
+  })).asElement();
+  const inner = el && await el.contentFrame();
+  return inner ? typing(inner) : !!el && el.evaluate((e) => e.isContentEditable || e.matches('input, textarea'));
+}
+async function refuseBrowserKey(page, key) {
+  const parts = key.toLowerCase().split('+').map((k) => ({ controlormeta: 'meta', '[': 'bracketleft', ']': 'bracketright' }[k] ?? k.replace(/^key(?=.$)/, '')));
+  const k = [...parts.slice(0, -1).sort(), parts.at(-1)].join('+');
+  const next = GO_KEY.test(k) ? (/left$/.test(k) ? 'sf_go back goes back' : 'no tool goes forward: open the page again') : RELOAD_KEY.test(k) ? 'sf_go reload loads the page again'
+    : TAB_KEY.test(k) && 'the session has one window in front: a click that opens one moves to it, and sf_go back closes it';
+  if (!next) return;
+  if (!FIELD_KEY.test(k) || !(await typing(page))) throw new SfUiError('BAD_ARGS', `${key} is a key of the browser, not of the page, and does nothing here; ${next}`, { key });
+}
+
 // A key (Tab, Enter, Escape, Shift+Tab) on whatever has focus: leaves a box that reads its value on change, confirms,
 // or closes a dropdown. It starts a new toast window, as a click does, so a save by Enter reads only its own.
 async function press(page, { key }) {
+  await refuseBrowserKey(page, key);
   await armToasts(page);
   const sent = !page.isClosed?.();
   await page.keyboard.press(key).catch((e) => {

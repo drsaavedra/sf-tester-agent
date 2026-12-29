@@ -1243,7 +1243,7 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
     if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 
-tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name; at.pressed says when.',
+tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name or a browser key (back, reload, tabs); at.pressed says when.',
   { key: z.string() },
   async ({ key }) => {
     const { page } = need();

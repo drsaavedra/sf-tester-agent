@@ -59,3 +59,19 @@ test('back in a window a click opened closes it, and the page under it is as it 
   assert.deepEqual([r.url, r.windowClosed], ['http://org.test/lightning/n/First', ['http://org.test/second']], JSON.stringify(r));
   assert.match(r.snapshot, /textbox "Note"[^\n]*: kept/);
 });
+
+test('sf_press refuses a key the browser takes, but not one that edits the text box in focus', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_open_tab', { tab: 'First' });
+  for (const key of ['Alt+ArrowLeft', 'Meta+[', 'Meta+BracketLeft', 'Meta+ArrowLeft', 'F5', 'Meta+r', 'Control+Shift+R', 'ControlOrMeta+KeyR']) {
+    const r = await call('sf_press', { key });
+    assert.deepEqual([r.code, /sf_go (back|reload)/.test(r.message)], ['BAD_ARGS', true], `${key} ${JSON.stringify(r)}`);
+  }
+  for (const key of ['Meta+t', 'Control+w', 'Meta+Shift+t', 'Control+Tab']) assert.equal((await call('sf_press', { key })).code, 'BAD_ARGS', key);
+  for (const key of ['Tab', 'Shift+Tab', 'ArrowLeft', 'Meta+a', 'Escape']) assert.equal((await call('sf_press', { key })).ok, true, key);
+  await call('sf_click', { name: 'Inner', frame: 'iframe[title="inner"]' });
+  assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).code, 'BAD_ARGS', 'focus on a button in an iframe');
+  await call('sf_click', { role: 'textbox', name: 'Note' });
+  assert.equal((await call('sf_press', { key: 'Alt+ArrowLeft' })).ok, true);
+  assert.equal((await call('sf_press', { key: 'Meta+r' })).code, 'BAD_ARGS');
+});
