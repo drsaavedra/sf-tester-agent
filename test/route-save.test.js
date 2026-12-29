@@ -1810,8 +1810,8 @@ const firstOf = async (call, title, requirement) => {
 
 test('a scenario whose requirement matches a tested route refuses the tools that act until sf_run_route ran it; looks stay allowed', { timeout: 30_000 }, async (t) => {
   const { call, file } = await serve(t);
-  tested(file, [{ id: 'r1@x', requirement: 'Close a Case\n' }]); // both sides trimmed
-  const start = await firstOf(call, 'Closes', '  Close a Case ');
+  tested(file, [{ id: 'r1@x', requirement: 'Close a Case\n' }]); // spaces, case and a full stop are no difference
+  const start = await firstOf(call, 'Closes', '  close a  Case. ');
   assert.deepEqual(start.body.routeFirst.map((r) => [r.id, r.placeholders, r.call.tool, r.call.args.id]), [['r1@x', ['count'], 'sf_run_route', 'r1@x']], JSON.stringify(start.body));
   const refused = await call(...open);
   assert.deepEqual([refused.isError, refused.body.code, refused.body.evidence.routes[0].id], [true, 'ROUTE_FIRST', 'r1@x'], JSON.stringify(refused.body));
@@ -1877,7 +1877,7 @@ test('route first: a negative scenario gets none; a positive one of the same req
 test('route first: after one replay of a requirement, later scenarios of it, the same title too, go free until a start on another org', { timeout: 30_000 }, async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
-  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive', requirement: 'Close a Case' }, { title: 'B', kind: 'positive', requirement: ' Close a Case' }] });
+  await call('sf_scenario', { plan: [{ title: 'A', kind: 'positive', requirement: 'Close a Case' }, { title: 'B', kind: 'positive', requirement: ' close a case.' }] });
   await call('sf_scenario', { start: 'A' });
   await call('sf_run_route', { id: 'r1@x', steps: replayed });
   await call('sf_scenario', { end: 'A', result: 'FAIL', reason: 'probe' });
@@ -2180,7 +2180,7 @@ test('end save: a route with a literal left and a doubt says both', { timeout: 3
 
 test('end save: a route promoted under auto lifts route first for its requirement for the rest of the run, not the next run', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
-  await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }, { title: 'Again', kind: 'positive', requirement: ' Close a Case ' }] });
+  await call('sf_scenario', { plan: [{ title: 'Saves', kind: 'positive', requirement: 'Close a Case' }, { title: 'Again', kind: 'positive', requirement: ' close a case. ' }] });
   assert.equal((await run(call, 'Saves', 'PASS', [open, ['sf_api', check]], false)).body.route.promoted, true);
   const again = await call('sf_scenario', { start: 'Again' });
   assert.equal(again.body.routeFirst, undefined, JSON.stringify(again.body));

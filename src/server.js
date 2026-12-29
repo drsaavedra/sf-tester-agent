@@ -260,7 +260,7 @@ function charge(led, name, args) {
 // until sf_run_route ran that route; looks, logins and the run's records stay allowed (finding 2026-12-06 (b)).
 const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
 function routesFor(led, title) {
-  const want = led.plan?.[title]?.requirement?.trim();
+  const want = checks.words(led.plan?.[title]?.requirement);
   // Positive scenarios only (an unplanned one is judged positive), and a requirement once a run: a replay lifts it for every later scenario.
   if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(want)) return undefined;
   let entries;
@@ -268,7 +268,7 @@ function routesFor(led, title) {
   // No catalogue of its own (the bundled routes only): no saved values to show.
   const saved = (() => { try { return lib.combinations.own(catalogueOf()).placeholders ?? {}; } catch (e) { if (e?.code !== 'NO_CATALOGUE') throw e; return {}; } })();
   const apps = [led.app, state.s?.app?.developerName];
-  const routes = entries.filter((c) => c.status !== 'candidate' && c.requirement?.trim() === want && (!c.app || led.noApp || apps.includes(c.app)))
+  const routes = entries.filter((c) => c.status !== 'candidate' && checks.words(c.requirement) === want && (!c.app || led.noApp || apps.includes(c.app)))
     .map(({ id, route, validity }) => {
       const placeholders = [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
       // The value each placeholder was saved with (Dave, 2026-12-06: it defaults to the saved record), so the tester can fill it.
@@ -710,7 +710,7 @@ async function saveRun(led, title, steps, weak, from) {
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
     }, { file: into, promoted, placeholders: entries });
     // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
-    const want = led.plan?.[title]?.requirement?.trim();
+    const want = checks.words(led.plan?.[title]?.requirement);
     if (promoted && want) (led.lifted ??= new Set()).add(want);
     const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
       : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
