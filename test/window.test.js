@@ -116,7 +116,26 @@ test('a resize holds in a window, and a watch is read on the page it started on'
   assert.equal((await call('sf_measure', { selector: 'h1' })).viewport.width, 800, 'a resize in a window holds on the page under it');
 });
 
-test('the size a route sets on its first page is sf_viewport\'s, else that page\'s own, never a popup\'s', () => {
+test('a window that opened with a size of its own keeps it, and a resize in it holds on the page under it', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const size = async () => { const { viewport: v } = await call('sf_measure', { selector: 'h1' }); return [v.width, v.height]; };
+  await call('sf_viewport', { width: 640, height: 500 });
+  await call('sf_click', { name: 'Open sized' });
+  assert.deepEqual(await size(), [500, 400]);
+  assert.deepEqual((await call('sf_viewport', { width: 800 })).viewport, { width: 800, height: 400 });
+  await call('sf_click', { name: 'Close me' });
+  assert.deepEqual(await size(), [800, 500], 'the page under it keeps its height');
+});
+
+test('a resize leaves a window under the front one its own size', async () => {
+  const page = (width) => { const p = { size: { width, height: 400 }, isClosed: () => false, viewportSize: () => p.size, setViewportSize: async (size) => { p.size = size; } }; return p; };
+  const s = { windows: [page(1000), page(500), page(1000)] };
+  s.page = s.windows[2];
+  await window.resize(s, { width: 800 });
+  assert.deepEqual(s.windows.map((p) => p.size.width), [800, 500, 800]);
+});
+
+test('the size a route sets on its first page is that page\'s, never a popup\'s', () => {
   const page = (width) => ({ isClosed: () => false, viewportSize: () => ({ width, height: 400 }) });
   const s = { windows: [page(1000), page(600)] };
   s.page = s.windows[1];
@@ -323,7 +342,7 @@ test('an answer is for the prompts from its press on, all of them, and not for a
 
 test('a prompt whose answer did not arrive is not said to be answered', async () => {
   const heard = {};
-  const s = { page: { on: () => {} }, context: { pages: () => [], on: (name, run) => { heard[name] = run; } }, browser: { newBrowserCDPSession: async () => ({ on: () => {}, send: async () => {} }) } };
+  const s = { page: { on: () => {}, viewportSize: () => null }, context: { pages: () => [], on: (name, run) => { heard[name] = run; } }, browser: { newBrowserCDPSession: async () => ({ on: () => {}, send: async () => {} }) } };
   await window.track(s);
   s.answer = 'Mine';
   await heard.dialog({ type: () => 'prompt', message: () => 'Name it', defaultValue: () => 'Draft', accept: async () => { throw new Error('closed'); } });

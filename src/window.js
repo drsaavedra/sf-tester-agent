@@ -39,7 +39,7 @@ async function download(context, run, timeout) {
 }
 
 async function track(s) {
-  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: downloads(s.context), born: 0 });
+  Object.assign(s, { windows: [s.page], arriving: [], opening: new Map(), prompts: [], opened: [], left: [], files: downloads(s.context), born: 0, named: 0, usual: s.page.viewportSize() });
   // Chrome names a new window before the click that opens it returns; Playwright's page event comes about 250 ms later.
   const cdp = await s.browser.newBrowserCDPSession();
   cdp.on('Target.targetDestroyed', ({ targetId }) => s.opening.delete(targetId));
@@ -120,7 +120,9 @@ async function settle(s, { timeout = LOAD_MS } = {}) {
       s.arriving.splice(s.arriving.indexOf(w), 1);
       if (seen) {
         s.windows.push(w.page);
-        if (s.size) await resize(s);
+        s.windows.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)); // a slow one goes in under a newer one
+        const now = base(s).viewportSize();
+        if (same(w.page.viewportSize(), s.usual) && !same(now, s.usual)) await sized(w.page, now);
         s.opened.push(w.page);
       } else if (w.download) drop(w);
       else if (!blank(w.page)) s.left.push(w.page.url());

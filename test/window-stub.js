@@ -6,7 +6,7 @@ const lib = require('..');
 const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second</a><a href="/file" target="_blank">Open file</a>
   <button onclick="setTimeout(() => window.open('/second'), 1500)">Open late</button>
   <button onclick="setTimeout(() => window.open('/second'), 600); setTimeout(() => say('Export done'), 2500)">Export</button>
-  <button onclick="window.open('/second'); window.open('/third')">Open two</button>
+  <button onclick="window.open('/second'); window.open('/third')">Open two</button><button onclick="window.open('/second', '', 'width=500,height=400')">Open sized</button><button onclick="setTimeout(() => console.log('close me'), 500)">Close all</button>
   <button onclick="window.open('/busy')">Open busy</button><a href="/stuck" target="_blank">Open stuck</a><button onclick="window.open('/slow')">Open slow</button><button onclick="setTimeout(() => window.open('/slow'), 300)">Open slow late</button>
   <button onclick="const e = window.open(''); setTimeout(() => { e.location = '/third'; }, 5000)">Open empty</button>
   <button onclick="window.open('/file'); window.open('/file2')">Two files</button><button onclick="setTimeout(() => window.open('/file2'), 600)">File late</button>

@@ -361,14 +361,13 @@ function pageErrors(s) {
 }
 
 // A real resize: the page reflows to it, so a breakpoint or a narrower window can be measured. Height defaults to now.
-async function resize(s, { width, height }) {
-  s.size = { width, height: height ?? s.page.viewportSize().height };
-  await windows.resize(s);
+async function resize(s, size) {
+  await windows.resize(s, size);
   return s.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
 }
 
-// The size a saved route sets on its first page: a resize holds for the session, and a popup's own size is not it.
-const viewportOf = (s) => s.size ?? windows.base(s).viewportSize();
+// The size a saved route sets on its first page; a popup opens with its own again.
+const viewportOf = (s) => windows.base(s).viewportSize();
 
 // Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
 // waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.

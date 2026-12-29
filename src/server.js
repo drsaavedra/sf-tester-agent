@@ -1273,7 +1273,7 @@ tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to ano
     return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
   });
 
-tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it.',
+tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it; a window that opens with a size of its own keeps that until you resize in it.',
   { width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160).optional().describe('default: the current height') },
   async (size) => ({ viewport: await lib.session.resize(need(), size) }));
 
