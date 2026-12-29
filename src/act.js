@@ -148,22 +148,23 @@ const rolesOf = (includeHidden) => (at, r, opts) => {
 // cell under the column header when named. includeHidden also reaches what an open modal hides, if it renders; it is
 // the default in a dialog modal.find marked hiddenBy (an Aura template page hides its own dialogs, F-fixtures-26).
 async function resolve(scope, aim) {
-  if (!scope.newest) return resolveIn(scope, aim);
-  // Finding presses nothing, so a look in a dialog that another one replaced or covers is dropped for one in the newest.
+  // Finding presses nothing, so a look in a dialog that another one replaced or covers starts over in that one. The scope
+  // keeps it as now, for the later steps of the call.
   for (const end = Date.now() + aim.timeout; ;) {
-    let done = false;
-    const look = resolveIn(scope, { ...aim, timeout: Math.max(1, end - Date.now()) }).finally(() => { done = true; });
-    look.catch(() => {});
-    const held = await scope.elementHandle({ timeout: 1_000 }).catch(() => null);
-    let next;
-    while (!done && Date.now() < end && !next) {
-      await Promise.race([look.catch(() => {}), new Promise((ok) => { setTimeout(ok, 250); })]);
-      const newest = !done && (await scope.newest());
-      if (newest && !(await newest.evaluate((e, h) => e === h, held, { timeout: 1_000 }).catch(() => true))) next = newest;
+    try { return await resolveIn(scope.now || scope, { ...aim, timeout: Math.max(1, end - Date.now()) }); } catch (e) {
+      if (!e.newer) throw e;
+      scope.now = e.newer;
     }
-    await held?.dispose();
-    if (!next || done) return look;
-    scope = next;
+  }
+}
+
+// Waits up to timeout for loc to show; in a dialog it ends early, throwing the newer dialog, once there is one.
+async function shows(loc, { newer }, timeout) {
+  for (const end = Date.now() + timeout; ;) {
+    const left = Math.max(1, end - Date.now());
+    if (await loc.waitFor({ timeout: newer ? Math.min(left, 250) : left }).then(() => true, () => !newer || Date.now() >= end)) return;
+    const next = await newer();
+    if (next) throw Object.assign(new Error('a newer dialog'), { newer: next });
   }
 }
 
@@ -178,6 +179,8 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     for (const end = Date.now() + timeout; ; await new Promise((r) => setTimeout(r, 100))) {
       rows = await rowsOf(scope, row, { byRole, part: partRow });
       if ((count = await rows.count()) || Date.now() >= end) break;
+      const next = await scope.newer?.();
+      if (next) throw Object.assign(new Error('a newer dialog'), { newer: next });
     }
     if (count !== 1) {
       const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
@@ -200,14 +203,14 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
       }, m);
       if (table) headers = scope.locator(`[data-sf-ui-table="${m}"]`);
     }
-    const header = await resolve(headers, { name: column, role: 'columnheader', timeout, includeHidden });
+    const header = await resolveIn(headers, { name: column, role: 'columnheader', timeout, includeHidden });
     const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1);
     within = (row ? within : byRole(scope, 'row')).locator(`:scope > :nth-child(${at})`);
   }
   let all = text ? within.getByText(text, { exact: true }).locator('visible=true') : byRole(within, role, { name, exact: true });
   // Under a column, the scoped cell can be the target itself (role cell, gridcell, rowheader), not only what it holds.
   if (column && !text) all = all.or(within.and(byRole(scope, role, { name, exact: true })));
-  await all.first().waitFor({ timeout }).catch(() => {});
+  await shows(all.first(), scope, timeout);
   let count = await all.count();
   if (text && !count) {
     // A label that holds a hidden child (a CSS hover card) has the child's text in its own: match the text it shows.
@@ -461,7 +464,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   let box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
     // lightning-input-rich-text renders its textbox only once the area under its toolbar is clicked. It ignores row and
     // column and adds one textbox, so only a plain miss opens it; with an nth past 1 something already matched.
-    if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope, name, { timeout }))) throw e;
+    if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope.now || scope, name, { timeout }))) throw e;
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
@@ -521,7 +524,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
       box = page.locator(`[data-sf-ui-fill="${mark}"]`);
     }
     // setPicklist names the box apiName, as form does; every sf_fill error names it name.
-    await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
+    await setPicklist({ scope: scope.now || scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
       .catch((e) => { if (e instanceof SfUiError && 'apiName' in e.evidence) { const { apiName, ...rest } = e.evidence; e.evidence = { name: apiName, ...rest }; } throw e; });
     // A custom component may set the shown text a moment after the pick: wait up to 1 s for it before the read-back.
     await box.evaluate((e, want) => new Promise((done) => {
@@ -766,7 +769,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   const began = scope; // a gone is asked of the dialog the wait began in
   const holds = async (c, index) => {
     if (c.toast != null) return toastsFor(page, c).length > 0;
-    if (began.newest) scope = c.gone ? began : (await began.newest()) || scope;
+    if (began.newer) scope = c.gone ? began : (await began.newer()) || began;
     let shown = scope.getByText(c.text).locator('visible=true');
     const doc = c.gone && (await docOf());
     let n = await shown.count();
