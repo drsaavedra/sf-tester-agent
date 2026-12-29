@@ -1322,10 +1322,11 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NO_CATALOGUE` | 2 | `combinations.js` | pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes; or the file named is not a route catalogue, or not valid JSON |
 | `NO_DISPLAY` | 1 | `session.js` | headed: true needs a display, and this host has none; start without headed, or run where a window can open |
 | `NO_DOWNLOAD` | 1 | `act.js` | "{...}" started no download |
-| `NO_FORM` | 1 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click |
+| `NO_FORM` | 2 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click |
 | `NO_HIGHLIGHTS` | 1 | `nav.js` | {recordId}'s page drew no record page and no error card within {timeout} ms: a slow page, or an object the user cannot read |
 | `NO_MAP` | 1 | `server.js` | this session has no map: name flexiPages or lwcs beside to |
 | `NO_PERSONA_USER` | 1 | `validity.js` | no active user with profile {profile} has exactly these perm sets: {...} |
+| `NO_PROMPT` | 1 | `server.js` | the click ran, but no browser prompt showed within 10 s to answer; a dialog drawn in the page is read with sf_modal |
 | `NO_SESSION` | 3 | `server.js` | call sf_start first |
 | `NO_SF_CLI` | 1 | `session.js` | no sf CLI found on PATH: install it (npm install -g @salesforce/cli) and log in to the org, or npm install @salesforce/core beside sf-tester |
 | `NO_SINGLE_FILE_INPUT` | 1 | `files.js` | expected one file input in the scope, found {count} |
@@ -1373,6 +1374,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `VERIFY_NOT_GREEN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VERIFY_NOT_RUN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VIEWER_UNKNOWN` | 1 | `validity.js` | a login failed, so nobody can say who this page runs as: sf_start again |
+| `WINDOW_CLOSED` | 1 | `server.js` | the window closed before {name} was done in it: do it again if it must be done |
 | `WRONG_USER` | 1 | `session.js` | page runs as {actual}, expected {userId} |
 
 An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw Playwright timeout, or as `UNEXPECTED`.
