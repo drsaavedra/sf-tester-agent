@@ -16,7 +16,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
-- [All tools](#all-tools): the 50 tools with their safety class, and the `sf_start` parameters
+- [All tools](#all-tools): the 51 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Tests](#tests)
@@ -1105,7 +1105,7 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 ## All tools
 
-The server has 50 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
+The server has 51 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
 
 The safety class says what a tool can do to the org and the disk. The classes are defined in [tool-guidelines.md](tool-guidelines.md):
 
@@ -1242,13 +1242,13 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 7 | `action.js`, `form.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 14 | `act.js`, `action.js`, `discover.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 15 | `act.js`, `action.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 9 | `api.js`, `errors.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 59 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 63 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1256,6 +1256,8 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
 | `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
+| `DRAG_BLOCKED` | 3 | `drag.js` | the {end} "{name}" takes no drag: {why}. Nothing was dragged |
+| `DRAG_NO_EFFECT` | 1 | `drag.js` | "{name}" was dragged and nothing came of it within 5 s: {why} |
 | `DUPLICATE_ID` | 2 | `combinations.js` | {id} is already in {file} |
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
 | `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
@@ -1278,7 +1280,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 13 | `act.js`, `combinations.js`, `discover.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 14 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 1 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 4 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
@@ -1333,12 +1335,12 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
 | `UNSUPPORTED_LANGUAGE` | 1 | `session.js` | the user's language is {lang}; sf-tester finds Lightning's own controls by their English names |
-| `UPLOAD_FAILED` | 1 | `files.js` | the Upload Files dialog says {...}{...} |
+| `UPLOAD_FAILED` | 2 | `files.js` | the Upload Files dialog says {...}{...} |
 | `USER_NOT_FOUND` | 1 | `discover.js` | no user {user}; give a User Id (005...), a username or an sf alias |
 | `VALUE_ALREADY_SET` | 1 | `list.js` | {...} already {...} {...} in {field}: there is no change to save |
 | `VALUE_MISMATCH` | 1 | `server.js` | {expect.path} is {...}, not {...} |
 | `VALUE_NOT_FOUND` | 9 | `act.js`, `form.js` | {name} offers no "{value}" |
-| `VALUE_NOT_SET` | 9 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
+| `VALUE_NOT_SET` | 10 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
 | `VERIFY_NOT_GREEN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VERIFY_NOT_RUN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VIEWER_UNKNOWN` | 1 | `validity.js` | a login failed, so nobody can say who this page runs as: sf_start again |
@@ -1350,7 +1352,7 @@ Some codes have cases that their message in the table does not show:
 
 - `SAVE_BLOCKED`, `SAVE_CONFLICT` and `SAVE_UNCHANGED` occur only for an `sf_save` step of `sf_run_route`, thus in a replay too. A direct
   `sf_save` does not fail in these cases: it returns `outcome` `blocked` or `conflict`, or `saved` with `unchanged`, which lists the
-  fields. The tool gives `unchanged` only when it is sure. If an `sf_click`, or an `sf_press` of a key other than Tab, occurred while the form was open, it does not.
+  fields. The tool gives `unchanged` only when it is sure. If an `sf_click`, an `sf_drag`, or an `sf_press` of a key other than Tab, occurred while the form was open, it does not.
 - `RECORD_NOT_SHOWN` from `sf_list` `search`: no row shows. `ROW_STILL_SHOWN` from `sf_list` `search` with `noRow: true`: a row shows.
   The search index can be late, thus the tool first waits for the server to give the expected answer. If the server gives it, the tool searches one more time.
   The other case of `RECORD_NOT_SHOWN` is `open`, when the record does not open beside the split view list. The other case of
@@ -1363,8 +1365,11 @@ Some codes have cases that their message in the table does not show:
 - `rows` in an `sf_list` result is the number of drawn rows, to a maximum of 50. Lightning draws the next rows when the user scrolls.
   `sort`, `search`, `filter` and `removeFilter` do a check of these rows only. They add `serverRows`, the number of rows in the first page
   of the server (maximum 50), when it is more than `rows`. `countHidden` shows that ticked rows hid the number of rows in the list, thus that number had no check.
-- `ROW_NOT_FOUND` from `sf_click`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
+- `ROW_NOT_FOUND` from `sf_click`, `sf_drag`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
+- `DRAG_NO_EFFECT`: the message tells how far the drag got. If the browser started an HTML5 drag, only a `drop` event is a result.
+  `saw` in the evidence gives the text that changed. A result with no error is not a proof that the page accepted the drop: read `source`,
+  `target` and `elsewhere`, because a page can take a drop and refuse it with a message.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
   different, the call fails before the save. The tool drops a currency sign, a percent sign and the marks between thousands (`$1,500.5` is `1500.5`). A number with a decimal comma (`1500,5` or `0,500`) or with other text (`1.5k`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.

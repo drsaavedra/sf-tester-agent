@@ -203,7 +203,7 @@ route to run, `sf_save_route` when you have one to save.
      for a table row; on NOT_FOUND re-aim from the snapshot and `near` it returns. `sf_fill` types into a box there. `VALUE_NOT_SET` from `sf_fill` or `sf_set_fields` names
      what the box holds (`got`): it cut or rewrote what you typed, which is the finding; do not type it again.
      A snapshot ending `[cut at N of M characters]` is partial: scope to a component (`lwcApiName`) to see the rest.
-     `sf_wait` waits for a result or a spinner to go, `sf_upload_file` gives files to a file input; `sf_click` with `download` saves the file a click downloads
+     `sf_wait` waits for a result or a spinner to go, `sf_upload_file` gives files to a file input, `sf_drag` drags to an element or by px; `sf_click` with `download` saves the file a click downloads
      A docked activity composer or an open utility panel is a dialog: reach it with `inModal`. Inside an iframe (a report, a
      Visualforce page), pass its selector as `frame` to the clicking, filling and waiting tools.
      On an object with several record types, `sf_create_record` takes `recordType`.
