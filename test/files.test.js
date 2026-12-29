@@ -304,7 +304,9 @@ test('an Upload Files button that opens no dialog for the file is UPLOAD_FAILED,
   assert.equal(e.code, 'UPLOAD_FAILED', JSON.stringify(e));
   assert.deepEqual(Object.keys(e[AT]), ['fileSet']);
   const own = await listPage(t, listOf('', false, 'mine'), 'lightning/r/Account/001/related/CombinedAttachments/view');
-  assert.deepEqual([(await upload(own)).dialog, await took(own)], [false, 'files.test.js'], "a component's own button of that name answers on the page");
+  const r = await upload(own);
+  assert.deepEqual([r.dialog, await took(own)], [false, 'files.test.js'], "a component's own button of that name answers on the page");
+  assert.match(r.unconfirmed, /no upload dialog or request was seen/);
 });
 
 test('an input that renders late is the nth, and one that cannot be read is an error, not left out', { timeout: 60_000 }, async (t) => {
@@ -322,10 +324,27 @@ test('an input that renders late is the nth, and one that cannot be read is an e
   assert.deepEqual([e?.name, await holding(busy)], ['TimeoutError', []], String(e));
 });
 
-test('a lone input that hides its label is no way in, and says so at once', { timeout: 30_000 }, async (t) => {
+test('a lone input whose label is hidden is waited for, then named in the error', { timeout: 30_000 }, async (t) => {
   const p = await listPage(t, '<label for="h" style="display:none">Hidden</label><input type="file" id="h">');
   const e = await files.upload({ page: p }, p, [__filename], { timeout: 1_000 }).then((r) => r, (x) => x);
   assert.equal(e.code, 'NO_SINGLE_FILE_INPUT', String(e));
+  assert.match(e.message, /found 0; "Hidden" is there, but its label is hidden/);
+  const late = await listPage(t, `<label for="h" style="display:none">Late</label><input type="file" id="h"><script>setTimeout(() => { document.querySelector('label').style.display = ''; }, 1500)</script>`);
+  assert.equal((await upload(late)).dialog, false);
+  assert.deepEqual(await holding(late), ['h']);
+});
+
+test('one slow read after a full wait is read again, not an error', { timeout: 60_000 }, async (t) => {
+  // No input on a record page: the wait for one takes its 10 s, then the button's first read times out.
+  const p = await listPage(t, listOf(''));
+  let reads = 0;
+  const slow = (loc) => new Proxy(loc, { get: (tg, k) => {
+    if (k === 'all') return async () => (await tg.all()).map((x) => ((reads += 1) === 1 ? { evaluate: async () => { throw Object.assign(new Error('Timeout 2000ms exceeded'), { name: 'TimeoutError' }); } } : x));
+    return typeof tg[k] === 'function' ? (...a) => { const out = tg[k](...a); return k === 'or' ? slow(out) : out; } : tg[k];
+  } });
+  const page = new Proxy(p, { get: (tg, k) => (k === 'locator' ? (...a) => slow(tg.locator(...a)) : typeof tg[k] === 'function' ? tg[k].bind(tg) : tg[k]) });
+  const r = await files.upload({ page }, page, [__filename]).then((x) => x, (e) => e);
+  assert.deepEqual([r.dialog, reads > 1], [true, true], String(r));
 });
 
 test('a Files list with only Add Files answers at once with the way in', { timeout: 30_000 }, async (t) => {

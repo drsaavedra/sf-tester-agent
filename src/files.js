@@ -20,8 +20,8 @@ const reader = (el) => {
 };
 // One by one: evaluateAll on an or() of locators gives nothing in a page where LWC patches the DOM. One that cannot be read
 // (the page redraws, or is busy) starts the read again; left out, it would move the nth to another input.
-async function read(all, end) {
-  for (;;) {
+async function read(all) {
+  for (const end = Date.now() + 5_000; ;) {
     const got = await Promise.all((await all.all()).map((at) => at.evaluate(reader, null, { timeout: 2_000 }).then((x) => ({ ...x, at }), (error) => ({ error }))));
     const failed = got.find((x) => x.error)?.error;
     if (!failed) return got;
@@ -41,18 +41,23 @@ async function pick(s, scope, { name, nth }) {
   // Lists render late. On a whole page an input can come after a list's button, so there only an input ends the wait.
   const whole = scope === s.page && !/\/related\/\w+\/view/.test(s.page.url());
   await (name != null ? named : whole ? inputs : all.or(add)).first().waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {});
-  let found = await read(named, end);
-  // Inputs can render one after another, so the nth is waited for.
-  for (; nth && found.filter((x) => x.shown).length < nth && Date.now() < end; found = await read(named, end)) await s.page.waitForTimeout(200);
-  const shown = found.filter((x) => x.shown);
+  let found, shown, adds;
+  // Inputs can render one after another, and a label can show late, so the nth and a hidden one are waited for.
+  for (;;) {
+    found = await read(named);
+    shown = found.filter((x) => x.shown);
+    adds = await add.count();
+    if (shown.length >= (nth || 1) || (!nth && (adds || !found.length)) || Date.now() >= end) break;
+    await s.page.waitForTimeout(200);
+  }
   const only = found.filter((x) => x.input);
-  const adds = await add.count();
   if (name == null && !nth && only.length === 1 && only[0].shown) return { input: inputs };
   if (nth ? shown.length >= nth : shown.length === 1) { const x = shown[(nth || 1) - 1]; return x.input ? { input: x.at } : { button: x.at, list: x.list }; }
-  const here = (await read(all, end)).filter((x) => x.shown).map((x) => x.name);
+  const here = (await read(all)).filter((x) => x.shown).map((x) => x.name);
   const count = shown.length;
   const list = here.map((x) => `"${x}"`).join(', ');
-  const way = !here.length && adds ? '; this Files list takes one through its dialog: sf_click "Add Files", then sf_upload_file with inModal' : '';
+  const way = !here.length && adds ? '; this Files list takes one through its dialog: sf_click "Add Files", then sf_upload_file with inModal'
+    : !shown.length && found.length ? `; ${found.map((x) => `"${x.name}"`).join(', ')} is there, but its label is hidden` : '';
   if (name == null && !nth) throw new SfUiError('NO_SINGLE_FILE_INPUT', `expected one file input in the scope, found ${count}${count ? `: ${list}; give name or nth` : way}`, { count, inputs: here });
   throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} file inputs${name == null ? '' : ` named "${name}"`}${count && nth ? `, so no number ${nth}` : ''}; in the scope: ${list || 'none'}${way}`, { name, nth, count, inputs: here });
 }
@@ -88,7 +93,7 @@ async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
   if (!shown && !sent) {
     // An input holds its file, and a component's own button answers on the page; a related list's says it in the dialog alone.
     if (list) throw Object.assign(new SfUiError('UPLOAD_FAILED', 'Upload Files took the file, but no Upload Files dialog opened, so nothing shows it was stored', { count: null, alerts: [], closed: false }), { [AT]: at });
-    return { dialog: false, [AT]: at };
+    return { dialog: false, unconfirmed: 'no upload dialog or request was seen: read on the page whether it took the file', [AT]: at };
   }
   try {
     // Done turns on once every file is stored; a failed file shows an alert and a Got It button instead.
