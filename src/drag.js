@@ -10,8 +10,15 @@ const { read } = require('./layer');
 const STEPS = 10; // mouse moves: a drop zone needs a dragover before the drop, a resizer a frame to follow
 const SETTLE_MS = 1_000;
 const asText = (x) => (x instanceof RegExp ? String(x) : x);
-const label = ({ name, role, text }) => `${name || text || role}`;
+const label = ({ name, role, text, row }) => (name || text ? `"${name || text}"` : `${role ?? 'button'} with no name${row ? ` in the row with "${row}"` : ''}`);
 const px = (by) => `${by.x || 0}, ${by.y || 0} px`;
+
+// The rules a route meets before its first step.
+function check({ to, by }) {
+  if (!to === !by) throw new SfUiError('BAD_ARGS', 'give to (the element to drop on) or by (an offset in px), one of them', { to, by });
+  if (by && !by.x && !by.y) throw new SfUiError('BAD_ARGS', 'by moves nothing: give x or y in px', { by });
+  if (to?.flexiPageApiName && !to.lwcApiName) throw new SfUiError('BAD_ARGS', 'to.flexiPageApiName is the page of a component: give to.lwcApiName with it', { to });
+}
 
 // The middle of the part that shows, cut to its scrollers, its frame and the window; null when none of it shows.
 async function middle(h, page) {
@@ -37,7 +44,7 @@ async function ready(at, end, aim, timeout) {
     const over = e.message.match(/(<[^\n]*>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200);
     const reason = over ? 'covered' : /not enabled/.test(e.message) ? 'disabled' : /outside of the viewport/.test(e.message) ? 'offPage' : 'notShown';
     const why = { covered: `it is covered by ${over}`, disabled: 'it is disabled', offPage: 'it is off the page', notShown: 'it does not show, or does not stay still' }[reason];
-    throw new SfUiError('DRAG_BLOCKED', `the ${end} "${label(aim)}" takes no drag: ${why}. Nothing was dragged`, { end, reason, ...aim, name: asText(aim.name), over });
+    throw new SfUiError('DRAG_BLOCKED', `the ${end} ${label(aim)} takes no drag: ${why}. Nothing was dragged`, { end, reason, ...aim, name: asText(aim.name), over });
   });
   const now = b && (await h.boundingBox());
   return { h, point: now ? { x: now.x + from.x - b.x, y: now.y + from.y - b.y } : await middle(h, page) };
@@ -139,8 +146,7 @@ function effectOf(before, now, by, seen) {
 }
 
 async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10_000 }) {
-  if (!to === !by) throw new SfUiError('BAD_ARGS', 'give to (the element to drop on) or by (an offset in px), one of them', { to, by });
-  if (by && !by.x && !by.y) throw new SfUiError('BAD_ARGS', 'by moves nothing: give x or y in px', { by });
+  check({ to, by });
   const aimed = async (at, { role = 'button', ...aim }) => handleOf(await act.resolve(at, { role, ...aim, timeout }));
   const source = await aimed(scope, from);
   const target = to && (await aimed(toScope, to));
@@ -169,7 +175,7 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
   // Past the window's edge the page stops hearing the mouse, so the drag would end part way.
   const room = page.viewportSize();
   if (offset && (offset.x < 0 || offset.y < 0 || offset.x >= room.width || offset.y >= room.height)) {
-    throw new SfUiError('DRAG_BLOCKED', `a drag by ${px(by)} ends off the page: "${label(from)}" is at ${Math.round(start.x)}, ${Math.round(start.y)} in a ${room.width}x${room.height} viewport. Nothing was dragged; give a smaller offset, or a larger viewport`, { end: 'release', reason: 'offPage', by, from: start, viewport: room });
+    throw new SfUiError('DRAG_BLOCKED', `a drag by ${px(by)} ends off the page: ${label(from)} is at ${Math.round(start.x)}, ${Math.round(start.y)} in a ${room.width}x${room.height} viewport. Nothing was dragged; give a smaller offset, or a larger viewport`, { end: 'release', reason: 'offPage', by, from: start, viewport: room });
   }
   // The target as it is now: a page can draw its drop zones again once a drag begins, and past the edge it scrolls under the drag.
   const over = async () => {
@@ -178,7 +184,7 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
       dst = await aimed(toScope, to).then((found) => found.elementHandle({ timeout })).catch(() => null);
       at = dst && (await show(dst, page));
     }
-    if (!at) throw new SfUiError('DRAG_BLOCKED', `the target "${label(to)}" left the page once the drag began, so the source was released where it was`, { end: 'target', reason: 'gone', ...to, name: asText(to.name) });
+    if (!at) throw new SfUiError('DRAG_BLOCKED', `the target ${label(to)} left the page once the drag began, so the source was released where it was`, { end: 'target', reason: 'gone', ...to, name: asText(to.name) });
     return at;
   };
   await mouse.move(start.x, start.y);
@@ -226,7 +232,7 @@ async function drag(scope, { source: from, to, toScope = scope, by, timeout = 10
     : seen.dropped ? 'the page took the drop event, but nothing on it changed'
       : seen.started ? 'the drag began, but the target did not accept the drop (no drop event)'
         : 'no HTML5 drag began, and nothing on the page changed: aim at the part that is draggable';
-  throw new SfUiError('DRAG_NO_EFFECT', `"${label(from)}" was dragged and nothing came of it within 5 s: ${why}`, { ...from, name: asText(from.name), to, by, ...seen, ...(now.saw && { saw: now.saw }), toasts: act.raised(page), before: before.box, after: now.box });
+  throw new SfUiError('DRAG_NO_EFFECT', `${label(from)} was dragged and nothing came of it within 5 s: ${why}`, { ...from, name: asText(from.name), to, by, ...seen, ...(now.saw && { saw: now.saw }), toasts: act.raised(page), before: before.box, after: now.box });
 }
 
-module.exports = { drag };
+module.exports = { drag, check };

@@ -155,6 +155,12 @@ test('a drag is captured with its target and runs as a route step', { timeout: 3
   assert.equal(r.body.last?.dragged?.to.text ?? JSON.stringify(r.body), 'x 001STUB0000000A');
   const bad = await call('sf_run_route', { steps: [{ tool: 'sf_drag', args: { text: 'Card', to: { txet: 'Done' } } }] });
   assert.equal(bad.body.code, 'BAD_ARGS', 'a mistyped target key is refused before the run');
+  // Its own rules too: both or neither end, an offset of nothing, a page for no component.
+  for (const ends of [{}, { to: { text: 'Done' }, by: { x: 5 } }, { by: { x: 0 } }, { to: { text: 'Done', flexiPageApiName: 'Page' } }]) {
+    const { body } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_drag', args: { text: 'Card', ...ends } }] });
+    assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
+    assert.match(body.message, /^(BAD_ARGS: )?step 1 sf_drag: /, 'refused before the first step');
+  }
 });
 test('sf_login_as and sf_start drop the page the last scenario left', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);

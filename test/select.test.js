@@ -160,6 +160,8 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const step = (inModal) => entry(`m${inModal}@rec`, 'record page', 'Press OK', [{ tool: 'sf_click', args: { inModal } }]);
   const MODAL = { combinations: [...NOW.combinations, step(true), step(false)], candidates: [] };
   assert.deepEqual(by(run(['src/modal.js'], MODAL, MODAL)).tools, ['mtrue@rec'], 'a step in a modal, and not one that says inModal false');
+  const DRAG = { combinations: [...NOW.combinations, entry('g@rec', 'record page', 'Drop a card', [{ tool: 'sf_drag', args: { text: 'Card', to: { text: 'Done', inModal: true } } }])], candidates: [] };
+  assert.deepEqual(by(run(['src/modal.js'], DRAG, DRAG)).tools, ['g@rec'], 'a drag onto a target in a modal');
   const FRAME = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Read the report', [{ tool: 'sf_wait', args: { frame: 'iframe' } }])], candidates: [] };
   assert.deepEqual(by(run(['src/layer.js'], FRAME, FRAME)).tools, ['f@rec'], 'a step inside an iframe runs layer.js');
   const TIDY = { combinations: [...NOW.combinations, { ...entry('t@list', 'list view', 'Add a filter', [{ tool: 'sf_click', args: {} }]), cleanup: [{ tool: 'sf_list', args: { action: 'removeFilter' } }] }], candidates: [] };

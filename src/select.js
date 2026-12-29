@@ -52,7 +52,7 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The steps whose handler calls each tool module: its tools, or with a dot the scopeOf argument that reaches it.
+// The steps whose handler calls each tool module: its tools, or with a dot the scopeOf argument (a drag's to has its own) that reaches it.
 // ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the end-of-goal replay finds those.
 const TOOLS = {
   'src/access.js': ['sf_verify_checks'],
@@ -157,7 +157,7 @@ function select(files, before, after, labels = {}, packages = []) {
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || Object.entries(s.args || {}).some(([k, v]) => v && stepping.has(`.${k}`)))).map((e) => e.id);
+  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || [s.args, s.args?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && stepping.has(`.${k}`))))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }

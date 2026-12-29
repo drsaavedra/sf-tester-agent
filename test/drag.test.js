@@ -219,6 +219,12 @@ test('a hover style at the target is no effect, and ends in two frames are refus
   await assert.rejects(drag(page, { source: { text: 'Card' }, to: { text: 'Inner' }, toScope: page.frameLocator('iframe') }), code('BAD_ARGS', /different frames/));
 });
 
+test('an end with no name is called by its role, and a page for no component is refused', { timeout: 30_000 }, async (t) => {
+  const page = await at(t, '<button disabled></button>');
+  await assert.rejects(drag(page, { source: { name: '' }, by: { x: 5 }, timeout: 1_000 }), code('DRAG_BLOCKED', /the source button with no name takes no drag/));
+  await assert.rejects(drag(page, { source: { name: '' }, to: { text: 'x', flexiPageApiName: 'Page' } }), code('BAD_ARGS', /give to\.lwcApiName/));
+});
+
 test('on an org: the HTML5 list, and a list column', { skip, timeout: 180_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   await s.page.goto(`${s.origin}/lightning/cmp/c__sfUiDrag`);

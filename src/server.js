@@ -1219,6 +1219,7 @@ tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to ano
     by: z.object({ x: z.number().optional(), y: z.number().optional() }).strict().optional().describe('px right (x) and down (y)'),
   },
   async ({ name, role, text, row, column, nth, to, by, ...at }) => {
+    lib.drag.check({ to, by });
     const scope = await scopeOf(need(), at);
     const { lwcApiName, flexiPageApiName, inModal, frame, ...target } = to || {};
     const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, flexiPageApiName, inModal, frame }) : scope;
@@ -1373,6 +1374,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_api' && plain(path)) lib.api.assertRead(path);
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
   if (name === 'sf_wait') lib.act.conditions(rest);
+  if (name === 'sf_drag') lib.drag.check(rest);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules
   // A step runs around the agent's guard hook, which judges the catalogue file of a call only.
   if (name === 'sf_combinations' && rest.catalogue !== undefined) throw new lib.SfUiError('BAD_ARGS', 'a route step reads the route session\'s catalogue: leave catalogue out', { catalogue: rest.catalogue });
