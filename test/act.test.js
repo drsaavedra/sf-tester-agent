@@ -31,6 +31,18 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     await m.waitFor({ state: 'hidden' });
   });
 
+  await t.test('fill moves a list column by its divider\'s keys, and fails for a width it cannot hold', async () => {
+    await list();
+    const at = { role: 'slider', name: 'Probe Name column width' };
+    const width = () => s.page.getByRole('slider', { name: at.name, exact: true }).evaluate((e) => { let n = e; while (n.localName !== 'th') n = n.parentNode || n.host; return Math.round(n.getBoundingClientRect().width); });
+    const was = await width();
+    await act.fill(s.page, { ...at, value: `${was + 50}` });
+    assert.equal(await width(), was + 50);
+    await assert.rejects(act.fill(s.page, { ...at, value: `${was + 53}` }), (e) => e.code === 'VALUE_NOT_SET' && /moves by 10 a key/.test(e.message));
+    await act.fill(s.page, { ...at, value: `${was}` }); // the org keeps a user's widths
+    assert.equal(await width(), was);
+  });
+
   await t.test('row text that is only part of a name is refused with the rows that hold it', async () => {
     await assert.rejects(act.click(await list(), { name: 'Show Actions', row: 'sf-ui row 1' }),
       (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.rows.length > 1);
@@ -1878,6 +1890,35 @@ test('fill reads the value back: a cut or refused text is VALUE_NOT_SET, a rich 
   await act.fill(page, { role: 'combobox', name: 'Group By', value: 'Detail' });
   await act.fill(page, { name: 'Rate', value: '35' }); // a box that drops its % on focus (as the org's do) gets 35, not 1035
   await act.fill(page, { role: 'slider', name: 'Level', value: '7' }); // a slider is filled, never cleared first
+});
+
+// No org: a slider that listens only for its arrow keys (a column divider), one that listens for nothing, and one with no input.
+test('fill moves a slider by its arrow keys when a typed value does not, and fails when neither does', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto('data:text/html,<main></main>');
+  await page.evaluate(() => {
+    const add = (label, tag, attrs, keys) => {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries({ 'aria-label': label, 'aria-valuenow': 400, 'aria-valuemin': 60, 'aria-valuemax': 900, tabindex: -1, ...attrs })) e.setAttribute(k, v);
+      if (keys) e.addEventListener('keydown', (k) => { const by = { ArrowRight: 10, ArrowLeft: -10 }[k.key]; if (!by) return; k.preventDefault(); const n = Number(e.getAttribute('aria-valuenow')) + by; e.setAttribute('aria-valuenow', n); e.value = n; });
+      document.querySelector('main').append(e);
+    };
+    const range = { type: 'range', min: 60, max: 900, value: 400 };
+    add('Width', 'input', range, true);
+    add('Dead', 'input', range, false);
+    add('Knob', 'div', { role: 'slider' }, true);
+  });
+  const now = (name) => page.getByRole('slider', { name }).evaluate((e) => [e.getAttribute('aria-valuenow'), e.value]);
+  const fill = (name, value) => act.fill(page, { role: 'slider', name, value });
+  await fill('Width', '450');
+  assert.deepEqual(await now('Width'), ['450', '450']);
+  await fill('Knob', '350');
+  assert.equal((await now('Knob'))[0], '350');
+  await assert.rejects(fill('Width', '455'), (e) => e.code === 'VALUE_NOT_SET' && /moves by 10 a key from 450.*give 450 or 460/.test(e.message));
+  assert.deepEqual(await now('Width'), ['450', '450'], 'a value it cannot hold leaves it where it was');
+  await assert.rejects(fill('Dead', '500'), (e) => e.code === 'VALUE_NOT_SET' && /stays at 400: neither/.test(e.message) && e.evidence.got === 400);
+  assert.deepEqual(await now('Dead'), ['400', '400'], 'the number it never took is not left in it');
+  await assert.rejects(fill('Width', '5000'), (e) => e.code === 'VALUE_NOT_SET' && /from 60 to 900/.test(e.message));
 });
 
 // No org (F-flow-1, F-flow-2, F-fixtures-6): a Lightning date, time or number box parses its text only on blur, so text
