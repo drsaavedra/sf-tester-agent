@@ -180,12 +180,11 @@ jobs:
         run: node src/cli.js replay --org sf-tester-validation --app LightningSales --catalogue src/combinations.json --junit replay.xml ${SINCE:+--since "$SINCE"}
       # A mask does not reach the report: a failed login or page load puts the org's address in its error text.
       - name: Take the org's identity out of the replay report
+        id: scrub
         if: always()
-        run: |
-          if [ ! -f replay.xml ]; then exit 0; fi
-          while IFS= read -r value; do sed -i.bak "s|$value|***|g" replay.xml; done < "$RUNNER_TEMP/org-identity"
+        run: node .github/scrub-report.js replay.xml
       - name: Keep the replay report
-        if: always()
+        if: ${{ always() && steps.scrub.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: replay-report
