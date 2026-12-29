@@ -692,4 +692,6 @@ test('a save that another save overtook gives the conflict dialog, says where it
   t.after(() => { Object.getPrototypeOf(page.locator('main')).ariaSnapshot = ariaSnapshot; });
   Object.getPrototypeOf(page.locator('main')).ariaSnapshot = async () => { throw new Error('the dialog could not be read'); };
   await assert.rejects(save(2), /the dialog could not be read/);
+  Object.getPrototypeOf(page.locator('main')).ariaSnapshot = async () => { throw Object.assign(new Error('ran out'), { name: 'TimeoutError' }); };
+  await assert.rejects(save(2), (e) => e.code === 'TIMEOUT' && /Choose values to keep is open and nothing is written yet/.test(e.message) && e.evidence.recordId === id);
 });

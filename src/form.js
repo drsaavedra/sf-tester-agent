@@ -750,7 +750,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   });
   if (await conflict.isVisible()) {
     // A read that fails is an error here: an empty snapshot would tell the tester nothing of what to choose.
-    return { outcome: 'conflict', snapshot: cut(await conflict.ariaSnapshot({ timeout: 5_000 }), 6000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
+    const dialog = await conflict.ariaSnapshot().catch((e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', 'another save changed the record: the dialog Choose values to keep is open and nothing is written yet, but it could not be read', { recordId: f.recordId, url: page.url(), toasts: raised(page) }) : e; });
+    return { outcome: 'conflict', snapshot: cut(dialog, 6000), toasts: raised(page), fieldErrors: [], pageErrors: [] };
   }
   // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
   // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it.
