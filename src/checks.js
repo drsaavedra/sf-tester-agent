@@ -18,7 +18,7 @@ const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.wea
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
 // cannot lose them. checks holds only the open scenario's records; begin and finish swap in a new array, which is what names an instance.
-const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, gen: 0, checks: [], steps: [], kinds: new Map(), waits: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
+const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, ranAs: new Set(), gen: 0, checks: [], steps: [], kinds: new Map(), waits: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
 // The tool errors a run met, newest 20 and a count of older ones, so sf_end can ask for each one to be accounted for.
 const ERRORS_KEPT = 20;
 const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one
@@ -45,6 +45,7 @@ function begin(led, title) {
   if (led.open === title) return; // a retried start has already been applied
   if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is still open: end it before starting "${title}"`, { open: led.open, start: title });
   led.open = title;
+  led.ranAs = new Set(); // each user a step of it ran as
   led.checks = [];
   led.missed = []; // saves that did not hold, and saves blocked, for explain
   led.blocked = [];
@@ -52,9 +53,69 @@ function begin(led, title) {
   led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }
+// A requirement as both sides send it: case, runs of space, and quotes or a full stop around it are no difference.
+const words = (t) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/^["'\u201c\u2018 ]+|["'\u201d\u2019. ]+$/g, '');
+// A value as text with its keys sorted at every level, so two orders are one value.
+const keyed = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([m], [n]) => (m < n ? -1 : m > n ? 1 : 0))) : v));
+// One profile and the same sets, in any case and order; ns: the project's namespace, which a name can leave out, as another
+// package's prefix cannot. session: sets that count only once activated, so neither side counts them.
+function samePersona(a, b, ns) {
+  const own = (names) => (names ?? []).map((n) => n.toLowerCase()).map((n) => (ns && n.startsWith(`${ns.toLowerCase()}__`) ? n.slice(ns.length + 2) : n));
+  const off = own([...(a.session ?? []), ...(b.session ?? [])]);
+  const [x, y] = [a, b].map((p) => keyed([p.profile.toLowerCase(), [...new Set(own(p.permissionSets))].filter((n) => !off.includes(n)).sort()]));
+  return x === y;
+}
+const accessKey = (c) => keyed([c.id, c.kind, words(c.requirement), c.expect, c.cases?.map((k) => k.expect)]);
+// What a check reads, and what its case of this name reads: neither what it expects nor how long it waits.
+function targetOf({ id, kind, requirement, persona, expect, covers, keys, selects, members, timeoutMs, handoff, cases, ...reads }, name) {
+  const { expect: want, handoff: owner, ...own } = cases?.find((k) => k.name === name) ?? {};
+  return { check: keyed(reads), row: keyed(own) };
+}
+// Each access answer that failed last, by its check, persona and name (what it asked: "edit Account.Rating", a case). A
+// verified one decides a verdict until a verified pass of the same answer clears it, or until settled makes it a warning.
+function noteAccess(led, rows) {
+  const asked = new Map();
+  for (const r of rows) if (r.check) { const key = accessKey(r.check); asked.set(key, [...(asked.get(key) ?? []), r]); }
+  let kept = led.access ?? [];
+  const is = (r, ...statuses) => statuses.includes(r.status);
+  for (const [key, all] of asked) {
+    const { check, namespace } = all[0];
+    const mine = kept.filter((f) => f.key === key && samePersona(f.persona, check.persona, namespace));
+    const clean = !all.some((r) => is(r, 'fail', 'error')) && all.some((r) => is(r, 'pass'));
+    const cleared = new Set();
+    for (const f of mine) {
+      const now = all.filter((r) => r.name === f.name);
+      const target = targetOf((now[0] ?? all[0]).check, f.name);
+      if (now.some((r) => is(r, 'fail', 'error'))) continue;
+      const proof = (now.length ? now : all).some((r) => is(r, 'pass') && r.evidence === 'verified');
+      if (now.some((r) => is(r, 'handoff'))) f.settled = true; // only the page can answer now
+      else if (now.length && target.check === f.target.check && target.row === f.target.row) { if (proof || !f.verified) cleared.add(f); }
+      // The check reads something else now, or has no such line: a predicted fail of a check that is clean goes, a verified one warns.
+      else if (!f.verified && clean && target.check === f.target.check) cleared.add(f);
+      else if (clean && proof) f.settled = true;
+    }
+    kept = kept.filter((f) => !cleared.has(f));
+    for (const { status, evidence, name, line, check: of } of all) {
+      if (status !== 'fail') continue;
+      const verified = evidence === 'verified';
+      const old = mine.find((f) => f.name === name);
+      const target = targetOf(of, name);
+      const same = old && old.verified === verified && !old.settled && keyed(old.target) === keyed(target);
+      if (!old) kept.push({ key, requirement: of.requirement, persona: of.persona, namespace, name, target, verified, line, met: false });
+      else if (verified || !old.verified) Object.assign(old, { target, verified, line, settled: false, met: same && old.met });
+    }
+  }
+  led.access = kept;
+}
+// The failed access answers of a scenario's requirement.
+const accessOf = (led, title) => {
+  const want = words(led.plan?.[title]?.requirement ?? title);
+  return (led.access ?? []).filter((f) => words(f.requirement) === want);
+};
 // Ending a title that is not open is loud: another scenario open is BAD_ARGS naming it; with none open it returns
 // stray records if there are any, else refuses, so an end sent to the wrong session is not read as a weak pass.
-function finish(led, title, result) {
+// personas: the users the scenario ran as; with none known, a failed access check counts for it.
+function finish(led, title, result, personas) {
   if (led.open !== title) {
     if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is open, not "${title}"`, { open: led.open, end: title });
     if (!led.checks.length) throw new SfUiError('BAD_ARGS', `no scenario named "${title}" is open on this session`, { end: title });
@@ -62,10 +123,19 @@ function finish(led, title, result) {
   }
   const checks = led.checks;
   // gen moves: a verify that ran across a scenario is not the run's access check (one still open is refused by open).
-  Object.assign(led, { checks: [], open: null, gen: led.gen + 1, used: Date.now() });
-  const verdict = decide(checks, led.kinds.get(title), result);
+  Object.assign(led, { checks: [], open: null, ranAs: new Set(), gen: led.gen + 1, used: Date.now() });
+  const page = decide(checks, led.kinds.get(title), result);
+  // A verified access fail of the scenario's persona stands over a PASS, a negative scenario's too; any other only warns.
+  // met: a scenario of that persona had it, so the session's close does not list it.
+  const access = [], accessWarning = [];
+  for (const f of accessOf(led, title)) {
+    const own = !personas || personas.some((p) => samePersona(p, f.persona, f.namespace));
+    if (own) f.met = true;
+    (own && f.verified && !f.settled ? access : accessWarning).push(f.line);
+  }
+  const verdict = access.length ? 'FAIL' : page;
   // unplanned: no plan on this session named the title (a recovered session starts with none), so it was judged as positive.
-  return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };
+  return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(access.length && { access }), ...(accessWarning.length && { accessWarning }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };
 }
 // A positive scenario (also one no plan named) fails when the last record of any check is a fail, so a retried wait that passed
 // stands; a negative keeps the tester's result, since an expected failure is its pass.
@@ -76,9 +146,11 @@ function decide(checks, kind, result) {
 // The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
 const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c])).values()];
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
-// the run's improvements. Nothing at all when none of those has anything.
+// the run's improvements, and the failed access checks no ended scenario had. Nothing at all when none has anything.
 function drain(led) {
+  const access = (led?.access ?? []).filter((f) => !f.met).map((f) => f.line);
   const out = {
+    ...(access.length && { access }),
     ...((led?.checks.length || led?.open) && { checks: led.checks, ...(led.open && { open: led.open }) }),
     ...((led?.recorded || led?.errors.length) && { improvements: { recorded: led.recorded, errors: led.errors, ...(led.dropped && { dropped: led.dropped }) } }),
   };
@@ -175,4 +247,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };

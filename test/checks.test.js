@@ -461,3 +461,111 @@ test('at reads a dotted path and gives undefined where nothing is', () => {
   assert.equal(checks.at({ a: null }, 'a.0.b'), undefined);
   assert.deepEqual(checks.LAYOUT, ['sf_measure', 'sf_on_top']);
 });
+
+// Access checks: a row is one answer of verify, with the check that asked it.
+const REQ = 'Reps can edit the amount';
+const REP = { profile: 'Rep', permissionSets: ['B', 'ns__A'], session: ['S'] }; // ns is the project's own namespace
+const asked = (more) => ({ id: 'edit', kind: 'grants', requirement: REQ, persona: { profile: 'Rep', permissionSets: ['B', 'A'] }, expect: { read: true, edit: true }, ...more });
+const row = (status, evidence = 'verified', more = {}, name = 'edit Amount') => ({ name, status, evidence, line: `${status} [${evidence}]`, check: asked(more), namespace: 'ns' });
+const access = (runs, { kind = 'positive', result = 'PASS', requirement = REQ, personas = [REP] } = {}) => {
+  const led = checks.ledger(new Map(), 'default');
+  led.kinds.set('A', kind);
+  led.plan = { A: { requirement } };
+  for (const rows of runs) checks.noteAccess(led, rows);
+  checks.begin(led, 'A');
+  const { verdict, overruled, access: failed, accessWarning } = checks.finish(led, 'A', result, personas);
+  return { verdict, overruled, failed, accessWarning, left: checks.drain(led)?.access };
+};
+const stands = { verdict: 'PASS', overruled: undefined, failed: undefined, accessWarning: undefined, left: undefined };
+const F = ['fail [verified]'];
+const denied = { ...stands, verdict: 'FAIL', overruled: true, failed: F };
+const warned = { ...stands, accessWarning: F };
+const OTHER = { profile: 'Support', permissionSets: ['A', 'B'] };
+
+test('a verified access fail makes a PASS on its requirement a FAIL, a negative scenario\'s too', () => {
+  assert.deepEqual(access([[row('fail')]]), denied);
+  assert.deepEqual(access([[row('fail')]], { kind: 'negative' }), denied);
+  assert.deepEqual(access([[row('fail')]], { requirement: ` "reps can  edit\nthe Amount." ` }), denied, 'case, spaces, quotes and a full stop are no difference');
+  assert.deepEqual(access([[row('pass')]]), stands, 'control: a pass changes nothing');
+  assert.deepEqual(access([[row('fail')]], { result: 'FAIL' }), { ...denied, overruled: undefined }, 'a FAIL shows its line too');
+  assert.deepEqual(access([[row('error')]]), stands, 'an ERROR is no answer');
+  assert.deepEqual(access([[row('fail', 'predicted')]]), { ...stands, accessWarning: ['fail [predicted]'] }, 'a predicted one warns');
+});
+
+test('an access fail counts for a scenario that ran as its persona, and warns and stays for any other', () => {
+  const as = (...personas) => access([[row('fail')]], { personas });
+  assert.deepEqual(as(OTHER), { ...warned, left: F });
+  assert.deepEqual(as({ profile: 'Rep', permissionSets: ['A'] }), { ...warned, left: F }, 'fewer sets');
+  assert.deepEqual(as({ profile: 'Rep', permissionSets: ['A', 'B', 'C'] }), { ...warned, left: F }, 'more sets');
+  assert.deepEqual(as({ profile: 'REP', permissionSets: ['a', 'b', 'B'] }), denied, 'case, order and a repeat are no difference');
+  assert.deepEqual(as(REP, OTHER), denied, 'it ran as both');
+  assert.deepEqual(access([[row('fail')]], { personas: null }), denied, 'nobody could read who');
+});
+
+test('a set is one set with the project\'s prefix or without, never with another package\'s; a session-based set is not compared', () => {
+  const same = (mine, yours, session) => checks.samePersona({ profile: 'P', permissionSets: mine, session }, { profile: 'P', permissionSets: yours }, 'NS');
+  assert.equal(same(['ns__A'], ['A']), true);
+  assert.equal(same(['A'], ['NS__a']), true);
+  assert.equal(same(['x__A'], ['y__A']), false);
+  assert.equal(same(['x__A'], ['A']), false);
+  assert.equal(same(['x__A', 'ns__A'], ['A']), false);
+  assert.equal(same(['A'], ['A', 'S']), false, 'control');
+  assert.equal(same(['A'], ['A', 'S'], ['ns__S']), true);
+});
+
+test('a failed access check of another requirement is handed back at the close', () => {
+  assert.deepEqual(access([[row('fail')]], { requirement: 'Reps can read the amount' }), { ...stands, left: F });
+  assert.deepEqual(access([[row('fail', 'verified', { requirement: undefined })]]), { ...stands, left: F }, 'a check that names none');
+});
+
+test('a fail that no scenario had yet is handed back at the close: one that became verified, or that reads something else', () => {
+  const led = checks.ledger(new Map(), 'default');
+  led.plan = { A: { requirement: REQ } };
+  const end = () => { checks.begin(led, 'A'); return checks.finish(led, 'A', 'PASS', [REP]).verdict; };
+  checks.noteAccess(led, [row('fail', 'predicted')]);
+  assert.equal(end(), 'PASS');
+  assert.equal(checks.drain(led), undefined, 'control: the scenario had it as a warning');
+  checks.noteAccess(led, [row('fail')]);
+  assert.deepEqual(checks.drain(led).access, F);
+  assert.equal(end(), 'FAIL');
+  checks.noteAccess(led, [row('fail')]);
+  assert.equal(checks.drain(led), undefined, 'the same fail again is not a new one');
+  checks.noteAccess(led, [{ ...row('fail'), name: 'edit Total', line: 'total' }]);
+  assert.deepEqual(checks.drain(led).access, ['total']);
+});
+
+test('only a verified pass of the same access answer clears its fail', () => {
+  const after = (...a) => access([[row('fail')], [row(...a)]]);
+  assert.deepEqual(after('pass'), stands);
+  assert.deepEqual(after('pass', 'verified', { persona: { profile: 'rep', permissionSets: ['ns__a', 'B', 'b'] } }), stands, 'the persona written another way');
+  assert.deepEqual(after('pass', 'verified', { expect: { edit: true, read: true } }), stands, 'the order of the keys of expect');
+  assert.deepEqual(after('pass', 'verified', { timeoutMs: 9, covers: ['x'], handoff: 'me', members: ['m'], keys: [], selects: [] }), stands, 'keys that are not what it asks');
+  assert.deepEqual(after('pass', 'verified', { object: 'Account' }), warned, 'the same line about another object: a warning is left');
+  const twice = access([[row('fail')], [row('pass', 'verified', { object: 'Account' })], [row('pass', 'verified', { object: 'Account' })]]);
+  assert.deepEqual(twice, warned, 'also when that check runs again');
+  assert.deepEqual(access([[row('fail')], [row('handoff', undefined)], [row('fail')]]), denied, 'a new fail decides again');
+  assert.deepEqual(access([[row('fail', 'predicted')], [row('pass', 'predicted', {}, 'F data')]]), stands, 'a predicted fail whose line is gone from a clean check');
+  assert.deepEqual(access([[row('fail', 'predicted')], [row('pass', 'predicted', { object: 'Account' }, 'F data')]]), { ...stands, accessWarning: ['fail [predicted]'] }, 'but not from a check of something else');
+  assert.deepEqual(after('pass', 'verified', {}, 'edit Total'), warned, 'it asks about another field: a warning is left');
+  assert.deepEqual(after('handoff', undefined), warned, 'only the page can answer now');
+  assert.deepEqual(access([[row('fail', 'predicted')], [row('pass', 'predicted')]]), stands, 'a predicted fail by a predicted pass');
+  for (const [why, ...a] of [['a predicted pass', 'pass', 'predicted'], ['a predicted fail', 'fail', 'predicted'], ['an error', 'error'], ['another field, predicted', 'pass', 'predicted', {}, 'edit Total'], ['another field, no answer', 'error', undefined, {}, 'edit Total'],
+    ['another id', 'pass', 'verified', { id: 'other' }], ['another kind', 'pass', 'verified', { kind: 'recordAccess' }], ['another persona', 'pass', 'verified', { persona: OTHER }],
+    ['the expectation turned round', 'pass', 'verified', { expect: { read: true, edit: false } }], ['another requirement', 'pass', 'verified', { requirement: 'Reps can read' }]]) assert.deepEqual(after(...a), denied, why);
+  const cased = (saves, status) => [row(status, 'verified', { expect: undefined, cases: [{ name: 'a', expect: { saves } }] })];
+  assert.equal(access([cased(true, 'fail'), cased(true, 'pass')]).verdict, 'PASS');
+  assert.equal(access([cased(true, 'fail'), cased(false, 'pass')]).verdict, 'FAIL', 'the expectation of a case was turned round');
+  const saves = (status, fields, others = []) => [row(status, 'verified', { expect: undefined, cases: [{ name: 'saves', fields, expect: { saves: true } }, ...others] }, 'saves')];
+  assert.deepEqual(access([saves('fail', { A: 1 }), saves('pass', { A: 1 })]), stands);
+  assert.deepEqual(access([saves('fail', { A: 1 }), saves('pass', { B: 1 })]), warned, 'the case saves other fields now');
+});
+
+test('each answer of an access check is kept on its own', () => {
+  const screens = row('handoff', undefined, {}, 'F screens');
+  assert.deepEqual(access([[row('fail')], [row('pass'), screens]]), stands, 'a line for the browser beside the pass is no doubt');
+  assert.deepEqual(access([[row('fail')], [row('pass', 'predicted'), screens]]), denied, 'nor does it make a predicted pass a proof');
+  const read = (status) => ({ ...row(status, 'verified', {}, 'read Amount'), line: `read ${status}` });
+  assert.deepEqual(access([[row('fail'), read('fail')], [row('fail'), read('pass')]]), denied);
+  assert.deepEqual(access([[row('fail'), read('pass')], [row('pass'), read('fail')]]), { ...denied, failed: ['read fail'] });
+  assert.deepEqual(access([[row('fail')], [read('pass'), row('error', undefined, {}, 'x')]]), denied, 'a run with an error settles nothing it does not name');
+});

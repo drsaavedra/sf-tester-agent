@@ -58,7 +58,14 @@ lib.session.end = async (s) => { if (s.alias === 'slowstart') await sleep(1_000)
 // sf_verify_checks with no org: a check file named red.json is red, notrun.json not run, none.json nothing checked, and the line names the org and path it was given.
 // slow.json answers after 1 s, so a test can end and restart the session meanwhile.
 // held.json writes held.json.started, then answers once the test writes held.json.go.
-require('../src/access').run = async ({ org, checksFile, project }) => {
+// Inline checks: each gives one row with the status, evidence and line its stub key holds, as verify gives them.
+require('../src/access').run = async ({ org, checksFile, project, checks }, { rows } = {}) => {
+  if (checks?.[0]?.stub) {
+    if (checks[0].stub.ms) await new Promise((r) => setTimeout(r, checks[0].stub.ms));
+    rows?.(checks.map(({ stub, ...check }) => ({ check, ...stub })));
+    const red = checks.some((c) => c.stub.status === 'fail');
+    return { verdict: red ? 'red' : 'green', exit: Number(red), lines: checks.map((c) => c.stub.line) };
+  }
   if (/slow\.json$/.test(checksFile ?? '')) await new Promise((r) => setTimeout(r, 1000));
   if (/held\.json$/.test(checksFile ?? '')) {
     const fs = require('node:fs');
@@ -226,6 +233,12 @@ lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
 let builds = 0;
 lib.navmap.build = async () => ({ seconds: builds += 1, rounds: [], pages: { Stub_Page: [{ component: 'card', componentName: 'c:card', tabs: ['Details'], tabsets: [] }] },
   components: { card: { children: ['help'], buttons: [], dialogs: [] }, help: { children: [], buttons: [], dialogs: [] } } });
+// Who a user is for an access fail: the alias owner, a rep with a session-based set, anyone else, and one nobody can read.
+lib.validity.actsAs = async (s, id) => {
+  if (id === '005unread') throw new Error('stub: unread');
+  const sets = { permissionSets: [], session: [] };
+  return id.startsWith('005stub') ? { profile: 'Alias', ...sets } : id === '005rep' ? { profile: 'Rep', permissionSets: ['A'], session: ['S'] } : { profile: 'Other', ...sets };
+};
 // The pre-run check: a saved FlexiPage named Stale_Page has changed in the org, any other saved part has not.
 const realCheck = lib.validity.check;
 lib.validity.check = async (s, saved) => {

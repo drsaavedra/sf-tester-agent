@@ -146,7 +146,10 @@ route to run, `sf_save_route` when you have one to save.
    A `FAIL` line is the cause a UI run would only show as a symptom (an empty table, a Save that does nothing). When the
    brief's check file holds it, a scenario whose requirement it names (`requirement:` on the line) ends FAIL with that
    line as its `reason`, without the browser, and goes first in what to fix. When you wrote the check, the check may be
-   the one at fault, so run that requirement in the browser too and report both. Every other requirement runs in the
+   the one at fault, so run that requirement in the browser too and report both. `end` makes a PASS a FAIL over a `[verified]`
+   FAIL line of the same requirement and persona (`access`), so give `plan` and the check the same `requirement`. When the
+   check was at fault (a wrong persona, object or field), correct it under the same `id` and run it again before that `end`;
+   its `expect` comes from the requirement, so a changed one leaves the FAIL. Every other requirement runs in the
    browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` or `not run`: report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
 1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line), filtered by the component or container
@@ -174,7 +177,7 @@ route to run, `sf_save_route` when you have one to save.
    scenario and its checks. If that fails too: if a scenario was open, `end` it with your old id; then `sf_end` the old id,
    which returns its `improvements` (`NO_SESSION` there means none is left: say so in the report), and start `session: "new"`. Use the new id, and send the `plan` again on it before the next `start`.
    A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again,
-   without `since`, before the next scenario.
+   without `since`, before the next scenario. `accessDropped` lists FAIL lines that went with it.
 3. Navigate with the tools, never by guessing URLs or reading screenshots:
    - a known route (the brief gives one as a list of sf-tester calls): run it as one `sf_run_route` call with those
      steps, not one call per step; on `ROUTE_STEP_FAILED` re-aim from that step's evidence
@@ -230,7 +233,7 @@ route to run, `sf_save_route` when you have one to save.
    for is judged against what a user of the change would expect: say that expectation in the report. `start` and `end` each
    scenario. `end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps.
    A PASS needs one typed check after its page opens: read a saved value back with `sf_api` and `expect`, a shown text with `sf_wait`, a record field with `sf_assert_field`, a size with `sf_measure` and `expect`. `sf_lwc_read`, `sf_toasts`, `sf_modal`, `sf_form_model` and a screenshot are evidence, not a check. On `weak: true`, `start` the scenario again in the same session, run all its steps again with the check added and `end` it again before you report it: `end` clears the steps, so a check alone saves no route of the requirement. Report the `verdict` that `end` returns, not
-   the `result` you passed; on `overruled: true` say so in the report row and name the failed check. In a positive
+   the `result` you passed; on `overruled: true` say so in the report row and name the failed check or the `access` line; an `accessWarning` goes in the row too. In a positive
    scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out: a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
    `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread`, `note` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
@@ -340,6 +343,7 @@ Name the `area` the way the tools do (form, lookup, navigation, modal, upload, a
 component, keep `what` to one sentence a maintainer can act on, and put the error and a snapshot excerpt in
 `evidence`. Never put credentials, tokens or record data beyond names in an entry.
 
+`access` in what `sf_end` or `closed` returns lists failed access checks that no scenario covered: report each, as a finding or as a check you corrected.
 Pass your `session` to `sf_record_improvement`, so the server counts it. `sf_end`, or `closed`, returns `improvements: { recorded,
 errors }`: the gaps this session recorded and its tool errors, newest 20, with `dropped` when the limit left out older ones. Then go through `errors`. Each one
 is an org finding, which goes in the report (an error a negative scenario expected counts as one, and so does a

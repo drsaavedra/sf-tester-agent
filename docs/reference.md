@@ -91,7 +91,7 @@ can prove nothing. There are four reasons:
 `sf_promote_route`. For an edited record that the route does not make, change its placeholder to one with `create` and `perRoute`. Then each run has a new record.
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
-`sf_scenario` `start` names a planned positive scenario whose requirement, trimmed, is the requirement of a tested route in
+`sf_scenario` `start` names a planned positive scenario whose requirement is the requirement of a tested route (case, spaces, quotes and a full stop at the end do not count) in
 the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst` (each route's id, its
 `placeholders`, the `values` they were saved with, and its `sf_run_route` call), and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
@@ -232,7 +232,7 @@ accounts that can edit only test records.
 A FAIL tells you that a requirement is not met. Explain tells you the likely cause. It runs after the verdict, and it
 never changes the verdict. It runs at two points:
 
-- `sf_scenario` `end` with the result FAIL. The lines are in the `explain` field of the result.
+- `sf_scenario` `end` with the result FAIL, except when failed access checks alone made the FAIL. The lines are in the `explain` field of the result.
 - A failed route in `replay`. The lines are on the route's CLI line (`(explain: ...)`) and in the JUnit `<system-out>`.
 
 Explain does not run on a PASS or on another result. A cause family that stops with an error gives a `NOT SEARCHED`
@@ -1229,7 +1229,8 @@ also true for the child rows of a subquery. A row with no `Id` shows it, because
 
 A restart of the session on the same org keeps the `headed`, `budget`, `saveRoutes`, `explain` and `catalogue` that it
 leaves out, but not `app`. A restart on another org keeps only `headed` and `budget`. Only a restart of a live browser
-on the same org keeps the access check that leads saved routes, so run `sf_verify_checks` again after any other start.
+on the same org keeps the access check that leads saved routes, so run `sf_verify_checks` again after any other start. A start on the
+same org keeps the failed access checks, but the default session drops them when its browser was gone, and lists them in `accessDropped`.
 
 ## Error codes
 
@@ -1401,10 +1402,25 @@ Some codes have cases that their message in the table does not show:
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
 `sf_scenario` `end` with `close: true` also closes the session, for the last scenario of a run. `closed` then has what
-`sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check overruled the
+`sf_end` returns: `{}` when there is nothing to give back. The session stays open, with `closed: false`, when a failed check, on the page or of access, overruled the
 result, when no check proves the PASS, when the route was not saved but can be saved by hand, when the call was cancelled, or when the
 session was started again during the call. It is also `false` when the browser closed, or `sf_end` ran, during the call. `stillOpen` gives the reason and what to do. When closing the browser fails, `closed` is also `false`. That session has
 no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
+
+`sf_scenario` `end` also reads the last answer of each access check that `sf_verify_checks` ran on the session, for the org of the
+session. It finds the checks by the `requirement`: the text in the plan and the text in the check must be the same, but case, spaces,
+quotes and a full stop at the end do not count.
+
+- A `[verified]` FAIL line for a persona that a step of the scenario ran as changes a PASS to a FAIL, for a positive and for a negative
+  scenario. `end` returns the line in `access`, with `overruled: true`. When the org does not tell the persona, the line counts too,
+  and `personaUnread` in the result says why. A permission set that needs a session activation is not compared.
+- A FAIL line that is `[predicted]`, or that is for another persona, does not change the verdict. `end` returns it in `accessWarning`.
+- A `[verified]` PASS for the same line of the same check removes the FAIL. The same check has the same `id`, `kind`, `requirement`,
+  `persona` and `expect`. If the check then asks about another object or field, or that line gives NEEDS BROWSER, the old FAIL becomes a
+  warning.
+- `sf_end` returns in `access` each FAIL line that no ended scenario of its requirement and persona had.
+- A call of `sf_verify_checks` counts for no scenario before `sf_start`, with an org alias of another user, or with no session while a
+  named session is open. Its answer says so in `note`.
 
 A route that `end` saves does not contain an `as: "admin"` read of `/queryAll` that has no `expect`: the agent reads the records of its run with it.
 

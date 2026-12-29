@@ -11,6 +11,7 @@ const { SfUiError, Usage } = require('./errors');
 const { dateOk, instantOf } = require('./iso');
 const { block, components, rulesFor, overrides, resolvePage, ownName } = require('./page');
 const rule = require('./rule');
+const { samePersona, keyed } = require('./checks');
 const { scanGates } = require('./gate');
 const { cascade, onSaveScan, crossCheck, mcdRows, stripCode, rootsOf, folders, under: filesUnder, readIn, keyList } = require('./cascade');
 const ranlog = require('./cascade-log');
@@ -223,8 +224,7 @@ function badChecks(file, proj = null, mapped = true) {
       const xml = proj && c.cases.some((k) => k.record != null) ? flowXml(proj, c.flow) : null;
       if (xml != null && flowPlan(xml).shape === 'record') return fail(`flows/${c.flow} saves its own record: give input and expect.returns, not record`);
       // The control arm: cases that expect different things, one a throws or a non-null value. It cannot tell a flow that never fires from an echoed input or a field default.
-      const sorted = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
-      if (new Set(c.cases.map((k) => sorted(k.expect))).size < 2) return fail('needs cases that expect different things');
+      if (new Set(c.cases.map((k) => keyed(k.expect))).size < 2) return fail('needs cases that expect different things');
       if (!c.cases.some((k) => 'throws' in k.expect || [k.expect.returns, k.expect.record].some((o) => o && Object.values(o).some((v) => v !== null)))) return fail('needs a case that expects a throws or a value that is not null, or a flow that never fires passes every case');
       return;
     }
@@ -2257,8 +2257,7 @@ async function runClasses(checks, ctx) {
 function accessChecks(c, proj, all = []) {
   if (c.kind !== 'apex') return [];
   const act = stripCode(c.act);
-  // Profile and set names are not case-sensitive, and a class is compared without its ns__ prefix.
-  const who = (p) => JSON.stringify([p.profile, ...[...new Set(p.permissionSets.map((x) => x.toLowerCase()))].sort()].map((x) => x.toLowerCase()));
+  // A class is compared without its ns__ prefix.
   const bare = (n) => n.replace(/^\w+?__/, '').toLowerCase();
   // The classes a classAccess check asks about: its own, else those its covered bundles import.
   const named = (x) => (x.class ? [x.class] : x.covers.filter((k) => k.startsWith('lwc/')).flatMap((k) => apexImports(proj, k))).map(bare);
@@ -2266,7 +2265,7 @@ function accessChecks(c, proj, all = []) {
   return c.covers.filter((k) => k.startsWith('classes/')).map(classOf).filter((name) => {
     // The act names the class, and no check that runs already asks the same of this persona; the class is found at any depth.
     if (!new RegExp(`\\b${name}\\b`, 'i').test(act)) return false;
-    if (all.some((x) => x.kind === 'classAccess' && x.expect.access === true && who(x.persona) === who(c.persona) && named(x).includes(bare(name)))) return false;
+    if (all.some((x) => x.kind === 'classAccess' && x.expect.access === true && samePersona(x.persona, c.persona, proj.namespace) && named(x).includes(bare(name)))) return false;
     const f = classFile(proj, name, '.cls');
     return f && auraMethod(readIn(f, 'utf8'));
   }).map((name) => ({ id: `${c.id}/classAccess`, kind: 'classAccess', requirement: c.requirement, covers: c.covers, persona: c.persona, class: name, expect: { access: true } }));
@@ -2344,7 +2343,7 @@ async function main(a, o = {}) {
     return 2;
   }
 }
-// counts gets the last line's numbers, so a caller reads how many checks passed without parsing a line.
+// counts gets the last line's numbers, and each result with the check that asked it, so a caller parses no line.
 async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
@@ -2568,7 +2567,9 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     // Where the run's time went, before the counts so the counts stay the last line. total also holds what no stage names.
     time.report = Math.round(performance.now() - tReport);
     log(timeLine(time, Math.round(performance.now() - began)));
-    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass') });
+    // A generated check shares its id with others of its apex check, so its class tells it apart.
+    const askedBy = (r) => generated.find((g) => g.id === r.check && g.class === r.name) ?? file.checks.find((c) => c.id === r.check);
+    counts?.({ ran: results.filter((r) => !r.aside).length, passed: n('pass'), rows: results.filter((r) => !r.aside).map((r) => ({ name: r.name, status: r.status, evidence: r.evidence, line: fmt(r), check: askedBy(r), namespace: proj.namespace })) });
     log(`${mappedKeys ? 'mapped' : 'changed'} ${items.size}, covered ${covered}, uncovered ${uncovered.length}, ran ${results.filter((r) => !r.aside).length}, passed ${n('pass')}, failed ${n('fail')}${n('error') ? `, errors ${n('error')}` : ''}${n('handoff') ? `, needs browser ${n('handoff')}` : ''}${notRun.size ? `, not run ${notRun.size}` : ''}${nStopped ? `, stopped ${nStopped}` : ''}`);
   }
   // Nothing ran is never green, unless --only or a deletion left a covered item with nothing to run, which was printed.

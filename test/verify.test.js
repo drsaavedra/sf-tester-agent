@@ -2171,7 +2171,10 @@ test('verify runs grants object and field checks in the record validate, verifie
     return seen.length === 1 ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c1_0', 'c1_1'], { c0_1: 'Standard Platform User + SfUi_Probe can delete SfUiProbe__c, the requirement says not' });
   };
   // The org answers whether SfUi_Probe, which has no branch file, is a group whose member sets go in.
-  const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: org().api });
+  let rows;
+  const r = await run(['verify', '--org', 'o', '--checks', file], { sf, api: org().api, counts: (c) => { rows = c.rows; } });
+  assert.deepEqual(rows.map((x) => [x.check.id, x.check.requirement, x.name, x.status, x.evidence]), [['g1', 'req g1', 'create SfUiProbe__c', 'pass', 'verified'], ['g1', 'req g1', 'delete SfUiProbe__c', 'fail', 'verified'], ['count-rule', 'req count-rule', 'rejects', 'pass', 'verified'], ['count-rule', 'req count-rule', 'accepts', 'pass', 'verified']], 'each answer with the check that asked it');
+  assert.ok(rows.every((x) => r.out.includes(x.line)), 'its line as printed');
   assert.equal(seen.filter((s) => s.args[2] === 'validate').length, 1, 'one validate for both kinds');
   assert.ok(seen[0].src.includes('static String denied('));
   assert.ok(r.out.includes("PASS g1 create SfUiProbe__c (the persona's describe under runAs; not checked: a save, Apex class access, the page layer, record sharing, a real user's role and groups) [verified]"), r.out.join('\n'));
@@ -2888,7 +2891,9 @@ test('an apex check that covers an @AuraEnabled class also gets a generated clas
   // A persona the class is not granted to fails the generated check, naming the check and the requirement.
   const p = project(t, [apex('probe-ping')]);
   put(p, 'classes/SfUiProbeController.cls', AURA);
-  const denied = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS }).api, sf });
+  let rows;
+  const denied = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS }).api, sf, counts: (c) => { rows = c.rows; } });
+  assert.deepEqual(rows.filter((x) => x.status === 'fail').map((x) => [x.check?.id, x.check?.class, x.check?.requirement]), [['probe-ping/classAccess', 'SfUiProbeController', 'req probe-ping']], 'its row holds the check verify made');
   assert.ok(denied.out.some((l) => /^FAIL probe-ping\/classAccess SfUiProbeController .* cannot call SfUiProbeController \(.*\(requirement: req probe-ping\)$/.test(l)), denied.out.join('\n'));
   assert.equal(denied.code, 1);
   assert.equal((await once([apex('probe-ping')], 'public class SfUiProbeController { public static String ping(Id i) { return null; } }')).out.at(-1), 'changed 0, covered 0, uncovered 0, ran 2, passed 2, failed 0', 'a plain class: none');
@@ -3068,10 +3073,12 @@ test('a compile error in one act names that check; the others say the class did 
 test('a generated classAccess check needs the act to name the class, and yields to an identical check of the user', { timeout: 30_000 }, async (t) => {
   const AURA = (n) => `public class ${n} { @AuraEnabled public static String ping(Id i) { return null; } }`;
   const sf = async (a) => (a[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0', 'c0_1'], {}));
-  const generated = async (checks) => {
+  let rows;
+  const generated = async (checks, namespace) => {
     const p = project(t, checks);
+    if (namespace) fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace, packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
     for (const n of ['SfUiProbeController', 'OrderController']) put(p, `classes/${n}.cls`, AURA(n));
-    const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS, grantedBy: ['0PSnamed'] }).api, sf });
+    const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: org({ apexClass: CLS, grantedBy: ['0PSnamed'] }).api, sf, counts: (c) => { rows = c.rows; } });
     return r.out.filter((l) => /^(PASS|FAIL|ERROR) \S+\/classAccess /.test(l)).map((l) => l.split(' ').slice(1, 3).join(' '));
   };
   const both = ['classes/SfUiProbeController', 'classes/OrderController'];
@@ -3083,6 +3090,11 @@ test('a generated classAccess check needs the act to name the class, and yields 
   // The user's own check for the same class, persona and access true stands in; one that expects false does not.
   assert.deepEqual(await generated([apex('probe-ping'), klass('mine')]), []);
   assert.deepEqual(await generated([apex('probe-ping'), klass('mine', { expect: { access: false } })]), ['probe-ping/classAccess SfUiProbeController']);
+  // The project's own prefix is no other set; another package's is.
+  const named = (set) => [apex('probe-ping'), klass('mine', { persona: { profile: 'Standard Platform User', permissionSets: [set] } })];
+  assert.deepEqual(await generated(named('ns__SfUi_Probe'), 'ns'), []);
+  assert.deepEqual(await generated(named('pkg__SfUi_Probe'), 'ns'), ['probe-ping/classAccess SfUiProbeController']);
+  assert.deepEqual([...new Set(rows.map((x) => x.namespace))], ['ns'], 'each row names the project\'s namespace');
   // A class in a subfolder is read at its cover key.
   const nested = project(t, [apex('probe-ping', { covers: ['classes/services/Nested'], act: 'return Nested.ping(null);' })]);
   put(nested, 'classes/services/Nested.cls', AURA('Nested'));
@@ -3932,7 +3944,7 @@ test('verify reports its counts, and takes parsed checks with their project root
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_See_More'));
   const got = [];
   const r = await gov(p, undefined, [], { counts: (c) => got.push(c) });
-  assert.deepEqual(got, [{ ran: 2, passed: 1 }], r.out.join('\n'));
+  assert.deepEqual(got.map((c) => [c.ran, c.passed, c.rows.map((x) => x.status)]), [[2, 1, ['handoff', 'pass']]], r.out.join('\n'));
   // No file: the parsed checks and the root give the same lines and counts, and the caller's checks are not written on.
   fs.rmSync(p.file);
   const before = JSON.stringify(checks);
@@ -3941,7 +3953,8 @@ test('verify reports its counts, and takes parsed checks with their project root
   const code = await verify.main({ org: 'x', checks, project: p.dir }, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), api: govApi(org({ grantedBy: [] })), sf: async () => assert.fail('no sf'), counts: (c) => parsed.push(c) });
   const notTime = (ls) => ls.filter((l) => !l.startsWith('time: '));
   assert.equal(code, 0, out.join('\n'));
-  assert.deepEqual([notTime(out), parsed], [notTime(r.out), got]);
+  const numbers = (cs) => cs.map((c) => ({ ...c, rows: c.rows.map(({ check, ...x }) => x) })); // the checks differ in covers, on purpose
+  assert.deepEqual([notTime(out), numbers(parsed)], [notTime(r.out), numbers(got)]);
   assert.equal(JSON.stringify(checks), before);
 });
 

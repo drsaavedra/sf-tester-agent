@@ -12,6 +12,7 @@ const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio
 const { z } = require('zod');
 const lib = require('.');
 const checks = require('./checks');
+const { keyed } = checks;
 const { explain } = require('./explain');
 const { UNHELD } = require('./explain/field');
 const { gather } = require('./explain/gather');
@@ -64,6 +65,7 @@ const catalogueOf = (given) => {
   if (state.scoped && !known(state.id)) throw noSession(state.id); // a mistyped session would read the wrong file
   return ledgers.get(state.id)?.catalogue || lib.combinations.ownFile();
 };
+const PERSONA_MS = 10_000; // for the org to say who a scenario ran as
 const openNamed = () => [...sessions].filter(([k, v]) => k !== 'default' && v.s).map(([k]) => k);
 // A page call that forgot its session would act in the default browser, which can be another tester's org.
 const refuseUnscoped = (name) => {
@@ -179,6 +181,8 @@ const LIST_EDITS = ['edit', 'massEdit', 'changeOwner', 'move']; // the sf_list a
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
   if (led && arms(name, args)) led.waits.clear();
+  // Who the step runs as, for the scenario's end; a tool that drives no page runs as nobody.
+  if (led && state.s && !NO_PAGE.includes(name)) led.ranAs.add(state.s.loggedInAs ?? state.s.tokenUserId);
   const began = Date.now();
   const steps = led?.kinds.size && led.steps;
   const user = led?.user;
@@ -260,7 +264,7 @@ function charge(led, name, args) {
 // until sf_run_route ran that route; looks, logins and the run's records stay allowed (finding 2026-12-06 (b)).
 const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
 function routesFor(led, title) {
-  const want = led.plan?.[title]?.requirement?.trim();
+  const want = checks.words(led.plan?.[title]?.requirement);
   // Positive scenarios only (an unplanned one is judged positive), and a requirement once a run: a replay lifts it for every later scenario.
   if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(want)) return undefined;
   let entries;
@@ -268,7 +272,7 @@ function routesFor(led, title) {
   // No catalogue of its own (the bundled routes only): no saved values to show.
   const saved = (() => { try { return lib.combinations.own(catalogueOf()).placeholders ?? {}; } catch (e) { if (e?.code !== 'NO_CATALOGUE') throw e; return {}; } })();
   const apps = [led.app, state.s?.app?.developerName];
-  const routes = entries.filter((c) => c.status !== 'candidate' && c.requirement?.trim() === want && (!c.app || led.noApp || apps.includes(c.app)))
+  const routes = entries.filter((c) => c.status !== 'candidate' && checks.words(c.requirement) === want && (!c.app || led.noApp || apps.includes(c.app)))
     .map(({ id, route, validity }) => {
       const placeholders = [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
       // The value each placeholder was saved with (Dave, 2026-12-06: it defaults to the saved record), so the tester can fill it.
@@ -428,9 +432,20 @@ const verifyShape = {
   only: z.array(z.string().min(1)).min(1).optional().describe('ids of the checks to run'),
   items: z.array(z.string().min(1)).min(1).optional().describe('sf_map_feature\'s items, with no since: one no check covers comes back UNCOVERED'),
 };
-tool('sf_verify_checks', 'Check a persona\'s access before the UI, with no browser: what it can read, edit, save, run or see. Give checksFile, or checks you write with project. A check is { id (no slash), kind, requirement, persona: { profile, permissionSets: [] }, covers?: [items] } plus, beside these, the keys of its kind:\n- grants, can it read, create, edit or delete an object or field, or does it hold a permission: { object, field?, expect: { read?, create?, edit?, delete? } } (a field asks read or edit), or { permission, expect: { held } } (a custom or user permission)\n- recordAccess, can it reach one record: { object, match: { field: value } finding exactly one record, expect: { read?, edit?, delete?, transfer?, share? }, timeoutMs? (to 120000, for sharing an async job writes) }, read for a real user with exactly the persona\'s profile and sets\n- record, does a save go through: { object, cases: [{ name, fields: {}, expect: { saves, error } }] }, one that saves and one that does not, with its error text\n- apex, what a call returns: { act: Apex ending in return, which reads a case\'s input as the map input, cases: [{ name, input?: {}, expect: { returns } or { throws } }] }, one of each\n- flow, what a flow does: { flow, object when a case uses record, cases: two or more [{ name, input?: {}, record?: {}, expect: { returns?, record? } or { throws } }] }, or no cases for a flow in the project that verify hands off (screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait)\n- flowAccess, can it run a screen flow, with the grants the flow\'s data elements need: { flow, expect: { run } }\n- classAccess, can it call an Apex class: { class, or covers naming an lwc bundle, expect: { access } }\n- pageRequired, is a field required on the layout or page: { object, field, recordType?, flexiPage? with app, expect: { required } }\n- componentVisible, does it see a component, action or field on a page: { object, flexiPage, app, component or field, action?, recordType?, cases: [{ name, record?, user?, customPermissions?, expect: { visible } }] }, one shown, and one hidden when a visibility rule applies\ncomponentVisible, and pageRequired with flexiPage, need recordType when the object has active record types; pageRequired on a layout takes one only when the profile\'s layouts are assigned by record type, so leave it out there until an ERROR asks for it. covers names the project items a check answers for. record needs one, the field or rule it tests (objects/Account/fields/X__c, objects/Account/validationRules/R), and so do apex (classes/C) and a classAccess with no class (lwc/b). With since, items or a check file every kind does: grants permissionsets/S, its field or customPermissions/P; recordAccess sharingRules/Account or objects/Account/Account; flow and flowAccess flows/F; pageRequired layouts/Account-Account Layout; componentVisible flexipages/P.\nReturns verdict, lines and problems. green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER, NOT RUN or not checkable yet: line in a green is still unanswered. nothing checked (no check passed or failed) and not run (the checks could not start, and problems says why) are no pass. A line is PASS, FAIL, ERROR (no answer; it says what to fix), NEEDS BROWSER (only the page decides; it says why, and for recordAccess which read to make first), NOT RUN (a covered item whose checks did not run), not checkable yet: (changed items left unchecked, such as a profile) or UNCOVERED (a changed item no check covers). A PASS or FAIL ends [verified], the platform answered, or [predicted], worked out from a branch file or metadata: report that PASS as predicted, never as verified. After not checked: a PASS line lists what it does not show; a grants PASS is no proof that a save succeeds.\nrecord, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org. A grants one uses the project\'s file of each permission set its persona names, not the org\'s (with since, only a changed one). recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it. Needs no session.',
+tool('sf_verify_checks', 'Check a persona\'s access before the UI, with no browser: what it can read, edit, save, run or see. Give checksFile, or checks you write with project. A check is { id (no slash), kind, requirement, persona: { profile, permissionSets: [] }, covers?: [items] } plus, beside these, the keys of its kind:\n- grants, can it read, create, edit or delete an object or field, or does it hold a permission: { object, field?, expect: { read?, create?, edit?, delete? } } (a field asks read or edit), or { permission, expect: { held } } (a custom or user permission)\n- recordAccess, can it reach one record: { object, match: { field: value } finding exactly one record, expect: { read?, edit?, delete?, transfer?, share? }, timeoutMs? (to 120000, for sharing an async job writes) }, read for a real user with exactly the persona\'s profile and sets\n- record, does a save go through: { object, cases: [{ name, fields: {}, expect: { saves, error } }] }, one that saves and one that does not, with its error text\n- apex, what a call returns: { act: Apex ending in return, which reads a case\'s input as the map input, cases: [{ name, input?: {}, expect: { returns } or { throws } }] }, one of each\n- flow, what a flow does: { flow, object when a case uses record, cases: two or more [{ name, input?: {}, record?: {}, expect: { returns?, record? } or { throws } }] }, or no cases for a flow in the project that verify hands off (screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait)\n- flowAccess, can it run a screen flow, with the grants the flow\'s data elements need: { flow, expect: { run } }\n- classAccess, can it call an Apex class: { class, or covers naming an lwc bundle, expect: { access } }\n- pageRequired, is a field required on the layout or page: { object, field, recordType?, flexiPage? with app, expect: { required } }\n- componentVisible, does it see a component, action or field on a page: { object, flexiPage, app, component or field, action?, recordType?, cases: [{ name, record?, user?, customPermissions?, expect: { visible } }] }, one shown, and one hidden when a visibility rule applies\ncomponentVisible, and pageRequired with flexiPage, need recordType when the object has active record types; pageRequired on a layout takes one only when the profile\'s layouts are assigned by record type, so leave it out there until an ERROR asks for it. covers names the project items a check answers for. record needs one, the field or rule it tests (objects/Account/fields/X__c, objects/Account/validationRules/R), and so do apex (classes/C) and a classAccess with no class (lwc/b). With since, items or a check file every kind does: grants permissionsets/S, its field or customPermissions/P; recordAccess sharingRules/Account or objects/Account/Account; flow and flowAccess flows/F; pageRequired layouts/Account-Account Layout; componentVisible flexipages/P.\nReturns verdict, lines and problems; note when no scenario counts the answer, as in a call without your session. green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER, NOT RUN or not checkable yet: line in a green is still unanswered. nothing checked (no check passed or failed) and not run (the checks could not start, and problems says why) are no pass. A line is PASS, FAIL, ERROR (no answer; it says what to fix), NEEDS BROWSER (only the page decides; it says why, and for recordAccess which read to make first), NOT RUN (a covered item whose checks did not run), not checkable yet: (changed items left unchecked, such as a profile) or UNCOVERED (a changed item no check covers). A PASS or FAIL ends [verified], the platform answered, or [predicted], worked out from a branch file or metadata: report that PASS as predicted, never as verified. After not checked: a PASS line lists what it does not show; a grants PASS is no proof that a save succeeds.\nrecord, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org. A grants one uses the project\'s file of each permission set its persona names, not the org\'s (with since, only a changed one). recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it. Needs no session.',
   { org: z.string().min(1).describe('sf CLI alias or username of an admin; a route step leaves it out'), ...verifyShape },
-  (args, extra) => require('./access').run(args, { signal: extra.signal }));
+  async (args, extra) => {
+    // A call with no session beside a named one is no scenario's: its own session is not known.
+    const led = state.scoped || !openNamed().length ? ledgers.get(state.id) : undefined;
+    const user = led?.user;
+    let rows = [];
+    const out = await require('./access').run(args, { signal: extra.signal, rows: (r) => { rows = r; } });
+    // Nothing to keep: no answer (an ERROR is none), half a run the caller stopped, or no fail now or before.
+    if (!rows.some((r) => ['pass', 'fail', 'handoff'].includes(r.status)) || extra.signal?.aborted || (user && !led.access?.length && !rows.some((r) => r.status === 'fail'))) return out;
+    if (!user || !await sameOrg(args.org, user) || led.user !== user) return { ...out, note: 'no scenario counts this answer: call again with your session, after sf_start, and the org alias it was started with' };
+    checks.noteAccess(led, rows);
+    return out;
+  });
 
 tool('sf_preflight', 'Before sf_start, whether each user the brief names is ready, with no browser. Returns { users: [{ user, persona, items }], setup }: persona is the user\'s profile and assigned permission sets and groups; each item is ok, missing (with its setup step) or unknown (not answered: detail says why); setup is every missing item, one line each for a developer.\nItems: loginAs, that the alias\'s owner can become the user (the org setting, and the user active and not frozen; grant: unknown means that the user\'s own login-access grant was not read); app; each of objects, that the user can read it; each of records, by a recordAccess check; each of components, by a componentVisible check with one shown case. An app or component answer is predicted from metadata (the user\'s own app list can differ for a standard app), not seen on the page.\nReads only, through the API as the alias\'s user, which must be an admin. Needs no session.',
   require('./preflight').ARGS,
@@ -635,7 +650,7 @@ async function saveRun(led, title, steps, weak, from) {
       const sorted = (a) => (Array.isArray(a) ? [...a].sort() : a);
       const { only, checks } = x.args ?? {};
       const args = { ...x.args, only: sorted(only), checks: Array.isArray(checks) ? checks.map((c) => (c?.persona ? { ...c, persona: { ...c.persona, permissionSets: sorted(c.persona.permissionSets) } } : c)) : checks };
-      return JSON.stringify(args, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+      return keyed(args);
     };
     for (let i = at - 1; i >= 0; i -= 1) {
       const x = steps[i];
@@ -698,7 +713,7 @@ async function saveRun(led, title, steps, weak, from) {
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
     }, { file: into, promoted, placeholders: entries });
     // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
-    const want = led.plan?.[title]?.requirement?.trim();
+    const want = checks.words(led.plan?.[title]?.requirement);
     if (promoted && want) (led.lifted ??= new Set()).add(want);
     const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
       : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
@@ -724,10 +739,11 @@ async function endOf(id) {
 // Why a scenario that just ended needs its session still, as what to do next: look again, try again, or save its route by hand.
 // Any other reason, an org read that failed too, can pass by hand; a catalogue file that cannot be read or written fails there again.
 const UNSAVED_FOR_GOOD = ['NEGATIVE', 'SAVE_ROUTES_OFF', 'NO_CATALOGUE', 'DUPLICATE_ID', 'EISDIR', 'ENOTDIR', 'ENOENT', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'];
-const needsMore = ({ overruled, weak, route }) => (overruled ? 'a failed check overruled the result: the FAIL stands, unless that check was aimed at the wrong thing, then run the scenario again'
+const needsMore = ({ access, overruled, weak, route }, pageFailed) => (overruled ? [pageFailed && 'a failed check overruled the result: the FAIL stands, unless that check was aimed at the wrong thing, then run the scenario again',
+  access && 'a failed access check overruled the result: the FAIL stands, unless the check was at fault, then correct it, run it and run the scenario again'].filter(Boolean).join('; ')
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
     : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- explain, on a FAIL, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -773,12 +789,24 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       led.plan = { ...led.plan };
       for (const { title, requirement, replaces } of mark.plan) if (requirement || replaces) led.plan[title] = { ...led.plan[title], ...(requirement && { requirement }), ...(replaces && { replaces }) };
     }
+    let pageFailed;
     if (mark.end) {
-      Object.assign(out, checks.finish(led, mark.end, mark.result));
+      // Who its steps ran as is asked only when an access check of its requirement failed; with no step it ran as nobody.
+      const users = checks.accessOf(led, mark.end).length && (!led.open || led.open === mark.end) ? [...led.ranAs] : [];
+      let personas, personaUnread;
+      if (users.length) {
+        const read = async () => Promise.all(users.map((u) => lib.validity.actsAs(state.s, u)));
+        personas = await lib.validity.within(read(), PERSONA_MS).catch((e) => { personaUnread = redact(String(e.message || e)).slice(0, 200); });
+        if (!personas) personaUnread ??= `no answer in ${PERSONA_MS / 1000} s`;
+      }
+      const kind = led.kinds.get(mark.end);
+      Object.assign(out, checks.finish(led, mark.end, mark.result, personas), personaUnread && { personaUnread });
+      pageFailed = checks.decide(out.checks, kind, mark.result) === 'FAIL';
+      const denied = out.access && !pageFailed; // the access lines alone made it a FAIL
       const steps = led.steps;
       // Read after the verdict, so a cause never decides one.
       // sf_start's explain: false leaves a run's reds unexplained, as a bench arm without explain needs.
-      if (out.verdict === 'FAIL' && led.explain !== false) {
+      if (out.verdict === 'FAIL' && !denied && led.explain !== false) {
         const failed = [...checks.latest(out.checks).filter((c) => c.pass === false), ...(led.missed || [])];
         // A copy: an Apex call failing during gather's reload came after the verdict.
         out.explain = explain({ failed, steps: steps.map((x) => x.tool), verify: led.verifyAt, blocked: led.blocked, apex: [...(led.apexFailed ?? [])], ...(await gather(state.s, led.blocked, { org: led.org, verify: led.verifyAt, failed, form: !!state.form, ms: EXPLAIN_READ_MS })) });
@@ -815,7 +843,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     if (closing && !signal?.aborted) {
       // A session that is gone or another by now can save no route, so that is said before what the scenario needs.
       const now = sessions.get(id);
-      const stillOpen = now === mine ? needsMore(out) : now ? 'the session was started again during this call: go on in it, and call sf_end when done'
+      const stillOpen = now === mine ? needsMore(out, pageFailed) : now ? 'the session was started again during this call: go on in it, and call sf_end when done'
         : ledgers.get(id) === led ? 'the browser closed during this call: if you started the session again go on in it, else only sf_end is left' : 'the session was ended during this call: nothing is left to close';
       // The verdict stands whatever the close does, so an error in it is told beside the verdict, never in its place.
       Object.assign(out, stillOpen ? { closed: false, stillOpen } : await endOf(id).then((x) => ({ closed: x ?? {} }), (e) => {
@@ -910,14 +938,17 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
       // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
-      if (!sameUser) Object.assign(led, { verify: undefined, open: null, lifted: undefined, gen: led.gen + 1 });
+      if (!sameUser) Object.assign(led, { verify: undefined, access: undefined, open: null, lifted: undefined, gen: led.gen + 1 });
       else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
+      // The default session can be another tester's next run, so its old fails go, and the answer lists them. A named id is one run's.
+      const accessDropped = sameUser && !live && id === 'default' ? (led.access ?? []).map((f) => f.line) : [];
+      if (accessDropped.length) led.access = undefined;
       // Only a start that succeeded sets it; one that leaves it out keeps the session's on the same org, and another org is a new run.
       const ownCatalogue = catalogue ?? (sameUser ? led.catalogue : undefined);
       // The run's start, which a record's CreatedDate is read against; a restart on the same org is the same run.
       if (!sameUser || !led.started) led.started = Date.now() + (entry.s.serverSkewMs ?? 0);
       Object.assign(led, { catalogue: ownCatalogue, user, headed: show, budget: limit, routesAsked, saveRoutes: routes, explain: explaining, org, steps: [], lastEntry: undefined, app: app && (appLabel ?? app), noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked (or its quoted label), for the route's entry
-      return { session: id, headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, ...(!explaining && { explain: false }), userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, ...(policy.unread && { loginAsUnread: policy.unread }), serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
+      return { session: id, ...(accessDropped.length && { accessDropped }), headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, ...(!explaining && { explain: false }), userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, ...(policy.unread && { loginAsUnread: policy.unread }), serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
       // A failed start says where its time went too: failed is the stage that threw, marked before the cleanup.
       sw.mark('failed');
@@ -1519,7 +1550,7 @@ tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tes
   { id: z.string().min(1).describe('the candidate\'s id, component@container'), catalogue: catalogueInput },
   async ({ id, catalogue }) => lib.combinations.promote(id, { file: catalogueOf(catalogue) }));
 
-tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
+tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns access, the FAIL lines of sf_verify_checks on a requirement no ended scenario had. Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
   if (session && !known(session)) throw noSession(session);
   return endOf(session || 'default');
 });
