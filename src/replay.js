@@ -174,8 +174,13 @@ const stepBudgetMs = (s) => (s.tool === 'sf_verify_checks' ? verifyStepBudgetMs(
 const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.reduce((n, s) => n + stepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');
-// A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure.
-const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND']);
+// A cleanup step that finds nothing to undo (a red before the change was saved) is no cleanup failure: no filter to remove,
+// or a field or an owner that is still the one the cleanup puts back, in a form or in a list.
+const HELD = ['SAVE_UNCHANGED', 'VALUE_ALREADY_SET', 'OWNER_ALREADY_SET'];
+const NOTHING_TO_UNDO = new Set(['FILTER_NOT_FOUND', ...HELD]);
+// Not after a route that stopped at a save it could not confirm: that save can still land after the cleanup looked.
+const UNSURE = ['NOT_SAVED', 'OWNER_NOT_CHANGED', 'SAVE_UNCONFIRMED'];
+const failedWith = (error, codes) => codes.includes(/^\w+: ([A-Z_]+)\b/.exec(error ?? '')?.[1]); // a red route's "tool: CODE: message"
 // The failed step's index and code, from a ROUTE_STEP_FAILED body; none for any other text.
 const stepOf = (text) => { try { return JSON.parse(text).evidence ?? {}; } catch { return {}; } };
 // One app named in two cases is the same app, so it needs no restart.
@@ -264,7 +269,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
   };
   // A route's cleanup steps undo a change its UI saved (a list view filter), in the red try's session, with its values.
   // Returns whether the change is gone.
-  const undo = async (entry, v, unanswered) => {
+  const undo = async (entry, v, unanswered, error) => {
     let out;
     try {
       // A route call that never answered may still act on the page, so no cleanup runs beside it.
@@ -274,7 +279,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
     } catch (e) { out = { isError: true, text: String(e.message || e) }; }
     // Nothing to undo counts from the last step only: an earlier step that stops the list skips the steps after it.
     const { code, failedAt } = stepOf(out.text);
-    if (!out.isError || (NOTHING_TO_UNDO.has(code) && failedAt === entry.cleanup.length - 1)) return true;
+    if (!out.isError || (NOTHING_TO_UNDO.has(code) && failedAt === entry.cleanup.length - 1 && !(HELD.includes(code) && failedWith(error, UNSURE)))) return true;
     cleanup.push({ route: entry.id, error: failure(out.text).error });
     onCleanup(cleanup.at(-1));
     return false;
@@ -384,7 +389,7 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           got = { status: e.setup ? 'error' : 'fail', error: String(e.message || e) };
         }
         // Undone before a rerun or the next route can meet it; its time is the route's, as the delete between tries is.
-        cleaned = !(ran && got.status === 'fail' && p.entry.cleanup?.length) || await undo(p.entry, v, unanswered);
+        cleaned = !(ran && got.status === 'fail' && p.entry.cleanup?.length) || await undo(p.entry, v, unanswered, got.error);
         got.ms = Date.now() - t0;
         // A red route can leave its browser in another app or user, so the next one restarts in its own app. A try
         // refused before its route leaves red as it was, so a rerun's failed restart keeps the hint for the next.
@@ -412,7 +417,10 @@ async function replay({ org, app, file, only, ids, values: given = {}, sideEffec
           // So does a rerun that is red too: its own step and error ride as rerun, as it can fail for another reason.
           const ms = Date.now() - t0; // the delete between counts
           const retried = { step: first.step, error: first.error };
+          // The run's shared records keep what the first try saved, so a rerun's save that changes nothing tells nothing.
+          const unchanged = (r) => failedWith(r.error, HELD);
           got = !reached ? { ...first, ms, rerunRefused: again.error }
+            : unchanged(again) && !unchanged(first) ? { ...first, ms, rerunEmpty: 'the record already held what the first try saved' }
             : again.status === 'pass' ? { ...again, ms, retried }
               : { ...first, ms, retried, rerun: { step: again.step, error: again.error, ...(again.stale && { stale: again.stale }) } };
         }
@@ -460,7 +468,7 @@ function junit(results, errors = [], suite = 'sf-tester replay') {
   // A route that ran twice says so in system-out, which every reader shows; a pass on rerun also carries Surefire's
   // flakyFailure, which flaky-test reporters read.
   const again = (r) => (r.retried && r.status === 'pass' ? `<flakyFailure message="${esc(tried(r.retried))}" type="rerun"/>` : '');
-  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && (r.rerun ? `red on rerun too: ${tried(r.rerun)}` : `rerun after a red: ${tried(r.retried)}`), r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
+  const said = (r) => [r.note && `validity ${r.note}`, r.requirement && `requirement: ${r.requirement}`, r.retried && (r.rerun ? `red on rerun too: ${tried(r.rerun)}` : `rerun after a red: ${tried(r.retried)}`), r.rerunRefused && `rerun could not start: ${r.rerunRefused}`, r.noRerun && `no rerun: ${r.noRerun}`, r.rerunEmpty && `the rerun proved nothing: ${r.rerunEmpty}`, r.ranAs && `ran as ${r.ranAs}`, r.explain && `explain: ${r.explain.join('; ')}`].filter(Boolean);
   const out = (r) => (said(r).length ? `<system-out>${esc(said(r).join('\n'))}</system-out>` : '');
   const cases = [...results.map((r) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(r.id)}" time="${(r.ms / 1000).toFixed(3)}">${body[kind(r)](r)}${again(r)}${out(r)}</testcase>`),
     ...errors.map((e) => `  <testcase classname="${suite.replace(/ /g, '.')}" name="${esc(e.name ?? 'replay')}" time="0.000">${errorTag(e.message ?? e)}</testcase>`)];

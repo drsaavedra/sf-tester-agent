@@ -267,10 +267,36 @@ test('a check on a flow verify hands off needs no cases; a runnable flow, or one
   assert.match(verify.badChecks({ checks: [none('a', 'F_Screen')] })[0], /^a: needs two or more cases/, 'no project, no hand-off known');
 });
 
-test('sf_verify_checks names every flow kind verify hands off, and that the flow file must be in the project', () => {
+test('sf_verify_checks names each flow kind that needs no cases, and that the flow file must be in the project', { timeout: 30_000 }, async (t) => {
   const text = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8').match(/tool\('sf_verify_checks', '([^\n]*)',/)[1];
-  const flow = text.match(/; flow \{.*?; componentVisible \{/)[0];
-  for (const words of ['whose file is in the project', 'a screen flow', 'a later path or a Wait', 'triggered only on update or delete', 'another process type']) assert.ok(flow.includes(words), `${words}: ${flow}`);
+  const [, where, kinds] = text.match(/or no cases for a flow ([^(]*) \(([^)]*)\)/) ?? assert.fail('the text no longer says which flows need no cases');
+  const later = (paths) => `${RECORD_START('Create', 'RecordAfterSave')}<scheduledPaths>${paths}</scheduledPaths>`;
+  // Each kind as the text words it, beside a flow file of that kind: verify must hand off what the text promises.
+  const handed = [
+    ['screen', FLOW('', { type: 'Flow' })],
+    ['scheduled,', FLOW('', { start: '<triggerType>Scheduled</triggerType>' })],
+    ['platform event', FLOW('', { start: '<triggerType>PlatformEvent</triggerType>' })],
+    ['update or delete only', FLOW('', { start: RECORD_START('Update') })],
+    ['update or delete only', FLOW('', { start: RECORD_START('Delete', 'RecordBeforeDelete') })],
+    ['scheduled or asynchronous path', FLOW('', { start: later('<offsetNumber>1</offsetNumber>') })],
+    ['scheduled or asynchronous path', FLOW('', { start: later('<pathType>AsyncAfterCommit</pathType>') })],
+    ['a Wait', FLOW('<waits><name>W</name></waits>')],
+  ];
+  const other = auto('flow-other', { covers: ['flows/F_Other'], flow: 'F_Other' });
+  const { file } = project(t, [other], { ...Object.fromEntries(handed.map(([, xml], i) => [`F_${i}`, xml])), F_Other: FLOW('', { type: 'Workflow' }) });
+  const proj = verify.loadProject(file);
+  const bad = (flow) => verify.badChecks({ checks: [{ ...auto('a', { covers: [`flows/${flow}`], flow }), cases: undefined }] }, proj);
+  handed.forEach(([words], i) => {
+    assert.ok(kinds.includes(words), `${words}: ${kinds}`);
+    assert.deepEqual(bad(`F_${i}`), [], `${words}: needs no cases`);
+  });
+  // With no file the answer asks for cases and never names the file, so the text has to.
+  assert.match(bad('F_Missing')[0], /^a: needs two or more cases/);
+  assert.equal(where, 'in the project that verify hands off');
+  // Any other process type is not in the text: the answer names it, before anything goes to the org.
+  const r = await run(['verify', '--org', 'o', '--checks', file]);
+  assert.ok(r.out.some((l) => /^NEEDS BROWSER flow-other F_Other a Workflow flow: verify runs autolaunched and record-triggered flows only/.test(l)), r.out.join('\n'));
+  assert.deepEqual(r.calls, []);
 });
 
 test('a hand-off beside a runnable flow check: the runnable one still validates, the hand-off is counted and not passed', { timeout: 30_000 }, async (t) => {

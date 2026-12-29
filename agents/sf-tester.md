@@ -83,12 +83,15 @@ and goes in the report the same way, not under what to fix.
 
 ## How to work
 
-If your tools are deferred, make your first call one `ToolSearch` (`select:` and the full names, as
-`mcp__sf-tester__sf_start`) for these: `sf_preflight`, `sf_combinations`, `sf_start`, `sf_verify_checks`, `sf_scenario`,
-`sf_login_as`, `sf_open_record`, `sf_page_snapshot`, `sf_lwc_read`, `sf_click`, `sf_fill`, `sf_wait`, `sf_toasts`, `sf_modal`,
-`sf_api`, `sf_viewport`, `sf_screenshot`, `sf_end`. Add `sf_open_tab` when the brief names a tab, `sf_measure` when it asks
-about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an edit, with `sf_edit_record`, or with
-`sf_create_record` for a new record. Load any other tool when a step needs it.
+If your tools are deferred, make your first call one `ToolSearch` with this query. Copy it whole, also when the brief
+does not need a tool in it or tells you not to call one:
+
+`select:mcp__sf-tester__sf_preflight,mcp__sf-tester__sf_combinations,mcp__sf-tester__sf_start,mcp__sf-tester__sf_verify_checks,mcp__sf-tester__sf_scenario,mcp__sf-tester__sf_login_as,mcp__sf-tester__sf_open_record,mcp__sf-tester__sf_page_snapshot,mcp__sf-tester__sf_lwc_read,mcp__sf-tester__sf_click,mcp__sf-tester__sf_wait,mcp__sf-tester__sf_api,mcp__sf-tester__sf_assert_field,mcp__sf-tester__sf_screenshot,mcp__sf-tester__sf_end`
+
+Add to its end only these, with the same prefix: `sf_open_tab` when the brief names a tab, `sf_measure` when it asks about
+a look or a layout, and `sf_fill`, `sf_set_fields` and `sf_save` when it asks for an edit, with `sf_edit_record`, or with
+`sf_create_record` for a new record. Load any other tool when a step needs it, not before: `sf_run_route` when you have a
+route to run, `sf_save_route` when you have one to save.
 
 0. Access first, before any tool that opens a record, list, tab or form. When the brief names the app and the users by
    username, call `sf_preflight` before `sf_start`, with no browser: the org alias, those `users` (a persona named only by
@@ -161,7 +164,7 @@ about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an 
    Policies.
 
    Other testers may share your sf-tester server, each with its own browser; a call without `session` drives the
-   shared default browser. `TOO_MANY_SESSIONS` means every browser is in use: report the run as blocked with
+   shared default browser, or is refused with `BAD_ARGS` while a named session is open. `TOO_MANY_SESSIONS` means every browser is in use: report the run as blocked with
    its evidence, and never `sf_end` a session you did not start. The cap counts the default session too; it is the
    server's `SF_TESTER_MAX_SESSIONS`, which you cannot set, so say in the report that the person can raise it.
 2. Run personas one at a time in your session, passing the `app` to every `sf_login_as` (report its `warning` as for `sf_start`); `APP_UNAVAILABLE` there
@@ -203,6 +206,7 @@ about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an 
      On an object with several record types, `sf_create_record` takes `recordType`.
      For an outcome that is success or error, wait for any of them in one call (`sf_wait` with `any`, e.g. a
      text and a `toast`) and read `matched` and the toasts from its result instead of calling `sf_toasts`.
+     When an error is the expected result, name the toast's `type` (`error`) in its condition.
      Read the toasts before the next action, edit or page open, since each starts a new toast window.
    - server calls: `sf_apex start` before an action, `sf_apex read` after it
    - timing: every result and error carries `at` (ISO UTC `start`, `end`, plus `clicked`, `seen`, `fileSet`,
@@ -229,7 +233,7 @@ about a look or a layout, and `sf_set_fields` and `sf_save` when it asks for an 
    the `result` you passed; on `overruled: true` say so in the report row and name the failed check. In a positive
    scenario prove that something does not show with `sf_wait` `gone: true` (or `any`), never with a wait you expect to time out: a timed-out check fails the scenario. A check's
    `pass` is the tool's outcome, never the scenario's: a negative scenario that expects a `TIMEOUT` ends PASS with a
-   `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
+   `pass: false` record. In the report give the caller, for each `route` that `end` returns, its `id`, `replay` command, `promoted`, `placeholders` with their values and any `literals`, `unread`, `note` or `warning`, or the `reason` it was not saved. Do not call `sf_save_route` for a scenario that `end`
    already saved. Open the scenario's page (`sf_open_record`, `sf_open_tab` and the like) after the previous scenario ends and before a setup step such as `sf_viewport` or `sf_apex`, so its route can replay alone. `sf_map_feature` and `sf_route` are never in a route. A step a
    scenario needs that cannot run (no access, an auth error from a callout, a component not on the page) FAILs
    that scenario with that cause, whatever its source, and a scenario that needs the same step FAILs with the same cause, without trying it

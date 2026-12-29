@@ -159,6 +159,58 @@ test('sf_scenario end explains a blocked save on a FAIL from the org rules, and 
   assert.deepEqual(r.explain, ['NO CAUSE: searched 0'], JSON.stringify(r));
 });
 
+test('a save that is blocked or in conflict fails its route step, and explain still names the rule that blocked it', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-route-save', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'stub' });
+  await call('sf_scenario', { plan: [{ title: 'B', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'B' });
+  // The last step passes whatever the save did, as an assert does on a record that already holds the final value.
+  const after = { tool: 'sf_api', args: { path: '/list' } };
+  const route = (objectApiName) => call('sf_run_route', { steps: [{ tool: 'sf_create_record', args: { objectApiName } }, { tool: 'sf_save', args: {} }, after] });
+  const { code, evidence } = (await route('Blocked__c')).body;
+  assert.deepEqual([code, evidence.failedAt, evidence.tool, evidence.code, evidence.error], ['ROUTE_STEP_FAILED', 1, 'sf_save', 'SAVE_BLOCKED', 'SAVE_BLOCKED: nothing was saved: Amount: Amount must be positive; Amount must be positive'], JSON.stringify(evidence));
+  assert.deepEqual([evidence.evidence.outcome, evidence.evidence.fieldErrors[0].apiName, evidence.done.length], ['blocked', 'Amount__c', 1]);
+  const end = (await call('sf_scenario', { end: 'B', result: 'FAIL', reason: 'the save was blocked' })).body;
+  assert.deepEqual(end.explain, ['CAUSE validation rule Blocked__c.Amount_Positive blocks the save (org; shown on Amount__c); observed: "Amount must be positive" [predicted]'], JSON.stringify(end));
+  const conflict = (await route('Conflict__c')).body;
+  assert.deepEqual([conflict.code, conflict.evidence.code, conflict.evidence.evidence.snapshot], ['ROUTE_STEP_FAILED', 'SAVE_CONFLICT', 'Choose values to keep'], JSON.stringify(conflict));
+  // Controls: a direct save still answers with its block, and a route whose save saves goes on.
+  await call('sf_create_record', { objectApiName: 'Retry__c' });
+  const direct = await call('sf_save', {});
+  assert.deepEqual([direct.isError, direct.body.outcome], [undefined, 'blocked'], JSON.stringify(direct.body));
+  const saved = await call('sf_run_route', { steps: [{ tool: 'sf_save', args: {} }, after] });
+  assert.deepEqual([saved.isError, saved.body.steps?.length], [undefined, 2], JSON.stringify(saved.body));
+});
+
+test('a save that changes no value fails its route step, and a direct save says so and does not fail', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-route-same', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  await call('sf_start', { org: 'toasts' });
+  const open = { tool: 'sf_create_record', args: { objectApiName: 'Same__c' } };
+  const route = (...between) => call('sf_run_route', { steps: [open, ...between, { tool: 'sf_save', args: {} }, { tool: 'sf_api', args: { path: '/list' } }] });
+  const { code, evidence } = (await route()).body;
+  assert.deepEqual([code, evidence.failedAt, evidence.code, evidence.error], ['ROUTE_STEP_FAILED', 1, 'SAVE_UNCHANGED', 'SAVE_UNCHANGED: the record already held every value set (Amount__c), so this save proves nothing'], JSON.stringify(evidence));
+  assert.deepEqual([evidence.evidence.recordId, evidence.done.length], ['a0SAME', 1]);
+  // A click or a key on the open form can change a box the form does not track, so the save is not called unchanged.
+  for (const step of [{ tool: 'sf_click', args: { name: 'Done' } }, { tool: 'sf_press', args: { key: 'Space' } }]) {
+    const r = await route(step);
+    assert.deepEqual([r.isError, r.body.steps?.length], [undefined, 4], JSON.stringify(r.body));
+  }
+  assert.equal((await route({ tool: 'sf_press', args: { key: 'Shift+Tab' } })).body.evidence?.code, 'SAVE_UNCHANGED', 'control: Tab only moves the focus');
+  await call('sf_create_record', open.args);
+  const direct = await call('sf_save', {});
+  assert.deepEqual([direct.isError, direct.body.outcome, direct.body.unchanged], [undefined, 'saved', ['Amount__c']], JSON.stringify(direct.body));
+});
+
 // 1b: a save blocked for a required field, traced by a pageRequired check of that field as the persona.
 const { requiredField } = require('../src/explain/required');
 const req = (line, extra) => ({ object: 'Req__c', field: 'Amount__c', message: 'Complete this field.', profile: 'Standard User', line, ...extra });

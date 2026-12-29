@@ -74,6 +74,9 @@ test('edit confirms a number by its value and an empty cell as no value, and a v
   await list.confirmField(c, ID, 'Count__c', '08', 500);
   await list.confirmField(c, ID, 'Count__c', '8.0', 500);
   await assert.rejects(list.confirmField(c, ID, 'Count__c', '9', 500), { code: 'NOT_SAVED' });
+  field = { value: 1500, displayValue: null };
+  await list.confirmField(c, ID, 'Count__c', '1,500', 500); // the number typeNumber types for it
+  await assert.rejects(list.confirmField(c, ID, 'Count__c', '15,00', 500), { code: 'NOT_SAVED' });
   field = { value: null, displayValue: null };
   await list.confirmField(c, ID, 'Count__c', '', 500);
   await assert.rejects(list.confirmField(c, ID, 'Count__c', '0', 500), { code: 'NOT_SAVED' }, '0 is a value, not an empty cell');
@@ -233,6 +236,63 @@ test('search fails when the search box no longer holds the text, though the rows
   const s = await page(t, TABLE());
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.search[0](s, { text: 'probe', timeout: 1_000 }), (e) => e.code === 'SEARCH_NOT_APPLIED' && e.evidence.box === '');
+});
+
+// A Table list that searches on Enter: the page draws the ids pageIds() answers and counts them on the status line, and the
+// server lists those server() answers. Both are asked at each search and each read, so either can change late.
+const searchable = async (t, { server, pageIds = server, status = '' }) => {
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: (p.includes('searchTerm=') ? server() : [ID]).map((id) => ({ id })) } : INFO));
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button>Refresh</button><input type="search" aria-label="Search this list...">
+<table role="grid" aria-label="All"><tbody><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></tbody></table></div>
+<script>document.querySelector('input').onkeydown = async (e) => { if (e.key !== 'Enter') return; const ids = await found();
+  document.querySelector('tbody').innerHTML = ids.map((id) => '<tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/' + id + '/view">probe</a></th></tr>').join('');
+  document.querySelector('[role=status]').textContent = '${status}' || ids.length + ' items'; }</script>`);
+  let searches = 0;
+  await s.page.exposeFunction('found', () => { searches += 1; return pageIds(); });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  return { s, searches: () => searches };
+};
+const searchList = (s, args) => list.ACTIONS.search[0](s, { text: 'probe', timeout: 1_500, ...args });
+
+test('a search that finds no row fails, though the page and the server agree; one that finds a row passes', { timeout: 30_000 }, async (t) => {
+  const none = await searchable(t, { server: () => [] });
+  await assert.rejects(searchList(none.s), (e) => e.code === 'RECORD_NOT_SHOWN' && /"probe"/.test(e.message) && /noRow/.test(e.message));
+  const one = await searchable(t, { server: () => [ID] });
+  assert.equal((await searchList(one.s)).rows, 1);
+  assert.equal(one.searches(), 1, 'a search that found its row is not run twice');
+});
+
+test('a search with noRow passes on no row and fails on a row', { timeout: 30_000 }, async (t) => {
+  const none = await searchable(t, { server: () => [] });
+  const r = await searchList(none.s, { noRow: true });
+  assert.deepEqual([r.rows, r.items, r.noRow], [0, 0, true]);
+  const one = await searchable(t, { server: () => [ID] });
+  await assert.rejects(searchList(one.s, { noRow: true }), (e) => e.code === 'ROW_STILL_SHOWN' && e.evidence.seen.join() === ID);
+});
+
+test('a search runs again when the index lists a new record late, or drops a deleted one late', { timeout: 30_000 }, async (t) => {
+  for (const [noRow, first, then] of [[false, [], [ID]], [true, [ID], []]]) {
+    let reads = 0;
+    const late = await searchable(t, { server: () => ((reads += 1) > 2 ? then : first), pageIds: () => (reads > 2 ? then : first) });
+    assert.equal((await searchList(late.s, { noRow })).rows, then.length);
+    assert.equal(late.searches(), 2);
+  }
+});
+
+test('a search whose index lists the row once and then drops it still fails', { timeout: 30_000 }, async (t) => {
+  let reads = 0;
+  const flap = await searchable(t, { server: () => ((reads += 1) === 2 ? [ID] : []), pageIds: () => [] });
+  await assert.rejects(searchList(flap.s), { code: 'RECORD_NOT_SHOWN' });
+});
+
+test('a search with noRow does not pass on a grid that is empty while the status line still counts rows', { timeout: 30_000 }, async (t) => {
+  const loading = await searchable(t, { server: () => [], status: '2 items' });
+  await assert.rejects(searchList(loading.s, { noRow: true }), (e) => e.code === 'SEARCH_NOT_APPLIED' && e.evidence.seen.items === 2);
+});
+
+test('noRow is for search only', () => {
+  list.check({ action: 'search', text: 'probe', noRow: true });
+  assert.throws(() => list.check({ action: 'select', rows: ['probe'], noRow: true }), { code: 'BAD_ARGS' });
 });
 
 // A Table list with no search box; its Kind header sorts on a click, at once or late (window.slow), or toggles only between
@@ -431,6 +491,10 @@ test('open finds the split view row through act.resolve: no row ROW_NOT_FOUND, t
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'probe 1', timeout: 500 }), { code: 'AMBIGUOUS_ROW' });
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), { code: 'ROW_NOT_FOUND' });
+  // It writes nothing, so a text in the row is enough: the link is pressed, and no record page follows here.
+  await s.page.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.hit = a.textContent; })));
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'be 10', timeout: 500 }), { code: 'RECORD_NOT_SHOWN' });
+  assert.equal(await s.page.evaluate(() => window.hit), 'probe 10');
 });
 
 // The three guards the fixture org cannot make fire (after the review's no-org page, question 19).
@@ -510,6 +574,38 @@ test('edit reports only the errors its own save raised: a marker already on the 
   assert.ok(Date.now() - t0 < 2_500, `its own marker ended it at once, ${Date.now() - t0} ms`);
 });
 
+// A de_DE user's cell editor, whose number box parses as Lightning's does: the point is a grouping mark, the comma the
+// decimal mark. The server holds what Enter then Save wrote (window.saved).
+const EDIT_DE = (max = '') => EDIT.replace('<button onclick="if (window.fail)', '<button onclick="window.saved = window.draft; if (window.fail)')
+  .replace('<input type="number">', `<lightning-input><input role="spinbutton" id="n" data-max="${max}"></lightning-input>`)
+  + `<script>window.$A = { get: (k) => (k === '$Locale.decimal' ? ',' : undefined) }; const box = document.getElementById('n');
+  box.oninput = () => { const n = Number(box.value.split('.').join('').replace(',', '.')); box.parentNode.value = String(Math.min(n, box.dataset.max || Infinity)); };
+  document.addEventListener('keydown', (e) => { if (!['Enter', 'Escape'].includes(e.key)) return; if (e.key === 'Enter') window.draft = [box.value, box.parentNode.value]; document.getElementById('ed').hidden = true; });</script>`;
+const deApi = (s, dataType) => async (_s, p) => {
+  if (p.startsWith('/ui-api/list-info')) return COUNT;
+  if (p.startsWith('/ui-api/object-info')) return { fields: { Count__c: { apiName: 'Count__c', dataType } } };
+  const w = await s.page.evaluate(() => window.saved);
+  return { fields: { Count__c: { value: !w ? 1 : dataType === 'Double' ? Number(w[1]) : w[0], displayValue: null } } };
+};
+
+test('edit types a number in the user\'s own format, and a text cell as given', { timeout: 30_000 }, async (t) => {
+  for (const [dataType, typed] of [['Double', '1500,5'], ['String', '1500.5']]) {
+    const s = await page(t, EDIT_DE());
+    stub(t, deApi(s, dataType));
+    await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+    await list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 1500.5, timeout: 2_000 });
+    assert.equal((await s.page.evaluate(() => window.saved))[0], typed, dataType);
+  }
+});
+
+test('edit refuses a cell that parsed another number than the one asked for, with nothing saved', { timeout: 30_000 }, async (t) => {
+  const s = await page(t, EDIT_DE(100));
+  stub(t, deApi(s, 'Double'));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await assert.rejects(list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 1500.5, timeout: 2_000 }), (e) => e.code === 'VALUE_NOT_SET' && e.evidence.want === '1500.5' && e.evidence.got === '100');
+  assert.deepEqual(await s.page.evaluate(() => [window.draft, window.saved, document.getElementById('ed').hidden]), [undefined, undefined, true], 'the editor is closed and no draft is left');
+});
+
 test('edit ends NOT_SAVED at once when its save raises a second marker of a text already on the page', { timeout: 30_000 }, async (t) => {
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-info') ? COUNT : { fields: { Count__c: { value: 1, displayValue: null } } }));
   const s = await page(t, EDIT.replace('Row Number 1 has 1 errors', 'Fix the errors and try saving again'));
@@ -541,7 +637,7 @@ test('a failed edit stays NOT_SAVED when main shows a second Cancel, its cleanup
 });
 
 test('an edit whose reads all fail on the network still cancels its draft', { timeout: 30_000 }, async (t) => {
-  stub(t, async (_s, p) => { if (p.startsWith('/ui-api/list-info')) return COUNT; throw new Error('page.evaluate: TypeError: Failed to fetch'); });
+  stub(t, async (_s, p) => { if (p.startsWith('/ui-api/list-info')) return COUNT; if (p.startsWith('/ui-api/object-info')) return { fields: {} }; throw new Error('page.evaluate: TypeError: Failed to fetch'); });
   const s = await page(t, EDIT);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 5, timeout: 1_000 }),
@@ -650,18 +746,85 @@ test('massEdit ticks "Update N selected items" by its label and confirms every r
   assert.deepEqual([r.recordIds, r.field, await s.page.evaluate(() => window.saved.all)], [[ID, ID2], 'Count__c', true]);
 });
 
-// "Todo 60" spans two cells: textContent runs them together ("Todo60"), so only act.resolve's innerText match finds it.
-test('select and massEdit find a row by a text that crosses two cells, and massEdit unticks it after', { timeout: 30_000 }, async (t) => {
+// A write took the one row that only held the text: "probe 1" deleted probe 10, "Acme" the row whose Parent says Acme.
+const BIN = (rows) => `<div role="main"><div role="status" aria-label="All">2 items</div><table role="grid" aria-label="All"><tr><th role="columnheader">Acme column</th></tr>${rows.map(([id, name, cell, object = 'SfUiProbe__c']) => `<tr id="r${id}">
+<th role="rowheader"><a href="/lightning/r/${object}/${id}/view">${name}</a></th><td>${cell}</td><td><input type="checkbox" aria-label="Select item"></td><td><button onclick="window.at = '${id}'; document.getElementById('menu').hidden = false">Show Actions</button></td></tr>`).join('')}</table></div>
+<div role="menu" id="menu" hidden><a href="#" role="menuitem" onclick="document.getElementById('del').hidden = false; return false">Delete</a></div>
+<div role="dialog" aria-modal="true" id="del" hidden><button onclick="window.gone = window.at; document.getElementById('r' + window.at).remove(); document.getElementById('del').hidden = true; document.getElementById('menu').hidden = true">Delete</button></div>`;
+async function bin(t, rows) {
+  const s = await page(t, BIN(rows));
+  stub(t, async (_s, p) => {
+    if (!p.startsWith('/ui-api/records/')) return INFO;
+    if (p.includes(await s.page.evaluate(() => window.gone))) throw Object.assign(new Error('404'), { code: 'API_ERROR', evidence: { status: 404 } });
+    return {};
+  });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  return s;
+}
+const deleted = (s) => s.page.evaluate(() => window.gone);
+
+test('delete refuses a row whose name only holds the text, or whose other cell is the text, and names the candidates', { timeout: 30_000 }, async (t) => {
+  const s = await bin(t, [[ID, 'probe 10', 'x'], [ID2, 'Globex', 'Acme']]);
+  await assert.rejects(list.ACTIONS.delete[0](s, { row: 'probe 1', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND'
+    && JSON.stringify(e.evidence.candidates.map((x) => [x.recordId, x.name])) === JSON.stringify([[ID, 'probe 10']]));
+  await assert.rejects(list.ACTIONS.delete[0](s, { row: 'Acme', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.candidates[0].recordId === ID2);
+  await assert.rejects(list.ACTIONS.delete[0](s, { row: 'nobody', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && !e.evidence.candidates.length && /probe 10/.test(e.evidence.snapshot));
+  assert.equal(await deleted(s), undefined, 'nothing was deleted');
+  const many = await bin(t, Array.from({ length: 12 }, (_, i) => [`a030000000000${10 + i}AAA`, `probe 1${i}`, 'x']));
+  await assert.rejects(list.ACTIONS.delete[0](many, { row: 'probe', timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.candidates.length === 10);
+});
+
+test('delete takes the row of that exact name beside one that holds it, and of two rows of one name only the one its Id gives', { timeout: 30_000 }, async (t) => {
+  const s = await bin(t, [[ID2, 'probe 10', 'probe 1'], [ID, 'probe 1', 'x']]);
+  assert.equal((await list.ACTIONS.delete[0](s, { row: 'probe  1 ', timeout: 2_000 })).deleted, ID, 'spaces collapse, as the page shows them');
+  for (const id of [ID2, ID2.slice(0, 15)]) {
+    const twins = await bin(t, [[ID, 'twin', 'x'], [ID2, 'twin', 'y']]);
+    await assert.rejects(list.ACTIONS.delete[0](twins, { row: 'twin', timeout: 500 }), (e) => e.code === 'AMBIGUOUS_ROW' && e.evidence.candidates.map((x) => x.recordId).join() === `${ID},${ID2}`);
+    assert.equal((await list.ACTIONS.delete[0](twins, { row: id, timeout: 2_000 })).deleted, ID2, id);
+  }
+});
+
+test('a record name of 15 letters is a name, not an Id that every link of its object holds', { timeout: 30_000 }, async (t) => {
+  const s = await bin(t, [[ID, 'ServiceContract', 'x', 'ServiceContract'], [ID2, 'other', 'y', 'ServiceContract']]);
+  assert.equal((await list.ACTIONS.delete[0](s, { row: 'ServiceContract', timeout: 2_000 })).deleted, ID);
+});
+
+test('select waits for a row that renders late', { timeout: 30_000 }, async (t) => {
   stub(t, LISTS);
-  const one = await page(t, TABLE().replace('probe one</a></th>', 'probe one</a></th><td>Todo</td><td>60</td>'));
-  await one.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
-  assert.deepEqual((await list.ACTIONS.select[0](one, { rows: ['Todo 60'], timeout: 2_000 })).recordIds, [ID]);
-  const s = await page(t, MASS.replace('probe 1</a></th>', 'probe 1</a></th><td>Todo</td><td>60</td>'));
+  const s = await page(t, TABLE().replace('>probe one<', ' id="late">probe<'));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await s.page.evaluate(() => { setTimeout(() => { document.getElementById('late').textContent = 'probe one'; }, 1_500); });
+  assert.deepEqual((await list.ACTIONS.select[0](s, { rows: ['probe one'], timeout: 5_000 })).recordIds, [ID]);
+});
+
+test('edit and massEdit act on the rows of those names beside a row that holds one, and massEdit unticks a row its save renamed', { timeout: 30_000 }, async (t) => {
+  const body = MASS.replace('</table>', `${MASS_ROW('a03000000000010AAA', 10)}</table>`);
+  const s = await page(t, body.replace('window.saved = window.applied', "window.saved = window.applied; document.querySelector('th a').textContent = 'renamed'"));
   stub(t, massApi(s));
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
-  const r = await list.ACTIONS.massEdit[0](s, { rows: ['Todo 60', 'probe 2'], column: 'Count', value: 5, timeout: 2_000 });
-  assert.deepEqual(r.recordIds, [ID, ID2]);
-  assert.equal(await s.page.getByRole('checkbox', { name: 'Select item 1' }).isChecked(), false, 'the row massEdit ticked is unticked after');
+  const r = await list.ACTIONS.massEdit[0](s, { rows: ['probe 1', 'probe 2'], column: 'Count', value: 5, timeout: 2_000 });
+  assert.deepEqual([r.recordIds, await s.page.evaluate(() => window.row), await ticks(s)], [[ID, ID2], ID, [false, false, false]]);
+  await assert.rejects(list.ACTIONS.massEdit[0](s, { rows: ['nobody', 'probe 2'], column: 'Count', value: 6, timeout: 500 }), { code: 'ROW_NOT_FOUND' });
+  const one = await page(t, body.replace("document.getElementById('ed').hidden = false", "document.getElementById('ed').hidden = false; document.getElementById('v').onkeydown = (e) => { if (e.key === 'Enter') { window.applied = { v: e.target.value }; document.getElementById('ed').hidden = true; } }")
+    .replace('<input type="checkbox" id="all" aria-label="Update 2 selected items" onclick="return false">', ''));
+  stub(t, massApi(one));
+  await one.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  assert.equal((await list.ACTIONS.edit[0](one, { row: 'probe 1', column: 'Count', value: 5, timeout: 2_000 })).recordId, ID);
+  assert.equal(await one.page.evaluate(() => window.row), ID);
+});
+
+test('massEdit unticks a row that was drawn after the call began', { timeout: 30_000 }, async (t) => {
+  const s = await page(t, MASS);
+  stub(t, massApi(s));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await s.page.evaluate(() => {
+    const row = [...document.querySelectorAll('tr')].find((r) => /probe 2/.test(r.textContent));
+    const [home, next] = [row.parentNode, row.nextSibling];
+    row.remove();
+    setTimeout(() => home.insertBefore(row, next), 1_000);
+  });
+  const r = await list.ACTIONS.massEdit[0](s, { rows: ['probe 1', 'probe 2'], column: 'Count', value: 5, timeout: 5_000 });
+  assert.deepEqual([r.recordIds, await ticks(s)], [[ID, ID2], [false, false]]);
 });
 
 test('massEdit fails NOT_SAVED naming the record the save left, and refuses rows not named before ticking', { timeout: 30_000 }, async (t) => {

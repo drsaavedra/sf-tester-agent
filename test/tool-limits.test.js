@@ -100,12 +100,20 @@ test('a route step cannot reach a tool outside the tester\'s tools line, nor a t
   assert.deepEqual([...NOT_A_STEP].sort(), ['sf_end', 'sf_fix_improvement', 'sf_improvements', 'sf_preflight', 'sf_promote_route', 'sf_record_improvement', 'sf_run_route', 'sf_save_route', 'sf_scenario', 'sf_start']);
 });
 
-// A name the tester does not have loads nothing, and the two route tools are long and seldom needed at the start.
-test('the agent loads first only tools it has, without the ones that run or save a route', () => {
-  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  const first = [...agent.match(/If your tools are deferred, (.*?)Load any other tool when a step needs it\./)[1].matchAll(/`(sf_\w+)`/g)].map((m) => m[1]);
-  assert.ok(first.length >= 18, `read ${first.length} names`); // control: the paragraph was found
-  assert.deepEqual(first.filter((t) => !testerTools.includes(t) || ['sf_run_route', 'sf_save_route'].includes(t)), []);
+// The tester copies the query as it stands, so it is one line of full names. A name it does not have loads nothing.
+test('the agent gives one query to copy for its first tools, without the ones that run or save a route', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const [, before, query, after] = agent.match(/^If your tools are deferred, ([\s\S]*?)\n\n`select:(.*)`\n\n([\s\S]*?)Load any other tool when a step needs it/m) || [];
+  assert.ok(query, 'the query stands alone on one line');
+  assert.match(before, /Copy it whole/);
+  const names = query.split(',');
+  assert.deepEqual(names.filter((n) => !/^mcp__sf-tester__sf_\w+$/.test(n)), [], 'each name is a full name');
+  const first = names.map((n) => n.replace('mcp__sf-tester__', ''));
+  const added = [...after.matchAll(/`(sf_\w+)`/g)].map((m) => m[1]);
+  assert.ok(added.includes('sf_measure'), `read ${added.length} names to add`); // control: the second list was found
+  assert.deepEqual([...first, ...added].filter((t, i, all) => !testerTools.includes(t) || all.indexOf(t) !== i || ['sf_run_route', 'sf_save_route'].includes(t)), []);
+  // Without these at hand, a run can skip its access check or its typed proof.
+  assert.deepEqual(['sf_preflight', 'sf_start', 'sf_verify_checks', 'sf_scenario', 'sf_api', 'sf_wait', 'sf_assert_field', 'sf_end'].filter((t) => !first.includes(t)), []);
 });
 
 test('sf_run_route refuses those steps before anything runs, and lets a step through otherwise', { timeout: 30_000 }, async () => {
@@ -227,8 +235,8 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
-  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto/);
-  assert.match(said('sf_verify_checks'), /or no cases for a flow that verify hands off \(screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait\)/);
+  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto\. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged/);
+  assert.match(said('sf_verify_checks'), /or no cases for a flow in the project that verify hands off \(screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait\)/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
   assert.match(said('sf_verify_checks'), /green: at least one PASS, and no FAIL, ERROR or UNCOVERED; a NEEDS BROWSER, NOT RUN or not checkable yet: line in a green is still unanswered\. nothing checked \(no check passed or failed\) and not run \(the checks could not start, and problems says why\) are no pass\./);
