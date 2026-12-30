@@ -191,7 +191,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   let out;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) {
-    const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED'].includes(e.code) && waitKey(args); // 0 checks once: no wait
+    const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED', 'NO_DIALOG'].includes(e.code) && waitKey(args); // 0 checks once: no wait
     if (key && !led.waits.has(key)) led.waits.set(key, began);
     if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
     throw e;
@@ -1219,9 +1219,10 @@ const where = {
   lwcApiName: z.string().optional(), flexiPageApiName: z.string().optional(), inModal: z.boolean().optional(),
   frame: z.string().optional().describe('CSS selector of the one visible iframe to work inside, e.g. iframe[title="Report Viewer"] or iframe[name^=vfFrameId]'),
 };
-const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, frame }) => {
+// timeout: how long a dialog has to open, a wait's own.
+const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, frame }, timeout) => {
   let scope = s.page;
-  if (inModal) scope = await lib.modal.find(s);
+  if (inModal) scope = await lib.modal.find(s, { timeout });
   else if (lwcApiName) {
     const { host, foundBy } = await lib.lwc.locate(s, recordId, lwcApiName, { flexiPageApiName });
     state.foundBy = foundBy;
@@ -1343,7 +1344,10 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     const end = Date.now() + (timeoutMs ?? lib.act.WAIT_MS);
     const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, any, timeout: timeoutMs, ...more });
     // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
-    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) return wait(await scopeOf(s, at));
+    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) {
+      const scope = await scopeOf(s, at, timeoutMs);
+      return wait(scope, at.inModal && { timeout: Math.max(0, end - Date.now()) });
+    }
     return lib.window.watching(s, (page, stop) => wait(page, { stop, ...(page !== s.page && { timeout: Math.max(0, end - Date.now()) }) }));
   });
 

@@ -18,7 +18,10 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   const any = s.page.getByRole('dialog', { includeHidden: true }).or(s.page.getByRole('alertdialog', { includeHidden: true })).locator('visible=true');
   let ready; // the mark of the dialog whose body has drawn
   for (;;) {
-    await any.last().waitFor({ state: 'visible', timeout: floored(until) });
+    await any.last().waitFor({ state: 'visible', timeout: floored(until) }).catch((e) => {
+      if (e.name !== 'TimeoutError') throw e;
+      throw new SfUiError('NO_DIALOG', `no dialog is open${timeout ? `, and none opened within ${timeout / 1000} s` : ''}: open it first, or look on the page without inModal`, { url: s.page.url() });
+    });
     const now = await any.evaluateAll(newest, `d${Date.now()}${Math.random().toString(36).slice(2)}`).catch((e) => { if (!lost(e)) throw e; }); // a navigation took it
     if (!now) continue; // closed since the wait
     // Held by a mark on it: a locator of shown dialogs loses it when the page hides it a moment later (R9), and its place
@@ -81,7 +84,7 @@ function drawn(d) {
 
 // The newest dialog, or null when none shows within the wait: "is a dialog still open" answered without a TIMEOUT.
 async function open(s, { timeout = 5_000, body = false } = {}) {
-  return find(s, { timeout, body }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return null; });
+  return find(s, { timeout, body }).catch((e) => { if (e.code !== 'NO_DIALOG') throw e; return null; });
 }
 
 // The dialog's name (composed.js labelOf), or NO_NAME, as for one that went.

@@ -39,6 +39,17 @@ test('a link to a new window puts every tool in it, and its own Close button goe
   assert.equal(await heading(call), 'First');
 });
 
+test('a step in a dialog says when none is open, takes the time sf_wait gives, and finds one that opens late', { timeout: 90_000 }, async (t) => {
+  const call = await server(t);
+  const [none, ms] = await timed(() => call('sf_wait', { text: 'Go late', inModal: true, timeoutMs: 1_000 }));
+  assert.deepEqual([none.code, none.message], ['NO_DIALOG', 'NO_DIALOG: no dialog is open, and none opened within 1 s: open it first, or look on the page without inModal']);
+  assert.ok(ms < 10_000, `${ms} ms`);
+  assert.equal((await call('sf_wait', { text: 'Go late', inModal: true, timeoutMs: 0 })).message, 'NO_DIALOG: no dialog is open: open it first, or look on the page without inModal');
+  await call('sf_click', { name: 'Late dialog' });
+  assert.equal((await call('sf_click', { name: 'Go late', inModal: true })).ok, true);
+  assert.equal((await call('sf_wait', { text: 'Not in it', inModal: true, timeoutMs: 500 })).code, 'TIMEOUT', 'control: a dialog without the text');
+});
+
 test('settle waits for a window that says it is closed before Playwright hears it', async () => {
   const page = (url, says) => { let closed = false; return { url: () => url, isClosed: () => closed, evaluate: async () => says, waitForEvent: async () => { closed = true; } }; };
   const [first, second] = [page('first', false), page('second', true)];

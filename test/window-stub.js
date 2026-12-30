@@ -22,6 +22,7 @@ const FIRST = `<main><h1>First</h1><input aria-label="Note"><input type="checkbo
   <button onclick="const set = (off) => document.querySelectorAll('.soon').forEach((b) => { b.disabled = off; }); set(true); setTimeout(set, 2000, false)">Enable</button>
   <button onclick="setTimeout(() => { confirm('One?'); setTimeout(() => confirm('Two?'), 150); }, 300)">Ask twice</button>
   <button onclick="alert('Noted'); say('noted')">Ask alert</button>
+  <button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Late><button>Go late</button></div>'), 2500)">Late dialog</button>
   <span style="position:relative"><input type="checkbox" id="agree" style="width:16px;height:16px;margin:0" onclick="say('agree ' + confirm('Agree?'))"><label for="agree"><span style="position:absolute;left:0;top:0;width:16px;height:16px;background:#ccc"></span>Agree</label></span><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b></div><script>setTimeout(() => { b.innerHTML = '<h1>${h1}</h1><p>Total Records 3</p><a href=/third>Drill in</a><a href=/second target=_blank>Own window</a>'; }, 600)</script></body>"></iframe></main>`;
 const PAGES = {
