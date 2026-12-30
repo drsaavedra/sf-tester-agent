@@ -1682,6 +1682,10 @@ test('a hover names what covers its target inside the same dialog, and a second 
     return act.hover(page, { name: 'Help', timeout: 500 }).then(() => 'hovered', (e) => `${e.code} ${e.evidence.over}`);
   };
   assert.match(await over('<b class="spin" style="position:absolute;inset:0"></b>'), /^TARGET_COVERED <b [^>]*class="spin"/);
+  await page.setContent('<table><tr><td>Acme</td><td><button>Edit</button></td></tr></table>');
+  await assert.rejects(act.click(page, { row: 'Acme', download: true, timeout: 500 }), /"button" started no download/);
+  await page.setContent('<table><tr><td>Acme</td><td><button>Edit</button></td></tr></table><b style="position:fixed;inset:0"></b>');
+  await assert.rejects(act.hover(page, { row: 'Acme', role: 'button', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.message.includes('"button" is covered by <b'), 'one aimed at by its role alone');
   assert.equal(await over('<div role="dialog" aria-label="Discard?" style="position:absolute;inset:0">Sure?</div>'), 'TARGET_COVERED the dialog "Discard?"');
 });
 

@@ -414,7 +414,7 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   if (pressing) { await tap({ trial: true }); pressing(); } // the wait to be clickable comes before the press
   // A click that closed its own window can end as an error.
   const go = () => tap().catch((e) => { if (!target.page().isClosed() || !sent(e)) throw e; });
-  const saved = download ? await savedDownload(await windows.download(target.page(), go, timeout), { name, text, page: target.page() }) : await go();
+  const saved = download ? await savedDownload(await windows.download(target.page(), go, timeout), { name, text, role, page: target.page() }) : await go();
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {
     if (!e.isConnected) return null;
@@ -427,12 +427,12 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   })).catch(() => null);
   if (after && !after.clicked && (after.box.x !== before.x || after.box.y !== before.y)) {
     const dy = Math.round(after.box.y - before.y);
-    throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name: name instanceof RegExp ? String(name) : name, text, before, after: after.box });
+    throw new SfUiError('TARGET_MOVED', `"${name ?? text ?? role}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name: name instanceof RegExp ? String(name) : name, text, before, after: after.box });
   }
   // It did not move, but the release missed it: the press disabled it, or opened a layer over it.
   if (after && !after.clicked && !after.released) {
     const why = after.disabled ? 'it was disabled by then (a handler the press ran, such as a blur, disabled it)' : after.over ? `a layer the press opened over it (${after.over.tag})` : 'nothing over it now names the cause';
-    throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
+    throw new SfUiError('CLICK_MISSED', `"${name ?? text ?? role}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
   const opened = after && (await openedBy(el, target.page(), popups).catch((e) => { if (!lost(e)) throw e; })); // the click may close its page
@@ -440,8 +440,8 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
 }
 
 // The file a click started downloading, saved under the system temp folder: its name, path and size.
-async function savedDownload(d, { name, text, page }) {
-  if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
+async function savedDownload(d, { name, text, role, page }) {
+  if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text ?? role}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
   const fs = require('node:fs');
   const path = require('node:path');
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-download-')), d.suggestedFilename());
@@ -542,7 +542,7 @@ async function hover(scope, { name, role, text, selector, row, column, nth, focu
   const target = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { name, role: role ?? 'button', text, row, column, nth, timeout });
   await target.hover({ timeout, force: !!selector && await underOwnChart(target, timeout) }).catch(async (e) => {
     const over = await coverOver(target, e);
-    throw over ? new SfUiError('TARGET_COVERED', `${selector || `"${name ?? text}"`} is covered by ${over}, so the mouse does not reach it: close or wait out what covers it`, { selector, nth, role, name: name instanceof RegExp ? String(name) : name, text, over }) : e;
+    throw over ? new SfUiError('TARGET_COVERED', `${selector || `"${name ?? text ?? role ?? 'button'}"`} is covered by ${over}, so the mouse does not reach it: close or wait out what covers it`, { selector, nth, role, name: name instanceof RegExp ? String(name) : name, text, over }) : e;
   });
   if (focus) {
     await target.focus({ timeout });
