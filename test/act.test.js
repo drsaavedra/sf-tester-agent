@@ -2567,6 +2567,22 @@ test('a wait does not take a copy removed mid-read as shown, no org', { timeout:
   assert.equal(r.coverUnchecked, true, 'still in the DOM by the count, never read: the pass says so');
 });
 
+// No org: a text that the click itself took away was there, though no poll of the wait after it could see it.
+test('waitFor gone gives no neverSeen for a text the action before it took away', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<main><p>Draft kept</p><p>Draft kept</p><p id="s">Still   here</p><p id="h" style="display:none">Hidden words</p><div id="n"></div><div style="height:0;overflow:hidden">Folded words</div><iframe srcdoc="<p>Framed words</p>"></iframe>
+    <button onclick="document.querySelector('p').remove()">One</button><button onclick="for (const e of document.querySelectorAll('p, iframe')) e.remove(); n.remove()">All</button></main>
+    <script>n.attachShadow({ mode: 'open' }).innerHTML = '<p>Shadow words</p>'</script>`)}`);
+  await page.frameLocator('iframe').getByText('Framed words').waitFor();
+  const gone = async (text) => (await act.waitFor(page, { text, gone: true, timeout: 1_000 })).neverSeen;
+  assert.equal(await gone('Hidden words'), true, 'control: no action yet');
+  await act.click(page, { name: 'All' });
+  for (const text of ['draft kept', 'Still here', 'Shadow words', 'Framed words']) assert.equal(await gone(text), undefined, text);
+  for (const text of ['Hidden words', 'Folded words', 'Draft kpt']) assert.equal(await gone(text), true, text);
+  await act.click(page, { name: 'One' }).catch(() => {}); // the next action: the page had none of them before it
+  assert.equal(await gone('Still here'), true, 'gone since an earlier action');
+});
+
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

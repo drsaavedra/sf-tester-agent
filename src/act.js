@@ -314,7 +314,23 @@ async function recordToasts(context) {
   });
   return lists.get(context);
 }
-const armToasts = async (page) => { lists.get(page.context())?.splice(0); };
+const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn)
+const armToasts = async (page) => {
+  lists.get(page.context())?.splice(0);
+  texts.set(page, saidIn(page)); // not waited for: the page answers it before the press sent after it
+};
+// In the page: the text that shows, native shadow roots included; body's holds that of a synthetic one.
+const shownText = () => {
+  const roots = (n) => [...n.querySelectorAll('*')].flatMap((c) => (c.shadowRoot ? [...(c.shadowRoot.synthetic ? [] : c.shadowRoot.children), ...roots(c.shadowRoot)] : []));
+  return [document.body, ...roots(document)].map((n) => n?.innerText ?? '').join('\n');
+};
+const saidIn = (page) => Promise.all((page.frames?.() ?? []).map((f) => inTime(f.evaluate(shownText).catch(() => ''), 2_000, ''))).then((all) => norm(all.join('\n')));
+// Whether the last action, or what came since, took a copy of the text off the page.
+async function wentSince(page, text) {
+  const [before, now] = await Promise.all([texts.get(page) ?? '', saidIn(page)]);
+  const copies = (t) => t.split(norm(text)).length;
+  return copies(before) > copies(now);
+}
 const raised = (page) => [...(lists.get(page.context()) || [])];
 
 // Waits up to timeout for the toasts recorded since the last action or page open, and returns them.
@@ -899,7 +915,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
   // The type of the toast that met the condition: error only when no other toast met it.
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
-  const done = (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && !(await wentSince(page, h.c.text)) && { neverSeen: true }), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
@@ -922,7 +938,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   if (held) return done(held); // a hold on the extra deadline poll still held in time
   // A busy page can lose every read of a text's cover: the text in the DOM is shown, as before the check, and says so.
   const blind = Math.min(...unread);
-  if (unread.size) return { ...done({ index: blind, c: conds[blind], seen: new Date().toISOString() }), coverUnchecked: true };
+  if (unread.size) return { ...await done({ index: blind, c: conds[blind], seen: new Date().toISOString() }), coverUnchecked: true };
   if (covers.size) {
     const list = [...covers].map(([i, c]) => ({ index: i, text: conds[i].text, top: c[0].top }));
     const by = (t) => `${t.tag}${t.label ? ` (${t.label})` : ''}`;
