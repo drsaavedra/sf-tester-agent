@@ -2,7 +2,8 @@
 """Write one glossary table per surface from the fixture manifest.
 
 Usage: glossary.py <manifest.md> <out dir>
-A box is ticked only when the manifest row's `tested` column says `driven`; any value but driven, seen or no stops it.
+A box is ticked only when the manifest row's `tested` column says `driven`; any value but driven, seen or no stops it,
+and so does a `status` that is not in STATUS.
 The `tool` column is printed as it is; a name that src/server.js does not register stops it.
 Each table prints the `## Break run` lines (sha, date, users) under its title; a manifest without them stops it.
 """
@@ -11,6 +12,7 @@ import sys, re, pathlib, collections
 SURFACES = {"lwc": "LWC", "aura": "Aura", "lightning ui": "Lightning UI", "flow": "Flow"}
 SHOW_NOTE = {"limitation", "NOT DEPLOYABLE", "not UI"}
 TESTED = {"driven", "seen", "no"}
+STATUS = {"in fixture", "deployed", "new", "built", "limitation", "NOT DEPLOYABLE", "not UI"}
 RUN_KEYS = ("sha", "date", "users")
 SERVER = pathlib.Path(__file__).resolve().parents[2] / "src" / "server.js"
 NO_TOOL = "no tool: "  # what a note says before the reason
@@ -61,6 +63,8 @@ def main(manifest, out):
         total += 1
         if r.get("tested") not in TESTED:
             sys.exit(f"{r['id']}: tested is {r.get('tested')!r}, expected one of driven, seen, no")
+        if r.get("status") not in STATUS:
+            sys.exit(f"{r['id']}: status is {r.get('status')!r}, expected one of {', '.join(sorted(STATUS))}")
         if wrong := [t for t in (r.get("tool") or "").split(", ") if t not in known]:
             sys.exit(f"{r['id']}: tool is {', '.join(wrong)!r}, which src/server.js does not register")
         s = surface(r["id"], r["group"], r["row"])

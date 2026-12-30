@@ -27,7 +27,7 @@ recorded calls of the runs, from the steps of the saved routes, or from the test
 only opened the page, made a record for the test, or read the server. `none` means that no tool worked it: the status
 gives the reason, or the note does after `no tool:`. `unknown` means that no run worked it and no reason is written.
 
-Four counts are in use, and each one counts a different set. The manifest has 1,056 rows, and 34 of them are pairs. The
+Four counts are in use, and each one counts a different set. The manifest had 1,056 rows on 2026-12-30, and 34 of them are pairs. The
 run of 2026-11-14 drove 454 rows. "454 of 706" counts each row that was on a page then (`in fixture` or `deployed`),
 with the pairs. "421 of 1,007" counts the rows of the published tables, which leave out the 34 pairs and 15 rows that
 repeat the shape of another row: 454 less 22 driven pairs and 11 driven repeats is 421. "688" is the number of rows that

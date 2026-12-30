@@ -25,14 +25,32 @@ function rows(text) {
 }
 
 const registered = new Set([...fs.readFileSync(SERVER, 'utf8').matchAll(/^tool\('(sf_\w+)'/gm)].map((m) => m[1]));
-// A driven row needs its tools; another row may say none, with "no tool: <why>" in its note.
-const answered = (r) => r.tool.split(', ').every((t) => registered.has(t)) || (r.tested !== 'driven' && r.tool === 'none' && /no tool: \S/.test(r.note));
+const named = (r) => r.tool.split(', ').every((t) => registered.has(t));
+// A driven row needs its tools. Another row that an org can hold needs them too, or "no tool: <why>", and the why is a
+// sentence. A row that no org holds needs a note.
+function answered(r) {
+  if (r.tested === 'driven') return named(r);
+  if (!HELD.has(r.status)) return r.note !== '';
+  return named(r) || (r.tool === 'none' && /no tool: \w\S*(\s+\S+){3,}/.test(r.note));
+}
+const row = (r) => ({ status: 'deployed', tested: 'no', tool: 'none', note: '', ...r });
 
 test('each component an org can hold names its tool, or says why it has none', () => {
-  const held = rows(fs.readFileSync(MANIFEST, 'utf8')).filter((r) => HELD.has(r.status));
-  assert.ok(held.length > 600, `read only ${held.length} rows that an org can hold`);
-  const open = held.filter((r) => !answered(r)).map((r) => r.id);
-  assert.deepEqual(open, [], 'these rows name no tool of src/server.js and have no "no tool: <why>" in the note');
+  const text = fs.readFileSync(MANIFEST, 'utf8');
+  const all = rows(text);
+  assert.ok(all.filter((r) => HELD.has(r.status)).length > 600, `read only ${all.length} rows`);
+  const open = all.filter((r) => !answered(r)).map((r) => r.id);
+  assert.deepEqual(open, [], 'these rows name no tool of src/server.js, or do not say why in the note');
+  // Markdown draws a row with no pipe or a space at its start, but no parser here reads it.
+  const lost = text.slice(text.indexOf('\n| id |') + 1).split('\n').filter((l) => l.trim() && !l.startsWith('|'));
+  assert.deepEqual(lost, [], 'these lines of the table do not start with a pipe');
+});
+
+test('a row with no real answer is caught, whatever its status', () => {
+  const caught = [{ note: 'no tool: .' }, { note: 'no tool: TODO' }, { note: 'no tool: ; page x' }, { note: 'only a note about it' }, { tool: 'unknown' }, { tool: 'sf_gone' },
+    { status: 'limitation' }, { status: 'not UI' }, { status: 'limitation', tested: 'driven', note: 'needs a licence' }, { tested: 'driven', note: 'no tool: it is only plain text' }];
+  for (const r of caught) assert.equal(answered(row(r)), false, JSON.stringify(r));
+  for (const r of [{ note: 'no tool: it is only plain text' }, { tool: 'sf_click' }, { tested: 'driven', tool: 'sf_click, sf_wait' }, { status: 'limitation', note: 'needs a licence' }]) assert.equal(answered(row(r)), true, JSON.stringify(r));
 });
 
 test('docs/coverage is what glossary.py makes from the manifest', (t) => {
