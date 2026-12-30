@@ -1170,7 +1170,7 @@ The agent has one attempt. If the cause is Salesforce, the network or the fixtur
 - The model key must have a spend limit.
 - The org must be a test org that holds no real data.
 
-The job packs the patch and the note with no secret in the step, and git does not read the agent's settings. A later step looks for the secrets and the org values. It blanks them in the note. It stops the job when the patch holds one of them or a binary file. This step finds values that are not encoded. It protects against a mistake, not against hostile code.
+The job packs the patch and the note with no secret in the step. Git does not read the settings, the ignore file or the variables that the agent can leave for it. A program that the agent puts on the path of the job can still run in a later step. A later step looks for the secrets and the org values. It blanks them in the note. It stops the job when the patch holds one of them or a binary file. This step finds values that are not encoded. It protects against a mistake, not against hostile code.
 
 **What the gate refuses.** `.github/repair/gate.js` reads the diff. A repair can change only these files, and their names must be in lower case:
 
@@ -1178,13 +1178,13 @@ The job packs the patch and the note with no secret in the step, and git does no
 - a file in `docs/` that ends in `.md`
 - a new test file, `test/<name>.test.js`
 
-The gate refuses each change to an existing test and to `src/combinations.json`, also a new route. It refuses a file in a subfolder, a link, and a line with a control character or an invisible character. It names each line that it refuses. The workflows run `gate.js` from `main`.
+The gate refuses each change to an existing test and to `src/combinations.json`, also a new route. It refuses a file in a subfolder, a link, a line with a control character or an invisible character, and a file with more than 400 changed lines or 20 KB, because GitHub does not show those without a click. It does not see a letter that looks like another letter. It names each line that it refuses. The workflows run `gate.js` from `main`.
 
 **What the tests must show.** `.github/repair/tests.sh` runs the tests of `main` on the repair first. Then it runs the new tests of the repair. They must pass with the repair and fail without it. A repair with no new test is refused.
 
-**What the replays must show.** `.github/repair/replay.js` replays the failed routes on `main` first. If they all pass there, nothing shows that the repair fixes them. The loop then stops with a note, and there is no pull request. If not, each route must pass with the repair.
+**What the replays must show.** `.github/repair/replay.js` replays the failed routes on `main` first. If they all pass there, nothing shows that the repair fixes them. The loop then stops with a note, and there is no pull request. If not, each route must pass with the repair. A route that is skipped did not pass.
 
-The gate cannot see that a fix makes a tool accept what is false. The must-fail routes in `.github/repair/must-fail.json` look for that. Each route holds something false on the fixture org, and names the step, the tool and the error code that it must fail with. Each tool that checks has a route. To run them on an org: `node .github/repair/must-fail.js --org <alias>`.
+The gate cannot see that a fix makes a tool accept what is false. The must-fail routes in `.github/repair/must-fail.json` look for that. Each route holds something false on the fixture org, and names the step, the tool and the error code that it must fail with. Each tool that checks has a route, but not each of its error codes: `sf_list` has routes for two of them. To run them on an org: `node .github/repair/must-fail.js --org <alias>`.
 
 Only the server with the tools comes from the repair. The code of `main` selects the routes and judges the answers. But the server gives the answers, and the code in `src/` also runs in the unit tests. Code that is made to deceive can find out that it is tested and give the expected result. The tests and the routes catch a mistaken fix. Only the reviewer stops hostile code, so read each line of the diff.
 
@@ -1205,6 +1205,7 @@ The gate does not run again when a person dismisses a review. Run it by hand aft
 2. An environment with the name `repair`. Let only the `main` branch use it, and store the `ANTHROPIC_API_KEY` secret in it. If the environment does not exist, GitHub makes one with no protection.
 3. A spend limit on that key.
 4. In Settings, Actions, General: "Allow GitHub Actions to create and approve pull requests". Without it, the `raise` job cannot open the pull request.
+5. If a failed gate must block a merge, a branch rule for `main` that requires the status `repair-gate`. Without it, the status only informs the reviewer.
 
 To see the loop without GitHub or a model, run `node .github/repair/dry-run.js`. It breaks a tool on purpose in a temporary clone. Then it sends one correct fix and two incorrect fixes through the same gate. Add `--org <alias>` to include the replays. No other run can use that org at the same time.
 
