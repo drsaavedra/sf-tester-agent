@@ -802,7 +802,7 @@ test('a checkbox under the box its own label draws is clicked there, and one und
   assert.equal(await page.locator('#c').isChecked(), true);
   // A disabled one is refused, as a user finds it.
   await page.setContent(html('').replace('type="checkbox"', 'type="checkbox" disabled'));
-  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { code: 'CONTROL_DISABLED' });
   // A component that takes the press on the label and passes none to the input: no CLICK_MISSED.
   await page.setContent(html(''));
   await page.evaluate(() => { document.querySelector('label').addEventListener('click', (e) => { e.preventDefault(); document.body.dataset.taken = 1; }); });
@@ -2583,6 +2583,24 @@ test('fill waits for a native select to load its options, and names the ones it 
   await assert.rejects(at('Grows', 'Size', 20_000), miss(['-- None --', 'Score']));
   assert.ok(Date.now() - start < 10_000, 'a wrong label does not cost the whole timeout');
   await assert.rejects(at('Empty', 'Size', 300), miss([]));
+});
+
+// No org: a List View Controls item that does nothing yet is aria-disabled, and a button a page has not enabled is disabled.
+test('a click on a control that stays disabled is CONTROL_DISABLED, and one enabled in time is pressed', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<div role="menu"><a role="menuitem" aria-disabled="true" href="javascript:void(0)">Reset Widths</a></div><fieldset disabled><button>Inside</button></fieldset>
+    <button disabled onclick="this.textContent = 'Pressed'">Submit</button><button>Under</button><div style="position:fixed;inset:0 0 0 auto;width:0" id="cover"></div>`)}`);
+  const off = (what) => (e) => e.code === 'CONTROL_DISABLED' && e.evidence.disabled === true && e.message.includes(`"${what}" is disabled, and stayed so for 0.5 s`);
+  await assert.rejects(act.click(page, { role: 'menuitem', name: 'Reset Widths', timeout: 500 }), off('Reset Widths'));
+  await assert.rejects(act.click(page, { name: 'Inside', timeout: 500 }), off('Inside'));
+  let pressed = false;
+  await assert.rejects(act.click(page, { text: 'Submit', timeout: 500, pressing: () => { pressed = true; } }), off('Submit'));
+  assert.equal(pressed, false, 'nothing was pressed');
+  await page.evaluate(() => { setTimeout(() => { document.querySelectorAll('button')[1].disabled = false; }, 1_500); });
+  await act.click(page, { name: 'Submit', timeout: 10_000 });
+  assert.equal(await page.getByRole('button', { name: 'Pressed' }).count(), 1);
+  await page.evaluate(() => { document.getElementById('cover').style.width = '100%'; });
+  await assert.rejects(act.click(page, { name: 'Under', timeout: 500 }), (e) => e.name === 'TimeoutError' && /intercepts pointer events/.test(e.message), 'control: a covered one is not disabled');
 });
 
 // No org: a text that the click itself took away was there, though no poll of the wait after it could see it.
