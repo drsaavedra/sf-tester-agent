@@ -278,9 +278,13 @@ async function inFrameOf(target, css) {
 // Every document gets a force:showToast listener before Aura loads, sending each toast to a list in Node, so a reload
 // cannot drop one. Arming clears it: each action and page open (server.js ARMS), and again here once a target is found.
 const lists = new WeakMap(); // context -> its session's toasts
-let engine; // MASK, registered once a process and before a context's first page: a page read before it never knows it
+let engine; // MASK, registered once a process; a register that failed is tried again
+// The one way to a session's context: one under way while the engine registers never knows it, and no snapshot reads its pages.
+async function newContext(browser, options) {
+  await (engine ??= require('playwright-core').selectors.register('sf-ui-masked', { content: MASK }, { contentScript: true }).catch((e) => { engine = undefined; throw e; }));
+  return browser.newContext(options);
+}
 async function recordToasts(context) {
-  await (engine ??= require('playwright-core').selectors.register('sf-ui-masked', { content: MASK }, { contentScript: true }));
   lists.set(context, []);
   await context.exposeFunction('__sfUiToast', (t) => lists.get(context).push(t));
   await context.addInitScript(() => {
@@ -1052,4 +1056,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

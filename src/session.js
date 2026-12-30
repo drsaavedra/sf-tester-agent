@@ -5,7 +5,7 @@ const { SfUiError, fetchCoded } = require('./errors');
 const api = require('./api');
 const wait = require('./wait');
 const windows = require('./window');
-const { recordToasts, forgetTexts } = require('./act');
+const { recordToasts, forgetTexts, newContext } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // The core throws at load on a Node it does not support (below 22.10: webidl.util.markAsUncloneable), so say which
@@ -152,7 +152,7 @@ async function start({ instanceUrl, accessToken, username }, { headless = true, 
   });
   try {
     keepChrome(browser);
-    const context = await browser.newContext({ viewport: VIEWPORT });
+    const context = await newContext(browser, { viewport: VIEWPORT });
     // Lightning's load event can pass Playwright's 30 s default with several browsers starting; 60 s matches its wait.
     context.setDefaultNavigationTimeout(60_000);
     const toasts = await recordToasts(context); // on from the first document, so every path's toasts are heard

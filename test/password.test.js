@@ -3,10 +3,29 @@
 // What a password box holds is in no answer: a snapshot, a near, an error, a watch. No org.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { act, watch } = require('..');
+const { act, session, watch } = require('..');
 const { localPage } = require('./helpers');
 
 const HELD = 'hunter2';
+
+// First in this file: the mask is registered once a process, which the count of registers proves. No browser.
+test('no start asks for a context before the mask is registered, and a register that failed is tried again', { timeout: 10_000 }, async (t) => {
+  const { selectors, chromium } = require('playwright-core');
+  const real = selectors.register.bind(selectors);
+  let [tries, ready] = [0, false];
+  t.mock.method(selectors, 'register', async (...a) => {
+    if ((tries += 1) === 1) throw new Error('stub register');
+    await new Promise((ok) => { setTimeout(ok, 50); });
+    await real(...a);
+    ready = true;
+  });
+  const asked = [];
+  t.mock.method(chromium, 'launch', async () => ({ close: async () => {}, newContext: async () => { asked.push(ready); throw new Error('stub context'); } }));
+  const start = () => session.start({ instanceUrl: 'https://sf-ui.invalid', accessToken: 'x' }).then(() => 'started', (e) => e.message);
+  assert.equal(await start(), 'stub register');
+  assert.deepEqual(await Promise.all([start(), start()]), ['stub context', 'stub context']);
+  assert.deepEqual([asked, tries], [[true, true], 2]);
+});
 
 test('a snapshot and a near say that a password box holds something, not what', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

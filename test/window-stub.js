@@ -80,7 +80,7 @@ lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.g
 PAGES['/lightning/r/Account/001000000000001/view'] = `${FIRST}<records-highlights2>${Object.entries(ACTIONS).map(([name, run]) => `<button onclick="${run}">${name}</button>`).join('')}</records-highlights2>`;
 lib.session.start = async () => {
   const browser = await require('playwright-core').chromium.launch({ channel: lib.session.browserChannel(), headless: true });
-  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const context = await lib.act.newContext(browser, { viewport: { width: 1000, height: 700 } });
   await context.route('**/*', async (r) => {
     const { pathname } = new URL(r.request().url());
     if (pathname === '/second') await new Promise((ok) => { setTimeout(ok, 400); }); // a server's round trip, before which Playwright names no page
