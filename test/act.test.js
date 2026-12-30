@@ -2567,6 +2567,24 @@ test('a wait does not take a copy removed mid-read as shown, no org', { timeout:
   assert.equal(r.coverUnchecked, true, 'still in the DOM by the count, never read: the pass says so');
 });
 
+// No org: Kanban Settings draws its selects empty and fills them a moment later.
+test('fill waits for a native select to load its options, and names the ones it has', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<select aria-label="Late"></select><select aria-label="Grows"><option>-- None --</option></select><select aria-label="Empty"></select>
+    <script>const add = (n, ms, x) => setTimeout(() => document.querySelectorAll('select')[n].add(new Option(x)), ms);</script>`)}`);
+  const at = (name, value, timeout) => act.fill(page, { role: 'combobox', name, value, timeout });
+  await page.evaluate("add(1, 1000, 'Score')");
+  await at('Grows', 'Score');
+  await page.evaluate("add(0, 3000, '-- None --'); add(0, 3100, 'Score')");
+  await at('Late', 'Score');
+  assert.deepEqual(await page.locator('select').evaluateAll((els) => els.map((e) => e.value)), ['Score', 'Score', '']);
+  const miss = (options) => (e) => e.code === 'VALUE_NOT_FOUND' && assert.deepEqual(e.evidence.options, options) === undefined;
+  const start = Date.now();
+  await assert.rejects(at('Grows', 'Size', 20_000), miss(['-- None --', 'Score']));
+  assert.ok(Date.now() - start < 10_000, 'a wrong label does not cost the whole timeout');
+  await assert.rejects(at('Empty', 'Size', 300), miss([]));
+});
+
 // No org: a text that the click itself took away was there, though no poll of the wait after it could see it.
 test('waitFor gone gives no neverSeen for a text the action before it took away', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);

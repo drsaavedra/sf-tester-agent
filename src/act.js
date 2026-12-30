@@ -613,7 +613,10 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   // A native select (an Aura dialog, a Visualforce page) takes an option by its label, not typing.
   if (kind === 'select') {
     // Read off the element: a locator query finds no option in a select a Lightning component renders (F-flow-3).
-    const options = await box.evaluate((e) => [...e.options].map((o) => o.label), null, { timeout });
+    // They can load after the select has drawn (Kanban Settings, measured): the wait is for the first ones, and 2 s more for a label.
+    let options;
+    let settled;
+    await within(page, timeout, async () => (options = await box.evaluate((e) => [...e.options].map((o) => o.label), null, { timeout })).includes(String(value)) || (options.length > 0 && Date.now() >= (settled ??= Date.now() + 2_000)));
     if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
   } else if (dropdown) {
