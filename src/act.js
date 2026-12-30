@@ -4,6 +4,7 @@
 // table row containing some text. A miss or a tie throws with what was there, so the agent can re-aim.
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
 const { SfUiError, AT } = require('./errors');
+const { composed } = require('./composed');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
@@ -47,12 +48,14 @@ const snapshot = async (loc, max = 3000) => {
   return marked(at, cut(await ariaOf(at, { timeout: 5_000 }).catch(() => ''), max));
 };
 
-// On a miss, what the asked words do match (longest word first, five at most) and the custom components each sits
+// On a miss, what the asked words do match (all of them together, then the longest word first, five at most) and the custom components each sits
 // in, so a wrong name or a cut snapshot still leads to the right name and lwcApiName.
 let marks = 0;
 
 async function near(asked, find) {
-  const words = [...new Set(`${asked ?? ''}`.toLowerCase().split(/\W+/).filter((w) => w.length > 2))].sort((a, b) => b.length - a.length);
+  // The whole of what was asked goes first: a name that holds it ("Step Three - Not Started") is the best match.
+  const whole = `${asked ?? ''}`.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('\\s+');
+  const words = [...new Set([whole.includes('\\s+') ? whole : '', ...`${asked ?? ''}`.toLowerCase().split(/\W+/).filter((w) => w.length > 2).sort((a, b) => b.length - a.length)])].filter(Boolean);
   const out = [];
   const call = `n${(marks += 1)}:`;
   const end = Date.now() + 3_000; // the whole search, however many stale matches it skips (one element's two 1 s reads may overrun it by up to about 2 s)
@@ -145,7 +148,24 @@ const rolesOf = (includeHidden) => (at, r, opts) => {
 // The one element with that role and name (or, for an element with no role, that exact text), in the row and the
 // cell under the column header when named. includeHidden also reaches what an open modal hides, if it renders; it is
 // the default in a dialog modal.find marked hiddenBy (an Aura template page hides its own dialogs, F-fixtures-26).
-async function resolve(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
+async function resolve(scope, aim) {
+  // Finding presses nothing, so a look that missed, or whose element went between two reads of it, is made again until the
+  // time is up, in the newer dialog once one replaced or covers this one. The scope keeps that one as now, for later steps.
+  for (const end = Date.now() + aim.timeout; ;) {
+    const at = scope.now || scope;
+    const left = Math.max(1, end - Date.now());
+    const found = await resolveIn(at, { ...aim, timeout: at.newer ? Math.min(left, 250) : left }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return { miss: () => { throw e; } }; });
+    if (!found.miss) return found;
+    const next = await at.newer?.();
+    if (next) scope.now = next;
+    else if (Date.now() >= end) return found.miss();
+  }
+}
+
+const READ = { timeout: 1_000 }; // a read of an element just found: one gone since then ends the look, not the call
+
+// One look: the element, or miss, which throws what was there. Two or more, or an nth past those there, is no wait.
+async function resolveIn(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
   if (name == null && text == null && !row) throw new SfUiError('BAD_ARGS', 'give a name ("" for an unnamed icon button), a text, or a row for a role alone');
   const byRole = rolesOf(includeHidden);
@@ -157,13 +177,15 @@ async function resolve(scope, { name, role, text, row, partRow = false, column, 
       rows = await rowsOf(scope, row, { byRole, part: partRow });
       if ((count = await rows.count()) || Date.now() >= end) break;
     }
-    if (count !== 1) {
+    const miss = async () => {
       const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
       const texts = (count ? await held.allInnerTexts() : held.held).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
       const of = await byRole(scope, 'row').count(); // 0 of 0 is no table yet, 0 of 40 a wrong text
       throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}`, { row, rows: texts,
         ...(!count && { near: await near(row, (re) => byRole(scope, 'row').filter({ hasText: re })), snapshot: await snapshot(scope) }) });
-    }
+    };
+    if (count > 1) await miss();
+    if (!count) return { miss };
     within = rows;
   }
   if (column) {
@@ -175,17 +197,18 @@ async function resolve(scope, { name, role, text, row, partRow = false, column, 
         const t = el.closest('table,[role=grid],[role=treegrid],[role=table]');
         t?.setAttribute('data-sf-ui-table', k);
         return !!t;
-      }, m);
+      }, m, READ);
       if (table) headers = scope.locator(`[data-sf-ui-table="${m}"]`);
     }
-    const header = await resolve(headers, { name: column, role: 'columnheader', timeout, includeHidden });
-    const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1);
+    const header = await resolveIn(headers, { name: column, role: 'columnheader', timeout, includeHidden });
+    if (header.miss) return header;
+    const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1, null, READ);
     within = (row ? within : byRole(scope, 'row')).locator(`:scope > :nth-child(${at})`);
   }
   let all = text ? within.getByText(text, { exact: true }).locator('visible=true') : byRole(within, role, { name, exact: true });
   // Under a column, the scoped cell can be the target itself (role cell, gridcell, rowheader), not only what it holds.
   if (column && !text) all = all.or(within.and(byRole(scope, role, { name, exact: true })));
-  await all.first().waitFor({ timeout }).catch(() => {});
+  await all.first().waitFor({ timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   let count = await all.count();
   if (text && !count) {
     // A label that holds a hidden child (a CSS hover card) has the child's text in its own: match the text it shows.
@@ -193,14 +216,16 @@ async function resolve(scope, { name, role, text, row, partRow = false, column, 
     count = await within.getByText(text).locator('visible=true').evaluateAll((els, [t, k]) => els.filter((e) => e.innerText.replace(/\s+/g, ' ').trim() === t && !e.setAttribute('data-sf-ui-text', k)).length, [`${text}`.replace(/\s+/g, ' ').trim(), m]);
     if (count) all = within.locator(`[data-sf-ui-text="${m}"]`);
   }
-  if (nth ? count < nth : count !== 1) {
+  const miss = async () => {
     const what = text ? `elements with text "${text}"` : `${role}s${name == null ? '' : ` named "${name}"`}`;
     const where = `${row ? ` in the row with "${row}"` : ''}${column ? ` under "${column}"` : ''}`;
     const like = !count && (await near(text ?? name, (re) => (text ? within.getByText(re).locator('visible=true') : byRole(within, role, { name: re }))));
     // A column with no row is one cell per row, which ariaSnapshot refuses, so the snapshot is then the scope's.
     // An nth past the matches is not there: NOT_FOUND, even when some match.
     throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} ${what}${where}${count && nth ? `, so no number ${nth}` : ''}`, { role, name: name instanceof RegExp ? String(name) : name, text, row, column, nth, count, ...(like && { near: like }), snapshot: await snapshot(row ? within : scope) });
-  }
+  };
+  if (!count) return { miss };
+  if (nth ? count < nth : count > 1) await miss();
   // nth (1-based, page order) picks one of several same-named elements that no table row tells apart.
   const target = nth ? all.nth(nth - 1) : all;
   // Visually hidden text (an icon's alternative text) stands for its composed parent, and a hidden input (an SLDS radio
@@ -211,13 +236,17 @@ async function resolve(scope, { name, role, text, row, partRow = false, column, 
     const shown = byText ? el.parentElement || el.getRootNode().host : [...(el.labels || [])].find((l) => l.getBoundingClientRect().width > 1);
     shown?.setAttribute('data-sf-ui-for', m);
     return !!shown;
-  }, [mark, !!text]);
+  }, [mark, !!text], READ);
   if (!hidden) return target;
-  // Found in the target's own frame: page.locator searches only the main one, so a mark in an iframe matched nothing.
-  const handle = await target.elementHandle();
+  return inFrameOf(target, `[data-sf-ui-for="${mark}"]`);
+}
+
+// Found in the target's own frame: page.locator searches only the main one, so a mark in an iframe matched nothing.
+async function inFrameOf(target, css) {
+  const handle = await target.elementHandle(READ);
   const frame = await handle.ownerFrame();
   await handle.dispose();
-  return frame.locator(`[data-sf-ui-for="${mark}"]`);
+  return frame.locator(css);
 }
 
 // Every document gets a force:showToast listener before Aura loads, sending each toast to a list in Node, so a reload
@@ -279,6 +308,7 @@ async function toasts(page, { timeout = 5_000 } = {}) {
 async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, timeout = 10_000 } = {}) {
   const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
+  const popups = await popupsOf(target, target.page());
   // A press the element took but a release it never saw fires no click on it: the page moved it mid-click.
   // The click scrolls the element into view first, so the box is read after that scroll, not before it. A re-render
   // (a Path after a save) can replace it while the scroll waits for it to stop moving: then it is found again, once.
@@ -289,30 +319,34 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     if (!err) break;
     if (tries > 1 || !/not attached/i.test(err.message)) throw err;
   }
-  const before = await el.evaluate((e) => {
+  // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label draws, which is
+  // what a user clicks: under says so, and the press goes there. Any other layer over it still refuses the click, so this
+  // is the last read before the press.
+  const { under, ...before } = await el.evaluate((e) => {
     e.__sfUiClicked = false;
     e.__sfUiReleased = false; // a release the element saw: a handler that stops the click is no miss
-    e.addEventListener('click', () => { e.__sfUiClicked = true; }, { once: true, capture: true });
-    e.addEventListener('mouseup', () => { e.__sfUiReleased = true; }, { once: true, capture: true });
+    const labels = [...(e.labels || [])]; // a component can take the press on the label and pass none to the input
+    for (const n of [e, ...labels]) {
+      n.addEventListener('click', () => { e.__sfUiClicked = true; }, { once: true, capture: true });
+      n.addEventListener('mouseup', () => { e.__sfUiReleased = true; }, { once: true, capture: true });
+    }
     const r = e.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
+    const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
+    return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
   const downloading = download && downloadFrom(target.page(), timeout);
-  await target.click({ timeout });
+  await target.click({ timeout, force: under }); // force: at its centre, whatever takes the press there
   const saved = download && (await savedDownload(await downloading, { name, text }));
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
-  const after = await el.evaluate((e) => {
+  const after = await el.evaluate(composed((e) => {
     if (!e.isConnected) return null;
     const r = e.getBoundingClientRect();
     // What sits on its centre now, if not itself: the layer to blame for a miss (through shadow hosts).
     let over = e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
-    // The composed parent, as in layer.js: parentNode jumps from an Aura component.
-    const tree = document.createTreeWalker(document);
-    const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
-    for (let n = over; n; n = up(n)) if (n === e) over = null;
+    if (chain(over).includes(e)) over = null;
     return { clicked: e.__sfUiClicked, released: e.__sfUiReleased, disabled: e.disabled === true || e.getAttribute('aria-disabled') === 'true',
       over: over && { tag: over.localName, ...(over.id && { id: over.id }) }, box: { x: r.x, y: r.y, width: r.width, height: r.height } };
-  }).catch(() => null);
+  })).catch(() => null);
   if (after && !after.clicked && (after.box.x !== before.x || after.box.y !== before.y)) {
     const dy = Math.round(after.box.y - before.y);
     throw new SfUiError('TARGET_MOVED', `"${name ?? text}" moved during the click (${Math.abs(dy)} px ${dy < 0 ? 'up' : 'down'}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field`, { role, name: name instanceof RegExp ? String(name) : name, text, before, after: after.box });
@@ -323,7 +357,7 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     throw new SfUiError('CLICK_MISSED', `"${name ?? text}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
-  const opened = after && (await openedBy(el, target.page()));
+  const opened = after && (await openedBy(el, target.page(), popups).catch((e) => { if (!lost(e)) throw e; })); // the click may close its page
   return { ...(opened && { opened }), ...(saved && { download: saved }), [AT]: { clicked } };
 }
 
@@ -344,9 +378,23 @@ async function savedDownload(d, { name, text }) {
   return { name: d.suggestedFilename(), path: file, bytes: fs.statSync(file).size };
 }
 
+// The menus, lists and dialogs shown before a click, and the boxes that hold its control, marked, and whether the control
+// says it opens a menu or a list (and is not open now).
+const [POPUPS, DIALOGS] = ['[role=menu], [role=listbox]', '[role=dialog], [role=alertdialog]'];
+async function popupsOf(target, page) {
+  const mark = `p${(marks += 1)}`;
+  await page.locator(`${POPUPS}, ${DIALOGS}`).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
+  const says = await target.evaluate(composed((e, m) => {
+    for (const n of chain(e)) n.__sfUiHolds = m;
+    return !/^(false|dialog)?$/.test(e.getAttribute('aria-haspopup') || '') && e.getAttribute('aria-expanded') !== 'true';
+  }), mark, READ).catch(() => false);
+  return { mark, says };
+}
+
 // The popup an expanded control names in aria-controls (a menu, a listbox), which may render outside main and the
-// dialog, so no snapshot shows it; its own snapshot, once it shows (up to 2 s).
-async function openedBy(el, page) {
+// dialog, so no snapshot shows it; its own snapshot, once it shows (up to 2 s). Aura menus and row menus name none: then
+// the layer that was not shown before, once it holds an item (a row menu draws 0.6 s late, a tab's says Loading first).
+async function openedBy(el, page, { mark: before, says }) {
   const mark = `o${(marks += 1)}`;
   const found = await el.evaluate((e, m) => {
     const id = e.getAttribute('aria-expanded') === 'true' && e.getAttribute('aria-controls');
@@ -354,10 +402,24 @@ async function openedBy(el, page) {
     pop?.setAttribute('data-sf-ui-opened', m);
     return !!pop;
   }, mark).catch(() => false);
-  if (!found) return undefined;
-  const pop = page.locator(`[data-sf-ui-opened="${mark}"]`);
-  await pop.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => {});
-  return (await pop.isVisible()) ? cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500) : undefined;
+  const fresh = (css) => page.locator(css).and(page.locator(`:not([data-sf-ui-shown="${before}"])`)).locator('visible=true');
+  const item = page.locator('[role^=menuitem], [role=option], [role=treeitem]').locator('visible=true');
+  const layers = page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true');
+  const pop = (found ? layers : layers.filter({ has: item })).last(); // no has in evaluateAll: synthetic shadow hides slotted items there
+  for (const end = Date.now() + (found || says ? 2_000 : 0); ; await page.waitForTimeout(100)) {
+    // A list is a popup when it, or a box over it that its dialog or the page around the control does not hold, is a layer:
+    // one that is none (a dual listbox the click drew) is content.
+    if (!found) {
+      await fresh(POPUPS).evaluateAll(composed((els, [m, was]) => els.filter((e) => {
+        const over = chain(e);
+        const edge = over.findIndex((n, i) => n === document.body || n.__sfUiHolds === was || (i && n.nodeType === 1 && n.matches('[role=dialog], [role=alertdialog]')));
+        return e.getAttribute('role') === 'menu' || over.slice(0, edge).some((n) => n.nodeType === 1 && /absolute|fixed/.test(getComputedStyle(n).position));
+      }).forEach((e) => e.setAttribute('data-sf-ui-opened', m))), [mark, before]);
+    }
+    if (await pop.count()) return cut(await ariaOf(pop, { timeout: 2_000 }).catch(() => ''), 1500);
+    // A dialog is what the control opened, unless it holds the menu or the control names one.
+    if (Date.now() >= end || (!found && (await fresh(DIALOGS).count()) && !(await fresh(DIALOGS).locator(POPUPS).count()))) return undefined;
+  }
 }
 
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a
@@ -414,12 +476,13 @@ async function within(page, ms, check) {
   }
 }
 
-// Replaces the box's text the way typing would, firing the input and change events components listen to.
+// Replaces the box's text the way typing would, firing the input and change events components listen to, and gives the
+// tag of what it filled: an Aura picklist is a link.
 async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
-  const box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
+  let box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
     // lightning-input-rich-text renders its textbox only once the area under its toolbar is clicked. It ignores row and
     // column and adds one textbox, so only a plain miss opens it; with an nth past 1 something already matched.
-    if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope, name, { timeout }))) throw e;
+    if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope.now || scope, name, { timeout }))) throw e;
     return resolve(scope, { name, role, row, column, nth, timeout });
   });
   const asText = name instanceof RegExp ? String(name) : name; // JSON writes a RegExp as {}
@@ -457,8 +520,9 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   const kept = (e) => { if (e.name !== 'TimeoutError') throw e; return seen; };
   if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(kept)));
   const { kind, tag, combo, slider, off, readOnly, holds, clear } = seen;
-  // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
-  const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
+  // A combobox that takes no text (a lightning-combobox button, an Aura picklist's link, a read-only input) opens and
+  // picks an option.
+  const dropdown = combo && (['button', 'a'].includes(tag) || (tag === 'input' && readOnly));
   if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
   if (slider) return setSlider(box, value, { label: name ?? role, timeout, name: asText, value });
   // An empty box holds nothing to clear, so a neighbour's "Remove Selected" bulk button is not its clear button.
@@ -472,8 +536,13 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     if (!options.includes(String(value))) throw new SfUiError('VALUE_NOT_FOUND', `${name} offers no "${value}"`, { name: asText, value, options });
     await box.selectOption({ label: String(value) }, { timeout });
   } else if (dropdown) {
+    if (tag === 'a') { // its name holds its value ("Kind Todo"), so it is held by a mark through the pick
+      const mark = `${(marks += 1)}`;
+      await box.evaluate((e, m) => e.setAttribute('data-sf-ui-fill', m), mark, { timeout });
+      box = await inFrameOf(box, `[data-sf-ui-fill="${mark}"]`);
+    }
     // setPicklist names the box apiName, as form does; every sf_fill error names it name.
-    await setPicklist({ scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
+    await setPicklist({ scope: scope.now || scope, s: { page } }, { apiName: asText, label: asText ?? role }, box, String(value), { timeout: Math.min(timeout, 5_000) })
       .catch((e) => { if (e instanceof SfUiError && 'apiName' in e.evidence) { const { apiName, ...rest } = e.evidence; e.evidence = { name: apiName, ...rest }; } throw e; });
     // A custom component may set the shown text a moment after the pick: wait up to 1 s for it before the read-back.
     await box.evaluate((e, want) => new Promise((done) => {
@@ -488,6 +557,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   const [got, rich] = await boxValue(box);
   readBack(String(value ?? ''), got, { rich, label: name ?? role, name: asText, value });
   if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name: asText, value, timeout });
+  return tag;
 }
 
 // Most sliders take a number as an input and a change event. One that shows another number after them (aria-valuenow: a
@@ -715,8 +785,10 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
     }, [norm(text), m]).catch((e) => { if (lost(e)) return 0; throw e; });
     return n ? [scope.locator(`[data-sf-ui-across="${m}"]`), n] : null;
   };
+  const began = scope; // a gone is asked of the dialog the wait began in
   const holds = async (c, index) => {
     if (c.toast != null) return toastsFor(page, c).length > 0;
+    if (began.newer) scope = c.gone ? began : (await began.newer()) || began;
     let shown = scope.getByText(c.text).locator('visible=true');
     const doc = c.gone && (await docOf());
     let n = await shown.count();

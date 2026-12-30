@@ -200,7 +200,8 @@ test('mass runs a list button from an overflow menu that counts its items', { ti
 // snapshot is empty, so mass answers the dialog's text and the hider, as sf_modal does.
 test('mass answers the text and the hider of a dialog the page hid after it opened', { timeout: 30_000 }, async (t) => {
   stub(t, LISTS);
-  const draw = "setTimeout(() => { const v = document.getElementById('vp'); v.setAttribute('aria-hidden', 'true'); v.querySelector('[role=dialog]').insertAdjacentHTML('beforeend', '<input aria-label=Owner>'); }, 300)";
+  // Hidden and drawn right after the tool picked it, by the mark it leaves, so the pick knows of neither.
+  const draw = "const v = document.getElementById('vp'); const d = v.querySelector('[role=dialog]'); new MutationObserver((_, o) => { o.disconnect(); v.setAttribute('aria-hidden', 'true'); d.insertAdjacentHTML('beforeend', '<input aria-label=Owner>'); }).observe(d, { attributes: true })";
   const open = `document.body.insertAdjacentHTML('beforeend', '<div class=viewport id=vp><div role=dialog aria-modal=true aria-label=Hidden><p>Move these?</p></div></div>'); ${draw}`;
   const s = await page(t, TABLE().replace('<button>Refresh</button>', `<button onclick="${open}">Move</button>`));
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);

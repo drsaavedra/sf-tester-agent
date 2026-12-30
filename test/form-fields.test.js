@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { form, api, nav } = require('..');
+const { act, form, api, nav } = require('..');
 const { SfUiError } = require('../src/errors');
 const { auraLookup, auraRow, switcherLookup } = require('./form-pages');
 
@@ -679,6 +679,30 @@ test('a save that stays on the record names an unmatched sf_fill label, no org',
   const r = await form.save({ scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'WhoId', label: 'Name', dataType: 'Reference', editable: true }], objectApiName: 'Task' }, recordId: id, unmatched,
     set: { WhoId: { value: ANN, kind: 'Reference', confirm: true, shown: 'Ann Lee' } } });
   assert.deepEqual([r.outcome, r.values.checked, r.values.notChecked], ['saved', ['WhoId'], unmatched]);
+});
+
+// An Aura picklist is a link whose name holds its value, so sf_fill names it "Priority Normal": the save checks it still.
+test('a save checks an Aura picklist that sf_fill set by its full name, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const id = '00T000000000001AAA';
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<div role="dialog"><span id="l">Priority</span><a href="#" role="combobox" id="b" aria-labelledby="l b" aria-controls="pop">High</a><span id="r">Priority Reason</span><a href="#" role="combobox" id="c" aria-labelledby="r c">None</a><input aria-label="Priority Notes"><div id="pop" role="listbox"><div role="option">High</div></div><button onclick="history.pushState({}, \'\', \'/lightning/o/Task/home\'); this.parentNode.remove()">Save</button></div>' }));
+  const rec = (at, Priority) => ({ fields: { SystemModstamp: { value: at }, LastModifiedById: { value: '005000000000001AAA' }, Priority: { value: Priority } } });
+  const rows = [rec('2026-11-12T06:04:54.000+0000', 'Normal'), rec('2026-11-12T06:04:58.000+0000', 'Normal')];
+  t.mock.method(api, 'call', async (s, path) => (path.includes('object-info') ? { fields: {} } : rows.shift()));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Task/${id}/view`);
+  const field = (apiName, label, dataType) => ({ apiName, label, dataType, editable: true });
+  const f = { scope: page.getByRole('dialog'), s: { page, tokenUserId: '005000000000001AAA' }, recordId: id, model: { fields: [field('Priority', 'Priority', 'Picklist'), field('Reason__c', 'Priority Reason', 'Picklist'), field('Subject', 'Subject', 'String')], objectApiName: 'Task' } };
+  // Only a link's name holds its value: a text box "Priority Notes" is not Priority.
+  form.filled(f, 'Priority Notes', 'x', await act.fill(page, { name: 'Priority Notes', value: 'x' }));
+  assert.deepEqual([f.set, f.unmatched.length], [undefined, 1]);
+  delete f.unmatched;
+  // "Priority Reason None" is Priority Reason's, though Priority starts it too, and Priority is still found beside it.
+  form.filled(f, 'Priority Reason None', 'Late', 'a');
+  assert.deepEqual([f.set, f.unmatched], [{ Reason__c: { value: 'Late', kind: 'Picklist', rich: false } }, undefined]);
+  delete f.set;
+  form.filled(f, 'Priority High', 'High', await act.fill(page.getByRole('dialog'), { role: 'combobox', name: 'Priority High', value: 'High' }));
+  await assert.rejects(form.save(f), (e) => e.code === 'SAVE_UNCONFIRMED' && assert.deepEqual(e.evidence.values.mismatched, [{ apiName: 'Priority', typed: 'High', stored: 'Normal' }]) === undefined);
 });
 
 // No org: a save that stays whose record does not hold the value names its object, so explain can scan the field's writers.

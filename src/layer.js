@@ -4,17 +4,14 @@
 // descend through shadow roots), and how much of its box survives the viewport and overflow-clipping ancestors.
 const { SfUiError } = require('./errors');
 const { resolve } = require('./act');
+const { composed } = require('./composed');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
 // hit: false skips the hit tests and adds the rect at 0.1 px, overflow and the named computed styles; textBox adds
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
 // settle waits for a fade that is running, so the reading is of the page at rest.
 // centre reads nothing: it scrolls el to the centre when it is past the viewport edge, for onTop, and answers the way back.
-function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null } = {}) {
-  // The composed parent. Synthetic shadow's parentNode jumps from an Aura component on a record page past its tab and
-  // region; a TreeWalker's does not. Only a shadow root's host is a node: a link's is a string.
-  const tree = document.createTreeWalker(document);
-  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+const read = composed(function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null } = {}) {
   // Alpha from rgba(r, g, b, a) or a CSS Color 4 form (oklch(l c h / a), where "/ none" is 0); none given is opaque.
   const fill = (c) => {
     const a = c.backgroundColor.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$|\/\s*([\d.]+|none)%?\s*\)$/);
@@ -122,15 +119,6 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   const hosts = (n) => { const out = []; for (let r = n.getRootNode(); r.host && out.length < 3; r = r.host.getRootNode()) out.push(r.host.localName); return out; };
   const text = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const describe = (n) => ({ tag: n.localName, label: text(n), hosts: hosts(n) });
-  const topAt = (x, y) => {
-    let hit = document.elementFromPoint(x, y);
-    for (let i = 0; hit && hit.shadowRoot && i < 50; i++) {
-      const inner = hit.shadowRoot.elementFromPoint(x, y);
-      if (!inner || inner === hit) break;
-      hit = inner;
-    }
-    return hit;
-  };
   const area = (b) => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
   // The boxes from n up that el moves with, each with its style, and the position left with no containing block: an absolute
   // or fixed box (out, el's own position) is not held below its containing block.
@@ -308,7 +296,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
         if (!b) { clipped ||= cuts.some((k) => k.shut); continue; }
         if (checked >= 100) { stopped = true; break; }
         const [x, y] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
-        const top = topAt(x, y);
+        const top = hitAt(x, y);
         if (!top) { unseen = true; continue; }
         checked++;
         const cover = covering(top, parent, x, y);
@@ -363,7 +351,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
   const at = [['centre', 0.5, 0.5], ['topLeft', 0.2, 0.2], ['topRight', 0.8, 0.2], ['bottomLeft', 0.2, 0.8], ['bottomRight', 0.8, 0.8]];
   const points = !hit ? null : at.map(([name, fx, fy]) => {
     const [x, y] = [r.left + r.width * fx, r.top + r.height * fy];
-    const hit = topAt(x, y);
+    const hit = hitAt(x, y);
     const onTarget = !!hit && isTarget(hit);
     return { at: name, x: Math.round(x), y: Math.round(y), onTarget, ...(onTarget ? {} : { top: hit ? describe(hit) : null }) };
   });
@@ -390,7 +378,7 @@ function read(el, { centre = false, hit = true, styles = [], textBox = false, wi
     clippedBy,
     points,
   };
-}
+});
 
 // The target is the element with that role and name (or text) in the scope, or the scope itself (a component
 // host, a modal). An empty name is a name: it picks an unnamed icon button.

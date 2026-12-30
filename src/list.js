@@ -8,6 +8,7 @@ const act = require('./act');
 const modal = require('./modal');
 const nav = require('./nav');
 const { MORE } = require('./action');
+const { composed } = require('./composed');
 const A = require('./anchors');
 
 // The list the page shows, from its URL (a split view record keeps the list in its sv parameter).
@@ -79,15 +80,12 @@ const ASKED_MS = 3_000; // it asks 10 ms after a search, up to 1.3 s after a Sav
 // The record ids of the rows drawn, in page order (the first page of them), and below: the last of them is still out of view, under a scroll.
 // Lightning draws a batch by the window's height (22 rows at 956 px) and the next one only when the user scrolls down.
 async function drawn(c) {
-  const { hrefs, below } = await c.grid.getByRole('rowheader').getByRole('link').evaluateAll((as) => {
-    const tree = document.createTreeWalker(document); // the composed parent, as in layer.js
-    const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+  const { hrefs, below } = await c.grid.getByRole('rowheader').getByRole('link').evaluateAll(composed((as) => {
     const scrolls = (x) => x.nodeType === 1 && /auto|scroll/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight;
-    let n = as.at(-1);
-    while (n && !scrolls(n)) n = up(n);
+    const n = as.length ? chain(as.at(-1)).find(scrolls) : null;
     const bottom = (el) => el.getBoundingClientRect().bottom;
     return { hrefs: as.map((a) => a.getAttribute('href')), below: !!n && bottom(as.at(-1)) > bottom(n) };
-  });
+  }));
   return { ids: hrefs.map(idOf).slice(0, PAGE), below };
 }
 const gridIds = async (c) => (await drawn(c)).ids;

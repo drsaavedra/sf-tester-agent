@@ -594,6 +594,326 @@ test('modal.find, act.click and modal.read reach a drawn dialog under aria-hidde
   assert.match((await modal.read(plain, (l) => l.ariaSnapshot())).snapshot, /textbox "Name"/);
 });
 
+test('modal.close names the dialog still showing behind the one it closed, no org', { timeout: 90_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const full = 'style="position:fixed;inset:0;background:#fff"'; // over the page's middle, as a modal's own layer is
+  const one = (label, gone, modal_ = 'aria-modal="true"') => `<div role="dialog" ${full} ${modal_} aria-label="${label}"><button onclick="setTimeout(() => this.parentNode.remove(), ${gone})">Close</button></div>`;
+  await page.setContent(one('File one', 0) + one('File two', 0));
+  const close = async () => modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 2_000 });
+  assert.deepEqual(await close(), { behind: 'File one' });
+  assert.equal(await close(), undefined, 'none behind');
+  // Whatever its attributes, one that covers the page is behind: two full-page dialogs with no aria-modal.
+  await page.setContent(one('File one', 0, '') + one('File two', 0, ''));
+  assert.deepEqual(await close(), { behind: 'File one' }, 'not modal');
+  await page.setContent(`<div role="dialog" aria-modal="true" ${full}></div>${one('File', 0)}`);
+  assert.deepEqual(await close(), { behind: 'a dialog with no name' });
+  // A dialog's own outer frame, gone a moment after it, is not another dialog.
+  await page.setContent('<div role="dialog" aria-label="Frame" style="position:fixed;inset:0">File<div role="dialog" aria-label="Player"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector(\'[role=dialog]\').remove(), 300)">Close</button></div></div>');
+  assert.equal(await close(), undefined, 'its own frame');
+  // A modal layer of its own that fades, and a dialog that opens as it closes, before a panel that was there.
+  await page.setContent(`<div role="dialog" aria-modal="true" ${full} aria-label="Backdrop">Back</div><div role="dialog" aria-modal="true" ${full} aria-label="File"><button onclick="this.parentNode.remove(); setTimeout(() => document.querySelector('[role=dialog]').remove(), 300)">Close</button></div>`);
+  assert.equal(await close(), undefined, 'its own layer');
+  await page.setContent(`<div role="dialog" aria-modal="true" aria-label="File"><button onclick="this.parentNode.outerHTML = '<div role=dialog aria-label=Survey style=position:fixed;inset:0>How was it?</div>'">Close</button></div><div role="dialog" aria-label="Notes" style="position:fixed;right:0;bottom:0">Note</div>`);
+  assert.deepEqual(await close(), { behind: 'Survey' });
+  // A panel or an alert beside it is not behind it, and there is no wait for it to go.
+  for (const role of ['dialog', 'alertdialog']) {
+    await page.setContent(`<div role="${role}" aria-label="Notes" style="position:fixed;bottom:0">Note</div>${one('File', 0)}`);
+    const m = await modal.find({ page }, { timeout: 2_000 });
+    const t0 = Date.now();
+    assert.equal(await modal.close(m, { timeout: 2_000 }), undefined, `a ${role} beside`);
+    assert.ok(Date.now() - t0 < 900, `took ${Date.now() - t0} ms`);
+  }
+  // A label in the dialog's own shadow root, where synthetic shadow refuses getElementById.
+  await page.setContent('<c-box></c-box>');
+  await page.evaluate(() => {
+    ShadowRoot.prototype.getElementById = () => { throw new Error('Disallowed method "getElementById" on ShadowRoot.'); };
+    document.querySelector('c-box').attachShadow({ mode: 'open' }).innerHTML = '<div role="dialog" aria-labelledby="t:0"><b id="t:0">File preview</b></div>';
+  });
+  assert.equal(await modal.nameOf(page.getByRole('dialog')), 'File preview');
+  // A name that cannot be read is no name; any other fault is thrown.
+  await assert.rejects(modal.nameOf({ evaluate: async () => { throw new TypeError('a bug'); } }), TypeError);
+  assert.equal(await modal.nameOf({ evaluate: async () => { throw new Error('Execution context was destroyed'); } }), 'a dialog with no name', 'a navigation');
+});
+
+test('modal.close presses the only OK of a notice, and refuses a dialog with a choice or no button, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const close = async (buttons) => {
+    await page.setContent(`<div role="dialog" aria-label="Notice">Read me${buttons.map((b) => `<button onclick="document.body.dataset.pressed='${b}'; this.parentNode.remove()">${b}</button>`).join('')}</div>`);
+    return modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 1_000 });
+  };
+  for (const only of ['OK', 'Close error dialog']) {
+    assert.equal(await close([only]), undefined);
+    assert.equal(await page.evaluate(() => document.body.dataset.pressed), only);
+  }
+  const refused = (buttons) => (e) => { assert.deepEqual([e.code, e.evidence], ['ACTION_NOT_AVAILABLE', { dialog: 'Notice', buttons }]); return true; };
+  await assert.rejects(close(['Delete', 'OK']), refused(['Delete', 'OK']));
+  await assert.rejects(close([]), refused([]));
+  assert.equal(await page.getByRole('dialog').count(), 1, 'a refused dialog stays');
+});
+
+test('modal.find takes a non-modal panel painted over the form it hid, not one under that form, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const pageOf = (z) => `<div aria-hidden="true"><div role="dialog" aria-modal="true" aria-label="New Task" style="position:fixed;inset:0;z-index:2;background:#fff">Comments</div></div>
+    <div role="dialog" aria-label="Quick Text" style="position:fixed;left:50px;top:50px;width:300px;height:200px;z-index:${z};background:#eee">Pick</div>`;
+  const found = async (z) => { await page.setContent(pageOf(z)); return (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'); };
+  assert.equal(await found(3), 'Quick Text', 'over the form');
+  assert.equal(await found(1), 'New Task', 'under the form');
+  // A utility panel beside the form, later in the page, is not the panel over it.
+  await page.setContent(`${pageOf(3)}<div role="dialog" aria-label="Notes" style="position:fixed;right:0;bottom:0;width:50px;height:20px;z-index:1">N</div>`);
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Quick Text', 'each panel is tried');
+  // Synthetic shadow answers an Aura node's parentNode with one far above the real one.
+  await page.setContent(pageOf(3).replace('Pick', '<p style="margin:0;height:200px">Pick</p>'));
+  await page.evaluate(() => Object.defineProperty(document.querySelector('p'), 'parentNode', { get: () => document.body }));
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Quick Text', 'an Aura panel');
+});
+
+test('a step in the newest dialog follows it when another replaces it or closes before it, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const box = (label, body, modal_ = true) => `<div role="dialog" ${modal_ ? 'aria-modal="true"' : ''} aria-label="${label}">${body}</div>`;
+  // The dialogs before, and 400 ms after the step began.
+  const start = async (before, after) => {
+    await page.setContent(`<main id="m">${before}</main>`);
+    const m = await modal.find({ page }, { timeout: 2_000 });
+    await page.evaluate((h) => { setTimeout(typeof h === 'string' ? () => { document.getElementById('m').innerHTML = h; } : () => document.querySelector('[role=dialog]').remove(), 400); }, after ?? null);
+    return m;
+  };
+  const next = box('Second', '<button onclick="document.body.dataset.pressed = 1">Save</button><p>Item Name</p>');
+  const timed = async (run) => { const t0 = Date.now(); await run(); assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`); };
+  const covers = `<div aria-hidden="true">${box('First', 'Pick a type')}</div>${next}`;
+  const first = await start(box('First', 'Pick a type'), covers);
+  await timed(() => act.click(first, { name: 'Save', timeout: 5_000 }));
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '1');
+  const waiting = await start(box('First', 'Pick a type'), covers);
+  await timed(() => act.waitFor(waiting, { text: 'Item Name', timeout: 5_000 }));
+  // The second of two shown dialogs, when the first closes and the button draws after that.
+  const late = await start(box('Alert', 'Read me', false) + box('Form', '<p>Loading</p>', false));
+  await page.evaluate(() => { setTimeout(() => { document.querySelector('[aria-label=Form]').innerHTML = '<button>Cancel</button>'; }, 700); });
+  await timed(() => act.click(late, { name: 'Cancel', timeout: 5_000 }));
+  // The first of two closed: the second is still the dialog that was found.
+  await page.setContent(box('Alert', 'Read me', false) + box('Form', 'Loading', false));
+  const second = await modal.find({ page }, { timeout: 2_000 });
+  await page.evaluate(() => document.querySelector('[role=dialog]').remove());
+  assert.equal(await second.getAttribute('aria-label', { timeout: 1_000 }), 'Form');
+  // A row too, which its own loop waits for.
+  const inRow = await start(box('First', 'Pick a type'), `<div aria-hidden="true">${box('First', 'Pick a type')}</div>${box('Second', '<table><tr><td>Item One</td><td><button onclick="document.body.dataset.pressed = 2">Edit</button></td></tr></table>')}`);
+  await timed(() => act.click(inRow, { name: 'Edit', row: 'Item One', timeout: 5_000 }));
+  assert.equal(await page.evaluate(() => document.body.dataset.pressed), '2');
+  // gone stays with the dialog the wait began in: a panel that opens over it does not make its text gone.
+  await page.setContent(box('Form', 'Working'));
+  const saving = await modal.find({ page }, { timeout: 2_000 });
+  await page.evaluate((h) => document.body.insertAdjacentHTML('beforeend', h), box('Panel', 'Pick'));
+  await assert.rejects(act.waitFor(saving, { text: 'Working', gone: true, timeout: 1_500 }), { code: 'TIMEOUT' });
+  // Control: nothing replaced it, so a miss is still a miss, read from it.
+  await page.setContent(box('Only', '<button>Save</button>'));
+  await assert.rejects(act.click(await modal.find({ page }, { timeout: 2_000 }), { name: 'Send', timeout: 1_000 }), (e) => e.code === 'NOT_FOUND' && /Save/.test(e.evidence.snapshot));
+});
+
+test('a step in a dialog outlives a navigation, and a fill works in the dialog it followed, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const dialog = (body) => `<div role="dialog" aria-modal="true" aria-label="Form">${body}</div>`;
+  // Ten loads in a row, so that some land inside a read of the newest dialog.
+  await page.route('https://nav.test/**', (r) => { const n = Number(new URL(r.request().url()).pathname.slice(1));
+    r.fulfill({ contentType: 'text/html', body: n < 10 ? `${dialog('Saving')}<script>setTimeout(() => location.replace('/${n + 1}'), 60)</script>` : dialog('Done') }); });
+  await page.goto('https://nav.test/0');
+  await act.waitFor(await modal.find({ page }, { timeout: 2_000 }), { text: 'Done', timeout: 10_000 });
+  // A read that a navigation cuts is made again, not an error: the first look, and the look for a newer dialog.
+  await page.setContent(dialog('Saving'));
+  const held = await modal.find({ page }, { timeout: 2_000 });
+  const locators = Object.getPrototypeOf(page.locator('a'));
+  const cutOnce = (message) => { const m = t.mock.method(locators, 'evaluateAll', async () => { m.mock.restore(); throw new Error(message); }); };
+  const swapped = 'locator.evaluateAll: Execution context was destroyed, most likely because of a navigation';
+  cutOnce(swapped);
+  assert.equal(await held.newer(), null);
+  cutOnce(swapped);
+  assert.equal((await modal.find({ page }, { timeout: 2_000 })).mark, held.mark);
+  cutOnce('a bug');
+  await assert.rejects(held.newer(), /a bug/);
+  // The second dialog holds a Rich Text Area not opened yet, then a picklist while the page hides it: both are found in it.
+  const swap = async (first, second) => {
+    await page.setContent(`<main id="m">${dialog(first)}</main>`);
+    const m = await modal.find({ page }, { timeout: 2_000 });
+    await page.evaluate((h) => { setTimeout(() => { document.getElementById('m').innerHTML = h; }, 300); }, second);
+    return m;
+  };
+  const rich = `<div role="group" aria-label="Notes" style="width:300px;height:200px"><div role="toolbar" style="height:30px">B</div><div id="area" style="height:150px"
+    onclick="if (!this.firstChild) { this.innerHTML = '<div role=textbox aria-label=Notes contenteditable=true style=height:100px></div>'; this.firstChild.focus(); }"></div></div>`;
+  await act.fill(await swap('First', dialog(rich)), { name: 'Notes', value: 'Hello', timeout: 3_000 });
+  assert.equal(await page.locator('[contenteditable]').innerText(), 'Hello');
+  const list = `<div aria-hidden="true">${dialog(`<button role="combobox" aria-label="Kind" onclick="this.nextElementSibling.hidden = false">Todo</button>
+    <div role="listbox" aria-label="Kind" hidden><div role="option" onclick="const l = this.parentNode; l.previousElementSibling.textContent = 'Done'; l.hidden = true">Done</div></div>`)}</div>`;
+  await act.fill(await swap('First', list), { role: 'combobox', name: 'Kind', value: 'Done', timeout: 3_000 });
+  assert.equal(await page.getByRole('combobox', { includeHidden: true }).innerText(), 'Done');
+  await page.close();
+  await assert.rejects(held.newer(), /been closed/);
+});
+
+test('a dialog replaced after its target was found, or while its header loads, is left for the new one, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const dialog = (body) => `<div role="dialog" aria-modal="true" aria-label="Form">${body}</div>`;
+  const draw = (body) => page.evaluate((h) => { document.getElementById('m').innerHTML = h; }, dialog(body));
+  const start = async (body) => { await page.setContent(`<main id="m">${dialog(body)}</main>`); return modal.find({ page }, { timeout: 2_000 }); };
+  const pressed = async (m, aim) => { const t0 = Date.now(); await act.click(m, { ...aim, timeout: 5_000 }); assert.ok(Date.now() - t0 < 4_000, `took ${Date.now() - t0} ms`); return page.evaluate(() => document.body.dataset.pressed); };
+  const save = '<p>New</p><button onclick="document.body.dataset.pressed = this.previousElementSibling.textContent">Save</button>';
+  await t.test('replaced right after the one Save was counted', async () => {
+    const m = await start(save.replace('New', 'Old'));
+    const { count } = m;
+    const mock = t.mock.method(Object.getPrototypeOf(m), 'count', async function counted() { const n = await count.call(this); mock.mock.restore(); await draw('Loading'); setTimeout(() => draw(save).catch(() => {}), 300); return n; });
+    assert.equal(await pressed(m, { name: 'Save' }), 'New');
+  });
+  // Its row shows and its header does not yet: the next dialog holds both, with the columns the other way round.
+  const [act_, item] = ['<td><button onclick="document.body.dataset.pressed = \'row\'">Edit</button></td>', '<td>Item One</td>'];
+  await t.test('replaced while its header loads', async () => {
+    const m = await start(`<table><tr>${act_}${item}</tr></table>`);
+    setTimeout(() => draw(`<table><tr><th scope="col">Item</th><th scope="col">Act</th></tr><tr>${item}${act_}</tr></table>`).catch(() => {}), 500);
+    assert.equal(await pressed(m, { name: 'Edit', row: 'Item One', column: 'Act' }), 'row');
+  });
+  const t0 = Date.now(); // control: a header that never comes is NOT_FOUND within the time given
+  await assert.rejects(act.click(await start(`<table><tr>${act_}${item}</tr></table>`), { name: 'Edit', row: 'Item One', column: 'Act', timeout: 1_000 }), (e) => e.code === 'NOT_FOUND' && /columnheaders named "Act"/.test(e.message));
+  assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
+  await t.test('replaced while its body draws', async () => {
+    await start('<button>Close</button>');
+    setTimeout(() => draw('<button>Close</button>').then(() => setTimeout(() => page.evaluate(() => { document.querySelector('[role=dialog]').innerHTML = '<label>Name <input></label>'; }).catch(() => {}), 600)), 500);
+    const t1 = Date.now();
+    const drawn = await modal.find({ page }, { timeout: 5_000, body: true });
+    assert.equal(await drawn.locator('input').count(), 1, 'the body of the new one');
+    assert.ok(Date.now() - t1 < 3_000, `took ${Date.now() - t1} ms`);
+  });
+});
+
+test('a checkbox under the box its own label draws is clicked there, and one under another layer is refused, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const html = (layer) => `<label for="c" style="position:relative;display:block;width:24px;height:24px"><input id="c" type="checkbox" style="position:absolute;margin:0;width:24px;height:24px">
+    <span style="position:relative;display:block;width:24px;height:24px;background:#ccc"></span><span style="position:absolute;width:1px;height:1px;overflow:hidden">My task</span></label>${layer}`;
+  await page.setContent(html(''));
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true);
+  await page.setContent(html('<div style="position:fixed;inset:0"></div>'));
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  assert.equal(await page.locator('#c').isChecked(), false);
+  await page.setContent(html('').replace('type="checkbox"', 'type="radio"'));
+  await act.click(page, { role: 'radio', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true);
+  // A disabled one is refused, as a user finds it.
+  await page.setContent(html('').replace('type="checkbox"', 'type="checkbox" disabled'));
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  // A component that takes the press on the label and passes none to the input: no CLICK_MISSED.
+  await page.setContent(html(''));
+  await page.evaluate(() => { document.querySelector('label').addEventListener('click', (e) => { e.preventDefault(); document.body.dataset.taken = 1; }); });
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.evaluate(() => document.body.dataset.taken), '1');
+  // Drawn anew between the look and the press (the mark set on a shown menu comes between them): the new one is clicked.
+  await page.setContent(html('<div role="menu">Menu</div>'));
+  await page.evaluate(() => { const l = document.querySelector('label');
+    new MutationObserver((_, o) => { o.disconnect(); l.outerHTML = l.outerHTML; }).observe(document.querySelector('[role=menu]'), { attributes: true }); });
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true, 'the redrawn one');
+  // A layer that opens in that same moment is not the label's own, so it takes no press.
+  await page.setContent(html('<div role="menu">Menu</div>'));
+  await page.evaluate(() => { new MutationObserver((_, o) => { o.disconnect(); document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;inset:0" onclick="document.body.dataset.taken = 1">Delete</button>'); }).observe(document.querySelector('[role=menu]'), { attributes: true }); });
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  assert.equal(await page.evaluate(() => document.body.dataset.taken), undefined, 'the layer was not pressed');
+  // A page that stops every click before the label hears it: the release on the label is no miss.
+  await page.setContent(html(''));
+  await page.evaluate(() => { window.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); }, true); });
+  await act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_500 });
+  // Gone from the page by the look: its root is no document. The press then finds it covered, not a raw error.
+  await page.setContent(html(''));
+  await page.evaluate(() => { document.getElementById('c').getRootNode = () => document.createElement('i'); });
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+});
+
+test('a click that opens a menu no attribute ties to its button returns it as opened, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const menu = (id, items) => `<div role="menu" id="${id}">${items.map((i) => `<a role="menuitem" href="#">${i}</a>`).join('')}</div>`;
+  await page.setContent(`<main><button aria-haspopup="true" id="row">Show Actions</button><button id="nav">Show Navigation Menu</button><button aria-haspopup="true" id="dead">Dead</button><button>Plain</button></main>${menu('old', ['Old'])}`);
+  await page.evaluate((h) => {
+    const add = (html) => document.body.insertAdjacentHTML('beforeend', html);
+    // As a tab's menu: drawn with Loading first, its items 600 ms later.
+    document.getElementById('row').onclick = () => { add('<div role="menu" id="late">Loading...</div>'); setTimeout(() => { document.getElementById('late').outerHTML = h[0]; }, 600); };
+    document.getElementById('nav').onclick = () => add(h[1]);
+  }, [menu('late', ['Edit', 'Delete']), menu('home', ['Home'])]);
+  const opened = async (name) => (await act.click(page, { name, timeout: 2_000 })).opened;
+  assert.equal(await opened('Plain'), undefined, 'the menu shown before the click is not opened by it');
+  assert.equal(await opened('Show Actions'), '- menu:\n - menuitem "Edit"\n - menuitem "Delete"');
+  assert.equal(await opened('Show Navigation Menu'), '- menu:\n - menuitem "Home"', 'a button that declares nothing');
+  assert.equal(await opened('Dead'), undefined, 'a button that says it opens a menu and opens none');
+  // Synthetic shadow hides a menu's slotted items from the page's own queries, as in a record's Show more actions.
+  await page.evaluate((h) => { document.querySelector('[role=menu]').remove(); document.getElementById('dead').onclick = () => { document.body.insertAdjacentHTML('beforeend', h); document.getElementById('slotted').querySelectorAll = () => []; }; }, menu('slotted', ['Clone']));
+  assert.match((await opened('Dead')) ?? '', /menuitem "Clone"/, 'slotted items');
+  // Page content the click draws (a dual listbox) is no popup; a list that is a layer, by itself or in its box, is.
+  const list = (at, style) => `<div ${at}><div role="listbox" aria-label="Available" ${style}><div role="option">One</div></div></div>`;
+  const after = async (html, says = '') => {
+    await page.setContent(`<button ${says}>Go</button>`);
+    await page.evaluate((h) => { document.querySelector('button').onclick = () => document.body.insertAdjacentHTML('beforeend', h); }, html);
+    const t0 = Date.now();
+    return [await opened('Go'), Date.now() - t0];
+  };
+  assert.equal((await after(`<div role="dialog" style="position:fixed"><p>Pick</p>${list('', '')}</div>`))[0], undefined, 'a list in what the click drew');
+  for (const layer of [list('style="position:absolute"', ''), list('', 'style="position:fixed"'), `<div style="position:absolute"><div>${list('', '')}</div></div>`]) assert.match((await after(layer))[0] ?? '', /listbox "Available"/);
+  // The host of a shadow root is the layer; a list that is placed as a layer a moment after it draws.
+  const later = async (js, says = 'aria-haspopup="true"', more = '') => { await page.setContent(`<button ${says}>Go</button>${more}`); await page.evaluate((f) => { document.querySelector('button').onclick = new Function(f); }, js); const t0 = Date.now(); return [await opened('Go'), Date.now() - t0]; };
+  const add = (html) => `document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(html)});`;
+  assert.match((await later(`${add('<x-l style="position:absolute"></x-l>')} document.querySelector('x-l').attachShadow({ mode: 'open' }).innerHTML = '${list('', '')}'`))[0] ?? '', /listbox "Available"/, 'a shadow host');
+  assert.match((await later(`${add(`<section>${list('', '')}</section>`)} setTimeout(() => { document.querySelector('section').style.position = 'absolute'; }, 400)`))[0] ?? '', /listbox "Available"/, 'placed later');
+  // The box that holds the button too is the page's own (Lightning draws every page in one), so a list in it is content.
+  await page.setContent('<main style="position:absolute"><button>Go</button></main>');
+  await page.evaluate((h) => { document.querySelector('button').onclick = () => document.querySelector('main').insertAdjacentHTML('beforeend', h); }, list('', ''));
+  assert.equal(await opened('Go'), undefined, 'a list in the page\'s own box');
+  // A popover that is a dialog and fills its menu late; a dialog that shows while the menu the control names, or one
+  // that no attribute names, is still to come: the last with a dialog open before the click.
+  const fills = "setTimeout(() => { document.querySelector('[role=menu]').innerHTML = '<a role=menuitem href=#>Edit</a>'; document.querySelector('[role=menu]').hidden = false; }, 600)";
+  assert.match((await later(`${add('<div role="dialog">Pick<div role="menu"></div></div>')} ${fills}`))[0] ?? '', /menuitem "Edit"/, 'in a dialog');
+  assert.match((await later(`this.setAttribute('aria-expanded', 'true'); ${add('<div role="dialog">Tip</div><div role="menu" id="m" hidden></div>')} ${fills}`, 'aria-haspopup="true" aria-controls="m"'))[0] ?? '', /menuitem "Edit"/, 'named by the control');
+  assert.match((await later(`${add('<div role="menu"></div>')} ${fills}`, 'aria-haspopup="true"', '<div role="dialog">Notes</div>'))[0] ?? '', /menuitem "Edit"/, 'beside an open dialog');
+  assert.match((await later(add('<div role="menu"><div role="treeitem">Region</div></div>')))[0] ?? '', /treeitem "Region"/, 'tree items');
+  // A button that says it opens a menu and opens a dialog, or closes its own menu, costs no 2 s.
+  const [none, ms] = await after('<div role="dialog">Filters</div>', 'aria-haspopup="true"');
+  assert.deepEqual([none, ms < 1_500], [undefined, true], `took ${ms} ms`);
+  const [shut, shutMs] = await after('', 'aria-haspopup="true" aria-expanded="true"');
+  assert.deepEqual([shut, shutMs < 1_500], [undefined, true], `took ${shutMs} ms`);
+  // A click that closes its page while the menu is waited for worked.
+  await page.setContent('<button aria-haspopup="true" onclick="setTimeout(() => window.shut(), 300)">Go</button>');
+  await page.exposeFunction('shut', () => page.close());
+  assert.equal(await opened('Go'), undefined);
+});
+
+test('fill picks an option in an Aura picklist, whose name holds its value, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(`<div role="dialog" aria-label="Mark Done"><span id="l">Kind</span><a href="#" role="combobox" id="box" aria-labelledby="l box" aria-controls="pop" aria-expanded="false"
+      onclick="document.getElementById('pop').hidden = false; return false">Todo</a></div>
+    <div id="pop" hidden><ul role="listbox">${['Todo', 'Done'].map((v) => `<li role="option" onclick="document.getElementById('box').textContent = '${v}'; document.getElementById('pop').hidden = true">${v}</li>`).join('')}</ul></div>`);
+  const m = await modal.find({ page }, { timeout: 2_000 });
+  await act.fill(m, { role: 'combobox', name: 'Kind Todo', value: 'Done', timeout: 2_000 });
+  assert.equal(await page.locator('#box').innerText(), 'Done');
+  await assert.rejects(act.fill(m, { role: 'combobox', name: 'Kind Done', value: 'Never', timeout: 1_000 }), (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === 'Todo,Done');
+  // The same in an iframe.
+  const html = (await page.content()).replace('>Done</a>', '>Todo</a>');
+  await page.setContent('<iframe style="width:400px;height:300px"></iframe>');
+  await page.locator('iframe').evaluate((f, h) => { f.srcdoc = h; }, html);
+  const inside = page.locator('iframe').contentFrame().locator('body');
+  await act.fill(inside, { role: 'combobox', name: 'Kind Todo', value: 'Done', timeout: 2_000 });
+  assert.equal(await inside.locator('#box').innerText(), 'Done');
+});
+
+test('near gives the name that holds all that was asked before ones that share a word, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  await page.setContent(`${[1, 2, 3, 4, 5, 6].map((i) => `<button>SFUIC Aura ${i}</button><p>SFUIC line ${i}</p>`).join('')}<button>SFUIC Aura (Menu) SFUIC Aura (Menu)</button><p>SFUIC Step Three - Not Started</p>`);
+  const nearOf = (aim) => act.click(page, { ...aim, timeout: 300 }).then(() => null, (e) => e.evidence.near.map((n) => n.name));
+  const menu = await nearOf({ name: 'SFUIC Aura (Menu)' });
+  assert.deepEqual([menu[0], menu.length], ['button "SFUIC Aura (Menu) SFUIC Aura (Menu)"', 5]);
+  assert.match((await nearOf({ text: 'SFUIC Step Three' }))[0], /SFUIC Step Three - Not Started/);
+});
+
 // Synthetic shadow answers an Aura node's parent with one far above the real one: here .aura answers body.
 const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
@@ -619,12 +939,10 @@ test('modal.find sees a hidden box in the shadow root a dialog is slotted into, 
   });
 });
 
-// Page functions cannot share a helper, so the climb is written out in each file: one fixed alone leaves the others wrong.
-test('the composed-parent climb is the same line in every file, no org', () => {
+// A second copy of the climb, fixed or not alone, would leave the others wrong.
+test('the composed-parent climb is written in one file, no org', () => {
   const src = path.join(__dirname, '../src');
-  const lines = fs.readdirSync(src).filter((f) => f.endsWith('.js')).flatMap((f) => fs.readFileSync(path.join(src, f), 'utf8').split('\n').filter((l) => /const up = \(n\)/.test(l)).map((l) => l.trim()));
-  assert.ok(lines.length >= 3, `${lines.length} found`);
-  assert.equal(new Set(lines).size, 1, lines.join('\n'));
+  assert.deepEqual(fs.readdirSync(src).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(src, f), 'utf8').includes('createTreeWalker')), ['composed.js']);
 });
 
 test('a missed click does not blame the button\'s own content that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {
@@ -734,12 +1052,12 @@ test('near lists an element once however many asked words match it', { timeout: 
   const row = await act.click(page, { name: '', row: 'Attachment Missing', timeout: 500 }).then(() => null, (x) => x);
   assert.deepEqual([button?.code, row?.code], ['NOT_FOUND', 'ROW_NOT_FOUND'], `${button} ${row}`);
   assert.deepEqual([button.evidence.near.map((n) => n.name), row.evidence.near.map((n) => n.name)], [['button "Save Order"'], ['row "Item One Attachment":']]);
-  // A word asked twice, in any case, is searched once.
+  // The whole text, then each word: one asked twice, in any case, is searched once.
   const searched = [];
   const none = { first: () => ({ waitFor: async () => {} }), count: async () => 0, all: async () => [] };
   const stub = { ariaSnapshot: async () => '', getByRole: (r, o) => { if (o.name instanceof RegExp) searched.push(o.name.source); return none; } };
   await assert.rejects(act.click(stub, { name: 'Order ORDER order', timeout: 0 }), { code: 'NOT_FOUND' });
-  assert.deepEqual(searched, ['order']);
+  assert.deepEqual(searched, ['Order\\s+ORDER\\s+order', 'order']);
 });
 
 // No org: near names the three innermost of four custom hosts, and a hidden text is not a near match.

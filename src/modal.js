@@ -1,57 +1,66 @@
 'use strict';
 
 // Modals render at page level, outside the component that opened them (LightningModal goes into
-// lightning-overlay-container), so always search from the page. `find` prefers an aria-modal dialog, then a
-// dialog the page did not hide, then the newest visible one.
+// lightning-overlay-container), so always search from the page. `find` picks the dialog a user works in now, by the
+// order that `newest` gives.
 
 const { requireEnglish } = require('./session');
 const { floored } = require('./wait');
-const { cut, DIALOG_MAX } = require('./act');
+const { cut, DIALOG_MAX, lost } = require('./act');
+const { composed } = require('./composed');
+const { SfUiError } = require('./errors');
 
-// A true modal (aria-modal) while one shows: an open utility panel or docked composer is a dialog too, and may sit
-// after it in the page.
 // One deadline for both waits; 0 is one short look (Playwright reads a 0 timeout as none, so it would wait for ever).
 async function find(s, { timeout = 30_000, body = false } = {}) {
   const until = Date.now() + timeout;
-  const left = () => floored(until);
   // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). includeHidden: a stacked panel on an Aura
   // template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
-  const role = (includeHidden = true) => s.page.getByRole('dialog', { includeHidden }).or(s.page.getByRole('alertdialog', { includeHidden }));
-  const any = role().locator('visible=true');
-  await any.last().waitFor({ state: 'visible', timeout: left() });
-  // A shown dialog before one the page hid when a newer one opened over it: DOM order is not stacking order (R7).
-  // ponytail: a shown non-modal dialog over a hidden aria-modal one reads as a utility panel beside the drawn
-  // F-fixtures-26 dialog, so it loses (D8); no measured page has it, add a stacking signal if one does.
-  const modal = (hidden) => s.page.locator('[aria-modal="true"]').and(role(hidden)).locator('visible=true');
-  let dialog = any.last();
-  for (const l of [modal(false), modal(true), role(false).locator('visible=true')]) {
-    if (!(await l.count())) continue;
-    // Held by its place in `any`: a locator of shown dialogs loses it when the page hides it a moment later (R9).
-    const at = await any.evaluateAll((els, h) => els.indexOf(h), await l.last().elementHandle({ timeout: left() }));
-    if (at >= 0) dialog = any.nth(at);
-    break;
+  const any = s.page.getByRole('dialog', { includeHidden: true }).or(s.page.getByRole('alertdialog', { includeHidden: true })).locator('visible=true');
+  let ready; // the mark of the dialog whose body has drawn
+  for (;;) {
+    await any.last().waitFor({ state: 'visible', timeout: floored(until) });
+    const now = await any.evaluateAll(newest, `d${Date.now()}${Math.random().toString(36).slice(2)}`).catch((e) => { if (!lost(e)) throw e; }); // a navigation took it
+    if (!now) continue; // closed since the wait
+    // Held by a mark on it: a locator of shown dialogs loses it when the page hides it a moment later (R9), and its place
+    // among them shifts when an earlier one closes before the click.
+    const dialog = s.page.locator(`[data-sf-ui-dialog="${now.mark}"]`);
+    // body, for a caller that reads the dialog at once: its frame and footer (Submit, Next) show before its body, so wait
+    // for the body to hold text or a field and no empty group, returning it either way. Steps inside wait on their own.
+    // The newest is picked again on each pass, and once more after its body drew: another can replace it, or the page hide it.
+    if (body && ready !== now.mark && Date.now() < until) {
+      if (await dialog.evaluate(drawn, null, { timeout: 250 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; })) ready = now.mark;
+      else await new Promise((ok) => { setTimeout(ok, 100); });
+      continue;
+    }
+    // Marks the dialog so act.resolve reaches inside it and read gives its text: its accessibility snapshot is empty.
+    if (now.hiddenBy) dialog.hiddenBy = now.hiddenBy;
+    // One dialog can replace or cover another while a step looks in it: act.js then asks for the newer one.
+    dialog.mark = now.mark;
+    dialog.newer = () => open(s, { timeout: 0 }).then((d) => (d && d.mark !== now.mark ? d : null));
+    return dialog;
   }
-  // body, for a caller that reads the dialog at once: its frame and footer (Submit, Next) show before its body, so wait
-  // for the body to hold text or a field and no empty group, returning it either way. Steps inside wait on their own.
-  while (body && !(await dialog.evaluate(drawn, null, { timeout: left() }).catch((e) => { if (/has been closed/.test(e.message)) throw e; return false; })) && Date.now() < until) {
-    await new Promise((ok) => { setTimeout(ok, 100); });
-  }
-  // Marks the dialog so act.resolve reaches inside it and read gives its text: its accessibility snapshot is empty.
-  const by = await dialog.evaluate(hider, null, { timeout: left() });
-  if (by) dialog.hiddenBy = by;
-  return dialog;
 }
 
-// In the page: the nearest ancestor, across shadow roots, that hides d from assistive tech, as an opening tag.
-function hider(d) {
-  // The composed parent, as in layer.js: parentElement jumps from an Aura component.
-  const tree = document.createTreeWalker(document);
-  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
-  for (let e = d; e; e = up(e)) {
-    if (e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') return `<${e.tagName.toLowerCase()}${e.className ? ` class="${String(e.className).slice(0, 60)}"` : ''}>`;
-  }
-  return null;
-}
+// In the page: marks the dialog a user works in now and answers its mark and, when an ancestor hides it from assistive
+// tech, that ancestor as an opening tag. A true modal (aria-modal) while one shows: an open utility panel or docked
+// composer is a dialog too, and may sit after it in the page. DOM order is not stacking order: a modal the page hid when
+// a newer one opened over it loses to that one (R7), and to a panel painted over it (the Quick Text panel, a duplicate
+// alert over a New form, measured), but not to a utility panel beside it (D8, F-fixtures-26).
+const newest = composed((els, mark) => {
+  // The middle of d lies in the box of form and, through shadow roots, takes the mouse there.
+  const over = (d, form) => {
+    const [r, f] = [d.getBoundingClientRect(), form.getBoundingClientRect()];
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    if (x < f.left || x > f.right || y < f.top || y > f.bottom) return false;
+    return chain(hitAt(x, y)).includes(d);
+  };
+  const all = els.map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: chain(d).find((e) => e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') }));
+  const form = all.findLast((x) => x.modal);
+  const top = all.findLast((x) => x.modal && !x.by) || all.findLast((x) => !x.by && (!form || over(x.d, form.d))) || form || all.at(-1);
+  if (!top) return null;
+  if (!top.d.hasAttribute('data-sf-ui-dialog')) top.d.setAttribute('data-sf-ui-dialog', mark);
+  return { mark: top.d.getAttribute('data-sf-ui-dialog'), hiddenBy: top.by && `<${top.by.tagName.toLowerCase()}${top.by.className ? ` class="${String(top.by.className).slice(0, 60)}"` : ''}>` };
+});
 
 // What sf_modal snapshot answers: the snapshot, or for a dialog the page hides from assistive tech, its text and the hider.
 async function read(dialog, snapshot) {
@@ -75,11 +84,40 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.name !== 'TimeoutError') throw e; return null; });
 }
 
+// The dialog's name (composed.js labelOf), or NO_NAME, as for one that went.
+const NO_NAME = 'a dialog with no name';
+const nameOf = (dialog) => dialog.evaluate(composed((d) => labelOf(d)), null, { timeout: 1_000 })
+  .catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }).then((n) => n || NO_NAME);
+
+// The button that closes an error popover of Salesforce's own; form.js closes a save's with it too.
+const CLOSE_ERROR = 'Close error dialog';
+
+// In the page: the dialog that takes the mouse in the page's middle, whatever its attributes; a panel beside it does not.
+const inMiddle = composed(() => chain(hitAt(innerWidth / 2, innerHeight / 2)).find((n) => n.nodeType === 1 && n.matches('[role=dialog], [role=alertdialog]')));
+
+// Closes the dialog and answers behind, the name of one that still covers the page: a page can stack several (ten file
+// previews, measured).
 async function close(dialog, { timeout = 30_000 } = {}) {
-  await requireEnglish({ page: dialog.page() });
+  const page = dialog.page();
+  await requireEnglish({ page });
   const handle = await dialog.elementHandle();
-  await dialog.getByRole('button', { name: /^(Close|Cancel and close|Cancel)$/, includeHidden: Boolean(dialog.hiddenBy) }).first().click({ timeout });
+  const buttons = (name) => dialog.getByRole('button', { name, includeHidden: Boolean(dialog.hiddenBy) }).locator('visible=true');
+  let button = buttons(new RegExp(`^(Close|Cancel and close|Cancel|${CLOSE_ERROR})$`));
+  await button.or(buttons(/^OK$/)).first().waitFor({ timeout: Math.min(timeout, 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+  if (!(await button.count())) {
+    // A notice (LightningAlert, an Aura showNotice) has one button, OK, which only closes it.
+    const all = await buttons(/(?:)/).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') || e.innerText || e.title).trim()));
+    if (all.join('|') !== 'OK') {
+      throw new SfUiError('ACTION_NOT_AVAILABLE', `the dialog shows no Close or Cancel button${all.length ? ': press one of its buttons with sf_click inModal' : ' and no other; a page that stacks dialogs can leave such an empty one: open the page again'}`, { dialog: await nameOf(dialog), buttons: all });
+    }
+    button = buttons(/^OK$/);
+  }
+  await button.first().click({ timeout });
   await handle.waitForElementState('hidden', { timeout });
+  const behind = () => page.evaluateHandle(inMiddle).then((h) => h.asElement(), (e) => { if (!lost(e)) throw e; });
+  let next;
+  for (const end = Date.now() + 1_000; (next = await behind()) && Date.now() < end;) await page.waitForTimeout(100); // a layer of its own may fade a moment longer
+  return next ? { behind: await nameOf(next) } : undefined;
 }
 
-module.exports = { find, open, close, read };
+module.exports = { find, open, close, read, nameOf, NO_NAME, CLOSE_ERROR };
