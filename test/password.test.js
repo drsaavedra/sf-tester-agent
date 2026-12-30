@@ -104,3 +104,14 @@ test('a password typed while a form is open counts as a change to it', { timeout
     assert.equal((await call('sf_save')).touched, touched, name);
   }
 });
+
+test('an error that quotes a password box as the page wrote it leaves its value out', { timeout: 90_000 }, async (t) => {
+  const { call } = await server(t);
+  for (const name of ['Short', 'Quoted']) {
+    const e = await call('sf_click', { role: 'textbox', name });
+    assert.match(JSON.stringify(e), /<input[^\n]*type=[^\n]*password/, 'the error still names the box');
+    assert.doesNotMatch(JSON.stringify(e), /hun|and more/, name);
+    assert.match(JSON.stringify(e), new RegExp(`value=[^ ]*${act.SECRET}`));
+  }
+  assert.match(JSON.stringify(await call('sf_click', { role: 'textbox', name: 'Plain' })), /value=[^ ]*hunter2/, 'control: a plain box says it');
+});
