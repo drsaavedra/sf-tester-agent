@@ -1664,9 +1664,9 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     planRoute(entry.route);
     const placed = entry.route.findIndex((r) => byPlace(r.tool, r.args));
     if (placed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${placed} sf_apex: call is a place in this run's list, which a replay can fill in another order; read the whole list, or leave the step out`, { step: placed });
-    // What the route types in a box this session masked would be stored in clear; "" only clears it.
+    // What the route types in a box this session masked would be stored in clear, unless it is all placeholders; "" only clears it.
     const boxes = ledgers.get(state.id)?.boxes;
-    const typed = entry.route.findIndex((r) => r.tool === 'sf_fill' && boxes?.has(r.args?.name) && r.args.value !== '' && !/^\{\{\w+\}\}$/.test(r.args.value));
+    const typed = entry.route.findIndex((r) => r.tool === 'sf_fill' && boxes?.has(r.args?.name) && String(r.args.value).replace(PLACEHOLDER, '').replace(STEP_REF, '') !== '');
     if (typed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${typed} sf_fill: "${entry.route[typed].args.name}" is a password box, and a route keeps no password: make its value a {{name}} placeholder, listed in needs`, { step: typed });
     // A literal Id, or the Name of a record this run created, ties the route to that record: refused, naming what to use.
     lib.combinations.refuseLiterals((await literalsOf(ledgers.get(state.id), entry.route)).hits, entry.id);
