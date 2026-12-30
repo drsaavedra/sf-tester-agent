@@ -1446,6 +1446,8 @@ Some codes have cases that their message in the table does not show:
   example a dependent picklist whose controlling field is empty. The tool gives the error after about 0.5 s, with `disabled: true` in
   its evidence, and `controllerName` when the field has a controlling field. The tool waits up to 0.5 s for the box to
   become enabled, because a dependent picklist becomes enabled a short time after its controlling field is set in the same call.
+- `VALUE_NOT_FOUND` from `sf_list` `filter`: the field is a picklist and its list does not offer the `value`. `options` gives the values that it offers.
+  The tool closes the panel and saves nothing. The tool picks one value for each filter.
 - `VALUE_NOT_FOUND` from `sf_set_fields` on a picklist: before the error, if the box shows the list as open
   (`aria-expanded="true"`, or, on a box with no `aria-expanded`, a list that shows), the tool presses Escape and waits up to 1 s for the dropdown to close. `dropdownOpen: true` in the evidence means that the dropdown stayed open. A value that the
   list shows only after the wait is clicked on the next pass, so it does not give `VALUE_NOT_FOUND`.

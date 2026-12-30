@@ -1125,7 +1125,7 @@ tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each 
     rows: z.array(z.string().min(1)).min(1).optional().describe('select, mass, massEdit, changeOwner: the full record name or the record Id of each row'),
     owner: z.string().min(1).optional().describe('changeOwner: the new owner\'s full name, as the user picker lists it'),
     notify: z.boolean().optional().describe('changeOwner: true keeps Send notification email ticked (default: unticked)'),
-    value: z.union([z.string(), z.number()]).optional().describe('edit, massEdit: the value to type in a text or number cell, or the option label in a picklist cell ("" is --None--); filter, removeFilter: the filter value'),
+    value: z.union([z.string(), z.number()]).optional().describe('edit, massEdit: the value to type in a text or number cell, or the option label in a picklist cell ("" is --None--); filter, removeFilter: the filter value, in a picklist one option label'),
     button: z.string().min(1).optional().describe('mass: the list button\'s label, e.g. Change Owner'),
     field: z.string().min(1).optional().describe('filter, removeFilter: the field\'s label'),
     display: z.enum(['Table', 'Kanban', 'Split View']).optional().describe('display: the view to show the list as'),

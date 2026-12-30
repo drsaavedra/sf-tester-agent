@@ -360,6 +360,33 @@ test('removeFilter reads a list with no search box as not searched', { timeout: 
   assert.deepEqual(await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), { field: 'Kind', value: 'x', filters: 0, rows: 1 });
 });
 
+// The Filters panel as an org draws it for a picklist field: Value is a combobox, which stays empty and lists each value
+// picked under it. The popover's Save puts the filter in the panel's draft, the panel's Save saves it.
+const COMBO = (name, options) => `<div><input role="combobox" aria-label="${name}" aria-expanded="false" onclick="pop('${name}', true)"><div role="listbox" aria-label="${name}" hidden>
+${options.map((o) => `<div role="option" onclick="picks['${name}'] = '${o}'; pop('${name}', false)">${o}</div>`).join('')}</div></div>`;
+const FILTERS = `<div role="main"><div role="status" aria-label="All">1 item</div><button aria-pressed="true">Filters</button><button onclick="ask.hidden = false">Add Filter</button>
+<button id="keep" hidden onclick="saved = [...saved, draft]; keep.hidden = undo.hidden = true">Save</button><button id="undo" hidden onclick="draft = null; keep.hidden = undo.hidden = true">Cancel</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>
+<div role="dialog" id="ask" hidden>${COMBO('Field', ['Probe Name', 'Kind'])}${COMBO('Operator', ['equals'])}${COMBO('Value', ['--None--', 'Fruit', 'Tool'])}
+<button onclick="if (picks.Value) { draft = { ...picks }; ask.hidden = true; keep.hidden = undo.hidden = false; }">Save</button></div>
+<script>var [saved, picks, draft] = [[], {}, null]; const [ask, keep, undo] = ['ask', 'keep', 'undo'].map((i) => document.getElementById(i));
+function pop(name, open) { document.querySelector('input[aria-label=' + name + ']').setAttribute('aria-expanded', open); document.querySelector('[role=listbox][aria-label=' + name + ']').hidden = !open; }
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const list = document.querySelector('[role=listbox]:not([hidden])'); if (list) pop(list.getAttribute('aria-label'), false); else ask.hidden = true; });</script>`;
+
+test('filter picks a picklist value, and refuses one its list does not offer with nothing saved', { timeout: 60_000 }, async (t) => {
+  const s = await page(t, FILTERS);
+  const saved = () => s.page.evaluate(() => window.saved);
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] }
+    : { ...INFO, filteredByInfo: (await saved()).map((f) => ({ label: f.Field, operator: 'Equals', operandLabels: [f.Value] })) }));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  const f = { field: 'Kind', operator: 'equals' };
+  await assert.rejects(list.ACTIONS.filter[0](s, { ...f, value: 'Too', timeout: 2_000 }),
+    (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === '--None--,Fruit,Tool' && !e.evidence.cleanup);
+  assert.deepEqual([await saved(), await s.page.getByRole('dialog').count()], [[], 0], 'nothing is saved and the popover is closed');
+  assert.deepEqual(await list.ACTIONS.filter[0](s, { ...f, value: 'Tool', timeout: 2_000 }), { field: 'Kind', value: 'Tool', filters: 1, rows: 1 });
+  assert.deepEqual(await saved(), [{ Field: 'Kind', Operator: 'equals', Value: 'Tool' }]);
+});
+
 // A replay's cleanup after a red that came before the filter's save must tell "none to remove" from "could not remove".
 test('removeFilter is refused, its panel untouched, when the list view holds no such filter', { timeout: 30_000 }, async (t) => {
   const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button onclick="window.opened = true">Filters</button>

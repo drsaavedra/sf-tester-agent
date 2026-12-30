@@ -7,6 +7,7 @@ const api = require('./api');
 const act = require('./act');
 const modal = require('./modal');
 const nav = require('./nav');
+const { setPicklist } = require('./form');
 const { MORE } = require('./action');
 const { composed } = require('./composed');
 const A = require('./anchors');
@@ -660,7 +661,11 @@ async function filter(s, { field, operator, value, timeout = 15_000 }) {
     await act.click(pop, { role: 'option', name: field });
     await act.click(pop, { role: 'combobox', name: 'Operator' });
     await act.click(pop, { role: 'option', name: operator });
-    await act.fill(pop, { name: 'Value', value });
+    // A picklist's Value is a combobox: a text typed there picks no option, so nothing would be saved.
+    const [text, pick] = ['textbox', 'combobox'].map((role) => pop.getByRole(role, { name: 'Value', exact: true }));
+    await text.or(pick).first().waitFor({ timeout: 10_000 }).catch(() => {}); // none: fill says what the dialog shows
+    if (await pick.count()) await setPicklist({ scope: pop, s }, { apiName: field, label: 'Value' }, pick, String(value));
+    else await act.fill(pop, { name: 'Value', value });
     await act.click(pop, { name: 'Save' });
   });
   return { ...(await filtered(c, field, operator, value, before + 1, timeout)), ...(reloaded && { reloaded }) };
