@@ -358,6 +358,12 @@ test('a route whose wait has an empty text or toast is refused before its first 
   }
 });
 
+test('a route whose hover gives a selector and a name is refused before its first step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_hover', args: { selector: 'rect', name: 'Go' } }] });
+  assert.deepEqual([body.code, body.evidence?.step, body.evidence?.tool], ['BAD_ARGS', 1, 'sf_hover'], JSON.stringify(body));
+});
+
 test('the stored id is read from the path its reference names, not from another recordId in the answer', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const echo = (id) => ({ path: `/echo/${id}`, expect: { path: 'echo', equals: `/echo/${id}` } });

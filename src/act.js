@@ -541,11 +541,16 @@ async function underOwnChart(target, timeout) {
   }), null, { timeout });
 }
 
+// A route checks this before its first step too.
+function oneAim({ selector, ...by }) {
+  if (selector && ['name', 'role', 'text', 'row', 'column'].some((k) => by[k] != null)) throw new SfUiError('BAD_ARGS', 'aim by selector and nth, or by name or text, not both', { selector });
+}
+
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a
 // focus ring). The state holds until another tool moves the mouse or the focus. Focus already elsewhere stays,
 // as it would for a user; blurring it would fire blur handlers (an inline edit saving) a real hover never fires.
 async function hover(scope, { name, role, text, selector, row, column, nth, focus = false, timeout = 10_000 } = {}) {
-  if (selector && [name, role, text, row, column].some((x) => x != null)) throw new SfUiError('BAD_ARGS', 'aim by selector and nth, or by name or text, not both', { selector });
+  oneAim({ selector, name, role, text, row, column });
   const target = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { name, role: role ?? 'button', text, row, column, nth, timeout });
   await target.hover({ timeout, force: !!selector && await underOwnChart(target, timeout) }).catch(async (e) => {
     const over = await coverOver(target, e);
@@ -1044,4 +1049,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
