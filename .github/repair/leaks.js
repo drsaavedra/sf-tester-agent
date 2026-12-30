@@ -1,7 +1,8 @@
 'use strict';
 
 // leaks.js <note> <patch>: before either leaves the job that holds the logins. A secret or an org value in the note is
-// blanked; one in the patch, which cannot be blanked and still apply, fails. The values come from login-org.sh and $SECRETS.
+// blanked; one in the patch, which cannot be blanked and still apply, fails. So does a binary file, whose text is encoded.
+// The values come from login-org.sh and $SECRETS.
 // ponytail: it finds values as they are, not encoded ones; the inputs of the agent are this repository's own.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,9 +21,9 @@ if (require.main === module) {
   if (!values.length) throw new Error('no value to look for');
   if (fs.existsSync(note)) fs.writeFileSync(note, blank(fs.readFileSync(note, 'utf8'), values));
   const text = fs.readFileSync(patch, 'latin1');
-  if (blank(text, values) !== text) {
+  if (blank(text, values) !== text || /^GIT binary patch$/m.test(text)) {
     fs.rmSync(patch);
-    console.log('The patch holds a secret or a value of the org, so it was deleted');
+    console.log('The patch holds a secret, a value of the org or a binary file, so it was deleted');
     process.exitCode = 1;
   }
 }

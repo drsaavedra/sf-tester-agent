@@ -101,6 +101,44 @@ test('a secret or an org value is blanked in the note, and stops the patch', () 
   assert.deepEqual(pack('fine', '+fine\n'), [0, 'fine', true]);
   assert.deepEqual(pack('at probe-dev-ed with model-key-1 as ci@probe.test', '+fine\n'), [0, 'at *** with *** as ***', true]);
   for (const leak of ['model-key-1', 'probe-dev-ed', 'force://x:y@z.test', '00Dxx0000000001AAA!AQ.token_1', 'sk-ant-abc']) assert.deepEqual(pack('fine', `+${leak}\n`), [1, 'fine', false], leak);
+  assert.deepEqual(pack('fine', 'diff --git a/a b/a\nGIT binary patch\nliteral 1\nIcmZPo\n'), [1, 'fine', false], 'a binary file, which can hold any of them');
+  assert.deepEqual(pack('fine', '+GIT binary patch\n'), [0, 'fine', true], 'the words in a text file');
+});
+
+test('git runs nothing that the agent left, and no secret is there when it runs', () => {
+  const step = (name) => split(REPAIR).jobs.agent.split(/^ {6}- /m).find((s) => s.startsWith(`name: ${name}\n`));
+  const packs = step('Pack the change and the note');
+  assert.deepEqual([secrets(packs), step('Take the secrets out, or stop').match(/^ {8}run: (.*)/m)[1].split(' ')[0]], [[], 'node']);
+  const { dir: base } = repository();
+  fs.mkdirSync(path.join(base, '.github', 'repair'), { recursive: true });
+  const git = (dir, ...args) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@probe.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  fs.writeFileSync(path.join(base, '.github', 'repair', 'leaks.js'), 'the base\'s\n');
+  git(base, 'add', '-A'); git(base, 'commit', '-qm', 'leaks');
+  const temp = tmp();
+  const [work, home, ran] = ['work', 'home', 'ran'].map((f) => path.join(temp, f));
+  git(temp, 'clone', '-q', base, work);
+  fs.mkdirSync(home);
+  const hook = path.join(temp, 'hook');
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch "${ran}"\n`, { mode: 0o755 });
+  git(work, 'config', 'core.fsmonitor', hook);
+  fs.writeFileSync(path.join(home, '.gitconfig'), `[core]\n\tfsmonitor = ${hook}\n`);
+  fs.writeFileSync(path.join(work, 'src', 'add.js'), FIXED);
+  fs.writeFileSync(path.join(work, '.github', 'repair', 'leaks.js'), 'the agent\'s\n');
+  fs.writeFileSync(path.join(work, 'repair-note.md'), 'Cause: tool\n');
+  fs.mkdirSync(path.join(temp, 'repair')); fs.writeFileSync(path.join(temp, 'repair', 'extra.txt'), 'x');
+  const script = packs.match(/^ {8}run: \|\n((?: {10}.*\n|\n)+)/m)[1].replace(/^ {10}/gm, '');
+  const env = { PATH: process.env.PATH, HOME: home, RUNNER_TEMP: temp, GITHUB_WORKSPACE: work, GITHUB_SERVER_URL: path.dirname(base), GITHUB_REPOSITORY: path.basename(base), GITHUB_SHA: git(base, 'rev-parse', 'HEAD') };
+  for (const [, k, v] of packs.matchAll(/^ {10}(GIT_\w+): (.*)$/gm)) env[k] = v;
+  const r = spawnSync('bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.existsSync(ran), false, 'the hook ran');
+  assert.deepEqual(fs.readdirSync(path.join(temp, 'repair')).sort(), ['note.md', 'repair.patch']);
+  const patch = fs.readFileSync(path.join(temp, 'repair', 'repair.patch'), 'utf8');
+  assert.match(patch, /^\+exports\.add = \(a, b\) => a \+ b;$/m);
+  assert.doesNotMatch(patch, /repair-note/);
+  assert.equal(fs.readFileSync(path.join(temp, 'leaks.js'), 'utf8'), 'the base\'s\n');
+  spawnSync('git', ['-C', work, 'status'], { env: { PATH: process.env.PATH, HOME: home } });
+  assert.ok(fs.existsSync(ran), 'control: the planted hook does run in the agent\'s own repository');
 });
 
 // A small repository with a tool, a test of it and the selector, for the two shell scripts.

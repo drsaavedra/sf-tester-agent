@@ -82,7 +82,7 @@ jobs:
       group: validation-org
       cancel-in-progress: false
     outputs:
-      patch: ${{ steps.pack.outputs.patch }}
+      patch: ${{ steps.say.outputs.patch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -104,8 +104,10 @@ jobs:
         env:
           AUTH_URL: ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
         run: .github/login-org.sh sf-tester-validation
-      # --bare: no hook, skill, MCP server or CLAUDE.md. dontAsk: a call that is not allowed here is denied, not asked.
-      # The scrub keeps the key out of the commands the agent runs. These narrow it; the job's token is what bounds it.
+      # --bare: no hook, skill, MCP server or CLAUDE.md. dontAsk: a call that is not allowed here is denied, not asked. A read
+      # needs no rule in the workspace and in the evidence, and a write is judged by the Edit rule.
+      # The scrub takes the key out of the environment of the commands the agent runs. All this narrows the agent and does not
+      # hold it: code it runs can get at the key and the login. The job's token and the key's spend limit are the bounds.
       - name: Let the agent look for the cause
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -116,30 +118,48 @@ jobs:
           { cat .github/repair/prompt.md; printf '\nThe evidence folder: %s\n' "$EVIDENCE"; } > "$RUNNER_TEMP/prompt.md"
           claude --bare -p --model opus --max-turns 200 --max-budget-usd 25 \
             --permission-mode dontAsk --tools 'Bash,Read,Edit,Write' --add-dir "$EVIDENCE" \
-            --allowedTools Read Edit Write 'Bash(node src/cli.js replay *)' 'Bash(node --test *)' 'Bash(git log *)' 'Bash(git show *)' 'Bash(git diff *)' 'Bash(git blame *)' 'Bash(git status *)' 'Bash(grep *)' 'Bash(ls *)' \
+            --allowedTools "Edit(/$GITHUB_WORKSPACE/**)" 'Bash(node src/cli.js replay *)' 'Bash(node --test *)' 'Bash(git log *)' 'Bash(git show *)' 'Bash(git diff *)' 'Bash(git blame *)' 'Bash(git status *)' 'Bash(grep *)' 'Bash(ls *)' \
             < "$RUNNER_TEMP/prompt.md"
-      # The base's own copy of leaks.js, as the agent could have changed the one on disk.
+      # No secret here, and the repository of a new clone: the agent can have left a hook or a setting in its .git or its home,
+      # which git would run.
       - name: Pack the change and the note
         id: pack
         if: ${{ !cancelled() }}
         env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: 1
+        run: |
+          out=$RUNNER_TEMP/repair; clean=$RUNNER_TEMP/clean
+          rm -rf "$out" "$clean"; mkdir "$out"; cd "$GITHUB_WORKSPACE"
+          git clone --quiet --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$clean"
+          if [ -f repair-note.md ]; then cat repair-note.md > "$out/note.md"; rm repair-note.md; else echo "The agent wrote no note." > "$out/note.md"; fi
+          export GIT_DIR="$clean/.git" GIT_WORK_TREE="$GITHUB_WORKSPACE"
+          git read-tree "$GITHUB_SHA"; git add -A
+          git diff --cached --binary --no-ext-diff --no-textconv "$GITHUB_SHA" > "$out/repair.patch"
+          git show "$GITHUB_SHA:.github/repair/leaks.js" > "$RUNNER_TEMP/leaks.js"
+      # The secrets are what it looks for. Nothing else runs in this step.
+      - name: Take the secrets out, or stop
+        id: scan
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        env:
           SECRETS: |
             ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
             ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node "$RUNNER_TEMP/leaks.js" "$RUNNER_TEMP/repair/note.md" "$RUNNER_TEMP/repair/repair.patch"
+      - name: Say what the agent found
+        id: say
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         run: |
-          mkdir -p "$RUNNER_TEMP/repair"; cd "$GITHUB_WORKSPACE"
-          if [ -f repair-note.md ]; then mv repair-note.md "$RUNNER_TEMP/repair/note.md"; else echo "The agent wrote no note." > "$RUNNER_TEMP/repair/note.md"; fi
-          git add -A; git diff --cached --binary "$GITHUB_SHA" > "$RUNNER_TEMP/repair/repair.patch"
-          git show "$GITHUB_SHA:.github/repair/leaks.js" > "$RUNNER_TEMP/leaks.js"
-          node "$RUNNER_TEMP/leaks.js" "$RUNNER_TEMP/repair/note.md" "$RUNNER_TEMP/repair/repair.patch"
           head -c 50000 "$RUNNER_TEMP/repair/note.md" >> "$GITHUB_STEP_SUMMARY"
           if [ -s "$RUNNER_TEMP/repair/repair.patch" ]; then echo "patch=true" >> "$GITHUB_OUTPUT"; else echo "No code change." >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Hand over the change and the note
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: repair
-          path: ${{ runner.temp }}/repair
+          path: |
+            ${{ runner.temp }}/repair/note.md
+            ${{ runner.temp }}/repair/repair.patch
 
   # No secret. The base's gate over the patch, then the unit tests; code of the repair runs here for the first time.
   gate:
