@@ -115,6 +115,10 @@ test('an error that quotes a password box as the page wrote it leaves its value 
     assert.match(JSON.stringify(e), new RegExp(`value=[^ ]*${act.SECRET}`));
   }
   assert.match(JSON.stringify(await call('sf_click', { role: 'textbox', name: 'Plain' })), /value=[^ ]*hunter2/, 'control: a plain box says it');
+  await call('sf_click', { name: 'Show' });
+  const shown = JSON.stringify(await call('sf_click', { role: 'textbox', name: 'Short' }));
+  assert.match(shown, new RegExp(`<input value=[^ ]*${act.SECRET}[^ ]* type=[^ ]*text`), 'one that shows its text now');
+  assert.doesNotMatch(shown, /hun/);
 });
 
 test('a password box switched to show what it holds is still one to sf_fill, so a route keeps no value', { timeout: 30_000 }, async (t) => {

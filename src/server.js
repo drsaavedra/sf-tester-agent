@@ -91,10 +91,11 @@ const need = () => {
 // (org Id, !, secret), or the session's own token. Run before any cut, so a cut cannot leave a prefix of one.
 const SESSION_ID = /00D[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?(?:!|%(?:25)*21)[\w.]+/g; // the ! can be URL-encoded, more than once
 // Nor a password a page wrote as its box's value attribute, which Playwright's errors quote: <input type="password" value="...
+// A box that shows its text now has the mark that act gave it.
 // It ends where the next attribute or the tag does, as it can hold a quote; the quotes are escaped in JSON.
 const INPUT_TAG = /<input\b(?:(?!<input\b).)*?(?:"|…| [\w:-]+)\/>/g;
 const VALUE = /( value=\\*")(.*?)(?=\\*"(?: [\w:-]+)*(?: [\w:-]+=\\*"|\/>)|…\/>)/;
-const unvalued = (tag) => (/ type=\\*"password\\*"/i.test(tag) ? tag.replace(VALUE, (_, at, v) => at + (v && lib.act.SECRET)) : tag);
+const unvalued = (tag) => (/ (?:type=\\*"password\\*"|data-sf-ui-password=)/i.test(tag) ? tag.replace(VALUE, (_, at, v) => at + (v && lib.act.SECRET)) : tag);
 const redact = (text) => {
   const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>').replace(SESSION_ID, '<redacted>').replace(INPUT_TAG, unvalued);
   return [state.s?.accessToken, state.token].filter(Boolean).reduce((o, tok) => o.split(tok).join('<redacted>'), out);
