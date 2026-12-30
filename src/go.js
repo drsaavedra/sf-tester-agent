@@ -17,10 +17,11 @@ const PLACES = {
   component: (name, id) => { const [, ns, own] = name.match(/^(\w+?)__(\w+)$/) || [null, 'c', name]; return `/lightning/cmp/${ns}__${own}${id ? `?${ns}__recordId=${id}` : ''}`; },
 };
 const NAMED = ['flow', 'component'];
-const NONE = /is not found or doesn't have an active version|^This page isn't available in Salesforce Lightning Experience/;
+const NONE = /is not found or doesn't have an active version|^You do not have the level of access necessary|^This page isn't available in Salesforce Lightning Experience/;
 
 // How long a page has to draw, and how long back waits for the content of the page it left to go.
 const [DRAW_MS, LEFT_MS] = [60_000, 8_000];
+const NAME_MS = 10_000; // how long a dashboard that drew no name has to get one
 
 // What the main that shows says, shadow roots included, or null with nothing to read yet: no such main on a Lightning
 // page (a Classic or Visualforce window has none), or Loading and no input, image or frame. left: at least half
@@ -126,6 +127,11 @@ async function report(s, { end, what, mark }) {
   const { text, left } = await drawn(root, { end, what, mark, code: 'RECORD_UNAVAILABLE' });
   await requireEnglish(s);
   if (/^Looks like something went wrong/.test((await title.innerText()).trim())) throw new SfUiError('RECORD_UNAVAILABLE', `${what} did not load`, { url: s.page.url(), text: text.slice(0, 300) });
+  // A dashboard the user cannot see draws its frame with no name and no component; a slow one gets its name late.
+  const unnamed = async () => /^Dashboard[\s-]*$/.test((await title.innerText()).trim());
+  for (const until = Math.min(end, Date.now() + NAME_MS); await unnamed(); await s.page.waitForTimeout(250)) {
+    if (Date.now() > until) throw new SfUiError('RECORD_UNAVAILABLE', `${what} shows no name and nothing in it, as for a user who cannot see it`, { url: s.page.url(), text: text.slice(0, 300) });
+  }
   const by = async (name) => { const v = await iframe.getAttribute(name); return v && `iframe[${name}=${JSON.stringify(v)}]`; };
   return { frame: (await by('title')) || (await by('name')) || 'iframe', root, left };
 }

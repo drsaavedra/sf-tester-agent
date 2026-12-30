@@ -29,6 +29,8 @@ test('sf_go opens a flow once it has drawn, with its record, and reads only its 
   assert.doesNotMatch(r.snapshot, /Header/);
   const none = await call('sf_go', { to: 'flow', name: 'No_Flow' });
   assert.equal(none.code, 'PLACE_UNAVAILABLE', JSON.stringify(none));
+  const barred = await call('sf_go', { to: 'flow', name: 'No_Access' });
+  assert.deepEqual([barred.code, /level of access/.test(barred.message)], ['PLACE_UNAVAILABLE', true], JSON.stringify(barred));
   const hidden = await call('sf_go', { to: 'flow', name: 'Hidden_First' });
   assert.match(String(hidden.snapshot), /heading "Step"/, `the main that shows: ${JSON.stringify(hidden)}`);
   assert.equal((await call('sf_go', { to: 'flow', name: 'Late_Main' })).code, 'PLACE_UNAVAILABLE', 'a header is not the page');
@@ -147,6 +149,9 @@ test('sf_open_record opens a report in its frame, and another tool names it inst
     assert.deepEqual([again.url, again.frame, /Total Records 3/.test(again.snapshot)], [r.url, r.frame, true], `${to}: ${JSON.stringify(again)}`);
   }
   assert.equal((await call('sf_open_record', { recordId: '01Z000000000001' })).code, 'RECORD_UNAVAILABLE');
+  const unseen = await call('sf_open_record', { recordId: '01Z000000000002' });
+  assert.deepEqual([unseen.code, /no name/.test(unseen.message)], ['RECORD_UNAVAILABLE', true], JSON.stringify(unseen));
+  assert.match(String((await call('sf_open_record', { recordId: '01Z000000000003' })).snapshot), /Dashboard Sales/, 'a name that comes late');
   assert.equal((await call('sf_open_record', { recordId: '00O/../../n/First' })).code, 'BAD_ARGS');
   for (const [id, frame] of [['2', 'iframe[name="rep:1"]'], ['3', 'iframe[title="The \\"big\\" one"]'], ['4', 'iframe']]) {
     const named = await call('sf_open_record', { recordId: `00O00000000000${id}` });
