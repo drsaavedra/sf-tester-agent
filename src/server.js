@@ -1281,7 +1281,7 @@ tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens 
   });
 
 tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label; a slider takes a number, by its arrow keys when it listens for nothing else (a column divider). row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date, time or number in the user\'s format.',
-  { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
+  { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role; left out, a textbox, else a number box or a searchbox (else combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const tag = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
     if (tag === lib.act.SECRET) {

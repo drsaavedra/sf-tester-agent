@@ -191,7 +191,7 @@ async function undrawn(scope, byRole) {
 }
 
 // One look: the element, or miss, which throws what was there. Two or more, or an nth past those there, is no wait.
-async function resolveIn(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
+async function resolveIn(scope, { name, role, others = [], text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
   if (name == null && text == null && !row) throw new SfUiError('BAD_ARGS', 'give a name ("" for an unnamed icon button), a text, or a row for a role alone');
   const byRole = rolesOf(includeHidden);
@@ -230,6 +230,15 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     if (header.miss) return header;
     const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1, null, READ);
     within = (row ? within : byRole(scope, 'row')).locator(`:scope > :nth-child(${at})`);
+  }
+  // others: roles taken when nothing has the first one. A box that already shows ends the wait.
+  if (others.length) {
+    const has = (r) => byRole(within, r, { name, exact: true }).count();
+    for (const end = Date.now() + timeout; !(await has(role)); await new Promise((r) => setTimeout(r, 100))) {
+      const other = []; for (const r of others) if (await has(r)) other.push(r);
+      if (other.length) role = other[0];
+      if (other.length || Date.now() >= end) { timeout = 1; break; }
+    }
   }
   let all = text ? within.getByText(text, { exact: true }).locator('visible=true') : byRole(within, role, { name, exact: true });
   // Under a column, the scoped cell can be the target itself (role cell, gridcell, rowheader), not only what it holds.
@@ -684,8 +693,10 @@ async function within(page, ms, check) {
 
 // Replaces the box's text the way typing would, firing the input and change events components listen to, and gives the
 // tag of what it filled: an Aura picklist is a link. A password box gives SECRET, and no error on it holds its value.
-async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
-  let box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
+// With no role given it is any box that one types in: a number box and a search box have roles of their own.
+async function fill(scope, { name, value, role: asked, row, column, nth, timeout = 10_000 } = {}) {
+  const role = asked ?? 'textbox';
+  let box = await resolve(scope, { name, role, others: asked ? [] : ['spinbutton', 'searchbox'], row, column, nth, timeout }).catch(async (e) => {
     // lightning-input-rich-text renders its textbox only once the area under its toolbar is clicked. It ignores row and
     // column and adds one textbox, so only a plain miss opens it; with an nth past 1 something already matched.
     if (e.code !== 'NOT_FOUND' || role !== 'textbox' || row || column || (nth ?? 1) > 1 || !(await openRich(scope.now || scope, name, { timeout }))) throw e;

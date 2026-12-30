@@ -287,6 +287,21 @@ const dropdowns = `<main>
 </script>`;
 const dropdownPage = async (t) => { const page = await localPage(t); await page.goto(`data:text/html,${encodeURIComponent(dropdowns)}`); return page; };
 
+// A lightning-input of type number is a spinbutton: a fill by name alone waited 10 s and named no reason (2026-12-30).
+test('fill with no role types into a number box or a search box, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<label>Meetings <input type="number"></label><label>Find <input type="search"></label><label>Both <input id="n" type="number"></label><label>Both <input id="t"></label>');
+  const start = Date.now();
+  await act.fill(page, { name: 'Meetings', value: '5' });
+  await act.fill(page, { name: 'Find', value: 'x' });
+  assert.ok(Date.now() - start < 3_000, `no wait for a textbox first: ${Date.now() - start} ms`);
+  assert.deepEqual([await page.getByLabel('Meetings').inputValue(), await page.getByLabel('Find').inputValue()], ['5', 'x']);
+  await act.fill(page, { name: 'Both', value: '7' }); // control: a textbox of that name goes first
+  assert.deepEqual([await page.locator('#t').inputValue(), await page.locator('#n').inputValue()], ['7', '']);
+  await assert.rejects(act.fill(page, { name: 'Meetings', value: '6', role: 'textbox', timeout: 500 }), { code: 'NOT_FOUND' }); // control: a role given is that role
+  await assert.rejects(act.fill(page, { name: 'Nope', value: '6', timeout: 500 }), { code: 'NOT_FOUND' });
+});
+
 test('fill picks an option on a combobox button', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
   await act.fill(page, { role: 'combobox', name: 'Size', value: 'Large', timeout: 2_000 });
