@@ -27,6 +27,14 @@ recorded calls of the runs, from the steps of the saved routes, or from the test
 only opened the page, made a record for the test, or read the server. `none` means that no tool worked it: the status
 gives the reason, or the note does after `no tool:`. `unknown` means that no run worked it and no reason is written.
 
+Four counts are in use, and each one counts a different set. The manifest has 1,056 rows, and 34 of them are pairs. The
+run of 2026-11-14 drove 454 rows. "454 of 706" counts each row that was on a page then (`in fixture` or `deployed`),
+with the pairs. "421 of 1,007" counts the rows of the published tables, which leave out the 34 pairs and 15 rows that
+repeat the shape of another row: 454 less 22 driven pairs and 11 driven repeats is 421. "688" is the number of rows that
+an org can hold (706, plus 16 `new` or `built`), less the 34 pairs; the 2026-11-14 run drove 432 of them. On 2026-12-30
+the published tables show 620 of 1,007. Three rows became a `limitation` on that date, so 688 is now 685, and 635 of
+them are driven.
+
 Users: the pages built here (status `deployed`, names start with `SfUiC`) open for the admin and for the break-run
 user, Probe Breaker (`config/break-user-def.json`), through the permission set `SfUiC_Access`. The fixture's own
 platform user (Probe Platform) holds none of this on purpose: the repo's org tests expect its limits. Where a note
