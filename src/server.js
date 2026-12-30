@@ -1224,7 +1224,7 @@ const where = {
 // timeout: how long a dialog has to open, a wait's own.
 const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, frame }, timeout) => {
   let scope = s.page;
-  if (inModal) scope = await lib.modal.find(s, { timeout });
+  if (inModal) scope = await lib.modal.find(s, { timeout, inModal });
   else if (lwcApiName) {
     const { host, foundBy } = await lib.lwc.locate(s, recordId, lwcApiName, { flexiPageApiName });
     state.foundBy = foundBy;

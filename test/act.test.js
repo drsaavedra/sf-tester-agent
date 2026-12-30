@@ -2778,6 +2778,14 @@ test('a click on a control that stays disabled is CONTROL_DISABLED, and one enab
   await assert.rejects(act.click(page, { name: 'Under', timeout: 500 }), (e) => e.name === 'TimeoutError' && /intercepts pointer events/.test(e.message), 'control: a covered one is not disabled');
 });
 
+test('modal.find with no dialog names inModal only to a call that gave it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<main>Page</main>');
+  const said = (more) => modal.find({ page }, { timeout: 0, ...more }).then(() => 'found', (e) => e.message);
+  assert.equal(await said(), 'NO_DIALOG: no dialog is open: open it first');
+  assert.equal(await said({ inModal: true }), 'NO_DIALOG: no dialog is open: open it first, or look on the page without inModal');
+});
+
 // No org: a Close that leaves the page (a page's own error dialog, measured) takes the dialog and its document away.
 test('modal.close of a dialog whose page navigates as it closes answers closed', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

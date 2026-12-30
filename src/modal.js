@@ -15,7 +15,8 @@ const { SfUiError } = require('./errors');
 const DIALOG = ':not(:not([role=dialog]):not([role=alertdialog]):not(dialog))';
 
 // One deadline for both waits; 0 is one short look (Playwright reads a 0 timeout as none, so it would wait for ever).
-async function find(s, { timeout = 30_000, body = false } = {}) {
+// inModal: the call gave that argument, so its miss can say to leave it out.
+async function find(s, { timeout = 30_000, body = false, inModal = false } = {}) {
   const until = Date.now() + timeout;
   // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). By attribute, not getByRole: a stacked panel
   // on an Aura template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
@@ -24,7 +25,7 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   for (;;) {
     await any.last().waitFor({ state: 'visible', timeout: floored(until) }).catch((e) => {
       if (e.name !== 'TimeoutError') throw e;
-      throw new SfUiError('NO_DIALOG', `no dialog is open${timeout ? `, and none opened within ${timeout / 1000} s` : ''}: open it first, or look on the page without inModal`, { url: s.page.url() });
+      throw new SfUiError('NO_DIALOG', `no dialog is open${timeout ? `, and none opened within ${timeout / 1000} s` : ''}: open it first${inModal ? ', or look on the page without inModal' : ''}`, { url: s.page.url() });
     });
     const now = await any.evaluateAll(newest, `d${Date.now()}${Math.random().toString(36).slice(2)}`).catch((e) => { if (!lost(e)) throw e; }); // a navigation took it
     if (!now) { // closed since the wait, or cut by a navigation: a look with no time left gets 1 s more to tell
