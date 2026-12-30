@@ -47,6 +47,19 @@ test('a fix of a tool, with a new file, a new test and a doc line, passes', () =
   assert.deepEqual(refused({ 'src/act.js': '\texports.click = () => "\u00e9";\n', 'src/new-part.js': 'x\n', 'test/new.test.js': 'x\n', 'docs/reference.md': 'text\nmore\n' }), []);
 });
 
+test('a character that nobody sees is refused, and a letter or a sign that shows is not', () => {
+  for (const c of ['\u0000', '\u200b', '\u202e', '\u3164', '\uffa0', '\u034f', '\u2800', '\u00a0', '\ufe01', '\u{e0101}']) {
+    assert.match(refused({ 'src/new.js': `const a${c} = 1;\n` }).join('\n'), /\| a character that a reviewer does not see$/, c.codePointAt(0).toString(16));
+  }
+  assert.deepEqual(refused({ 'src/new.js': "\tconst a = '\u00e9 \u2014 \u2022 \u65e5';\n" }), []);
+});
+
+test('a file with more changes than GitHub shows is refused, with its size', () => {
+  assert.deepEqual(refused({ 'src/new.js': 'x\n'.repeat(400) }), []);
+  assert.deepEqual(refused({ 'src/new.js': 'x\n'.repeat(401) }), ['src/new.js:1 +x | 401 changed lines, 802 bytes: more than a reviewer is shown']);
+  assert.match(refused({ 'src/new.js': `${'x'.repeat(20_001)}\n` })[0], /1 changed lines, 20002 bytes: more than a reviewer is shown$/);
+});
+
 test('any change to an existing test is refused by its line', () => {
   const why = 'outside what a repair may change (a tool in src, docs/*.md, a new test file)';
   assert.deepEqual(refused({ 'test/act.test.js': TEST.replace('equal(1, 1)', 'ok(true)') }), [`test/act.test.js:5 -  assert.equal(1, 1); | ${why}`, `test/act.test.js:5 +  assert.ok(true); | ${why}`]);
