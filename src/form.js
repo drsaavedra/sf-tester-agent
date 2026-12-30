@@ -151,13 +151,21 @@ async function openNew(s, objectApiName, { recordType, timeout = 30_000 } = {}) 
   return formOf(s, null, model, host);
 }
 
+// A compound field (BillingAddress, a Contact's Name) is on the form as its parts, which all carry its label.
+// ponytail: matched by that label, so a relabelled one is only "not on this user's form".
+function notOnForm(model, apiName) {
+  const plain = (v) => `${v ?? ''}`.replace(/__c$/, '').replace(/[\W_]/g, '');
+  const parts = model.fields.filter((x) => plain(x.itemLabel) === plain(apiName)).map((x) => x.apiName);
+  return new SfUiError('FIELD_NOT_ON_FORM', parts.length > 1 ? `${apiName} is a compound field: name its parts, ${parts.join(', ')}` : `${apiName} is not on this user's form`, { apiName, ...(parts.length > 1 && { parts }) });
+}
+
 // Inline edit: a view field's pencil ("Edit <label>") turns the detail panel into a form with a footer Save.
 // ponytail: the detail panel must be on screen (its tab open); a field only in another panel is not reached.
 async function editInline(s, recordId, apiName, { timeout = 30_000, actionTimeout = 10_000, source } = {}) {
   await nav.openRecord(s, recordId);
   const model = expectSource(await discover.formModel(s, recordId, { mode: 'Edit', flexiPageApiName: await discover.renderedPage(s) }), source);
   const field = model.fields.find((x) => x.apiName === apiName);
-  if (!field) throw new SfUiError('FIELD_NOT_ON_FORM', `${apiName} is not on this user's form`, { apiName });
+  if (!field) throw notOnForm(model, apiName);
   // The detail panel's pencil first: a header action can share its name (a Task's "Edit Comments"). When the panel
   // has none (Dynamic Forms), the page's.
   const named = { name: `Edit ${field.itemLabel || field.label}`, exact: true };
@@ -257,7 +265,7 @@ const isOpen = async (f) => (await f.scope.count()) > 0 || (!!f.marked && (await
 
 function fieldOf(f, apiName) {
   const field = f.model.fields.find((x) => x.apiName === apiName);
-  if (!field) throw new SfUiError('FIELD_NOT_ON_FORM', `${apiName} is not on this user's form`, { apiName });
+  if (!field) throw notOnForm(f.model, apiName);
   if (!field.editable) throw new SfUiError('FIELD_NOT_EDITABLE', `${apiName} is read-only for this user`, { apiName });
   return field;
 }

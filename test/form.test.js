@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, form, api, nav, act, modal } = require('..');
+const { session, discover, form, api, nav, act, modal } = require('..');
 const { auth, env, skip, account, probe, stamp, startSession } = require('./helpers');
 const { SfUiError } = require('../src/errors');
 const { AURA_REMOVE, auraLookup, auraRow } = require('./form-pages');
@@ -292,6 +292,15 @@ test('createRecord presses New on the object home, no org', { timeout: 30_000 },
 });
 
 // No org: a lookup that renders 300 ms after Save is waited for, not listed missing; a field that never renders is.
+test('an inline edit of a compound field names its parts, no org', { timeout: 30_000 }, async (t) => {
+  const part = (apiName, itemLabel) => ({ apiName, itemLabel, label: apiName });
+  t.mock.method(nav, 'openRecord', async () => {});
+  t.mock.method(discover, 'renderedPage', async () => null);
+  t.mock.method(discover, 'formModel', async () => ({ source: 'pageLayout', fields: [part('BillingStreet', 'Billing Address'), part('BillingCity', 'Billing Address'), part('Phone', 'Phone')] }));
+  await assert.rejects(form.editInline({}, '001000000000001AAA', 'BillingAddress'), (e) => e.code === 'FIELD_NOT_ON_FORM' && /name its parts, BillingStreet, BillingCity$/.test(e.message));
+  await assert.rejects(form.editInline({}, '001000000000001AAA', 'Fax'), { code: 'FIELD_NOT_ON_FORM', message: "FIELD_NOT_ON_FORM: Fax is not on this user's form" }); // control
+});
+
 test('the form model waits briefly for a field that renders after Save, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
