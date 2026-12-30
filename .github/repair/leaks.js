@@ -10,7 +10,8 @@ const path = require('node:path');
 const SHAPES = [/force:\/\/[^\s"'`]+/g, /\b00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?![A-Za-z0-9._]+/g, /\bsk-ant-[\w-]+/g];
 
 function blank(text, values) {
-  const out = values.reduce((t, v) => t.split(v).join('***'), text);
+  // In any case: a host name is the same in capitals.
+  const out = values.reduce((t, v) => t.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '***'), text);
   return SHAPES.reduce((t, re) => t.replace(re, '***'), out);
 }
 

@@ -127,13 +127,16 @@ jobs:
             --allowedTools "Edit(/$GITHUB_WORKSPACE/**)" 'Bash(node src/cli.js replay *)' 'Bash(node --test *)' 'Bash(git log *)' 'Bash(git show *)' 'Bash(git diff *)' 'Bash(git blame *)' 'Bash(git status *)' 'Bash(grep *)' 'Bash(ls *)' \
             < "$RUNNER_TEMP/prompt.md"
       # No secret here, and the repository of a new clone: the agent can have left a hook or a setting in its .git or its home,
-      # which git would run.
+      # which git would run. It can also have set variables for the later steps: these three close the ways found.
       - name: Pack the change and the note
         id: pack
         if: ${{ !cancelled() }}
         env:
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: 1
+          GIT_CONFIG_COUNT: 0
+          XDG_CONFIG_HOME: /dev/null
+          BASH_ENV: ''
         run: |
           out=$RUNNER_TEMP/repair; clean=$RUNNER_TEMP/clean
           rm -rf "$out" "$clean"; mkdir "$out"; cd "$GITHUB_WORKSPACE"
@@ -143,11 +146,12 @@ jobs:
           git read-tree "$GITHUB_SHA"; git add -A
           git diff --cached --binary --no-ext-diff --no-textconv "$GITHUB_SHA" > "$out/repair.patch"
           git show "$GITHUB_SHA:.github/repair/leaks.js" > "$RUNNER_TEMP/leaks.js"
-      # The secrets are what it looks for. Nothing else runs in this step.
+      # The secrets are what it looks for. Code that the agent left on this machine can still read them, as in its own step.
       - name: Take the secrets out, or stop
         id: scan
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         env:
+          BASH_ENV: ''
           SECRETS: |
             ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
             ${{ secrets.ANTHROPIC_API_KEY }}
@@ -270,7 +274,7 @@ jobs:
           if [ "$head" != "$GATED" ]; then echo "The commit is $head, and the gate passed $GATED"; exit 1; fi
           git push origin "$head:refs/heads/$BRANCH"
           # As a code block, so that a name or an issue in the agent's note calls nobody and closes nothing.
-          { printf 'An agent wrote this repair for the failed run %s. The gate, the unit tests, the failed routes and the must-fail routes passed. A person reviews and merges it. Its note:\n\n' "$FAILED"; head -c 50000 "$RUNNER_TEMP/repair/note.md" | tr -d '\r' | sed 's/^/    /'; } > "$RUNNER_TEMP/body.md"
+          { printf 'An agent wrote this repair for the failed run %s. The gate, the unit tests, the failed routes and the must-fail routes passed. A person reviews and merges it. Its note:\n\n' "$FAILED"; tr -d '\r' < "$RUNNER_TEMP/repair/note.md" | sed 's/^/    /' | awk '(n += length($0) + 1) <= 50000'; } > "$RUNNER_TEMP/body.md"
           url=$(gh pr create --base main --head "$BRANCH" --title 'Repair a failed route replay' --body-file "$RUNNER_TEMP/body.md")
           echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "pr=${url##*/}" >> "$GITHUB_OUTPUT"
