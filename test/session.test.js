@@ -272,9 +272,16 @@ test('currentApp never gives an app the user cannot open, though the page still 
   const page = await localPage(t);
   await page.setContent(`<script>window.$A = { get: () => '06mBEFORE' }</script>`);
   const none = await session.currentApp({ page }, []);
-  assert.deepEqual([none.id, none.reason], [undefined, 'this user can open no Lightning app']);
+  assert.deepEqual([none.id, none.reason], ['USER_HAS_NO_APPS', 'this user can open no Lightning app']);
   const other = await session.currentApp({ page }, [{ id: '06mOWN', label: 'Own', developerName: 'Own' }]);
   assert.deepEqual([other.id, other.reason], [undefined, "the page names the app 06mBEFORE, which is not in this user's list of Lightning apps: a Classic app, or the app of the user before a login"]);
+});
+
+test('currentApp gives USER_HAS_NO_APPS as Lightning says it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent("<script>window.$A = { get: () => 'USER_HAS_NO_APPS' }</script>");
+  const app = await session.currentApp({ page }, []);
+  assert.deepEqual([app.id, app.reason], ['USER_HAS_NO_APPS', 'this user can open no Lightning app']);
 });
 
 test('currentApp answers no app at once on a page without Aura', { timeout: 30_000 }, async (t) => {

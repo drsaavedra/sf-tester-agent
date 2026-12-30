@@ -316,13 +316,15 @@ async function currentApp(s, list) {
   list ||= await apps(s);
   const found = list.find((a) => a.id === id);
   if (found) return { label: found.label, developerName: found.developerName, id };
+  // Lightning's own word for a user with no app; just after a Login As the page can still name the app of the user before.
+  if (id && !list.length) return { label: undefined, developerName: undefined, id: 'USER_HAS_NO_APPS', reason: 'this user can open no Lightning app' };
   // After a Visualforce page Lightning can leave appContextId empty while its navigation bar still names the app
   // (F-flow-29): take the app by that label, the session's own first when two apps share it.
   const bar = (await page.locator('one-appnav .appName, .slds-context-bar__app-name').first().innerText({ timeout: 1_000 }).catch(() => '')).trim();
   const named = bar ? list.filter((a) => a.label === bar) : [];
   const app = named.find((a) => a.id === s.app?.id) || (named.length === 1 && named[0]);
   // After a Login As the page can still name the app of the user before; and a Classic app that shows in Lightning is on no list.
-  if (!app) return { label: undefined, developerName: undefined, ...(id ? { id: undefined, reason: list.length ? `the page names the app ${id}, which is not in this user's list of Lightning apps: a Classic app, or the app of the user before a login` : 'this user can open no Lightning app' } : { id }) };
+  if (!app) return { label: undefined, developerName: undefined, ...(id ? { id: undefined, reason: `the page names the app ${id}, which is not in this user's list of Lightning apps: a Classic app, or the app of the user before a login` } : { id }) };
   return { label: app.label, developerName: app.developerName, id: app.id, reason: 'Lightning does not name the app on this page: read from its navigation bar' };
 }
 
