@@ -405,14 +405,15 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
     return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && drawn.some((l) => l.contains(hit)) };
   });
+  const sent = (e) => /performing click action/.test(e.message); // Playwright's log says whether the press was sent
   // force: at its centre, whatever takes the press there. Playwright waits for the control to be enabled.
   const tap = (opts) => target.click({ timeout, force: under, ...opts }).catch(async (e) => {
-    if (e.name !== 'TimeoutError' || !(await target.isDisabled({ timeout: 1_000 }).catch(() => false))) throw e;
+    if (e.name !== 'TimeoutError' || sent(e) || !(await target.isDisabled({ timeout: 1_000 }).catch(() => false))) throw e;
     throw new SfUiError('CONTROL_DISABLED', `"${name ?? text ?? role}" is disabled, and stayed so for ${timeout / 1000} s, so it was not pressed: a user cannot press it either until the page enables it`, { role, name: name instanceof RegExp ? String(name) : name, text, disabled: true });
   });
   if (pressing) { await tap({ trial: true }); pressing(); } // the wait to be clickable comes before the press
-  // A click that closed its own window can end as an error: Playwright's log says whether the press was sent.
-  const go = () => tap().catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
+  // A click that closed its own window can end as an error.
+  const go = () => tap().catch((e) => { if (!target.page().isClosed() || !sent(e)) throw e; });
   const saved = download ? await savedDownload(await windows.download(target.page(), go, timeout), { name, text, page: target.page() }) : await go();
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {

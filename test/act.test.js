@@ -2740,6 +2740,10 @@ test('a click on a control that stays disabled is CONTROL_DISABLED, and one enab
   await page.evaluate(() => { setTimeout(() => { document.querySelectorAll('button')[1].disabled = false; }, 1_500); });
   await act.click(page, { name: 'Submit', timeout: 10_000 });
   assert.equal(await page.getByRole('button', { name: 'Pressed' }).count(), 1);
+  // A press that was sent, whose handler disables the button and ends past the time given, was one.
+  await page.getByRole('button', { name: 'Pressed' }).evaluate((b) => { b.onclick = () => { b.disabled = true; for (const end = Date.now() + 1_800; Date.now() < end;); document.title = 'saved'; }; });
+  await assert.rejects(act.click(page, { name: 'Pressed', timeout: 1_000 }), (e) => e.name === 'TimeoutError' && /performing click action/.test(e.message));
+  assert.equal(await page.title(), 'saved');
   await page.evaluate(() => { document.getElementById('cover').style.width = '100%'; });
   await assert.rejects(act.click(page, { name: 'Under', timeout: 500 }), (e) => e.name === 'TimeoutError' && /intercepts pointer events/.test(e.message), 'control: a covered one is not disabled');
 });
