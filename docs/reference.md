@@ -1278,7 +1278,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `BAD_ARGS` | 71 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
-| `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
+| `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CONTROL_DISABLED` | 1 | `act.js` | "{...}" is disabled, and stayed so for {...} s, so it was not pressed: a user cannot press it either until the page enables it |
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |

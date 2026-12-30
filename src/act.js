@@ -391,7 +391,7 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label or Aura draws, which is
   // what a user clicks: under says so, and the press goes there. Any other layer over it still refuses the click, so this
   // is the last read before the press.
-  const { under, ...before } = await el.evaluate((e) => {
+  const { under, boxed, checked, ...before } = await el.evaluate((e) => {
     e.__sfUiClicked = false;
     e.__sfUiReleased = false; // a release the element saw: a handler that stops the click is no miss
     const box = e.nextElementSibling; // Aura draws the box beside a 1 px input, with no label over the two
@@ -403,7 +403,9 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     }
     const r = e.getBoundingClientRect();
     const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
-    return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && drawn.some((l) => l.contains(hit)) };
+    const under = !!hit && hit !== e && drawn.some((l) => l.contains(hit));
+    // boxed: on Aura's box, which passes nothing on by itself as a label does. A radio chosen already does not change.
+    return { x: r.x, y: r.y, width: r.width, height: r.height, under, boxed: under && !(e.type === 'radio' && e.checked) && ![...(e.labels || [])].some((l) => l.contains(hit)), checked: e.checked };
   });
   const sent = (e) => /performing click action/.test(e.message); // Playwright's log says whether the press was sent
   // force: at its centre, whatever takes the press there. Playwright waits for the control to be enabled.
@@ -435,6 +437,11 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     throw new SfUiError('CLICK_MISSED', `"${name ?? text ?? role}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
+  // The page can tick it a moment after the press.
+  const asWas = () => el.evaluate((e, was) => e.isConnected && e.checked === was, checked).catch(() => false);
+  for (const end = Date.now() + 1_000; boxed && after && await asWas(); await new Promise((r) => { setTimeout(r, 50); })) {
+    if (Date.now() >= end) throw new SfUiError('CLICK_MISSED', `"${name ?? text ?? role}" is still ${checked ? 'ticked' : 'unticked'}: the press went to the box drawn beside it, and the page did nothing with it`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, checked });
+  }
   const opened = after && (await openedBy(el, target.page(), popups).catch((e) => { if (!lost(e)) throw e; })); // the click may close its page
   return { ...(opened && { opened }), ...(saved && { download: saved }), [AT]: { clicked } };
 }

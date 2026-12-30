@@ -815,6 +815,15 @@ test('a 1 px checkbox with its drawn box beside it and no label is clicked there
   await page.setContent(html('slds-checkbox--faux slds-checkbox_faux'));
   await act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_500 });
   assert.equal(await page.locator('#c').isChecked(), true);
+  // One the page ticks a moment later is a click; one it does nothing with is none.
+  const press = () => act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_500 }).then(() => 'ok', (e) => `${e.code} ${/still \w+/.exec(e.message)}`);
+  const act_ = "document.getElementById('c').checked ^= 1";
+  await page.setContent(html('slds-checkbox_faux').replace(act_, `setTimeout(() => { ${act_}; }, 400)`));
+  assert.equal(await press(), 'ok');
+  await page.setContent(html('slds-checkbox_faux').replace(act_, ''));
+  assert.equal(await press(), 'CLICK_MISSED still unticked');
+  await page.setContent(html('slds-radio_faux').replace(act_, '').replace('type="checkbox"', 'type="radio" checked'));
+  await act.click(page, { role: 'radio', name: 'Select item 1', timeout: 1_500 }); // chosen already: a press changes nothing
   await page.setContent(html('spinner'));
   await assert.rejects(act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_000 }), { name: 'TimeoutError' });
   assert.equal(await page.locator('#c').isChecked(), false);
