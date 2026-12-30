@@ -1697,6 +1697,19 @@ test('hover by selector stops at a shape of the chart that shows, and goes over 
   for (const clear of ['fill="none" pointer-events="all"', 'fill="red" fill-opacity="0"', 'fill="red" opacity="0"', 'fill="rgba(1, 2, 3, 0)"', ...['stroke-opacity="0"', 'stroke-width="0"', 'opacity="0"'].map((x) => `fill="transparent" stroke="red" ${x}`)]) assert.equal(await over('', rect('hit', clear)), 'hit', clear);
 });
 
+test('hover by selector goes past a value label to a part of the bar that shows, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const over = async (after) => {
+    await page.setContent(`<svg width="300" height="200" onmouseover="document.title = event.target.id"><rect id="bar" x="20" y="20" width="60" height="100" fill="blue"></rect>${after}</svg>`);
+    return act.hover(page, { selector: '#bar', timeout: 500 }).then(() => page.title(), (e) => e.message);
+  };
+  const label = '<text id="label" x="36" y="75">420</text>';
+  assert.equal(await over(label), 'bar');
+  assert.equal(await over('<path id="line" d="M0 70H200" fill="none" stroke="red" stroke-width="4"></path>'), 'bar', 'the line of another series');
+  assert.equal(await over(`${label}<rect id="hit" width="200" height="200" fill="transparent"></rect>`), 'hit', 'the clear shape over both');
+  assert.match(await over('<rect id="other" width="200" height="200" fill="red"></rect>'), /covered by <rect.*id="other".*: none of the points tried on it shows/);
+});
+
 test('a hover names what covers its target inside the same dialog, and a second dialog over it, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const over = async (cover) => {

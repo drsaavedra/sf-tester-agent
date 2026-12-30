@@ -540,20 +540,30 @@ async function bySelector(scope, { selector, nth, timeout }) {
   return all.nth((nth || 1) - 1);
 }
 
-// Whether a chart's shape, filled at its centre, does not take the mouse there, but another shape of the same chart does: a
-// clear one over a column of bars opens the tooltip, so the mouse goes to that point all the same. Not under one that shows.
-async function underOwnChart(target, timeout) {
+// How the mouse gets to a chart's shape that another shape of its chart covers at its centre: through a clear one, whose tooltip
+// opens there (force), else at a point of it that shows, as a user goes past a value label. covered: none was found.
+async function pastOwnChart(target, timeout) {
   await target.scrollIntoViewIfNeeded({ timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   return target.evaluate(composed((el) => {
     const r = el.getBoundingClientRect();
-    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
-    const over = chain(hitAt(x, y));
+    const svg = el.ownerSVGElement;
     // An svg draws in document order: what follows the shape lies over it.
-    const above = (n) => el.ownerSVGElement.contains(n) && !!(el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) && !el.contains(n);
+    const above = (n) => svg.contains(n) && !!(el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) && !el.contains(n);
     const unseen = (paint, opacity) => paint === 'none' || /^rgba.*, 0\)$/.test(paint) || opacity === '0';
     const clear = (n) => { const css = getComputedStyle(n); return !n.checkVisibility({ opacityProperty: true }) || (unseen(css.fill, css.fillOpacity) && (unseen(css.stroke, css.strokeOpacity) || !parseFloat(css.strokeWidth))); };
-    return !!el.ownerSVGElement && !over.includes(el) && over.includes(el.ownerSVGElement) && !!el.isPointInFill?.(new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse()))
-      && el.getRootNode().elementsFromPoint(x, y).filter(above).every(clear);
+    // At a part of its width and height: itself, or a shape of its chart over its fill, and whether each one there is clear.
+    const at = (w, h) => {
+      const [x, y] = [r.x + r.width * w, r.y + r.height * h];
+      const over = chain(hitAt(x, y));
+      if (over.includes(el)) return { own: true };
+      if (!svg || !over.includes(svg) || !el.isPointInFill?.(new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse()))) return {};
+      return { chart: true, force: el.getRootNode().elementsFromPoint(x, y).filter(above).every(clear) };
+    };
+    const centre = at(0.5, 0.5);
+    if (!centre.chart || centre.force) return { force: !!centre.force };
+    const parts = [0.5, 0.25, 0.75, 0.1, 0.9];
+    for (const h of parts) for (const w of parts) { const { own, force } = at(w, h); if (own || force) return { force: !!force, position: { x: r.width * w, y: r.height * h } }; }
+    return { force: false, covered: true };
   }), null, { timeout });
 }
 
@@ -568,9 +578,10 @@ function oneAim({ selector, ...by }) {
 async function hover(scope, { name, role, text, selector, row, column, nth, focus = false, timeout = 10_000 } = {}) {
   oneAim({ selector, name, role, text, row, column });
   const target = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { name, role: role ?? 'button', text, row, column, nth, timeout });
-  await target.hover({ timeout, force: !!selector && await underOwnChart(target, timeout) }).catch(async (e) => {
+  const { covered, ...way } = selector ? await pastOwnChart(target, timeout) : {};
+  await target.hover({ timeout, ...way }).catch(async (e) => {
     const over = await coverOver(target, e);
-    throw over ? new SfUiError('TARGET_COVERED', `${selector || `"${name ?? text ?? role ?? 'button'}"`} is covered by ${over}, so the mouse does not reach it: close or wait out what covers it`, { selector, nth, role, name: name instanceof RegExp ? String(name) : name, text, over }) : e;
+    throw over ? new SfUiError('TARGET_COVERED', `${selector || `"${name ?? text ?? role ?? 'button'}"`} is covered by ${over}, so the mouse does not reach it: ${covered ? 'none of the points tried on it shows, so what covers it takes the mouse of a user too' : 'close or wait out what covers it'}`, { selector, nth, role, name: name instanceof RegExp ? String(name) : name, text, over }) : e;
   });
   if (focus) {
     await target.focus({ timeout });
