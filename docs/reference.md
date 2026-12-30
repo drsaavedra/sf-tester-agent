@@ -1108,11 +1108,12 @@ jobs:
 ### This repo's validation org
 
 The `replay-routes` job in `.github/workflows/validation.yml` replays the fixture routes on a Developer Edition
-org. For now the workflow runs only by hand, at the end of each development phase; `pull_request:` and `push:` come
+org. The workflow runs by hand at the end of each development phase, and each week on Sunday at 16:00 UTC; `pull_request:` and `push:` come
 back under `on:` to restore per-PR runs. With them on, a pull request replays only the routes it affects, with `--since`
 its base branch. A separate plan job works
 that out first, so a pull request that affects none never waits for the org. The full suite takes about 40 minutes,
-so it runs by hand, on `main`. A weekly run is planned and is off in this preview. Its replay step passes `--app`
+so it runs by hand or in the weekly run, on `main`. The weekly run replays the routes only. It does not run the
+`npm test` shards. Without the secret of step 3, the weekly run fails and names the secret. The replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
 of `force-app` and adds a version to every flow, and Salesforce stops at 50 per flow, so a run deploys only when the
 fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, and a run on

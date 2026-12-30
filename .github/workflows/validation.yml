@@ -1,11 +1,13 @@
 name: validation
 
-# Manual runs only for now, at each phase end. Add `pull_request:` and `push: branches: [main]` back under `on:`
+# By hand at each phase end, and each week. Add `pull_request:` and `push: branches: [main]` back under `on:`
 # to restore per-PR runs: a pull request then runs the node:test files its diff reaches, main runs them all.
-# The weekly run (cron '0 16 * * 0') is off in the preview: add it back under `on:` with the org secret.
+# The weekly run (Sunday 16:00 UTC) is the org replay only. It fails at the login until the org secret is set.
 # The org tests skip without SF_TESTER_ORG and SF_TESTER_USER, and the browser tests use the runner's Chrome.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 16 * * 0'
 
 # Read-only token: no job here writes to the repo.
 permissions:
@@ -52,11 +54,12 @@ jobs:
           fi
 
   # The whole suite in shards, each on its own runner and one file at a time: on main, by hand, and on a
-  # PR whose selection is all. A failed select skips it, and the failed select keeps the PR red.
+  # PR whose selection is all. A failed select skips it, and the failed select keeps the PR red. The weekly
+  # run leaves it out: it looks for a change in Salesforce, and these tests use no org there.
   npm-tests:
     needs: select
     if: >-
-      !cancelled() && (github.event_name != 'pull_request'
+      !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request'
       || (needs.select.result == 'success' && needs.select.outputs.mode == 'all'))
     runs-on: ubuntu-latest
     # The slowest healthy shard took 8 min (runs 47987896218, 47987900162); a hung one would otherwise run to 6 h.
@@ -98,7 +101,7 @@ jobs:
         run: node --test --test-concurrency=1 --test-force-exit $FILES
 
   # A PR replays only the routes its diff affects (--since its base); a fork's PR gets no secrets, so it skips.
-  # The full suite replays main by hand (and weekly once the schedule is back); a manual run off main does not.
+  # The full suite replays main by hand and each week; a manual run off main does not.
   plan:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
