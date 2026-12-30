@@ -99,6 +99,29 @@ test('the agent\'s note is a code block in the pull request', () => {
   assert.equal(note.trimEnd(), '    Cause: tool\n    Fixes #1\n    ```\n    @name');
 });
 
+test('a long note is cut after its indent, so that the text of the pull request fits', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'repair')); fs.writeFileSync(path.join(dir, 'repair', 'note.md'), 'x\n'.repeat(25_000));
+  const r = spawnSync('bash', ['-eo', 'pipefail', '-c', split(REPAIR).jobs.raise.match(/^ {10}(\{ printf .*body\.md")$/m)[1]], { env: { ...process.env, RUNNER_TEMP: dir, FAILED: 'url' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const size = fs.statSync(path.join(dir, 'body.md')).size;
+  assert.ok(size > 49_000 && size < 51_000, String(size));
+});
+
+test('a refusal ends the job, and a note goes out only after its scan', () => {
+  const { jobs } = split(REPAIR);
+  const step = (job, name) => job.split(/^ {6}- /m).find((s) => s.startsWith(`name: ${name}\n`)) ?? assert.fail(name);
+  assert.match(step(jobs.gate, 'Refuse a change of what a check expects'), /gate\.js "\$GITHUB_SHA" "\$head" \| tee gate\.txt \|\| \{ rc=\$\?; .*exit "\$rc"; \}\n/);
+  assert.match(split(GATE).jobs.gate, /\n {10}exit "\$rc"\n?$/);
+  assert.match(jobs.replay, /^ {4}needs: \[evidence, gate\]\n/m);
+  assert.match(step(jobs.replay, 'Replay the routes that must fail, with the repair'), /run: node \.github\/repair\/must-fail\.js --org \S+ --src "\$RUNNER_TEMP\/repaired"\n/);
+  const scanned = /^ {8}if: \$\{\{ !cancelled\(\) && steps\.scan\.outcome == 'success' \}\}\n/m;
+  assert.match(step(jobs.agent, 'Say what the agent found'), scanned);
+  const hand = step(jobs.agent, 'Hand over the change and the note');
+  assert.match(hand, scanned);
+  assert.match(hand, /path: \|\n {12}\$\{\{ runner\.temp \}\}\/repair\/note\.md\n {12}\$\{\{ runner\.temp \}\}\/repair\/repair\.patch\n/);
+});
+
 test('the failed routes of a report, as one pattern: no pass, no cleanup, no run error', () => {
   const xml = junit([{ id: 'a@page', status: 'pass', ms: 1 }, { id: 'b-c@page~user', status: 'fail', step: 1, error: 'x "y"', ms: 1 }, { id: 'd@page', status: 'error', error: 'login', ms: 1 }, { id: 'e@page', status: 'skip', reason: 'r', ms: 0 }, { id: 'x@$(id)', status: 'fail', error: 'x', ms: 1 }], ['sf_end: gone', { name: 'cleanup route b@page', message: 'm' }]);
   assert.deepEqual(failedRoutes(xml), ['b-c@page~user', 'd@page']);
@@ -122,7 +145,7 @@ test('a secret or an org value is blanked in the note, and stops the patch', () 
   };
   assert.deepEqual(pack('fine', '+fine\n'), [0, 'fine', true]);
   assert.deepEqual(pack('at probe-dev-ed with model-key-1 as ci@probe.test', '+fine\n'), [0, 'at *** with *** as ***', true]);
-  for (const leak of ['model-key-1', 'probe-dev-ed', 'force://x:y@z.test', '00Dxx0000000001AAA!AQ.token_1', 'sk-ant-abc']) assert.deepEqual(pack('fine', `+${leak}\n`), [1, 'fine', false], leak);
+  for (const leak of ['model-key-1', 'probe-dev-ed', 'PROBE-DEV-ED', 'force://x:y@z.test', '00Dxx0000000001AAA!AQ.token_1', 'sk-ant-abc']) assert.deepEqual(pack('fine', `+${leak}\n`), [1, 'fine', false], leak);
   assert.deepEqual(pack('fine', 'diff --git a/a b/a\nGIT binary patch\nliteral 1\nIcmZPo\n'), [1, 'fine', false], 'a binary file, which can hold any of them');
   assert.deepEqual(pack('fine', '+GIT binary patch\n'), [0, 'fine', true], 'the words in a text file');
 });
@@ -150,14 +173,23 @@ test('git runs nothing that the agent left, and no secret is there when it runs'
   fs.mkdirSync(path.join(temp, 'repair')); fs.writeFileSync(path.join(temp, 'repair', 'extra.txt'), 'x');
   const script = packs.match(/^ {8}run: \|\n((?: {10}.*\n|\n)+)/m)[1].replace(/^ {10}/gm, '');
   const env = { PATH: process.env.PATH, HOME: home, RUNNER_TEMP: temp, GITHUB_WORKSPACE: work, GITHUB_SERVER_URL: path.dirname(base), GITHUB_REPOSITORY: path.basename(base), GITHUB_SHA: git(base, 'rev-parse', 'HEAD') };
-  for (const [, k, v] of packs.matchAll(/^ {10}(GIT_\w+): (.*)$/gm)) env[k] = v;
-  const r = spawnSync('bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env });
+  // What the agent can leave for the later steps: variables of the job, and an ignore file that hides a new file.
+  fs.mkdirSync(path.join(home, '.config', 'git'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config', 'git', 'ignore'), 'hidden.js\n');
+  fs.writeFileSync(path.join(work, 'src', 'hidden.js'), 'hidden\n');
+  fs.writeFileSync(path.join(temp, 'bash-env'), `touch "${ran}"\n`);
+  Object.assign(env, { BASH_ENV: path.join(temp, 'bash-env'), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: hook });
+  for (const [, k, v] of packs.matchAll(/^ {10}([A-Z_]+): (.*)$/gm)) env[k] = v.replace(/^''$/, '');
+  // No input: bash takes the socket that node gives it for a network login, and then does not read BASH_ENV.
+  const r = spawnSync('bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.existsSync(ran), false, 'the hook ran');
   assert.deepEqual(fs.readdirSync(path.join(temp, 'repair')).sort(), ['note.md', 'repair.patch']);
   const patch = fs.readFileSync(path.join(temp, 'repair', 'repair.patch'), 'utf8');
   assert.match(patch, /^\+exports\.add = \(a, b\) => a \+ b;$/m);
   assert.doesNotMatch(patch, /repair-note/);
+  assert.match(patch, /^\+hidden$/m, 'a file that an ignore file of the agent hides');
+  assert.match(step('Take the secrets out, or stop'), /^ {10}BASH_ENV: ''$/m);
   assert.equal(fs.readFileSync(path.join(temp, 'leaks.js'), 'utf8'), 'the base\'s\n');
   spawnSync('git', ['-C', work, 'status'], { env: { PATH: process.env.PATH, HOME: home } });
   assert.ok(fs.existsSync(ran), 'control: the planted hook does run in the agent\'s own repository');
