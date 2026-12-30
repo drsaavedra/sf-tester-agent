@@ -204,7 +204,7 @@ async function load(s, go, timeout = 60_000) {
     const e = await go(wait.left(end)).then(() => null, (err) => err);
     if (!e) return;
     if (!/net::ERR_ABORTED|interrupted by another navigation/.test(e.message)) throw e;
-    if (tries === 3) throw new SfUiError('PAGE_NOT_OPENED', 'another page load cancelled this one three times: wait for what the page shows with sf_wait, then open it again', { url: s.page.url() });
+    if (tries === 3) throw new SfUiError('PAGE_NOT_OPENED', 'the browser dropped this page load three times: another page load was on its way, or the address gives no page, as a download does. See what the page shows with sf_page_snapshot, then open it again', { url: s.page.url() });
     await s.page.waitForLoadState('domcontentloaded', { timeout: wait.left(end, 10_000) }).catch(() => {});
   }
 }

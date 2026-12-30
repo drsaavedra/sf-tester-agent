@@ -1339,7 +1339,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `OTHER_ROWS_SELECTED` | 1 | `list.js` | {already} rows are selected that are not all named ({...}): clear them before {what} |
 | `OWNER_ALREADY_SET` | 1 | `list.js` | every row is already owned by {owner}, so no change could be confirmed; nothing was submitted |
 | `OWNER_NOT_CHANGED` | 1 | `list.js` | {id} is owned by {x.name}, not {owner} |
-| `PAGE_NOT_OPENED` | 1 | `window.js` | another page load cancelled this one three times: wait for what the page shows with sf_wait, then open it again |
+| `PAGE_NOT_OPENED` | 1 | `window.js` | the browser dropped this page load three times: another page load was on its way, or the address gives no page, as a download does. See what the page shows with sf_page_snapshot, then open it again |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `PLACE_UNAVAILABLE` | 3 | `go.js` | {what} did not open: {...} |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
@@ -1394,7 +1394,7 @@ Some codes have cases that their message in the table does not show:
 - `LIST_LOCKED` from `sf_list` `edit` and `massEdit`: the list permits no inline edit, for example because its records have more than one record type. The message gives the words of the list.
 - `NO_DIALOG` from each tool with `inModal`: no dialog is open, and none opened during the wait.
 - `NO_FILE_PICKER` from `sf_upload_file`: the button of the uploader opened no file picker, so the page has no file.
-- `PAGE_NOT_OPENED` from each tool that opens a page: a different page load canceled this one three times.
+- `PAGE_NOT_OPENED` from each tool that opens a page: the browser dropped the page load three times, because of a different page load or because the address gives no page.
 - `TARGET_COVERED` from `sf_hover` and `UPLOAD_COVERED` from `sf_upload_file` name the dialog or the element that is above the target.
 - `SAVE_BLOCKED`, `SAVE_CONFLICT` and `SAVE_UNCHANGED` occur only for an `sf_save` step of `sf_run_route`, thus in a replay too. A direct
   `sf_save` does not fail in these cases: it returns `outcome` `blocked`, `conflict` or `duplicate`, or `saved` with `unchanged`, which lists the

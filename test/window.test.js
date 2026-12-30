@@ -569,7 +569,7 @@ test('a page opens though the one before it is still reloading', { timeout: 60_0
 test('a load that is cancelled every time ends coded, and any other failure at once', async () => {
   let tries = 0;
   const failing = (message) => ({ page: { url: () => 'http://org.test/now', waitForLoadState: async () => {}, goto: async () => { tries += 1; throw new Error(message); } } });
-  await assert.rejects(window.visit(failing('page.goto: net::ERR_ABORTED at x'), 'x'), (e) => e.code === 'PAGE_NOT_OPENED' && e.evidence.url === 'http://org.test/now');
+  await assert.rejects(window.visit(failing('page.goto: net::ERR_ABORTED at x'), 'x'), (e) => e.code === 'PAGE_NOT_OPENED' && e.evidence.url === 'http://org.test/now' && /or the address gives no page/.test(e.message));
   assert.equal(tries, 3);
   await assert.rejects(window.visit(failing('page.goto: net::ERR_NAME_NOT_RESOLVED at x'), 'x'), /NAME_NOT_RESOLVED/);
   assert.equal(tries, 4);
