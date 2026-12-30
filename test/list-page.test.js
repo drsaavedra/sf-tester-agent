@@ -434,7 +434,10 @@ test('a Filters toggle that reads pressed with no panel is waited out, then the 
 test('confirmSplit fails without the record\'s highlights or without the split pane, each alone', { timeout: 30_000 }, async (t) => {
   stub(t);
   const at = `${ORIGIN}/lightning/r/SfUiProbe__c/${ID}/view`;
-  for (const [body, ok] of [[`<div role="main"><records-highlights2>h</records-highlights2></div>${SPLIT_PANE}`, true], [`<div role="main"></div>${SPLIT_PANE}`, false], ['<div role="main"><records-highlights2>h</records-highlights2></div>', false]]) {
+  for (const [body, ok] of [[`<div role="main"><records-highlights2>h</records-highlights2></div>${SPLIT_PANE}`, true],
+    // A console keeps the record opened before in the page, in its own hidden tab.
+    [`<div role="main"><records-highlights2 style="display:none">old</records-highlights2><records-highlights2>h</records-highlights2></div>${SPLIT_PANE}`, true],
+    [`<div role="main"><records-highlights2 style="display:none">old</records-highlights2></div>${SPLIT_PANE}`, false], [`<div role="main"></div>${SPLIT_PANE}`, false], ['<div role="main"><records-highlights2>h</records-highlights2></div>', false]]) {
     const s = await page(t, body);
     await s.page.goto(at);
     if (ok) await list.confirmSplit(s, ID, 500);
@@ -1599,4 +1602,229 @@ test('sort reads a long list whose grid is in a shadow root', { timeout: 30_000 
   await s.page.evaluate(() => { const table = document.querySelector('table'); const host = document.createElement('div'); table.replaceWith(host); host.attachShadow({ mode: 'open' }).append(table);
     window.sorted = () => table.querySelector('#h').setAttribute('aria-sort', 'ascending'); table.querySelector('#h button').setAttribute('onclick', 'sorted()'); });
   assert.deepEqual([(await sortLong(s)).rows, (await sortLong(s)).serverRows], [22, 50]);
+});
+
+// A console app's page, as measured: the list panel beside main, which holds the selected tab at url. The tab and its URL
+// are restored together, a moment after the load.
+// tabAt: ms until its tabs are restored (null: it has none, and the URL stays /lightning); mainAt: ms until main is drawn.
+const consolePage = ({ url, title, plural = 'Things', main = '', rows = '', empty = 'No items to display.', tabAt = 0, mainAt = 300 }) => `<div class="oneConsoleTabset" style="height:0"><div role="tab" aria-selected="true">Loading...</div>
+  <div class="split-left"><div class="compact navexSplitViewWrapper"><h1><span>${plural}</span> <span>${title}</span></h1><button>Select a List View: ${plural}</button>
+  <ul role="grid" aria-label="Select an item from this list to open it." ${rows ? '' : 'hidden'}>${rows}</ul>${rows ? '' : `<p>${empty}</p>`}</div></div>
+  <div role="main"><section class="oneConsoleTab active"></section></div></div>
+  <script>const at = ${JSON.stringify(url)};
+  const tabAt = ${tabAt};
+  const list = at.includes('/o/'); // a list tab's URL comes with the tab; a record tab's goes by /lightning and comes later
+  const [tab, section] = [document.querySelector('[role=tab]'), document.querySelector('section')];
+  if (tabAt !== 0) { tab.remove(); section.classList.remove('active'); }
+  setTimeout(() => { if (!list) history.replaceState(null, '', '/lightning'); }, 50);
+  setTimeout(() => { section.innerHTML = ${JSON.stringify(main)}; }, ${mainAt});
+  if (tabAt !== null) {
+    setTimeout(() => { document.querySelector('.oneConsoleTabset').prepend(tab); section.classList.add('active'); }, tabAt);
+    setTimeout(() => { tab.textContent = 'Restored'; if (list) history.replaceState(null, '', at); }, tabAt + 300);
+    setTimeout(() => { if (!list) history.replaceState(null, '', at); }, tabAt + 600);
+  }</script>`;
+const consoleApi = (t, over = async () => undefined) => t.mock.method(api, 'call', async (s, path) => (await over(path)) || (/object-info/.test(path) ? { labelPlural: 'Things' }
+  : /list-info/.test(path) ? { ...INFO, label: 'All' } : { actionOverrides: [] }));
+const others = '<h1>Accounts</h1><h1>Accounts All</h1><table role="grid" aria-label="All"><tr><td>Acme</td></tr></table>';
+const ACCOUNTS = '/lightning/o/Account/list?filterName=All';
+const ROW = `<li role="row"><a href="/lightning/r/${ID}/view">SMOKE TEST A</a></li>`;
+const RECORD = `/lightning/r/Thing__c/${ID}/view`;
+
+test('sf_open_list in a console app takes the side panel that shows the list, never another object\'s list, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  for (const [view, title] of [['All', 'All'], [undefined, 'Recently Viewed']]) {
+    const s = await page(t, consolePage({ url: ACCOUNTS, title, main: others, rows: ROW }));
+    const got = await nav.openList(s, 'Thing__c', view, { timeout: 4_000 });
+    assert.match(await got.ariaSnapshot(), /SMOKE TEST A/);
+    assert.doesNotMatch(await got.ariaSnapshot(), /Acme/);
+    assert.match(got.warning, /side panel/);
+    assert.equal(await s.page.getByRole('tab').innerText(), 'Restored', 'the open tab is restored before the panel is handed out');
+  }
+  // The panel is handed out once the tab's own URL is back, though its rows' links never hold their ids (measured).
+  const late = await page(t, consolePage({ url: RECORD, title: 'All', rows: ROW.replace(/href="[^"]*"/, 'href="javascript: void();"') }));
+  await nav.openList(late, 'Thing__c', 'All', { timeout: 4_000 });
+  assert.equal(await late.page.evaluate(() => window.location.pathname), RECORD);
+  for (const empty of ['No items to display.', "You haven't viewed any Things recently."]) {
+    const s = await page(t, consolePage({ url: RECORD, title: 'Recently Viewed', empty }));
+    assert.equal((await nav.openList(s, 'Thing__c', undefined, { timeout: 4_000 })).consolePanel, true, empty);
+  }
+  // Neither shows it: another view of the object, or an object whose plural label starts with this one's.
+  for (const [view, wrong] of [['All', { title: 'Mine' }], [undefined, { plural: 'Things Lines', title: 'Recently Viewed' }]]) {
+    const s = await page(t, consolePage({ url: ACCOUNTS, main: others, rows: ROW, ...wrong }));
+    s.page.url = () => `${ORIGIN}/lightning/o/Thing__c/home`; // Playwright's copy can lag the page's own location
+    await assert.rejects(nav.openList(s, 'Thing__c', view, { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' });
+  }
+});
+
+test('sf_open_list in a console app with no open tab takes the side panel once no tab comes back, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  // Measured: the tabs came back about 2 s after the panel drew, and the URL is /lightning until then.
+  for (const [tabAt, path] of [[2_500, RECORD], [null, '/lightning']]) {
+    const s = await page(t, consolePage({ url: RECORD, title: 'All', rows: ROW, tabAt }));
+    assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 12_000 })).consolePanel, true);
+    assert.equal(await s.page.evaluate(() => window.location.pathname), path);
+  }
+});
+
+test('sf_open_list reloads a console that stays blank, once, and says so, no org', { timeout: 120_000 }, async (t) => {
+  consoleApi(t);
+  const p = await localPage(t);
+  let [loads, draws, wrapper] = [0, 2, 'compact'];
+  // A blank console: its app name, no tab, and a panel that is empty or collapsed.
+  const blank = () => `<div class="oneConsoleTabset" style="height:0"><h1>My Console</h1><div class="split-left"><div class="${wrapper} navexSplitViewWrapper"></div></div><div role="main"></div></div>`;
+  let drawn = consolePage({ url: RECORD, title: 'All', rows: ROW });
+  await p.route(`${ORIGIN}/**`, (r) => { loads += 1; return r.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${loads >= draws ? drawn : blank()}</body>` }); });
+  const s = { page: p, origin: ORIGIN };
+  for (wrapper of ['compact', 'collapsed']) {
+    loads = 0;
+    const got = await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 });
+    assert.deepEqual([got.consolePanel, got.reloaded, loads], [true, true, 2]);
+  }
+  [loads, draws] = [0, 1];
+  assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, undefined);
+  [loads, draws] = [0, 9]; // control: a console blank after its reload too ends coded, with no second reload
+  await assert.rejects(nav.openList(s, 'Thing__c', 'All', { timeout: 18_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && e.evidence.reloaded === true);
+  assert.equal(loads, 2);
+  // An object home that is a custom page is reloaded and told so too.
+  t.mock.restoreAll();
+  consoleApi(t, async (path) => (/describe/.test(path) ? overrides(['Tab']) : undefined));
+  [loads, draws, drawn] = [0, 2, consolePage({ url: '/lightning/o/Thing__c/home', title: 'Mine', plural: 'Accounts', main: '<h1>My home</h1><button>Go</button>' })];
+  const custom = await nav.openList({ page: p, origin: ORIGIN }, 'Thing__c', undefined, { timeout: 15_000 });
+  assert.deepEqual([custom.customHome, custom.reloaded, loads], [true, true, 2]);
+});
+
+test('sf_open_list in a console app takes main for a list or a page that opens as a tab of its own, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t, async (path) => { if (/object-info\/Dashboard/.test(path)) throw Object.assign(new Error('INVALID_TYPE'), { code: 'API_ERROR', evidence: { status: 400 } }); if (/object-info\/Down__c/.test(path)) throw Object.assign(new Error('down'), { code: 'API_ERROR', evidence: { status: 503 } }); });
+  const own = (object, main) => page(t, consolePage({ url: `/lightning/o/${object}/list?filterName=All`, title: 'Mine', rows: '<li role="row">Panel row</li>', main }));
+  const table = '<h1>Things</h1><table role="grid" aria-label="All"><tr><td>Tab row</td></tr></table>';
+  for (const [object, view] of [['Thing__c', 'All'], ['Dashboard', undefined]]) { // no object-info for a Dashboard (measured)
+    const got = await nav.openList(await own(object, table), object, view, { timeout: 4_000 });
+    assert.match(await got.ariaSnapshot(), /Tab row/);
+    assert.equal(got.warning, undefined);
+  }
+  await assert.rejects(nav.openList(await own('Down__c', table), 'Down__c', undefined, { timeout: 2_000 }), { code: 'API_ERROR' }, 'any other failed read is told');
+  const began = Date.now();
+  await assert.rejects(nav.openList(await own('Thing__c', '<h2>Something went wrong</h2>'), 'Thing__c', 'All', { timeout: 20_000 }), { code: 'LIST_UNAVAILABLE' });
+  assert.ok(Date.now() - began < 10_000, `the error card ends it at once, not at its timeout: ${Date.now() - began} ms`);
+});
+
+test('a console\'s main counts only for the list asked for, and never through the side panel, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  const table = (label, row) => `<h1>Things</h1><table role="grid" aria-label="${label}"><tr><td>${row}</td></tr></table>`;
+  const at = (view) => `/lightning/o/Thing__c/list?filterName=${view}`;
+  // The open tab shows another view of the object, as a Table or a Kanban: the panel shows the one asked for.
+  for (const [view, title, main] of [[undefined, 'Recently Viewed', table('Mine', 'Mine row')], ['All', 'All', '<h2>New (2)</h2>']]) {
+    const s = await page(t, consolePage({ url: at('Mine'), title, rows: ROW, main }));
+    assert.match(await (await nav.openList(s, 'Thing__c', view, { timeout: 4_000 })).ariaSnapshot(), /SMOKE TEST A/, title);
+  }
+  // The first instant of a load: the asked URL and a full wrapper with no list view button, beside the last tab's list.
+  const s = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Recently Viewed', rows: ROW, main: others, tabAt: 800, mainAt: 0 })}<script>const w = document.querySelector('.compact'); const b = w.querySelector('button');
+    w.className = 'full navexSplitViewWrapper'; b.remove(); setTimeout(() => { w.className = 'compact navexSplitViewWrapper'; w.append(b); }, 700)</script>`);
+  assert.equal((await nav.openList(s, 'Thing__c', undefined, { timeout: 5_000 })).consolePanel, true);
+  // Another object's panel, with rows or empty, is not the asked list's Split View while its own tab still loads.
+  for (const rows of ['<li role="row">Panel row</li>', '']) {
+    const s = await page(t, consolePage({ url: at('All'), title: 'Mine', plural: 'Accounts', rows, tabAt: 1_000, mainAt: 2_000, main: table('All', 'Tab row') }));
+    assert.match(await (await nav.openList(s, 'Thing__c', 'All', { timeout: 6_000 })).ariaSnapshot(), /Tab row/);
+    assert.equal(await nav.displayOf(s.page, 'All'), 'Table');
+    await s.page.locator('table').evaluate((e) => e.remove());
+    assert.equal(await nav.displayOf(s.page, 'All'), undefined, 'the panel is no display of main\'s list');
+  }
+});
+
+test('sf_open_list in a console app keeps the custom home, the unread home, one deadline and the language, no org', { timeout: 60_000 }, async (t) => {
+  let answer = async () => overrides(['Tab']);
+  consoleApi(t, async (path) => (/describe/.test(path) ? answer() : undefined));
+  const custom = await page(t, consolePage({ url: '/lightning/o/Thing__c/home', title: 'Mine', plural: 'Accounts', rows: ROW, main: '<h1>My home</h1><button>Go</button>' }));
+  assert.equal((await nav.openList(custom, 'Thing__c', undefined, { timeout: 10_000 })).customHome, true);
+  answer = () => new Promise((_, no) => { setTimeout(() => no(new Error('describe is down')), 2_000); });
+  const unread = await page(t, consolePage({ url: ACCOUNTS, title: 'Mine', plural: 'Accounts', rows: ROW, main: others }));
+  const began = Date.now();
+  await assert.rejects(nav.openList(unread, 'Thing__c', undefined, { timeout: 4_000 }), (e) => e.code === 'LIST_UNAVAILABLE' && /describe is down/.test(e.evidence.overridesUnread));
+  assert.ok(Date.now() - began < 5_500, `one deadline: ${Date.now() - began} ms`);
+  // A Tab override deployed since the home was read as not custom: the open that times out has the next one read again.
+  answer = async () => overrides([]);
+  const deployed = await page(t, consolePage({ url: ACCOUNTS, title: 'Mine', plural: 'Accounts', rows: ROW, main: others }));
+  await assert.rejects(nav.openList(deployed, 'Thing__c', undefined, { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' });
+  answer = async () => overrides(['Tab']);
+  assert.equal((await nav.openList(deployed, 'Thing__c', undefined, { timeout: 5_000 })).customHome, true);
+  const german = await page(t, `${consolePage({ url: ACCOUNTS, title: 'Alle', rows: ROW })}<script>window.$A = { get: () => 'de' }</script>`);
+  const asked = Date.now();
+  await assert.rejects(nav.openList(german, 'Thing__c', 'All', { timeout: 15_000 }), { code: 'UNSUPPORTED_LANGUAGE' });
+  assert.ok(Date.now() - asked < 5_000, `the language ends it at once: ${Date.now() - asked} ms`);
+});
+
+test('sf_list acts only on the list opened last: open in a console\'s side panel, every other action refused, no org', { timeout: 60_000 }, async (t) => {
+  const calls = consoleApi(t);
+  const link = `<li role="row"><a href="/lightning/r/${ID}/view" onclick="event.preventDefault(); history.replaceState(null, '', '${RECORD}'); document.querySelector('section').innerHTML = '<records-highlights2>SMOKE TEST A</records-highlights2>'">SMOKE TEST A</a></li>`;
+  const s = await page(t, consolePage({ url: ACCOUNTS, title: 'All', main: others, rows: link }));
+  await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
+  const before = calls.mock.callCount();
+  const args = { sort: { column: 'Kind' }, delete: { row: 'Acme' }, edit: { row: 'Acme', column: 'Kind', value: 'x' }, massEdit: { rows: ['Acme', 'B'], column: 'Kind', value: 'x' }, changeOwner: { rows: ['Acme'], owner: 'x' }, search: { text: 'x' }, select: { rows: ['Acme'] }, mass: { rows: ['Acme'], button: 'x' }, filter: { field: 'x', operator: 'equals', value: 'x' }, removeFilter: { field: 'x', operator: 'equals', value: 'x' }, display: { display: 'Table' }, move: { row: 'Acme', to: 'x' } };
+  assert.deepEqual([...Object.keys(args), 'open'].sort(), Object.keys(list.ACTIONS).sort(), 'every action is tried');
+  for (const [action, a] of Object.entries(args)) await assert.rejects(list.run(s, action, a), (e) => e.code === 'LIST_IN_PANEL' && /Things All/.test(e.message) && /Split view mode/.test(e.message), action);
+  assert.equal(calls.mock.callCount(), before, 'none of them read or wrote another list');
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST A' })).recordId, ID);
+});
+
+// Which list a delete would act on: the panel shows Things All, the open tab Accounts All, and both could hold the row.
+test('sf_list is held to the list opened last until the page has left: a failed open, a search, a reload and a closed panel, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t, async (path) => { if (/Typo|list-ui/.test(path)) throw Object.assign(new Error('gone'), { evidence: { status: 404 } }); if (/list-info\/Thing__c\/Mine/.test(path)) return { ...INFO, label: 'Mine' }; return undefined; });
+  const s = await page(t, consolePage({ url: ACCOUNTS, title: 'All', main: others, rows: ROW }));
+  const refused = (code, what) => assert.rejects(list.run(s, 'delete', { row: 'Acme' }), (e) => e.code === code && /Things? All|Thing__c Mine/.test(e.message), what);
+  await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
+  await assert.rejects(nav.openList(s, 'Thing__c', 'Typo', { timeout: 4_000 }), { code: 'LIST_UNAVAILABLE' });
+  await refused('LIST_IN_PANEL', 'an open that failed before it left the page');
+  await assert.rejects(nav.search({ ...s, page: { evaluate: async () => { throw new Error('stop'); } } }, 'x'), /stop/);
+  await refused('LIST_IN_PANEL', 'a search');
+  await s.page.reload();
+  await s.page.getByText('Acme').waitFor();
+  await refused('LIST_IN_PANEL', 'a reload');
+  // The panel is closed: the open tab still holds another list, until the user opens the asked one there.
+  await s.page.locator('.compact').evaluate((e) => { e.className = 'collapsed navexSplitViewWrapper'; e.hidden = true; });
+  await refused('NOT_ON_LIST', 'a closed panel');
+  await s.page.evaluate(() => history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=All'));
+  await assert.rejects(list.run(s, 'delete', { row: 'nobody' }), { code: 'ROW_NOT_FOUND' }); // it goes to the page
+  // An open that left the page and did not find its list holds sf_list to that list too.
+  await assert.rejects(nav.openList(s, 'Thing__c', 'Mine', { timeout: 1_500 }), { code: 'LIST_UNAVAILABLE' });
+  await refused('NOT_ON_LIST', 'an open that failed after it left the page');
+  await s.page.goto(ORIGIN + ACCOUNTS); // another page: what it shows is what the caller opened last
+  await s.page.getByText('Acme').waitFor();
+  await assert.rejects(list.run(s, 'delete', { row: 'nobody' }), { code: 'ROW_NOT_FOUND' });
+});
+
+test('sf_list open on a console\'s own list as Split View goes on from the panel it becomes beside the record, no org', { timeout: 30_000 }, async (t) => {
+  consoleApi(t);
+  // Measured: with no tab selected the panel is main's own list; a row opens in a tab and the panel stays, with no list in the URL.
+  const press = "event.preventDefault(); history.replaceState(null, '', this.getAttribute('href')); section.classList.add('active'); section.innerHTML = '<records-highlights2>h</records-highlights2>'";
+  const s = await page(t, consolePage({ url: RECORD, title: 'All', tabAt: null, rows: [ID, ID2].map((id, i) => `<li role="row"><a href="/lightning/r/Thing__c/${id}/view" onclick="${press}">SMOKE TEST ${i}</a></li>`).join('') }));
+  await s.page.goto(`${ORIGIN}/lightning/o/Thing__c/list?filterName=All`);
+  await s.page.waitForURL(`${ORIGIN}/lightning`);
+  await s.page.evaluate(() => history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=All'));
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 0' })).recordId, ID);
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST 1' })).recordId, ID2);
+  // A row whose link holds no id: its checkbox does.
+  await s.page.locator('a').first().evaluate((a, id) => { a.setAttribute('onclick', a.getAttribute('onclick').replace("this.getAttribute('href')", JSON.stringify(a.getAttribute('href')))); a.setAttribute('href', 'javascript: void();'); a.insertAdjacentHTML('beforebegin', `<input type="checkbox" id="23:0__${id}">`); }, ID);
+  const again = () => list.ACTIONS.open[0](s, { row: 'SMOKE TEST 0', timeout: 10_000 });
+  assert.equal((await again()).recordId, ID);
+  await s.page.locator('input').evaluate((e) => e.remove());
+  await assert.rejects(again(), (e) => e.code === 'RECORD_NOT_SHOWN' && /no record id/.test(e.message));
+  await assert.rejects(list.run(s, 'delete', { row: 'SMOKE TEST 1' }), (e) => e.code === 'LIST_IN_PANEL' && /Things All/.test(e.message));
+  await assert.rejects(list.run(s, 'open', { row: 'nobody' }), (e) => e.code === 'ROW_NOT_FOUND' && /drew 2 rows/.test(e.message) && !e.evidence.hintUnread);
+  await s.page.locator('h1 span').last().evaluate((e) => { e.textContent = 'Mine'; }); // the user picks another list in the panel
+  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST 0' }), { code: 'NOT_ON_LIST' });
+});
+
+test('sf_list open on a console tab\'s own list never takes a row from the side panel, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  const s = await page(t, consolePage({ url: '/lightning/o/Thing__c/list?filterName=All', title: 'Mine', rows: ROW.replace('SMOKE TEST A', 'Panel row'), main: '<h1>Things</h1><table role="grid" aria-label="All"><tr><td>Tab row</td></tr></table>' }));
+  await nav.openList(s, 'Thing__c', 'All', { timeout: 4_000 });
+  await assert.rejects(list.run(s, 'open', { row: 'SMOKE TEST A' }), { code: 'NOT_FOUND' }); // this tab has no display menu
+  assert.equal(await nav.displayOf(s.page, 'All'), 'Table');
+  await s.page.locator('table').evaluate((e) => e.remove());
+  assert.equal(await nav.displayOf(s.page, 'All'), undefined, 'the panel is not this list as Split View');
+  // The tab's list as Split View has a pane of its own, beside the panel's.
+  await s.page.locator('section').evaluate((e, html) => { e.innerHTML = html; }, `<records-highlights2>h</records-highlights2><ul role="grid" aria-label="Select an item from this list to open it."><li role="row"><a href="${RECORD}" onclick="event.preventDefault(); history.replaceState(null, '', '${RECORD}'); document.querySelector('section').dataset.opened = 1">SMOKE TEST A</a></li></ul>`);
+  const own = await nav.openList(Object.assign(s, { page: Object.assign(s.page, { goto: async () => {} }) }), 'Thing__c', 'All', { timeout: 4_000 });
+  assert.doesNotMatch(await own.ariaSnapshot(), /Panel row/);
+  assert.equal((await list.run(s, 'open', { row: 'SMOKE TEST A' })).recordId, ID);
 });

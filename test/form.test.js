@@ -591,6 +591,147 @@ test('createRecord picks the named record type when the radios carry description
   await assert.rejects(run([['Alpha', 'The first type', 'gone'], ['Beta']], 'Alpha'), { code: 'VALUE_NOT_SET' });
   assert.ok(Date.now() - began < 3_000, `no radio left answers inside the 3 s given, took ${Date.now() - began} ms`);
 });
+// A console app's tabs, as measured: New replaces the open tab's page with the picker, then the form, neither a dialog.
+const consoleTab = (inner) => `<div class="oneConsoleTabset"><div role="main"><section class="oneConsoleTab">${inner}</section></div></div>`;
+const formTab = (kind, inner) => `<div class="${kind} inlinePanel oneRecordActionWrapper">${inner}</div>`;
+const swap = (html) => `onclick="document.querySelector('section').innerHTML = ${JSON.stringify(html).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
+const consoleStubs = (t, types) => {
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'renderedPage', async () => null);
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Thing__c', fields: [{ apiName: 'Name', label: 'Thing Name', dataType: 'String', editable: true }] }));
+  t.mock.method(api, 'call', async () => ({ createable: true, label: 'Thing', recordTypeInfos: Object.fromEntries(types.map((n) => [n, { name: n, available: true, recordTypeId: `012${n}` }])) }));
+};
+
+test('createRecord in a console app takes the form and the record type picker from their tab, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const s = { page, origin: 'http://127.0.0.1:1' };
+  const fields = formTab('', '<input aria-label="Thing Name"><button onclick="this.closest(\'.inlinePanel\').remove()">Cancel</button><button>Save</button>');
+  const picker = formTab('', `<label><input type="radio" name="rt" onclick="document.title = 'Beta'"> <span>Beta</span></label><button ${swap(fields)}>Next</button>`);
+  // A hidden tab keeps a form of its own, and an open utility panel is a dialog: neither is this form.
+  const beside = `<section class="oneConsoleTab" style="display:none">${fields}</section><div role="dialog" aria-label="Notes"><button>Done</button></div>`;
+  for (const [types, recordType, first] of [[['Master'], undefined, fields], [['Alpha', 'Beta'], 'Beta', picker]]) {
+    consoleStubs(t, types);
+    await page.setContent(consoleTab(`<button ${swap(first)}>New</button>`) + beside);
+    const f = await form.createRecord(s, 'Thing__c', { recordType, timeout: 3_000 });
+    assert.deepEqual(f.missing, []);
+    await form.setFields(f, { Name: 'SMOKE TEST A' });
+    assert.equal(await page.locator('section').first().getByRole('textbox').inputValue(), 'SMOKE TEST A');
+    await form.cancel(f);
+    assert.equal(await page.getByRole('button', { name: 'Save' }).count(), 0, 'the tab\'s form is cancelled');
+    t.mock.restoreAll();
+  }
+  assert.equal(await page.title(), 'Beta');
+});
+
+test('createRecord presses New in the overflow menu of a console\'s side panel, not the open tab\'s, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  consoleStubs(t, ['Master']);
+  t.mock.method(nav, 'openList', async () => Object.assign(page.locator('.panel'), { consolePanel: true }));
+  await page.setContent(`<div class="panel"><button onclick="document.getElementById('m').hidden = false">Show more actions</button></div>
+    ${consoleTab('<button onclick="document.title = \'wrong New\'">New</button>')}
+    <div role="menu" id="m" hidden><div role="menuitem" ${swap(formTab('', '<input aria-label="Thing Name"><button>Save</button>'))}>New</div></div>`);
+  await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 3_000 });
+  assert.equal(await page.title(), '');
+});
+
+test('createRecord returns a component that overrides New at once, with its snapshot, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const box = '<input aria-label="Thing Name"><button>Save</button>';
+  const custom = formTab('overridePresent', `<h2>My New</h2>${box}`);
+  // Its fields can draw late, and one that opens the standard dialog itself shows under it.
+  const after = (html, at) => `<img src="x" onerror="setTimeout(() => { ${at}.insertAdjacentHTML('beforeend', '${html}') }, 500)">`;
+  const late = formTab('overridePresent', `<h2>My New</h2>${after(box.replace(/"/g, ''.padEnd(0)).replace('Thing Name', 'Late'), "document.querySelector('.overridePresent')")}`);
+  const picker = formTab('', `<label><input type="radio" name="rt"> <span>Beta</span></label><button ${swap(custom)}>Next</button>`);
+  const standard = (x) => `<main><section>${x}</section></main>`;
+  const run = async (types, recordType, first, wrap, beside = '') => {
+    consoleStubs(t, types);
+    await page.setContent(wrap(`<button ${swap(first)}>New</button>`) + beside);
+    const began = Date.now();
+    const got = await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { recordType, timeout: 8_000 });
+    assert.ok(Date.now() - began < 7_000, `answered in ${Date.now() - began} ms`);
+    t.mock.restoreAll();
+    return got;
+  };
+  for (const got of [await run(['Master'], undefined, custom, consoleTab), await run(['Master'], undefined, custom, standard), await run(['Alpha', 'Beta'], 'Beta', picker, consoleTab), await run(['Alpha', 'Beta'], 'Beta', custom, consoleTab)]) { // the last: no picker first
+    assert.equal(got.customForm, true);
+    assert.match(got.snapshot, /My New[\s\S]*Thing Name/);
+    assert.match(got.next, /sf_fill/);
+  }
+  assert.match((await run(['Master'], undefined, late, standard)).snapshot, /textbox/);
+  // A dialog that the component draws, or that holds it, is the component's own.
+  const modal = `<section role="dialog" class="slds-modal"><h2>My Modal</h2>${box}</section>`;
+  for (const own of [formTab('overridePresent', modal), `<div role="dialog">${custom}</div>`]) assert.equal((await run(['Master'], undefined, own, standard)).customForm, true, own);
+  const dialog = formTab('overridePresent', `<p>Opening</p>${after('<div role=dialog><input aria-label=Thing><button>Save</button></div>', 'document.body')}`);
+  const f = await run(['Master'], undefined, dialog, standard);
+  assert.equal(f.customForm, undefined, 'the standard dialog over the override is the form');
+  assert.equal(await f.scope.getByRole('button', { name: 'Save' }).count(), 1);
+});
+
+test('createRecord takes the form its press opened, never a form or an override left in the open tab, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const fresh = formTab('', '<input aria-label="Thing Name" id="fresh"><button>Save</button>');
+  for (const kind of ['', 'overridePresent']) {
+    consoleStubs(t, ['Master']);
+    t.mock.method(nav, 'openList', async (s) => { s.reloaded = true; });
+    const open = `onclick="setTimeout(() => { document.querySelector('.old').hidden = true; document.querySelector('.new').innerHTML = ${JSON.stringify(fresh).replace(/"/g, '&quot;')}; }, 700)"`;
+    await page.setContent(`<div class="oneConsoleTabset"><div role="main"><button ${open}>New</button><section class="oneConsoleTab old">${formTab(kind, '<input aria-label="Thing Name"><button>Save</button>')}</section><section class="oneConsoleTab new"></section></div></div>`);
+    const f = await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 5_000 });
+    assert.equal(await f.scope.locator('#fresh').count(), 1, kind || 'form');
+    assert.equal(f.reloaded, true);
+    // A blank page loaded twice is told with an override, and with an error, too.
+    await page.setContent(consoleTab(`<button ${swap(formTab('overridePresent', '<input aria-label="Own">'))}>New</button>`));
+    assert.deepEqual((({ customForm, reloaded }) => [customForm, reloaded])(await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 5_000 })), [true, true]);
+    await page.setContent(consoleTab('no New'));
+    await assert.rejects(form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 1_000 }), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.reloaded === true);
+    t.mock.restoreAll();
+  }
+});
+
+test('a form behind another console tab says which tab to press, and cancel sees a form left in a tab, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  consoleStubs(t, ['Master']);
+  const fields = formTab('', '<input aria-label="Thing Name"><button>Save</button>');
+  await page.setContent(`<div role="tab" title="New Thing" aria-selected="true" aria-controls="t1">New Thing</div>${consoleTab(`<button ${swap(fields)}>New</button>`).replace('<section', '<section id="t1"')}`);
+  const f = await form.createRecord({ page, origin: 'http://127.0.0.1:1' }, 'Thing__c', { timeout: 3_000 });
+  const show = (on) => page.evaluate((v) => { document.getElementById('t1').hidden = !v; document.querySelector('[role=tab]').setAttribute('aria-selected', v); }, on);
+  await show(false);
+  const behind = (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === 'New Thing';
+  await assert.rejects(form.setFields(f, { Name: 'x' }), behind);
+  await assert.rejects(form.cancel(f), behind);
+  // An inline edit that ended on an Aura page leaves its Save there, in a hidden panel (measured): it is over, not behind.
+  const end = (on) => page.locator('#t1').evaluate((e, v) => { e.firstElementChild.classList.toggle('hideEl', v); }, on);
+  await page.locator('#t1').evaluate((e) => { const box = document.createElement('div'); box.append(...e.childNodes); e.append(box); });
+  await end(true);
+  await form.cancel(f);
+  await assert.rejects(form.setFields(f, { Name: 'x' }), { code: 'FORM_CLOSED' });
+  await end(false);
+  await show(true);
+  await form.setFields(f, { Name: 'x' });
+  await page.locator('#t1').evaluate((e, html) => { e.innerHTML = html; }, formTab('', '<button>Next</button>')); // Save & New: the next New starts at its picker
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_CLOSED' && /console tab/.test(e.message));
+  await page.locator('#t1').evaluate((e) => { e.innerHTML = ''; });
+  await form.cancel(f); // control: nothing left
+});
+
+test('editRecord returns a component that overrides Edit at once, and takes a standard dialog, no org', { timeout: 30_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  consoleStubs(t, ['Master']);
+  t.mock.method(nav, 'openRecord', async () => {});
+  let opens;
+  t.mock.method(require('../src/action'), 'press', async () => page.locator('section').evaluate((e, html) => { e.innerHTML = html; }, opens));
+  const edit = async (html) => { opens = html; await page.setContent(consoleTab(formTab('overridePresent', '<p>an old one</p>'))); return form.editRecord({ page }, '001000000000001AAA', { timeout: 5_000 }); };
+  const got = await edit(formTab('overridePresent', '<h2>My Edit</h2><input aria-label="Thing Name"><button>Save</button>'));
+  assert.equal(got.customForm, true);
+  assert.match(got.snapshot, /My Edit/);
+  assert.deepEqual((await edit(`<div role="dialog">${formTab('isModal', '<input aria-label="Thing Name"><button>Save</button>')}</div>`)).missing, []);
+});
+
 test('createRecord reports a home with no New button as ACTION_NOT_AVAILABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);

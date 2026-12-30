@@ -47,18 +47,41 @@ function expectSource(model, source) {
   return model;
 }
 
+// A console can bring back a form or an override left in a tab: one there before the press is not what it opens.
+const OLD = 'data-sf-tester-before';
+const markOld = (s) => s.page.locator(`${A.formTab}, ${A.overrideForm}`).evaluateAll((els, m) => els.forEach((el) => el.setAttribute(m, '')), OLD);
+// Where a form with that footer button opens: a dialog, or for a New in a console app a tab of its own (measured). A dialog
+// inside an override, or around one, is the component's own.
+const hostOf = (s, name) => {
+  const has = s.page.getByRole('button', { name, exact: true });
+  const standard = s.page.getByRole('dialog').and(s.page.locator(`:not(${A.overrideForm} *)`)).filter({ hasNot: s.page.locator(A.overrideForm) });
+  return standard.filter({ has }).or(s.page.locator(`${A.formTab}:not([${OLD}])`).filter({ has }));
+};
+// Waits for it and returns { host }, or { custom } for a component that overrides the action, with its snapshot: that opens
+// as a page, no standard form. One that opens the standard dialog itself shows under it, so the dialog wins.
+async function opened(s, button, timeout) {
+  const host = hostOf(s, button);
+  const custom = s.page.locator(`${A.overrideForm}:not([${OLD}])`).filter({ visible: true }).first();
+  await host.or(custom).first().waitFor({ timeout });
+  if (await host.count()) return { host };
+  await host.or(custom.getByRole('textbox')).or(custom.getByRole('combobox')).first().waitFor({ timeout: 5_000 }).catch((e) => { if (e.name !== 'TimeoutError') throw e; }); // it draws late
+  if (await host.count()) return { host };
+  return { custom: { customForm: true, url: s.page.url(), next: 'a custom component overrides this action and is open now, no standard form: go on with sf_fill and sf_click, then read the record with sf_api', snapshot: await snapshot(custom) } };
+}
+
 async function editRecord(s, recordId, { timeout = 30_000, actionTimeout = 10_000, source } = {}) {
   await nav.openRecord(s, recordId);
   const model = expectSource(await discover.formModel(s, recordId, { mode: 'Edit', flexiPageApiName: await discover.renderedPage(s) }), source);
+  await markOld(s);
   await action.press(s, 'Edit', { actionTimeout, recordId });
-  const save = s.page.getByRole('button', { name: 'Save', exact: true });
-  await save.waitFor({ timeout });
-  return formOf(s, recordId, model, s.page.getByRole('dialog').filter({ has: save }));
+  const { host, custom } = await opened(s, 'Save', timeout);
+  return custom || formOf(s, recordId, model, host);
 }
 
-// The New dialog for an object, from the Create layout of the record type chosen, or from the record page the dialog
+// The New form for an object, from the Create layout of the record type chosen, or from the record page the dialog
 // follows when that page is Dynamic Forms (measured: it shows the page's fields).
-async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } = {}) {
+const createRecord = (s, ...args) => nav.tellReload(s, () => openNew(s, ...args));
+async function openNew(s, objectApiName, { recordType, timeout = 30_000 } = {}) {
   nav.segment(objectApiName);
   // Refused from object-info before any page: no create access, or a record type to choose that the caller did not name.
   const info = await api.call(s, `/ui-api/object-info/${objectApiName}`);
@@ -74,7 +97,8 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
   // A custom page in place of the home has its own New, whose dialog is no standard form: never pressed.
   if (home?.customHome) throw new SfUiError('CUSTOM_HOME', `the ${objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill`, { objectApiName, url: s.page.url(), snapshot: await snapshot(home) });
   const label = esc(String(info.label || '').trim());
-  const main = s.page.getByRole('main');
+  await markOld(s);
+  const main = home?.consolePanel ? home : s.page.getByRole('main'); // the side panel has a New of its own, beside another tab
   // New or New <label>, as a button or a menu item; both showing, the exact New, so neither clashes; two of the one
   // pressed are AMBIGUOUS naming each (F23): pressing the first would be a guess.
   const news = (at, role) => ({ exact: at.getByRole(role, { name: 'New', exact: true }), named: at.getByRole(role, { name: new RegExp(`^New${label ? ` ${label}` : ''}$`) }) });
@@ -108,7 +132,8 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
     await pressNew(item);
   }
   if (recordType != null) {
-    const picker = s.page.getByRole('dialog').filter({ has: s.page.getByRole('button', { name: 'Next', exact: true }) });
+    const { host: picker, custom } = await opened(s, 'Next', timeout);
+    if (custom) return custom;
     // The radio is a hidden Aura input; its label text takes the click, as a user's would. The radio read is that
     // label's own, never one found by name, since a type's description joins its name; gone or unchecked, in time.
     const text = picker.getByText(recordType, { exact: true });
@@ -117,14 +142,13 @@ async function createRecord(s, objectApiName, { recordType, timeout = 30_000 } =
     if (!checked) throw new SfUiError('VALUE_NOT_SET', `the record type picker did not take "${recordType}"`, { objectApiName, recordType });
     await picker.getByRole('button', { name: 'Next', exact: true }).click({ timeout });
   }
-  await s.page.getByRole('dialog').first().waitFor({ timeout });
+  const { host, custom } = await opened(s, 'Save', timeout);
+  if (custom) return custom;
   await requireEnglish(s);
-  const save = s.page.getByRole('button', { name: 'Save', exact: true });
-  await save.waitFor({ timeout });
   const recordTypeId = recordType != null ? types.find((r) => r.name === recordType).recordTypeId : undefined;
   const flexiPageApiName = await discover.renderedPage(s, { create: objectApiName });
   const model = await discover.formModel(s, null, { mode: 'Create', objectApiName, recordTypeId, flexiPageApiName });
-  return formOf(s, null, model, s.page.getByRole('dialog').filter({ has: save }));
+  return formOf(s, null, model, host);
 }
 
 // Inline edit: a view field's pencil ("Edit <label>") turns the detail panel into a form with a footer Save.
@@ -183,8 +207,14 @@ async function formOf(s, recordId, model, open) {
 
 // Navigation closes the edit dialog, so a form object can outlive it; say so instead of waiting on nothing.
 const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open`, { recordId: f.recordId });
+// The form's own tab in a console, when another one is selected: the form is there, and its tab brings it back.
+async function behind(f) {
+  const tab = f.marked && (await f.marked.and(f.s.page.locator(`:not(${A.endedEdit} *)`)).evaluateAll((els) => [...document.querySelectorAll('[role=tab][aria-selected="false"]')]
+    .find((t) => els.some((el) => document.getElementById(t.getAttribute('aria-controls'))?.contains(el)))?.title));
+  return tab && new SfUiError('FORM_BEHIND', `the form for ${f.recordId || 'the new record'} is in the tab "${tab}", behind the one that shows: press it with sf_click role tab, then go on`, { recordId: f.recordId, tab });
+}
 async function stillOpen(f) {
-  if (!(await isOpen(f))) throw gone(f);
+  if (!(await isOpen(f))) throw (await behind(f)) || gone(f);
   await uncovered(f);
 }
 
@@ -851,8 +881,8 @@ async function save(f, { timeout = 30_000 } = {}) {
       const now = tasks && (await read((signal) => tasksNamed(f, signal)));
       const made = now ? now.filter((id) => !tasks.includes(id)) : []; // no count from a read that failed: unread says why
       if (made.length === 1) return createdAs(made[0], { recordIdFrom: 'the one Task this user created with this Subject during the save' });
-      const why = !tasks ? `the New dialog closed but no new record page opened${f.model.objectApiName === 'Task' ? ', and the Tasks with this Subject could not be read before the Save (unread says why)' : ''}` : !now ? 'the New dialog closed on the Task home, and the Tasks with this Subject could not be read after the Save (unread says why)'
-        : `the New dialog closed on the Task home, and this user holds ${made.length ? `${made.length} new Tasks` : 'no new Task'} with this Subject since the Save, not one`;
+      const why = !tasks ? `the New form closed but no new record page opened${f.model.objectApiName === 'Task' ? ', and the Tasks with this Subject could not be read before the Save (unread says why)' : ''}` : !now ? 'the New form closed on the Task home, and the Tasks with this Subject could not be read after the Save (unread says why)'
+        : `the New form closed on the Task home, and this user holds ${made.length ? `${made.length} new Tasks` : 'no new Task'} with this Subject since the Save, not one`;
       throw new SfUiError('CREATE_UNCONFIRMED', why, { url: page.url(), toasts: raised(page), ...(now && { tasksMade: made.length }), ...(unread.length && { unread }) });
     }
     if (f.recordId && !nav.showsRecord(page.url(), f.recordId)) {
@@ -1037,6 +1067,9 @@ async function cancel(f) {
   if (!(await isOpen(f))) { // navigation closed it; a form left in its place (Save & New's next New) is not cancelled
     const dialogs = await others(f, f.s.page.getByRole('button', { name: 'Save', exact: true }));
     if (dialogs.length) throw new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open; the form on screen is the dialog ${dialogs.map((d) => `"${d}"`).join(', ')}, which this tool did not open`, { recordId: f.recordId, dialogs });
+    const back = await behind(f);
+    if (back) throw back;
+    if (await f.s.page.locator(A.formTab).filter({ visible: true }).count()) throw new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open; the console tab on screen holds a form this tool did not open`, { recordId: f.recordId });
     return;
   }
   await uncovered(f);

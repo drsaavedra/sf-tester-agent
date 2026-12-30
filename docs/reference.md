@@ -7,6 +7,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [How it works](#how-it-works): the loop, and what one tool call does
 - [First run, then every push](#first-run-then-every-push): saved routes, promotion, and the check before a replay
 - [What it refuses, and why](#what-it-refuses-and-why)
+- [Console apps](#console-apps): forms in tabs, and lists in the side panel
 - [Experience Cloud sites](#experience-cloud-sites): why a site cannot be tested yet
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
@@ -141,6 +142,27 @@ The diagrams are Excalidraw files: open one in Excalidraw to edit it.
   the finding. Going around it would test something other than what a user gets.
 - **A user whose Lightning language is not English.** `UNSUPPORTED_LANGUAGE`: sf-tester finds Lightning's own
   controls by their English names (Edit, Save, Close).
+
+## Console apps
+
+A console app opens records, lists and New forms in tabs. sf-tester works in it as follows:
+
+- **New forms.** `sf_create_record` finds the form and the record type picker in their tab. `sf_set_fields`, `sf_save`
+  and `sf_cancel` do the same checks there as on a dialog. If another tab shows, they answer `FORM_BEHIND` and name the
+  tab of the form. Press that tab with `sf_click`, then continue. Edit opens a dialog, as in a standard app.
+- **The side panel.** A console app can show the list of an object from its navigation bar in a panel beside the open
+  tab. `sf_open_list` then returns the panel with a `warning`, and `url` is that of the open tab. In the panel,
+  `sf_list` takes only `open`. All other actions answer `LIST_IN_PANEL`, because the open tab can show the list of
+  another object. To use them, hide the panel with `sf_click` "Split view mode" and open the list again.
+- **The list opened last.** `sf_list` acts only on the list that `sf_open_list` opened last. An open that fails before it
+  leaves the page changes nothing. A search and a reload also keep that list. If no panel shows the list and the open tab
+  shows a different list, `sf_list` answers `NOT_ON_LIST` and names the two lists. The next page ends this. After
+  `sf_list open` on a list in the main area, the list moves to the panel, and `sf_list` uses it there.
+- **No open tab.** When all tabs are closed, the list shows in the panel and `url` ends in `/lightning`. `sf_open_list`
+  then waits 5 s, because a console can restore its tabs late.
+- **A blank page.** A console sometimes stays blank after its page loads. After 8 s with no tab and no list,
+  `sf_open_list` and `sf_create_record` load the page one more time. Their result, or the evidence of their error, then has
+  `reloaded: true`. A user must also load such a page again, so put it in the report.
 
 ## Experience Cloud sites
 
@@ -1145,7 +1167,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_form_model` | `readSideEffect` | The form this user gets for a record (it opens the record page, closing any open form): fields with label, type, editable, required, section; from the page on a Dynamic Forms page. |
 | `sf_object_context` | `read` | The Salesforce facts a tester cannot see on the page, for one object ... |
 | `sf_edit_record` | `readSideEffect` | Open the standard Edit dialog for a record as this user. |
-| `sf_create_record` | `readSideEffect` | Open the New dialog for an object as this user ... |
+| `sf_create_record` | `readSideEffect` | Open the New form for an object as this user ... |
 | `sf_edit_inline` | `readSideEffect` | Open inline edit from the pencil on one view field of a record page (the detail panel becomes a form with a footer Save). |
 | `sf_set_fields` | `read` | Set fields on the open edit form by API name; sf_save then stores them. |
 | `sf_save` | `uiWrite` | Save the open form. |
@@ -1270,13 +1292,15 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
-| `FORM_CLOSED` | 2 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
+| `FORM_BEHIND` | 1 | `form.js` | the form for {...} is in the tab "{tab}", behind the one that shows: press it with sf_click role tab, then go on |
+| `FORM_CLOSED` | 3 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |
 | `INVALID_VALUE` | 7 | `api.js`, `form.js` | q holds a lone surrogate, which no URL can carry |
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
+| `LIST_IN_PANEL` | 1 | `list.js` | {at.title} shows in the console's side panel: {nav.PANEL_WAY} |
 | `LIST_MISMATCH` | 2 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server; {differs(x)}) |
-| `LIST_UNAVAILABLE` | 7 | `nav.js` | {what} did not load |
+| `LIST_UNAVAILABLE` | 8 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
 | `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
@@ -1286,7 +1310,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
 | `NOT_FOUND` | 14 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
-| `NOT_ON_LIST` | 1 | `list.js` | no list view is open: open one with sf_open_list first |
+| `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 4 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
 | `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
@@ -1297,7 +1321,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NO_CATALOGUE` | 2 | `combinations.js` | pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes; or the file named is not a route catalogue, or not valid JSON |
 | `NO_DISPLAY` | 1 | `session.js` | headed: true needs a display, and this host has none; start without headed, or run where a window can open |
 | `NO_DOWNLOAD` | 1 | `act.js` | "{...}" started no download |
-| `NO_FORM` | 1 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first |
+| `NO_FORM` | 1 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click |
 | `NO_HIGHLIGHTS` | 1 | `nav.js` | {recordId}'s page drew no record page and no error card within {timeout} ms: a slow page, or an object the user cannot read |
 | `NO_MAP` | 1 | `server.js` | this session has no map: name flexiPages or lwcs beside to |
 | `NO_PERSONA_USER` | 1 | `validity.js` | no active user with profile {profile} has exactly these perm sets: {...} |
@@ -1309,7 +1333,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `OWNER_NOT_CHANGED` | 1 | `list.js` | {id} is owned by {x.name}, not {owner} |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
-| `RECORD_NOT_SHOWN` | 2 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
+| `RECORD_NOT_SHOWN` | 3 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
 | `RECORD_UNAVAILABLE` | 1 | `nav.js` | {recordId} did not load |
 | `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |

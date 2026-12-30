@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, discover, action, act, api, modal } = require('..');
+const { session, discover, action, act, api, modal, nav } = require('..');
 const { auth, env, skip, probe, localPage, record, account, stamp, startSession } = require('./helpers');
 
 // No org: a Developer Edition org draws the panel's quick actions as buttons, then again with them in the menu (the
@@ -229,6 +229,27 @@ test('action', { skip, timeout: 300_000 }, async (t) => {
   await t.test('action.launch refuses an action the record does not offer', async () => {
     await assert.rejects(action.launch(s, id, 'SfUiProbe__c.NoSuchAction'), (e) => e.code === 'ACTION_NOT_AVAILABLE' && e.evidence.actions.includes('SfUiProbe__c.Bump'));
   });
+});
+
+test('discover.actions lists the activity actions a Dynamic Actions panel draws, and none of a layout\'s, no org', { timeout: 30_000 }, async (t) => {
+  const id = '001000000000001AAA';
+  const page = await localPage(t);
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<one-record-home-flexipage2><forcegenerated-flexipage_acc_page_account__view_js>x</forcegenerated-flexipage_acc_page_account__view_js></one-record-home-flexipage2>' }));
+  await page.goto(`https://x.lightning.force.com/lightning/r/Account/${id}/view`);
+  t.mock.method(nav, 'openRecord', async () => ({}));
+  let dynamic = 'true';
+  const panel = () => ({ componentName: 'force:highlightsPanel', identifier: 'p', componentInstanceProperties: [{ name: 'enableActionsConfiguration', value: dynamic },
+    { name: 'actionNames', valueList: { valueListItems: [{ value: 'Edit' }, { value: 'Global.Send_Email' }, { value: 'Global.Unlisted' }] } }] });
+  t.mock.method(api, 'call', async (s, path) => {
+    if (/Metadata/.test(path)) return { records: [{ Metadata: { flexiPageRegions: [{ name: 'header', itemInstances: [{ componentInstance: panel() }] }] } }] };
+    if (/FlexiPage/.test(path)) return { records: [{ DeveloperName: 'Acc_Page' }] };
+    return { actions: { [id]: { actions: [{ apiName: 'Edit', label: 'Edit', type: 'StandardButton', section: 'Page' },
+      { apiName: 'Global.Send_Email', label: 'Send Email', type: 'QuickAction', section: 'ActivityComposer' }, { apiName: 'Global.LogACall', label: 'Log a Call', type: 'QuickAction', section: 'ActivityComposer' }] } } };
+  });
+  const names = async () => (await discover.actions({ page }, id)).map((a) => a.apiName);
+  assert.deepEqual(await names(), ['Edit', 'Global.Send_Email']);
+  dynamic = 'false'; // control: the layout's activity actions sit in the composer, not in the header
+  assert.deepEqual(await names(), ['Edit']);
 });
 
 // On a Dynamic Actions page (the break fixture's gate and Account pages) the panel's own list and rules decide, not the

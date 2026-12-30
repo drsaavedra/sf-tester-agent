@@ -31,8 +31,13 @@ function counts(text) {
 
 // The open list's names, its list-info and its parts on the page.
 async function context(s) {
+  const at = await nav.held(s);
+  if (await at?.panel?.isVisible()) throw new SfUiError('LIST_IN_PANEL', `${at.title} shows in the console's side panel: ${nav.PANEL_WAY}`, { url: s.page.url() });
   const { objectApiName, listView } = listOf(s.page.url());
   const info = await nav.listInfo(s, objectApiName, listView);
+  if (at && (at.objectApiName !== objectApiName || (at.view && at.view !== info.label))) {
+    throw new SfUiError('NOT_ON_LIST', `${at.title}, the list opened last, does not show; the open tab shows ${objectApiName} ${info.label}: open the one you mean with sf_open_list`, { url: s.page.url() });
+  }
   const main = s.page.getByRole('main');
   return {
     s, objectApiName, listView, info, main,
@@ -757,24 +762,35 @@ async function move(s, { row, to, timeout = 15_000 }) {
   return { recordId, field, from: before[field].displayValue ?? before[field].value, to, ...(dependencies && { dependencies }) };
 }
 
-// Opens a record from the split view's list pane; the record page must show it beside the pane.
+// Opens a record from the split view's list pane, or a console's side panel when the list was opened there; the record
+// page must show it beside the pane.
 async function open(s, { row, timeout = 30_000 }) {
-  await display(s, { display: 'Split View', timeout });
-  const pane = nav.splitPane(s.page); // in main or not by app
+  const now = await nav.held(s);
+  const at = (await now?.panel?.isVisible()) && now;
+  if (!at) await display(s, { display: 'Split View', timeout });
+  // In main or not by app. With no tab selected a console's panel is the open list's own; the row's tab then stands beside it.
+  const panel = at ? at.panel : nav.consolePanel(s.page);
+  const inPanel = at || (await nav.mainPane(s.page).and(nav.splitPane(panel)).isVisible());
+  const pane = inPanel ? nav.splitPane(panel) : nav.mainPane(s.page);
+  const own = !at && inPanel && await context(s);
   const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
     // The pane draws 50 rows and the next ones on a scroll.
     const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
-    if (e.code === 'ROW_NOT_FOUND') await context(s).then(hint).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hintUnread: x.message }; });
+    if (e.code === 'ROW_NOT_FOUND') await (at ? hint({ s, status: panel.getByRole('status') }) : context(s).then(hint)).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hintUnread: x.message }; });
     throw e;
   });
-  const recordId = idOf(await link.getAttribute('href'));
+  // A Recently Viewed panel can keep rows whose links hold no id (measured): the row's checkbox does.
+  const id = await link.evaluate((a) => [a.getAttribute('href'), a.closest('[role=row]')?.querySelector('input[type=checkbox]')?.id]);
+  const recordId = idOf(id[0]) || /__(\w{18})$/.exec(id[1])?.[1];
+  if (!recordId) throw new SfUiError('RECORD_NOT_SHOWN', `the row "${row}" holds no record id, so what it opens cannot be checked: press it with sf_click`, { row, url: s.page.url() });
   await act.click(pane, { row, partRow: true, role: 'link', timeout: 10_000 });
-  await confirmSplit(s, recordId, timeout);
+  await confirmSplit(s, recordId, timeout, pane);
+  if (own) await nav.hold(s, { objectApiName: own.objectApiName, view: own.info.label, ...(await nav.titled(s, panel)) });
   return { recordId, url: s.page.url() };
 }
 // The record page shows that record, its highlights loaded, with the split view's list still beside it.
-const confirmSplit = (s, recordId, timeout) => until(async () => nav.showsRecord(s.page.url(), recordId)
-  && (await s.page.getByRole('main').locator(A.highlights).first().isVisible()) && (await nav.splitPane(s.page).isVisible()),
+const confirmSplit = (s, recordId, timeout, pane = nav.mainPane(s.page)) => until(async () => nav.showsRecord(s.page.url(), recordId)
+  && (await s.page.getByRole('main').locator(A.highlights).filter({ visible: true }).count()) > 0 && (await pane.isVisible()),
 Boolean, { timeout, code: 'RECORD_NOT_SHOWN', message: () => `${recordId} is not open beside the split view list` });
 
 // Each action: its function, the arguments it needs and the ones it may take; any other is BAD_ARGS, never ignored.

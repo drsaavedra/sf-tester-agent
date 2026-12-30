@@ -42,6 +42,8 @@ async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {})
 
 const SPLIT = 'Select an item from this list to open it.'; // the split view's list pane: in main (Sales), not (SF UI App)
 const splitPane = (page, { includeHidden } = {}) => page.getByRole('grid', { name: SPLIT, exact: true, includeHidden });
+// Main's own list is never read through a console's side panel: this is the one place that keeps them apart.
+const mainPane = (page, opts) => splitPane(page, opts).and(page.locator(`:not(${A.consoleBeside} *)`));
 // What a list shows in each display, with rows or none: its grid, a Kanban column "Fruit (1)", or the split pane.
 function displays(page, gridName) {
   const main = page.getByRole('main');
@@ -53,7 +55,7 @@ function displays(page, gridName) {
     Table: (titled ? grid.or(titled) : grid).filter({ visible: true }).or(main.getByRole('heading', { name: 'Nothing to see here' })).first(),
     Kanban: main.getByRole('heading', { level: 2, name: /\(\d+\+?\)$/ }).or(main.getByText(/^You don't have any /)).first(),
     // An empty split view hides its pane and says so: Recently Viewed (sfui-s4-flow), a named list (sfui-s4-map).
-    'Split View': splitPane(page).filter({ visible: true }).or(main.getByRole('heading', { name: 'No record selected' }))
+    'Split View': mainPane(page).filter({ visible: true }).or(main.getByRole('heading', { name: 'No record selected' }))
       .or(emptySplit(main)).first(),
   };
 }
@@ -61,7 +63,7 @@ function displays(page, gridName) {
 // in main or, in the SF UI App, outside it with the pane (measured). A switch keeps the other display's text hidden,
 // and a hidden pane beside a shown table (measured): the shown text, with no table shown in main.
 const emptySplit = (main) => main.getByText(/^You haven't viewed any .+ recently\.$/)
-  .or(main.page().locator('body').filter({ has: splitPane(main.page(), { includeHidden: true }) })
+  .or(main.page().locator('body').filter({ has: mainPane(main.page(), { includeHidden: true }) })
     .filter({ hasNot: main.locator('table').filter({ visible: true }) }).getByText('No items to display.', { exact: true }).filter({ visible: true })).first();
 // The display a list page shows now, or undefined while none has rendered.
 async function displayOf(page, gridName) {
@@ -102,10 +104,8 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
     return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   }
   await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {
-    if (custom instanceof Error && e.name === 'TimeoutError') throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), overridesUnread: custom.message });
-    // A Tab override deployed since the read: drop "not custom" so the next open reads again.
-    if (home && custom === false && e.name === 'TimeoutError') s.customHomes.delete(home.object);
-    throw e;
+    const unread = home && e.name === 'TimeoutError' && homeUnread(s, home, custom);
+    throw unread ? new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), ...unread }) : e;
   });
   const shown = await displayOf(s.page, gridName);
   if (shown === 'Table' || !listViews) return main;
@@ -114,7 +114,7 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
   if (shown !== 'Split View' || await emptySplit(main).isVisible()) return main;
   // "No record selected" renders before the pane, or an empty list's text (SF UI App, measured): wait for either, else
   // the caller's snapshot holds no rows (main as before).
-  const pane = splitPane(s.page).filter({ visible: true }).first();
+  const pane = mainPane(s.page).filter({ visible: true }).first();
   return pane.or(emptySplit(main)).filter({ visible: true }).first().waitFor({ timeout: Math.min(timeout, 10_000) }).then(async () => ((await pane.isVisible()) ? pane : main),
     () => Object.assign(main, { warning: 'the list shows as Split View but its list pane did not render: the snapshot is the main area, not rows' }));
 }
@@ -138,10 +138,96 @@ function customHome(s, objectApiName, timeout) {
   }
   return { object: objectApiName, answer: m.get(objectApiName) };
 }
+// What a home that did not show says of that read: its failure. A "not custom" is dropped, as a Tab override can have been
+// deployed since, so the next open reads again.
+function homeUnread(s, home, custom) {
+  if (custom === false) s.customHomes.delete(home.object);
+  return custom instanceof Error ? { overridesUnread: custom.message } : null;
+}
+
+// A console app lists an object of its navigation bar in a panel beside the open tab, outside main, and the URL stays
+// that tab's (measured); any other object opens as a tab of its own.
+const consolePanel = (page) => page.locator(A.consolePanel).filter({ visible: true }).first();
+// The list opened last in a console while main does not show it: { objectApiName, view (its label), title, panel }. sf_list is
+// held to it until the page has left, which a reload has not: the same tabs come back.
+const pageNow = (s) => s.page.evaluate(() => ({ born: performance.timeOrigin, reload: performance.getEntriesByType('navigation')[0]?.type === 'reload' }));
+const hold = async (s, opened) => { s.panelList = Object.assign(opened, { born: (await pageNow(s)).born }); };
+async function held(s) {
+  if (!s.panelList) return null;
+  const { born, reload } = await pageNow(s);
+  if (born !== s.panelList.born && !reload) s.panelList = null;
+  return s.panelList;
+}
+// A side panel's title, and the panel for as long as it shows that list.
+async function titled(s, panel) {
+  const title = (await panel.getByRole('heading', { level: 1 }).innerText()).replace(/\s+/g, ' ').trim();
+  return { title, panel: panel.filter({ has: s.page.getByRole('heading', { level: 1, name: title, exact: true }) }) };
+}
+const PANEL_WAY = 'there sf_list takes only open. For its other actions, hide the panel with sf_click "Split view mode", then open the list again';
+// A console whose blank page was loaded a second time says so with whatever the call ends in, its error too.
+async function tellReload(s, call) {
+  s.reloaded = false;
+  try {
+    const got = await call();
+    return s.reloaded ? Object.assign(got, { reloaded: true }) : got;
+  } catch (e) { throw s.reloaded ? Object.assign(e, { evidence: { ...e.evidence, reloaded: true } }) : e; }
+}
+const TABS_MS = 5_000; // a console brings back its tabs up to 2 s after its panel drew (measured), and has none after that
+const BLANK_MS = 8_000; // a console drew its panel or a tab 1 to 3 s after its page loaded
+// A console's side panel when it shows the asked list, or null when main does (or no console is open). Main can hold
+// another list beside the panel, so it counts only while the URL names the one asked for (listViews: its names).
+async function inConsolePanel(s, objectApiName, label, timeout, home, listViews) {
+  const end = Date.now() + timeout;
+  let custom;
+  if (home) home.answer.then((v) => { custom = v; });
+  const main = s.page.getByRole('main');
+  const failed = s.page.getByRole('heading', { name: 'Something went wrong' });
+  const tabs = s.page.locator(A.consoleTabs);
+  // Attached: a console with no open tab has an empty main, and a collapsed panel does not show.
+  await main.or(failed).filter({ visible: true }).or(tabs).first().waitFor({ state: 'attached', timeout });
+  if (!(await tabs.count())) return null;
+  const at = { objectApiName, view: label, title: `${objectApiName} ${label || 'home'}` };
+  await hold(s, at); // before a read or a wait below can fail
+  // An object the UI API does not serve answers 400 (Dashboard) and has no label to match a panel by: main decides.
+  const { labelPlural: plural } = await api.call(s, `/ui-api/object-info/${objectApiName}`).catch((e) => { if (e.evidence?.status !== 400) throw e; return {}; });
+  const ofObject = consolePanel(s.page).filter({ has: s.page.getByRole('button', { name: `Select a List View: ${plural}`, exact: true }) });
+  const panel = ofObject.filter({ has: s.page.getByRole('heading', { level: 1, name: label && `${plural} ${label}`, exact: true }) });
+  const drawn = splitPane(panel).getByRole('row').or(panel.getByText(/^(No items to display\.|You haven't viewed any .+ recently\.)$/)).filter({ visible: true }).first();
+  const own = Object.values(displays(s.page, label)).reduce((a, b) => a.or(b)).or(failed).first();
+  // A console can stay blank, with no tab and an empty panel, however long one waits; a reload draws it (measured).
+  let blankAt = Date.now() + BLANK_MS;
+  let bareAt;
+  for (; Date.now() < end; await s.page.waitForTimeout(250)) {
+    await requireEnglish(s); // the panel is found by its English label
+    const blank = !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count());
+    if (custom === true && !blank) return null;
+    if (blank && Date.now() > blankAt) {
+      await s.page.reload({ timeout: Math.max(1, end - Date.now()) });
+      blankAt = Infinity; // once
+      s.reloaded = true;
+    }
+    const [ownShown, panelShown] = [await own.isVisible(), await drawn.isVisible()];
+    // The page's own location, read after the list: page.url() can lag it, and name the object asked for a moment longer.
+    const [path, view] = await s.page.evaluate(() => [window.location.pathname, new URLSearchParams(window.location.search).get('filterName')]);
+    // A home's URL names no view or any: it is main's unless the panel lists the object. A full panel has its list button
+    // once it holds that list: before that the page can still show what it showed last (measured).
+    if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && (await s.page.locator(A.consoleMain).count())
+      && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return null;
+    if (panelShown) bareAt ??= Date.now() + TABS_MS;
+    // Until its tabs are restored, first at /lightning, a press in the panel can open behind them (measured).
+    if (panelShown && ((await tabs.getByRole('tab').count()) ? path !== '/lightning' && !(await tabs.getByRole('tab', { name: 'Loading...', selected: true }).count()) : Date.now() > bareAt)) {
+      Object.assign(at, await titled(s, panel));
+      at.view = at.title.slice(plural.length + 1);
+      return at.panel;
+    }
+  }
+  throw new SfUiError('LIST_UNAVAILABLE', `the console showed ${objectApiName} ${label || 'home'} neither in a tab nor in its side panel within ${timeout} ms`, { objectApiName, url: s.page.url(), ...(home && homeUnread(s, home, custom)) });
+}
 
 // An object's list view by its API name (DeveloperName), or the object's home page when none is given.
 // A list-info 404 falls back to the one view that pickName finds (name any case, label, name after ns__).
-async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
+const openList = (s, ...args) => tellReload(s, () => goToList(s, ...args));
+async function goToList(s, objectApiName, listViewApiName, { timeout = 60_000 } = {}) {
   segment(objectApiName);
   const typed = listViewApiName;
   let info, warning;
@@ -162,7 +248,12 @@ async function openList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
   }
   const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
   await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
-  const main = await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, timeout, info && info.label, info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id], home);
+  const end = Date.now() + timeout;
+  const views = info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id];
+  const panel = await inConsolePanel(s, objectApiName, info && info.label, timeout, home, views);
+  const main = panel || await listLoaded(s, `${objectApiName} ${listViewApiName || 'home'}`, Math.max(1, end - Date.now()), info && info.label, views, home);
+  if (panel) Object.assign(main, { consolePanel: true, warning: `the list shows in the console's side panel, beside the open tab, whose url this is: ${PANEL_WAY}` });
+  else s.panelList = null;
   if (warning) main.warning = main.warning ? `${warning}; ${main.warning}` : warning;
   return main;
 }
@@ -406,4 +497,4 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-module.exports = { SPLIT, splitPane, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
+module.exports = { SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };

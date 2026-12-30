@@ -199,9 +199,12 @@ lib.nav.openTab = (s, tab, opts) => {
 // An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
 const realOpenList = lib.nav.openList;
 lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'CustomHome__c'
-  ? { customHome: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
+  ? { customHome: true, reloaded: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
   : realOpenList(s, objectApiName, ...rest));
-lib.form.createRecord = async () => ({ missing: [], model: { fields: [] } }); // the New dialog opens
+// The New form opens, on a page loaded twice; Custom__c's New is overridden by a component, and so is every Edit.
+lib.form.createRecord = async (s, objectApiName) => (objectApiName === 'Custom__c' ? { customForm: true, snapshot: 'stub' }
+  : objectApiName === 'Slow__c' ? Promise.reject(Object.assign(new Error('Timeout 1 ms exceeded'), { name: 'TimeoutError', evidence: { reloaded: true } })) : { reloaded: true, missing: [], model: { fields: [] } });
+lib.form.editRecord = async () => ({ customForm: true, snapshot: 'stub' });
 // STUB_SAVES: the form tools and the list edits save, with no page. A create makes a0X5g00000NeWrEcAF; a list row is its record's Id. A Name of block, conflict, duplicate or held gives the next save that outcome (held: unchanged).
 if (process.env.STUB_SAVES) {
   const form = (recordId) => ({ recordId, missing: [], model: { source: 'pageLayout', objectApiName: 'Stub__c', fields: [] } });
