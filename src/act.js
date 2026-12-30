@@ -340,7 +340,18 @@ async function toasts(page, { timeout = 5_000 } = {}) {
   return raised(page);
 }
 
+// An object's home swaps its address for its list's 0.4 to 1.4 s after it opens, and Lightning drops the page that a press opened
+// just before that (4 of 10 measured), so a press waits for the swap: once a visit on a home that is no list, which has none.
+const HOME_MS = 3_000;
+const homes = new WeakMap(); // page -> the home address that did not change
+async function pastHome(page) {
+  const at = page?.url() ?? ''; // a frame's own locator names no page
+  if (!/\/lightning\/o\/\w+\/home$/.test(at)) return void (page && homes.delete(page));
+  if (homes.get(page) !== at) await page.waitForURL((u) => u.href !== at, { timeout: HOME_MS, waitUntil: 'commit' }).catch((e) => { if (e.name !== 'TimeoutError') throw e; homes.set(page, at); });
+}
+
 async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, pressing, timeout = 10_000 } = {}) {
+  await pastHome(scope.url ? scope : scope.page?.());
   const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
   const popups = await popupsOf(target, target.page());

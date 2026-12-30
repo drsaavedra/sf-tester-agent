@@ -1566,6 +1566,20 @@ test('hover by selector goes through the chart\'s own clear shape, not a layer o
   await assert.rejects(act.hover(page, { selector: '.bar', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.evidence.over === 'the dialog "New Order"');
 });
 
+// No org: an object home that swaps its address for its list's 700 ms after it opens, as Lightning's does, and one that keeps it.
+test('a click on an object home waits until it is its list, and once only on a home that is no list', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<button onclick="document.title = location.pathname">Go</button>
+    <script>if (/Listed/.test(location.pathname)) setTimeout(() => history.replaceState({}, '', '/lightning/o/Listed/list?filterName=__Recent'), 700);</script>` }));
+  const click = async () => { const from = Date.now(); await act.click(page, { name: 'Go' }); return [await page.title(), Date.now() - from]; };
+  await page.goto('http://org.test/lightning/o/Listed/home');
+  assert.equal((await click())[0], '/lightning/o/Listed/list');
+  await page.goto('http://org.test/lightning/o/Custom/home');
+  assert.equal((await click())[0], '/lightning/o/Custom/home');
+  const [, again] = await click();
+  assert.ok(again < 2_500, `the second click waited ${again} ms`);
+});
+
 // act.hover on a local page: a hover colour, a tooltip shown only while the mouse is over its wrapper, and a focus
 // outline; the control for each is the same reading before the hover, or after a hover without focus.
 test('act hover, no org', { timeout: 30_000 }, async (t) => {
