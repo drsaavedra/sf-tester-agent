@@ -92,8 +92,9 @@ test('a fill that Playwright gives up on quotes no password', { timeout: 30_000 
 test('sf_watch reads the value attribute of a plain box, not of a password one', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent(`<input id="a" type="password" value="${HELD}"><input id="b" value="${HELD}">`);
-  const read = async (selector) => { await watch.start(page, { selector, attrs: ['value'] }); return (await watch.read(page, { stop: true })).samples[0].attrs.value; };
+  const read = async (selector, as = 'value') => { await watch.start(page, { selector, attrs: [as] }); return (await watch.read(page, { stop: true })).samples[0].attrs[as]; };
   assert.deepEqual([await read('#a'), await read('#b')], [act.SECRET, HELD]);
+  assert.deepEqual([await read('#a', 'VALUE'), await read('#b', 'VALUE')], [act.SECRET, HELD], 'in any case, as HTML reads it');
 });
 
 test('a password typed while a form is open counts as a change to it', { timeout: 30_000 }, async (t) => {

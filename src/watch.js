@@ -70,7 +70,7 @@ function install(root, { key, selector, on, everyMs, attrs, styles, events, max 
         present: true, count: all.length, rendered: r.width > 0 && r.height > 0,
         text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200),
         width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10,
-        ...(attrs.length && { attrs: Object.fromEntries(attrs.map((a) => [a, a === 'value' && el.type === 'password' && el.getAttribute(a) ? '••••' : el.getAttribute(a)])) }),
+        ...(attrs.length && { attrs: Object.fromEntries(attrs.map((a) => [a, a.toLowerCase() === 'value' && el.type === 'password' && el.getAttribute(a) ? '••••' : el.getAttribute(a)])) }),
         ...(styles.length && { styles: Object.fromEntries(styles.map((p) => [p, c.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`))])) }),
       };
     }
