@@ -9,11 +9,12 @@ module.exports = Object.freeze({
   recordHome: 'one-record-home-flexipage2', // global/recordHomeTemplateDesktop.utam.json
   recordAction: 'one-record-action-flexipage', // the New dialog's page host; in no page object, measured on sfui-pool-3
   // in no page object; measured on a scratch org: a console app's tabs, the list panel, that panel beside a selected tab
-  // (with none selected it can be the open list's own Split View), and what holds main's own list: that tab or a full panel
+  // (with none selected it can be the open list's own Split View), and what holds main's own list: that tab, or all in a full panel
   consoleTabs: '.oneConsoleTabset',
   consolePanel: '.oneConsoleTabset .navexSplitViewWrapper.compact',
   consoleBeside: '.oneConsoleTabset:has(.oneConsoleTab.active) .navexSplitViewWrapper.compact',
-  consoleMain: '.oneConsoleTab.active, .oneConsoleTabset .navexSplitViewWrapper.full:has(button:has-text("Select a List View: "))',
+  consoleTab: '.oneConsoleTab.active',
+  inFullPanel: '.oneConsoleTabset .navexSplitViewWrapper.full *',
   // in no page object; measured on a scratch org: a New form in a console app's tab, and a component that overrides one
   formTab: '.oneConsoleTab .oneRecordActionWrapper:not(.isModal, .overridePresent)',
   overrideForm: '.oneRecordActionWrapper.overridePresent',

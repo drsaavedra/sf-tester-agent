@@ -1731,6 +1731,15 @@ test('sf_open_list in a console app takes the side panel that shows the list, ne
   }
 });
 
+// Measured: with no open tab the panel is full, holds the list itself, and has no list view button once that has drawn.
+test('sf_open_list in a console app takes a list drawn in the full panel as main\'s, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  const s = await page(t, `<div class="oneConsoleTabset"><div role="main"><div class="full navexSplitViewWrapper"><h1>Things</h1><h1>Things Recently Viewed</h1><table role="grid" aria-label="Recently Viewed"><tr><td>SMOKE TEST A</td></tr></table></div></div></div>
+    <script>history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=__Recent')</script>`);
+  const got = await nav.openList(s, 'Thing__c', undefined, { timeout: 5_000 });
+  assert.deepEqual([got.consolePanel, /SMOKE TEST A/.test(await got.ariaSnapshot())], [undefined, true]);
+});
+
 test('sf_open_list in a console app with no open tab takes the side panel once no tab comes back, no org', { timeout: 60_000 }, async (t) => {
   consoleApi(t);
   // Measured: the tabs came back about 2 s after the panel drew, and the URL is /lightning until then.

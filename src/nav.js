@@ -224,9 +224,9 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
     const [ownShown, panelShown] = [await own.isVisible(), await drawn.isVisible()];
     // The page's own location, read after the list: page.url() can lag it, and name the object asked for a moment longer.
     const [path, view] = await s.page.evaluate(() => [window.location.pathname, new URLSearchParams(window.location.search).get('filterName')]);
-    // A home's URL names no view or any: it is main's unless the panel lists the object. A full panel has its list button
-    // once it holds that list: before that the page can still show what it showed last (measured).
-    if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && (await s.page.locator(A.consoleMain).count())
+    // A home's URL names no view or any: it is main's unless the panel lists the object. With no open tab the list is drawn
+    // in the full panel: one outside it is what the page showed last (measured), and a pane in it is still the side panel's.
+    if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && ((await s.page.locator(A.consoleTab).count()) || (await own.and(s.page.locator(`${A.inFullPanel}:not([aria-label="${SPLIT}"])`)).count()))
       && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return null;
     if (panelShown) bareAt ??= Date.now() + TABS_MS;
     // Until its tabs are restored, first at /lightning, a press in the panel can open behind them (measured).
