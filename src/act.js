@@ -384,11 +384,13 @@ async function pastHome(page) {
   if (homes.get(page) !== at && !customHomes.get(page.context())?.has(at)) await page.waitForURL((u) => u.href !== at, { timeout: HOME_MS, waitUntil: 'commit' }).catch((e) => { if (e.name !== 'TimeoutError') throw e; homes.set(page, at); });
 }
 
+const BOX_MS = 3_000; // for a press on the box that Aura draws to show: a tick at 1.5 s is still one
 async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, pressing, timeout = 10_000 } = {}) {
   await pastHome(scope.url ? scope : scope.page?.());
   const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
   const popups = await popupsOf(target, target.page());
+  const url = target.page().url();
   // A press the element took but a release it never saw fires no click on it: the page moved it mid-click.
   // The click scrolls the element into view first, so the box is read after that scroll, not before it. A re-render
   // (a Path after a save) can replace it while the scroll waits for it to stop moving: then it is found again, once.
@@ -448,10 +450,12 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     throw new SfUiError('CLICK_MISSED', `"${name ?? text ?? role}" took the press, but the release did not reach it, so no click did: ${why}`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, disabled: after.disabled, ...(after.over && { over: after.over }) });
   }
   const clicked = new Date().toISOString();
-  // The page can tick it a moment after the press.
-  const asWas = () => el.evaluate((e, was) => e.isConnected && e.checked === was, checked).catch(() => false);
-  for (const end = Date.now() + 1_000; boxed && after && await asWas(); await new Promise((r) => { setTimeout(r, 50); })) {
-    if (Date.now() >= end) throw new SfUiError('CLICK_MISSED', `"${name ?? text ?? role}" is still ${checked ? 'ticked' : 'unticked'}: the press went to the box drawn beside it, and the page did nothing with it`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, checked });
+  // The page can tick it a moment after the press, or answer it otherwise: a dialog that asks first, a toast, another page.
+  const page = target.page();
+  const asWas = async () => page.url() === url && !raised(page).length && await el.evaluate((e, was) => e.isConnected && e.checked === was, checked)
+    && !(await page.locator(`${LAYERS}:not([data-sf-ui-shown="${popups.mark}"])`).locator('visible=true').count());
+  for (const end = Date.now() + BOX_MS; boxed && after && await asWas().catch(() => false); await new Promise((r) => { setTimeout(r, 50); })) {
+    if (Date.now() >= end) throw new SfUiError('CLICK_MISSED', `"${name ?? text ?? role}" is still ${checked ? 'ticked' : 'unticked'} ${BOX_MS / 1000} s after the press on the box drawn beside it, and no dialog or toast came of it: read it again before another press, which would undo a change that comes late`, { role, name: name instanceof RegExp ? String(name) : name, text, box: before, checked });
   }
   const opened = after && (await openedBy(el, target.page(), popups).catch((e) => { if (!lost(e)) throw e; })); // the click may close its page
   return { ...(opened && { opened }), ...(saved && { download: saved }), [AT]: { clicked } };

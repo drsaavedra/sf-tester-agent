@@ -807,7 +807,7 @@ test('a miss in a list that drew only some of its rows says so, and one in a lis
   assert.equal(await missed({ row: 'Forty', role: 'link' }), 'ROW_NOT_FOUND no hint');
 });
 
-test('a 1 px checkbox with its drawn box beside it and no label is clicked there, no org', { timeout: 30_000 }, async (t) => {
+test('a 1 px checkbox with its drawn box beside it and no label is clicked there, no org', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
   // As the Recycle Bin and the Add Products picker draw one.
   const html = (cls, on = '') => `<div style="position:relative;width:24px;height:24px" onclick="${on}"><input id="c" type="checkbox" aria-label="Select item 1" style="position:absolute;width:1px;height:1px;margin:0">
@@ -822,6 +822,18 @@ test('a 1 px checkbox with its drawn box beside it and no label is clicked there
   assert.equal(await press(), 'ok');
   await page.setContent(html('slds-checkbox_faux').replace(act_, ''));
   assert.equal(await press(), 'CLICK_MISSED still unticked');
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'Select item 1' }), /read it again before another press, which would undo/);
+  const dialog = '<div role="dialog" aria-label="NAME" style="position:fixed;top:60px">Sure?</div>';
+  const asks = `document.body.insertAdjacentHTML('beforeend', '${dialog.replaceAll('"', '&quot;').replace('NAME', 'Confirm')}')`;
+  for (const [how, does] of [['ticks it at 1.5 s', `setTimeout(() => { ${act_}; }, 1500)`], ['asks first', asks], ['goes on', "location.hash = 'next'"],
+    ['says why not', "window.dispatchEvent(new CustomEvent('force:showToast', { detail: { title: 'Full' } }))"]]) {
+    await page.unrouteAll();
+    await page.route('http://org.test/', (r) => r.fulfill({ contentType: 'text/html', body: html('slds-checkbox_faux').replace(act_, does) }));
+    await page.goto('http://org.test/');
+    assert.equal(await press(), 'ok', how);
+  }
+  await page.setContent(html('slds-checkbox_faux').replace(act_, '') + dialog.replace('NAME', 'Before'));
+  assert.equal(await press(), 'CLICK_MISSED still unticked', 'control: a dialog that showed before is no answer');
   await page.setContent(html('slds-radio_faux').replace(act_, '').replace('type="checkbox"', 'type="radio" checked'));
   await act.click(page, { role: 'radio', name: 'Select item 1', timeout: 1_500 }); // chosen already: a press changes nothing
   await page.setContent(html('spinner'));
