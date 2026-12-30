@@ -16,6 +16,7 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
   // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). includeHidden: a stacked panel on an Aura
   // template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
   const any = s.page.getByRole('dialog', { includeHidden: true }).or(s.page.getByRole('alertdialog', { includeHidden: true })).locator('visible=true');
+  let ready; // the mark of the dialog whose body has drawn
   for (;;) {
     await any.last().waitFor({ state: 'visible', timeout: floored(until) });
     const now = await any.evaluateAll(newest, `d${Date.now()}${Math.random().toString(36).slice(2)}`).catch((e) => { if (!lost(e)) throw e; }); // a navigation took it
@@ -25,9 +26,10 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
     const dialog = s.page.locator(`[data-sf-ui-dialog="${now.mark}"]`);
     // body, for a caller that reads the dialog at once: its frame and footer (Submit, Next) show before its body, so wait
     // for the body to hold text or a field and no empty group, returning it either way. Steps inside wait on their own.
-    // The newest is picked again on each pass, as another can replace it while its body draws.
-    if (body && Date.now() < until && !(await dialog.evaluate(drawn, null, { timeout: 250 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }))) {
-      await new Promise((ok) => { setTimeout(ok, 100); });
+    // The newest is picked again on each pass, and once more after its body drew: another can replace it, or the page hide it.
+    if (body && ready !== now.mark && Date.now() < until) {
+      if (await dialog.evaluate(drawn, null, { timeout: 250 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; })) ready = now.mark;
+      else await new Promise((ok) => { setTimeout(ok, 100); });
       continue;
     }
     // Marks the dialog so act.resolve reaches inside it and read gives its text: its accessibility snapshot is empty.
