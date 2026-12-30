@@ -703,6 +703,9 @@ test('a form behind another console tab says which tab to press, and cancel sees
   const behind = (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === 'New Thing';
   await assert.rejects(form.setFields(f, { Name: 'x' }), behind);
   await assert.rejects(form.cancel(f), behind);
+  // With unsaved changes the marker is part of the tab's name, so of what sf_click takes (measured).
+  await page.locator('[role=tab]').evaluate((e) => { e.innerHTML = '<abbr class="dirtyMarker" title="Unsaved Changes">*</abbr> New Thing'; });
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === '* New Thing' && /"\* New Thing"/.test(e.message));
   // An inline edit that ended on an Aura page leaves its Save there, in a hidden panel (measured): it is over, not behind.
   const end = (on) => page.locator('#t1').evaluate((e, v) => { e.firstElementChild.classList.toggle('hideEl', v); }, on);
   await page.locator('#t1').evaluate((e) => { const box = document.createElement('div'); box.append(...e.childNodes); e.append(box); });
