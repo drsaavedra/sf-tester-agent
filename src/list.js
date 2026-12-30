@@ -10,6 +10,7 @@ const nav = require('./nav');
 const { MORE } = require('./action');
 const { composed } = require('./composed');
 const A = require('./anchors');
+const windows = require('./window');
 
 // The list the page shows, from its URL (a split view record keeps the list in its sv parameter).
 function listOf(url) {
@@ -521,25 +522,32 @@ async function mass(s, { rows, button, timeout = 10_000 }) {
   await table(c, { timeout });
   await refuseOthers(c, rows, button, timeout);
   const { selected, recordIds } = await select(s, { rows, timeout });
-  const before = s.page.url();
+  const { page } = s;
+  const before = page.url();
   const dialogs = () => s.page.getByRole('dialog').locator('visible=true').count();
   const had = await dialogs();
+  let beside;
+  const pressing = () => { beside = windows.opens(s); };
   const direct = c.main.getByRole('button', { name: button, exact: true });
-  if (await direct.count()) await act.click(c.main, { name: button });
+  if (await direct.count()) await act.click(c.main, { name: button, pressing });
   else {
     await act.click(c.main, { name: MORE });
-    await act.click(s.page, { role: 'menuitem', name: button });
+    await act.click(s.page, { role: 'menuitem', name: button, pressing });
   }
-  const opened = await until(async () => ({ dialogs: await dialogs(), url: s.page.url() }), (x) => x.dialogs > had || x.url !== before,
+  const look = async () => ({ dialogs: await dialogs(), url: s.page.url() });
+  let opened = await until(look, (x) => x.dialogs > had || x.url !== before || beside(),
     { timeout, code: 'ACTION_NOT_OPENED', message: () => `${button} opened no dialog and no page` }).catch((e) => {
     throw Object.assign(e, { evidence: { button, url: s.page.url(), toasts: act.raised(s.page), dialogsBefore: had } });
   });
+  // A window can be an earlier click's that came late: a dialog gets 2 s more.
+  for (const end = Date.now() + 2_000; beside() && opened.dialogs <= had && Date.now() < end; opened = await look()) await new Promise((ok) => { setTimeout(ok, 100); });
   if (opened.dialogs > had) {
     // A dialog the page hides (aria-hidden) has an empty snapshot: its text and the hider instead, as sf_modal (R9).
     const r = await modal.read(await modal.find(s, { timeout, body: true }), act.snapshot);
     return { selected, recordIds, button, dialog: r.snapshot ?? r.text, ...(r.hiddenBy && { hiddenBy: r.hiddenBy }) };
   }
-  return { selected, recordIds, button, url: opened.url };
+  if (beside()) await windows.settle(s);
+  return { selected, recordIds, button, ...((s.page !== page || page.url() !== before) && { url: s.page.url() }) };
 }
 
 // Change Owner on the selected rows, through the dialog mass opens: the owner picked by its exact name, the notification

@@ -5,6 +5,7 @@
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
 const { SfUiError, AT } = require('./errors');
 const { composed } = require('./composed');
+const windows = require('./window');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
@@ -305,7 +306,7 @@ async function toasts(page, { timeout = 5_000 } = {}) {
   return raised(page);
 }
 
-async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, timeout = 10_000 } = {}) {
+async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, pressing, timeout = 10_000 } = {}) {
   const target = await resolve(scope, { name, role, text, row, partRow, column, nth, timeout });
   await armToasts(target.page());
   const popups = await popupsOf(target, target.page());
@@ -334,9 +335,11 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
     return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
   });
-  const downloading = download && downloadFrom(target.page(), timeout);
-  await target.click({ timeout, force: under }); // force: at its centre, whatever takes the press there
-  const saved = download && (await savedDownload(await downloading, { name, text }));
+  // force: at its centre, whatever takes the press there.
+  if (pressing) { await target.click({ trial: true, timeout, force: under }); pressing(); } // the wait to be clickable comes before the press
+  // A click that closed its own window can end as an error: Playwright's log says whether the press was sent.
+  const go = () => target.click({ timeout, force: under }).catch((e) => { if (!target.page().isClosed() || !/performing click action/.test(e.message)) throw e; });
+  const saved = download ? await savedDownload(await windows.download(target.page(), go, timeout), { name, text, page: target.page() }) : await go();
   // A navigation or a re-render that replaced the element leaves nothing to judge, so it is no miss.
   const after = await el.evaluate(composed((e) => {
     if (!e.isConnected) return null;
@@ -361,20 +364,14 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
   return { ...(opened && { opened }), ...(saved && { download: saved }), [AT]: { clicked } };
 }
 
-// The first download from the page or from a tab the click opens (a Salesforce file preview downloads in a new tab).
-function downloadFrom(page, timeout) {
-  const fromTab = page.context().waitForEvent('page', { timeout }).then((tab) => tab.waitForEvent('download', { timeout }).then((d) => Object.assign(d, { tab })));
-  return Promise.any([page.waitForEvent('download', { timeout }), fromTab]).catch(() => null);
-}
-
 // The file a click started downloading, saved under the system temp folder: its name, path and size.
-async function savedDownload(d, { name, text }) {
+async function savedDownload(d, { name, text, page }) {
   if (!d) throw new SfUiError('NO_DOWNLOAD', `"${name ?? text}" started no download`, { name: name instanceof RegExp ? String(name) : name, text });
   const fs = require('node:fs');
   const path = require('node:path');
   const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sf-ui-download-')), d.suggestedFilename());
   await d.saveAs(file);
-  if (d.tab) await d.tab.close().catch(() => {}); // the tab the download opened is left with nothing to show
+  if (d.page() !== page && windows.blank(d.page())) await d.page().close().catch(() => {}); // the tab it came through
   return { name: d.suggestedFilename(), path: file, bytes: fs.statSync(file).size };
 }
 
@@ -443,7 +440,9 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
 // or closes a dropdown. It starts a new toast window, as a click does, so a save by Enter reads only its own.
 async function press(page, { key }) {
   await armToasts(page);
+  const sent = !page.isClosed?.();
   await page.keyboard.press(key).catch((e) => {
+    if (sent && page.isClosed?.()) return; // the key closed its own window
     throw /Unknown key/.test(e.message) ? new SfUiError('BAD_ARGS', `unknown key "${key}"; use names like Tab, Enter, Escape, ArrowDown, Shift+Tab`, { key }) : e;
   });
   return { [AT]: { pressed: new Date().toISOString() } };
@@ -744,7 +743,8 @@ function conditions({ text, gone = false, any }) {
 }
 // The toasts raised since the last action or page open that hold a condition.
 const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
-async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {}) {
+// stop ends it early with nothing: another page met the condition first.
+async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
   const conds = conditions({ text, gone, any });
   const page = typeof scope.page === 'function' ? scope.page() : scope;
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
@@ -830,6 +830,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS } = {
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
+    if (stop()) return undefined;
     const hits = held ? [held] : [];
     let pendingBelow = Infinity; // lowest index of a gone whose first zero is this poll
     for (const [index, c] of conds.entries()) {

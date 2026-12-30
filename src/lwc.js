@@ -7,6 +7,7 @@ const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
 const { requireEnglish } = require('./session');
+const windows = require('./window');
 const { floored } = require('./wait');
 
 // The live host and how it was found: placed on the FlexiPage, or rendered inside another component (foundBy).
@@ -45,8 +46,10 @@ async function isAura(s, componentName, signal) {
 
 // Open recordId unless the page shows it: reopening reloads it and loses what earlier clicks opened there (an expanded panel, a row's editor).
 async function onRecord(s, recordId) {
-  if (!nav.showsRecord(s.page.url(), recordId)) await nav.openRecord(s, recordId);
-  else await requireEnglish(s); // the open page skipped openRecord's check, and a refused open stays on the record
+  const under = !nav.showsRecord(s.page.url(), recordId);
+  if (under && !nav.showsRecord(windows.base(s).url(), recordId)) return void await nav.openRecord(s, recordId);
+  if (under) await windows.home(s); // the first page shows it, under a window
+  await requireEnglish(s); // the open page skipped openRecord's check, and a refused open stays on the record
 }
 
 const scope = async (...args) => (await locate(...args)).host;

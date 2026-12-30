@@ -4,6 +4,7 @@
 const { SfUiError, fetchCoded } = require('./errors');
 const api = require('./api');
 const wait = require('./wait');
+const windows = require('./window');
 const { recordToasts } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
@@ -127,6 +128,17 @@ const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_s
 // The token's own login to the Lightning home. server.js redacts sid= from every result, so a goto error is safe.
 const frontdoor = ({ instanceUrl, accessToken }) => `${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`;
 
+// Errors in every window, newest 50, for pageErrors: a crash may show nothing on screen. Aura logs an uncaught one as
+// console "Uncaught Error: ..."; an iframe without Aura (Visualforce, a widget) raises it.
+function hear(s) {
+  const keep = (message) => {
+    s.errors.push({ message: String(message).slice(0, 500), at: new Date().toISOString() });
+    if (s.errors.length > 50) { s.errors.shift(); s.dropped += 1; }
+  };
+  s.context.on('console', (m) => { if (m.type() === 'error') keep(m.text()); });
+  s.context.on('weberror', (w) => { const e = w.error(); keep(`Uncaught ${e.name}: ${e.message}`); });
+}
+
 async function start({ instanceUrl, accessToken, username }, { headless = true, channel = browserChannel(), deadline = Date.now() + START_MS } = {}) {
   const budget = deadline - Date.now(); // what this start was given, for START_TIMEOUT's evidence
   const { chromium } = require('playwright-core');
@@ -144,14 +156,8 @@ async function start({ instanceUrl, accessToken, username }, { headless = true, 
     const toasts = await recordToasts(context); // on from the first document, so every path's toasts are heard
     const page = await context.newPage();
     const s = { browser, context, page, instanceUrl, accessToken, username, toasts, errors: [], dropped: 0 };
-    // Errors, newest 50, for pageErrors: a crash may show nothing on screen. Aura windows log their uncaught
-    // errors as console "Uncaught Error: ..."; an iframe without Aura (Visualforce, a widget) raises pageerror.
-    const keep = (message) => {
-      s.errors.push({ message: String(message).slice(0, 500), at: new Date().toISOString() });
-      if (s.errors.length > 50) { s.errors.shift(); s.dropped += 1; }
-    };
-    page.on('console', (m) => { if (m.type() === 'error') keep(m.text()); });
-    page.on('pageerror', (e) => keep(`Uncaught ${e.name}: ${e.message}`));
+    hear(s);
+    await windows.track(s);
     const signal = AbortSignal.timeout(wait.left(deadline)); // a hung org answer ends the start at the deadline, as a TimeoutError
     const me = await bearer(s, '/services/oauth2/userinfo', signal);
     s.orgId = me.organization_id;
@@ -177,7 +183,7 @@ async function start({ instanceUrl, accessToken, username }, { headless = true, 
 }
 
 function whoAmI(s) {
-  return s.page.evaluate(() => $A.get('$SObjectType.CurrentUser.Id'));
+  return windows.base(s).evaluate(() => $A.get('$SObjectType.CurrentUser.Id'));
 }
 
 async function assertIs(s, userId) {
@@ -218,6 +224,7 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
   // A Login As over an active one hangs on servlet.su, and "Log out as" ends the token's session too (L30): an empty
   // cookie jar plus frontdoor makes the page the token owner again, as sf_start does (20 of 20 on an org; no clear: 11 of 12).
   const reset = s.loggedInAs && !owner(s.loggedInAs);
+  await windows.home(s);
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
   if (reset) {
@@ -300,14 +307,15 @@ function pickApp(list, name) {
 // user's last-used app, which only the App Launcher saves, so it does not follow an app opened by URL.
 async function currentApp(s, list) {
   // Empty for a few seconds after a page load: waited for up to 15 s, but not on a page with no Aura (no app there).
-  await s.page.waitForFunction(() => !window.$A || $A.get('$Global.appContextId'), null, { timeout: 15_000 }).catch(() => {}); // then read what is there
-  const id = await s.page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : ''));
+  const page = windows.base(s); // a Classic page in a window of its own names no app
+  await page.waitForFunction(() => !window.$A || $A.get('$Global.appContextId'), null, { timeout: 15_000 }).catch(() => {}); // then read what is there
+  const id = await page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : ''));
   list ||= await apps(s);
   const found = list.find((a) => a.id === id);
   if (found) return { label: found.label, developerName: found.developerName, id };
   // After a Visualforce page Lightning can leave appContextId empty while its navigation bar still names the app
   // (F-flow-29): take the app by that label, the session's own first when two apps share it.
-  const bar = (await s.page.locator('one-appnav .appName, .slds-context-bar__app-name').first().innerText({ timeout: 1_000 }).catch(() => '')).trim();
+  const bar = (await page.locator('one-appnav .appName, .slds-context-bar__app-name').first().innerText({ timeout: 1_000 }).catch(() => '')).trim();
   const named = bar ? list.filter((a) => a.label === bar) : [];
   const app = named.find((a) => a.id === s.app?.id) || (named.length === 1 && named[0]);
   if (!app) return { label: undefined, developerName: undefined, id };
@@ -325,6 +333,7 @@ async function openApp(s, name, { timeout = 60_000 } = {}) {
     const seen = await s.page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : null)).catch(() => null);
     return new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: the page shows app ${seen || 'none'} at ${s.page.url()}`, { app: name, id, appContextId: seen, url: s.page.url() });
   };
+  await windows.home(s);
   await s.page.goto(`${s.origin}/lightning/app/${id}`, { timeout: wait.left(end) }).catch(async (e) => { throw e.name === 'TimeoutError' ? await notOpened() : e; });
   // Loaded once the URL has left /lightning/app/ for the app's first page and Lightning names the app; a console
   // app stays on /lightning with no slash after it, which wait.lightning's URL test never matches.
@@ -352,13 +361,13 @@ function pageErrors(s) {
 }
 
 // A real resize: the page reflows to it, so a breakpoint or a narrower window can be measured. Height defaults to now.
-async function resize(s, { width, height }) {
-  await s.page.setViewportSize({ width, height: height ?? s.page.viewportSize().height });
+async function resize(s, size) {
+  await windows.resize(s, size);
   return s.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
 }
 
-// The size the page has now: a resize holds for the whole session, so a route saved later must set this one, not the default.
-const viewportOf = (s) => s.page.viewportSize();
+// The size a saved route sets on its first page; a popup opens with its own again.
+const viewportOf = (s) => windows.base(s).viewportSize();
 
 // Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
 // waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
@@ -372,4 +381,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };

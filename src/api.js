@@ -6,6 +6,7 @@
 const { randomBytes } = require('node:crypto');
 const { SfUiError, fetchCoded } = require('./errors');
 const { unxml } = require('./xml');
+const { base } = require('./window');
 
 async function call(s, path, { method = 'GET', body, as = 'user', signal } = {}) {
   if (method === 'GET') assertRead(path); // object names and ids reach this path from tool arguments
@@ -16,7 +17,7 @@ async function call(s, path, { method = 'GET', body, as = 'user', signal } = {})
     const r = await fetchCoded(s.instanceUrl + url, { ...init, signal, headers: { ...init.headers, Authorization: `Bearer ${s.accessToken}` } }); // signal: admin only
     res = { status: r.status, text: await r.text() };
   } else {
-    res = await s.page.evaluate(async ({ url, init }) => {
+    res = await base(s).evaluate(async ({ url, init }) => {
       const r = await fetch(url, init);
       return { status: r.status, text: await r.text() };
     }, { url, init });

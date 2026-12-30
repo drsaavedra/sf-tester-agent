@@ -78,7 +78,7 @@ const need = () => {
   if (!state.s) throw state.id === 'default' ? new lib.SfUiError('NO_SESSION', 'call sf_start first') : noSession(state.id);
   // A person closed the headed window, or Chrome died: the session is gone, not an unexpected error. macOS keeps a
   // headed Chrome running after its last window closes, so the page is closed while the browser stays connected.
-  if (state.s.browser?.isConnected?.() === false || state.s.page?.isClosed?.()) {
+  if (state.s.browser?.isConnected?.() === false || lib.window.front(state.s)?.isClosed?.()) {
     const id = state.id;
     // Only the entry this call started on: a restart on the same id must not lose its new browser to a stale call.
     if (sessions.get(id) === current.getStore().entry) close(id).catch((e) => console.error(`sf-tester: closing session ${id} failed: ${e?.message || e}`)); // the ledger stays for sf_end
@@ -347,7 +347,37 @@ const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: sh
 // A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 function tool(name, description, shape, handler) {
-  const run = async (args, extra) => { if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page); return handler(args, extra); };
+  const run = async (args, extra) => {
+    if (state.s) lib.window.front(state.s); // sf_scenario end reads the page too
+    const beside = ![...NO_PAGE, 'sf_end'].includes(name) && state.s?.windows ? state.s : null;
+    // The waits for a window count inside a timeoutMs the call gives.
+    const end = Date.now() + (args.timeoutMs ?? Infinity);
+    const settle = () => lib.window.settle(beside, { timeout: Math.min(end - Date.now(), lib.window.LOAD_MS) });
+    // A window that opened since the last call; sf_wait is about the page as it was, and looks in the window too.
+    if (beside && name !== 'sf_wait') await settle();
+    if (beside && name !== 'sf_wait' && args.timeoutMs) args = { ...args, timeoutMs: Math.max(0, end - Date.now()) };
+    if (arms(name, args) && state.s?.page?.context) await lib.act.armToasts(state.s.page);
+    if (!beside) return handler(args, extra);
+    const seen = async () => { await settle(); return lib.window.take(beside); };
+    const { page } = beside;
+    try {
+      const out = await handler(args, extra).catch(async (e) => {
+        if (e.code === 'NOT_FOUND' && !args.recordId) await settle();
+        if (beside.page === page || page.isClosed() || e.code !== 'NOT_FOUND') throw e;
+        return handler(args, extra); // the target was in a window that opened during the call
+      });
+      const more = await seen();
+      return Object.keys(more).length ? { ...wrap(out), ...more } : out;
+    } catch (err) {
+      // Closed under the tool: one that a tool closed itself is off the list already. A click or a key that was sent throws no such error.
+      const gone = page.isClosed() && beside.windows.includes(page) && /has been closed/.test(err.message) && !(err instanceof lib.SfUiError);
+      const more = await seen();
+      const next = ARMS.includes(name) && !['sf_click', 'sf_press'].includes(name) ? 'look at what it did before you do it again' : 'do it again if it must be done';
+      const e = gone && !beside.page.isClosed() ? new lib.SfUiError('WINDOW_CLOSED', `the window closed before ${name} was done in it: ${next}`, { ...err.evidence, url: page.url() }) : err;
+      if (Object.keys(more).length) e.evidence = { ...e.evidence, ...more };
+      throw e;
+    }
+  };
   // The checking tools (checks.FAIL) are recorded here, once, so the MCP call and a route step both leave their check.
   const checking = name in checks.FAIL ? checks.recorded(ledgers, () => state.id, name, run) : run;
   const recording = NOT_CAPTURED.includes(name) ? checking : captured(name, checking);
@@ -378,7 +408,7 @@ function tool(name, description, shape, handler) {
         if (led?.open && UNHELD.includes(failed?.code) && failed.evidence?.values) led.missed?.push({ tool: 'sf_save', code: failed.code, evidence: failed.evidence });
         if (led && !extra.signal?.aborted && !e.unscoped && !['BUDGET_SPENT', 'ROUTE_FIRST'].includes(e.code)) checks.noteError(led, { tool: name, code: e.code === 'ROUTE_STEP_FAILED' ? e.evidence.code : codeOf(e), message: message.slice(0, 200) });
         const body = e instanceof lib.SfUiError ? { code: e.code, message: e.message, evidence: shownEvidence(name, e.evidence) }
-          : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined, ...e.evidence } }) };
+          : { code: codeOf(e), message, ...(e.name === 'TimeoutError' && { evidence: { url: state.s ? state.s.page.url() : undefined, ...e.evidence } }), ...(e.name !== 'TimeoutError' && e.evidence && { evidence: e.evidence }) };
         return { isError: true, content: [{ type: 'text', text: redact(JSON.stringify({ ...body, at: at(e?.[lib.AT]) })) }] };
       } finally {
         entry.busy -= 1;
@@ -732,12 +762,15 @@ async function saveRun(led, title, steps, weak, from) {
 
 // What a session's end hands back: sf_end, and the end of a last scenario that closes the session.
 async function endOf(id) {
-  await close(id);
-  if (sessions.has(id)) return {}; // started again while the browser quit: the ledger is that run's now
+  const { s } = sessions.get(id) ?? {};
+  if (s?.windows) await lib.window.settle(s, { timeout: 0 });
+  const held = s?.windows ? await lib.window.take(s) : {}; // what no result told yet
+  if (sessions.get(id)?.s === s) await close(id); // not the browser of a start that came meanwhile
+  if (sessions.has(id)) return held; // started again while the browser quit: the ledger is that run's now
   const led = ledgers.get(id);
   const out = checks.drain(led); // after close, so a check that settled during it is kept; close keeps the ledger
   ledgers.delete(id);
-  return led?.budget === undefined ? out : { ...out, calls: { used: led.calls, budget: led.budget } };
+  return { ...out, ...(led?.budget !== undefined && { calls: { used: led.calls, budget: led.budget } }), ...held };
 }
 // Why a scenario that just ended needs its session still, as what to do next: look again, try again, or save its route by hand.
 // Any other reason, an org read that failed too, can pass by hand; a catalogue file that cannot be read or written fails there again.
@@ -799,7 +832,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       let personas, personaUnread;
       if (users.length) {
         const read = async () => Promise.all(users.map((u) => lib.validity.actsAs(state.s, u)));
-        personas = await lib.validity.within(read(), PERSONA_MS).catch((e) => { personaUnread = redact(String(e.message || e)).slice(0, 200); });
+        personas = await lib.wait.within(read(), PERSONA_MS).catch((e) => { personaUnread = redact(String(e.message || e)).slice(0, 200); });
         if (!personas) personaUnread ??= `no answer in ${PERSONA_MS / 1000} s`;
       }
       const kind = led.kinds.get(mark.end);
@@ -889,7 +922,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
     // A live browser on this id: a restart within the run, not a new run on a ledger a dead one left.
     const held = sessions.get(id);
     const was = held?.s;
-    const live = !!was && was.browser?.isConnected?.() !== false && !was.page?.isClosed?.();
+    const live = !!was && was.browser?.isConnected?.() !== false && !lib.window.front(was)?.isClosed?.();
     // A start that names no session can come from another tester, so it never closes a browser of another user or org, live or still starting.
     if (!asked && held && (live || !was) && (user && held.user ? user !== held.user : org !== held.org)) throw unscoped(`no session given and the default session is open on ${held.org}; pass "new" for a browser of your own, or "default" to replace it`, { org: held.org });
     const entry = { id, org, user, s: null, form: null, rec: null, used: Date.now() };
@@ -1056,11 +1089,11 @@ tool('sf_actions', 'Open the record page and list the actions it offers this use
   { recordId: z.string() },
   async ({ recordId }) => ({ actions: await lib.discover.actions(need(), recordId) }));
 
-tool('sf_launch_action', 'Open a record action by API name (from sf_actions), from its button or the "Show more actions" menu ("Show N more actions" on a Task); returns the dialog it opens (for sf_fill / sf_click with inModal; hiddenBy and text in place of its snapshot when the page hides it, as sf_modal), navigated when it opened a page or tab instead, or toasts when it opened neither and raised toasts (an action with no dialog: after its first toast, a dialog gets 2 s more; a toast from before the click never counts). Throws ACTION_NOT_AVAILABLE, TIMEOUT, and AMBIGUOUS when two actions share its label (actions: their API names), or two buttons carry it at a second look a second apart: controls names each, or lastClick (each button matched, up to 10) when a press met two twice and counted fewer.',
+tool('sf_launch_action', 'Open a record action by API name (from sf_actions), from its button or the "Show more actions" menu ("Show N more actions" on a Task); returns the dialog it opens (for sf_fill / sf_click with inModal; hiddenBy and text in place of its snapshot when the page hides it, as sf_modal), navigated when it opened a page or tab instead, or toasts when it opened neither and raised toasts (an action with no dialog: after its first toast or window, a dialog gets 2 s more; a toast from before the click never counts); with none of these, downloaded or windowPending says what came. Throws ACTION_NOT_AVAILABLE, TIMEOUT, and AMBIGUOUS when two actions share its label (actions: their API names), or two buttons carry it at a second look a second apart: controls names each, or lastClick (each button matched, up to 10) when a press met two twice and counted fewer.',
   { recordId: z.string(), apiName: z.string() },
   async ({ recordId, apiName }) => {
     const dialog = await lib.action.launch(need(), recordId, apiName);
-    if (dialog?.toasts) return { toasts: dialog.toasts };
+    if (dialog?.toasts) return dialog.toasts.length ? { toasts: dialog.toasts } : undefined;
     return dialog ? lib.modal.read(dialog, snapshot) : { navigated: true, url: state.s.page.url() };
   });
 
@@ -1111,9 +1144,12 @@ tool('sf_edit_inline', 'Open inline edit from the pencil on one view field of a 
   });
 
 // The form sf_edit_record, sf_edit_inline or sf_create_record opened in this session.
+// A window that a click opened covers the form, and nothing done in the window touches it.
+const formHere = () => !!state.form && state.form.page === state.s.page;
 const openForm = () => {
   need();
   if (!state.form) throw new lib.SfUiError('NO_FORM', 'call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click');
+  if (!formHere()) throw new lib.SfUiError('NO_FORM', 'the open form is on the page under this window: close the window to get back to it', { url: state.s.page.url(), formUrl: state.form.page.url() });
   return state.form;
 };
 
@@ -1163,6 +1199,7 @@ const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, fra
     // A recordId alone is the record page: open it, never act on whichever record is open.
     if (!lib.nav.isId(recordId)) throw new lib.SfUiError('BAD_ARGS', `${recordId} is not a record id`, { recordId });
     await lib.lwc.onRecord(s, recordId);
+    scope = s.page; // not a window it closed
   }
   if (!frame) return scope;
   // Inside an iframe (a report, a Visualforce page): the one visible match.
@@ -1176,26 +1213,30 @@ tool('sf_upload_file', 'Give files to the one file input in a component (recordI
 // Narrowing shared by the tools that aim at one element: the table row with some text, the cell under a header.
 const aim = { row: z.string().optional().describe('the whole text of a cell, or of cells side by side, in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };
 
-tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list over the page returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
-  { name: z.string().optional(), role: z.string().optional().describe('ARIA role, default button (menuitem, link, tab, checkbox...)'), text: z.string().optional().describe('exact text, in place of role and name, for an element the snapshot shows only as text'), download: z.boolean().optional().describe('the click starts a file download: save it and return its name, path and bytes'), ...aim, ...where },
-  async ({ name, role, text, row, column, nth, download, ...at }) => {
+tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens the record), the newest modal (inModal) or the current page: by role and accessible name (name "" for an unnamed icon button), or by exact text when it has no role. row and column narrow to one table cell; row with a role and no name is the one element of that role in the row, such as a list view row\'s checkbox. A click that opens a menu or a list over the page returns opened, the snapshot of that popup, which no other snapshot may reach. at.clicked says when, at the latest.\nA window it opens becomes the page every tool works on: any result can carry window (url, title) for one that just opened, late ones too, windowsUnder it, windowPending (one opened and shows nothing yet: sf_wait looks in it), or windowClosed and the url now in front; a tool that opens a page closes it, one that names the record under it goes back to it. downloaded names each file that came down. prompts lists each browser prompt (alert, confirm, prompt, leave the page) with its text and the answer it got: Cancel, or Leave, when answer gives none.\nTARGET_MOVED (it moved mid-click, a layout shift) and CLICK_MISSED (the release landed on something the press put over it) mean that no click reached it: report either. A miss gives a snapshot and near to re-aim from: near is what your words do match, with the components (host tags) each sits in (c-order-line is lwcApiName orderLine).',
+  { answer: z.union([z.boolean(), z.string()]).optional().describe('for the browser prompts from this press until this call returns: true OK or Leave, false Cancel or Stay, a text to type in a prompt() before OK; NO_PROMPT when none shows'), name: z.string().optional(), role: z.string().optional().describe('ARIA role, default button (menuitem, link, tab, checkbox...)'), text: z.string().optional().describe('exact text, in place of role and name, for an element the snapshot shows only as text'), download: z.boolean().optional().describe('the click starts a file download: save it and return its name, path and bytes'), ...aim, ...where },
+  async ({ name, role, text, row, column, nth, download, answer, ...at }) => {
     const scope = await scopeOf(need(), at);
-    if (state.form) state.form.touched = true; // it can change a box the form does not track
-    return lib.act.click(scope, { name, role, text, row, column, nth, download });
+    if (formHere()) state.form.touched = true; // it can change a box the form does not track
+    const click = (pressing) => lib.act.click(scope, { name, role, text, row, column, nth, download, pressing });
+    if (answer === undefined) return click();
+    const { out, prompted } = await lib.window.answering(state.s, answer, click);
+    if (!prompted) throw new lib.SfUiError('NO_PROMPT', `the click ran, but no browser prompt showed within 10 s to answer; a dialog drawn in the page is read with sf_modal`, { name, text, answer });
+    return out;
   });
 
 tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label; a slider takes a number, by its arrow keys when it listens for nothing else (a column divider). row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date, time or number in the user\'s format.',
   { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const tag = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
-    if (state.form) lib.form.filled(state.form, name, value, tag); // a left save then checks it
+    if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 
 tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name; at.pressed says when.',
   { key: z.string() },
   async ({ key }) => {
     const { page } = need();
-    if (state.form && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
+    if (formHere() && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
     return lib.act.press(page, { key });
   });
 
@@ -1229,11 +1270,11 @@ tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to ano
     const scope = await scopeOf(need(), at);
     const { lwcApiName, flexiPageApiName, inModal, frame, ...target } = to || {};
     const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, flexiPageApiName, inModal, frame }) : scope;
-    if (state.form) state.form.touched = true; // as a click
+    if (formHere()) state.form.touched = true; // as a click
     return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
   });
 
-tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it.',
+tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it; a window that opens with a size of its own keeps that until you resize in it.',
   { width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160).optional().describe('default: the current height') },
   async (size) => ({ viewport: await lib.session.resize(need(), size) }));
 
@@ -1256,7 +1297,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
-tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
+tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. A wait on the page also looks in a window that opens; on is then the url that met it. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
   {
     text: z.string().optional(),
     gone: z.boolean().optional(),
@@ -1265,7 +1306,14 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     timeoutMs: z.number().optional().describe('default 30000; 0 checks once and does not wait'),
     ...where,
   },
-  async ({ text, gone, any, timeoutMs, ...at }) => lib.act.waitFor(await scopeOf(need(), at), { text, gone, any, timeout: timeoutMs }));
+  async ({ text, gone, any, timeoutMs, ...at }) => {
+    const s = need();
+    const end = Date.now() + (timeoutMs ?? lib.act.WAIT_MS);
+    const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, any, timeout: timeoutMs, ...more });
+    // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
+    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) return wait(await scopeOf(s, at));
+    return lib.window.watching(s, (page, stop) => wait(page, { stop, ...(page !== s.page && { timeout: Math.max(0, end - Date.now()) }) }));
+  });
 
 tool('sf_modal','Read the newest open modal (snapshot) or close it. With no dialog showing after timeoutMs (default 5000) it answers { open: false } instead of throwing, so it also checks that a dialog closed. close answers behind, naming it, when another dialog waits behind it. A drawn dialog the page hides from assistive tech (an aria-hidden ancestor) has no snapshot: it answers hiddenBy, that ancestor, and text, the dialog\'s text, and inModal steps still reach inside it.',
   { action: z.enum(['snapshot', 'close']), timeoutMs: z.number().optional() },
@@ -1303,8 +1351,8 @@ tool('sf_watch', 'Watch the page over time, for a progress bar, a spinner or a r
   },
   async ({ action, selector, on, everyMs, attrs, styles, events, ...at }) => {
     const s = need();
-    if (action === 'start') return lib.watch.start(await scopeOf(s, at), { selector, on, everyMs, attrs, styles, events });
-    return lib.watch.read(s.page, { stop: action === 'stop' });
+    if (action === 'start') { const scope = await scopeOf(s, at); await lib.watch.start(scope, { selector, on, everyMs, attrs, styles, events }); s.watched = s.page; return; }
+    return lib.watch.read(s.watched?.isClosed?.() === false ? s.watched : s.page, { stop: action === 'stop' }); // the page it started on, a window over it or not
   });
 
 tool('sf_assert_field', 'Check a field value through the UI API, the record page, or both. A date, datetime or time is given as its ISO value on every side; via ui reads the stored value too, to match it to the page\'s text. A part of an Address (Billing City) is found inside the address the page shows, and via ui reads the stored part too, so a value that is only another part\'s text fails. A text of several lines matches with LF or CRLF line ends, and the page side reads a run of spaces or tabs as one space. A number or percent matches as the number, typed bare or as the page shows it (12,345 or 25%). A checkbox matches as true or false, typed bare or as the page shows it (True or False). Throws FIELD_VALUE_MISMATCH, and FIELD_NOT_SHOWN (with the page\'s tabs) when the record page shows the field on neither its landing tab nor Details, after up to 13 s; hidden: true means a copy is in the page but not visible (a collapsed section, another tab, or another console tab); a field the page hides within 1 s of showing it counts as hidden (the first load after the user collapses its section shows it open a moment). Both are failed checks, so a scenario ended PASS over either is FAIL.',
@@ -1519,7 +1567,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
       }
       const url = state.s?.page.url();
       opened ||= isEntry({ tool: name, args }) || url !== start || reuses(name, args, url);
-      done.push({ tool: name, ...(last?.[lib.AT] && { at: last[lib.AT] }) });
+      done.push({ tool: name, ...(last?.[lib.AT] && { at: last[lib.AT] }), ...lib.window.facts(last) });
       last = wrap(last);
       results.push(last);
       stepMs.push(Math.round(performance.now() - began));
@@ -1581,7 +1629,7 @@ tool('sf_promote_route', 'Promote a candidate route in your own catalogue to tes
   { id: z.string().min(1).describe('the candidate\'s id, component@container'), catalogue: catalogueInput },
   async ({ id, catalogue }) => lib.combinations.promote(id, { file: catalogueOf(catalogue) }));
 
-tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns access, the FAIL lines of sf_verify_checks on a requirement no ended scenario had. Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
+tool('sf_end', 'Close the browser session: the default one, or the one session names. Returns checks, the records made since the last sf_scenario start or end, with open naming a scenario still open, then drops them (no checks key when there are none and none is open). Also returns access, the FAIL lines of sf_verify_checks on a requirement no ended scenario had. Also returns improvements: { recorded, errors }, the gaps this session recorded and its tool errors, newest 20, each with tool, code, message and at, for you to account for, and dropped, how many older ones the limit left out (no improvements key when both are empty). Also returns the window, download and prompt keys of sf_click that no result had told. Also returns calls: { used, budget }, the tool calls this session made and its budget (0 for none). It accepts an id whose browser closed with any of these still to hand back, until the idle window passes; a session the idle or cap close reaped with none of them is gone, so sf_end on it answers NO_SESSION and its call count is lost.', {}, async ({ session }) => {
   if (session && !known(session)) throw noSession(session);
   return endOf(session || 'default');
 });

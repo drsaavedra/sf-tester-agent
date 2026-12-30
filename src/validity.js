@@ -10,13 +10,12 @@ const discover = require('./discover');
 const nav = require('./nav');
 const { z } = require('zod');
 const { SfUiError } = require('./errors');
+const { within } = require('./wait'); // a slow read costs its part, never the call
 const A = require('./anchors');
 
 const hash = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 12);
 // A failed step leaves a page in an unknown state, so this read must not cost the route its error.
 const LIMIT_MS = 20_000;
-// A promise's value, or undefined once ms pass: a slow read costs its part, never the call.
-const within = (p, ms) => { let t; return Promise.race([p, new Promise((done) => { t = setTimeout(done, ms); })]).finally(() => clearTimeout(t)); };
 // ponytail: half the read's limit for the set hashes; a persona of many large managed sets may need more.
 const HASH_MS = LIMIT_MS / 2;
 const RETRY_MS = 1000;
@@ -351,4 +350,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { within, id15, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };
+module.exports = { id15, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };

@@ -36,7 +36,7 @@ test('apex.record logs a call it cannot parse as UNPARSED', { timeout: 30_000 },
     ? { contentType: 'text/html', body: '<p>page</p>' }
     : { contentType: 'application/json', body: 'while(1);\n{"actions": [' }));
   await page.goto('https://sf.test/');
-  const rec = apex.record({ page });
+  const rec = apex.record({ page, context: page.context() });
   t.after(() => rec.stop());
   const post = (url, message) => page.evaluate(([u, m]) => fetch(u, { method: 'POST', body: new URLSearchParams({ message: m }) }).then((r) => r.text()), [url, message]);
   await post('https://sf.test/aura?r=1&other.Action=1', '{}'); // control: not an Apex call, not logged

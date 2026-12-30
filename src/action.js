@@ -8,10 +8,11 @@ const modal = require('./modal');
 const A = require('./anchors');
 const { armToasts, raised } = require('./act');
 const { settledCount, lastClickOf, controlsOf } = require('./session');
+const { ask } = require('./wait');
+const windows = require('./window');
 
 // A click timeout also covers the wait after the click lands, so only the page can say whether it arrived. The listener
 // runs after Playwright's, which stops a swallowed click at the window. A page too busy to answer is 'busy', not a hang.
-const ask = (page, fn) => Promise.race([page.evaluate(fn).catch(() => undefined), new Promise((done) => { setTimeout(done, 5_000, 'busy').unref(); })]);
 const arm = (page) => ask(page, () => {
   if (window.sfPressed === undefined) document.addEventListener('click', (e) => { if (e.isTrusted) window.sfPressed = true; }, { capture: true });
   window.sfPressed = false;
@@ -26,7 +27,7 @@ async function arrived(page, url) {
 const MORE = /^Show (\d+ )?more actions$/;
 
 // Presses the action labelled `label` on the open record page, from its button or the overflow menu.
-async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_000 } = {}) {
+async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_000, pressing = () => {} } = {}) {
   const bar = s.page.locator(A.highlights);
   const button = bar.getByRole('button', { name: label, exact: true });
   const more = bar.getByRole('button', { name: MORE });
@@ -43,6 +44,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
       const url = s.page.url();
       await arm(s.page);
       await armToasts(s.page); // a toast the page raised before this click is not the action's
+      pressing();
       try {
         return await button.click({ timeout: 2_000 });
       } catch (e) {
@@ -68,7 +70,7 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
     await more.click();
     const item = s.page.getByRole('menuitem', { name: label, exact: true });
     await item.or(button).first().waitFor({ timeout: 5_000 }).catch(() => {});
-    if (await item.count()) { await armToasts(s.page); return item.click(); }
+    if (await item.count()) { await armToasts(s.page); pressing(); return item.click(); }
     if (!(await button.count())) throw none(await s.page.getByRole('menuitem').allInnerTexts());
     if (Date.now() > end) throw new SfUiError('TIMEOUT', `${label} kept moving between its button and the menu for ${settle} ms`, { recordId, label });
     await s.page.keyboard.press('Escape'); // the button came back: close the menu and press it
@@ -76,30 +78,33 @@ async function press(s, label, { actionTimeout = 10_000, recordId, settle = 30_0
 }
 
 // Opens a record action by API name (SfUiProbe__c.Bump, Edit) and returns the dialog it opens, null when the action
-// navigates instead (Printable View), or { toasts } when it only raised toasts. Edit opens "Edit <name>", not "Edit".
+// navigates instead (Printable View), or { toasts } when it raised toasts, downloaded a file or opened a window that
+// shows nothing yet. Edit opens "Edit <name>", not "Edit".
 async function launch(s, recordId, apiName, { timeout = 15_000, settle = 2_000 } = {}) {
   const actions = await discover.actions(s, recordId); // it opens the record
   const found = actions.find((a) => a.apiName === apiName);
   if (!found) throw new SfUiError('ACTION_NOT_AVAILABLE', `${recordId} offers no action ${apiName} to this user`, { recordId, apiName, actions: actions.map((a) => a.apiName) });
   const twins = actions.filter((a) => a.label === found.label);
   if (twins.length > 1) throw new SfUiError('AMBIGUOUS', `${twins.length} actions are labelled ${found.label}, so the page cannot tell them apart`, { label: found.label, actions: twins.map((a) => a.apiName) });
-  const [url, pages] = [s.page.url(), s.context.pages().length];
-  const moved = () => s.page.url() !== url || s.context.pages().length > pages;
-  await press(s, found.label, { recordId }); // it arms the toasts at its click
-  // Wait for a dialog or the first toast; after a toast, a dialog gets `settle` more. No dialog counts as navigation
-  // only when the page or the tab count moved, and as done when the action raised a toast (a headless action).
+  const { page } = s;
+  const url = page.url();
+  let beside;
+  await press(s, found.label, { recordId, pressing: () => { beside = windows.opens(s); } }); // it arms the toasts at its click
+  // Wait for a dialog or the first toast; after a toast or a window (an earlier click's can come late), a dialog gets `settle` more. No dialog counts as navigation
+  // only when the page moved or a window opened, which ends the wait; done is a toast (a headless action) or a download.
   // 0 mid-navigation; any other error (a closed page) is thrown at once.
   const shown = () => s.page.getByRole('dialog').locator('visible=true').count().catch((e) => { if (/context was destroyed/i.test(e.message)) return 0; throw e; });
   const end = Date.now() + timeout;
-  while (!(await shown()) && !raised(s.page).length && Date.now() < end) await new Promise((ok) => { setTimeout(ok, 100); });
+  while (!(await shown()) && !raised(s.page).length && !beside() && Date.now() < end) await new Promise((ok) => { setTimeout(ok, 100); });
   if (await shown()) return modal.find(s, { timeout: Math.max(1_000, end - Date.now()), body: true });
-  if (raised(s.page).length) {
+  if (raised(s.page).length || beside()) {
     const dialog = await modal.open(s, { timeout: settle, body: true });
     if (dialog) return dialog;
   }
-  if (moved()) return null;
+  if (beside()) await windows.settle(s);
+  if (s.page !== page || page.url() !== url) return null;
   const toasts = raised(s.page);
-  if (toasts.length) return { toasts };
+  if (toasts.length || beside()) return { toasts };
   throw new SfUiError('TIMEOUT', `${apiName} opened no dialog within ${timeout} ms and did not navigate`, { apiName, url });
 }
 

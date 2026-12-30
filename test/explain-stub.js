@@ -11,8 +11,8 @@ const apexCall = (page) => page.emit('requestfinished', {
   response: async () => ({ text: async () => `while(1);\n${JSON.stringify({ actions: [{ id: '1', state: 'ERROR', error: [{ exceptionType: 'System.DmlException', message: 'Insert failed: REQUIRED_FIELD_MISSING\nline two' }] }] })}` }),
 });
 lib.form.createRecord = async (s, objectApiName) => {
-  if (objectApiName === 'Apex__c') { apexCall(s.page); await new Promise((r) => { setTimeout(r, 20); }); }
-  return { missing: [], model: { objectApiName, fields: [] } };
+  if (objectApiName === 'Apex__c') { apexCall(s.context); await new Promise((r) => { setTimeout(r, 20); }); }
+  return { page: s.page, missing: [], model: { objectApiName, fields: [] } };
 };
 // Blocked__c's save shows its rule's message on a field and the page; Unread__c's rules cannot be read.
 lib.form.save = async (f) => {
@@ -34,7 +34,7 @@ lib.assert.fieldValue = async (s, recordId, apiName, expected) => {
     s.page.url = () => `https://x/lightning/r/Split__c/${recordId}/view`;
     const ui = recordId.startsWith('a0STALE') && shown.has(recordId) ? 'Won' : 'Open';
     // explain's reload of a0STALE makes a failed Apex call after the verdict, which is no cause of it.
-    if (ui === 'Won') { apexCall(s.page); await new Promise((r) => { setTimeout(r, 20); }); }
+    if (ui === 'Won') { apexCall(s.context); await new Promise((r) => { setTimeout(r, 20); }); }
     shown.set(recordId, true);
     if (ui === expected) return { api: 'Won', apiDisplay: 'Won', ui };
     throw new SfUiError('FIELD_VALUE_MISMATCH', `${apiName} expected ${JSON.stringify(expected)}`, { expected, api: 'Won', apiDisplay: 'Won', ui, object: 'Split__c' });

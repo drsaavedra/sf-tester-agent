@@ -383,7 +383,7 @@ test('apex.failures passes on each Apex action in an ERROR state, and nothing el
   const page = new EventEmitter();
   page.off = page.removeListener;
   const got = [];
-  const stop = failures({ page }, (c) => got.push(c));
+  const stop = failures({ context: page }, (c) => got.push(c));
   const request = (url, actions, out) => ({
     url: () => url, timing: () => ({ responseEnd: 5 }),
     postData: () => new URLSearchParams({ message: JSON.stringify({ actions }) }).toString(),
@@ -480,7 +480,7 @@ test('an Apex request whose response rejects (the browser closed) is caught in t
   const page = new EventEmitter();
   page.off = page.removeListener;
   const got = [];
-  failures({ page }, (c) => got.push(c));
+  failures({ context: page }, (c) => got.push(c));
   const [listener] = page.listeners('requestfinished');
   await listener({ url: () => 'https://x/aura?r=1&aura.ApexAction.execute=1', postData: () => '', response: () => Promise.reject(new Error('Target page, context or browser has been closed')) });
   assert.deepEqual(got, [], 'no ERROR call to explain');

@@ -196,7 +196,7 @@ async function formOf(s, recordId, model, open) {
   const mark = `f${Date.now()}${Math.random().toString(36).slice(2)}`;
   await open.evaluateAll((els, m) => els.forEach((el) => el.setAttribute('data-sf-tester-form', m)), mark);
   const marked = s.page.locator(`[data-sf-tester-form="${mark}"]`);
-  const f = { s, recordId, model, mark, marked, scope: open.and(marked) };
+  const f = { s, page: s.page, recordId, model, mark, marked, scope: open.and(marked) };
   // A field can render after Save (a lookup on a cold page), so each gets 2 s, in parallel, before it counts as missing.
   const want = model.fields.filter((x) => x.editable && !x.conditional); // a rule may hide a conditional one
   const late = await Promise.all(want.map((field) => shownOf(f, field).first().waitFor({ state: 'attached', timeout: 2_000 })
