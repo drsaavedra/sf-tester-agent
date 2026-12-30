@@ -18,8 +18,11 @@ const why = (file, status, mode) => {
   if (HELD.test(file)) return 'what selects, runs or judges a route';
   return MAY.some(([re, on]) => re.test(file) && on.includes(status)) ? undefined : 'outside what a repair may change (a tool in src, docs/*.md, a new test file)';
 };
-// A control or a format character: one NUL makes git and GitHub show no line of the file, and others hide or reorder text.
-const UNSEEN = /[^\P{C}\t]|[\u2028\u2029]/u;
+// A character with nothing to see: one NUL makes git and GitHub show no line of the file, others hide or reorder text, a
+// Hangul filler is a blank name in JavaScript, and a variation selector carries data. A space other than the usual one too.
+const UNSEEN = /[^\P{C}\t]|[\u2028\u2029\u2800]|\p{DI}|[^\P{Zs} ]/u;
+// GitHub shows no more than this of one file until someone asks for it (400 lines or 20 KB), and past 20,000 lines nothing.
+const [MOST_LINES, MOST_BYTES] = [400, 20_000];
 
 const gitIn = (dir) => (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -52,6 +55,8 @@ function refusals(base, head, dir = process.cwd()) {
   return changed(git, base, head).flatMap(({ file, status, mode }) => {
     const held = why(file, status, mode);
     const all = changedLines(git, base, head, file);
+    const bytes = all.reduce((n, x) => n + Buffer.byteLength(x.text) + 1, 0);
+    if (!held && (all.length > MOST_LINES || bytes > MOST_BYTES)) return [{ file, line: all[0].line, side: all[0].side, text: all[0].text, why: `${all.length} changed lines, ${bytes} bytes: more than a reviewer is shown` }];
     if (!held) return all.filter((x) => x.side === '+' && UNSEEN.test(x.text)).map((x) => ({ ...x, why: 'a character that a reviewer does not see' }));
     return (all.length ? all : [{ file, line: 1, side: status === 'D' ? '-' : '+', text: `status ${status}, mode ${mode}` }]).map((x) => ({ ...x, why: held }));
   });
