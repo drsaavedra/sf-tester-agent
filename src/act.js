@@ -481,12 +481,14 @@ async function openedBy(el, page, { mark: before, says }) {
   }
 }
 
-// What lies over an element whose click or hover ran out of time: the dialog it is in, by its name, else its tag.
+// What lies over an element whose click or hover ran out of time: the dialog it is in, by its name, else its tag. A dialog
+// that the element is in too does not cover it.
 async function coverOver(target, e) {
   const tag = coverOf(e);
   const dialog = tag && await target.evaluate(composed((el) => {
     const r = el.getBoundingClientRect();
-    const d = chain(hitAt(r.x + r.width / 2, r.y + r.height / 2)).find((n) => n.matches?.('[role=dialog], [role=alertdialog]'));
+    const own = chain(el);
+    const d = chain(hitAt(r.x + r.width / 2, r.y + r.height / 2)).find((n) => n.matches?.('[role=dialog], [role=alertdialog]') && !own.includes(n));
     return d && labelOf(d);
   }), null, READ).catch(() => null);
   return dialog ? `the dialog "${dialog}"` : tag;

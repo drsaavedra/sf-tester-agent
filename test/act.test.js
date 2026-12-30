@@ -1657,6 +1657,16 @@ test('hover by selector goes through the chart\'s own clear shape, not a layer o
   await assert.rejects(act.hover(page, { selector: '.bar', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.evidence.over === 'the dialog "New Order"');
 });
 
+test('a hover names what covers its target inside the same dialog, and a second dialog over it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const over = async (cover) => {
+    await page.setContent(`<div role="dialog" aria-label="New Account" style="position:fixed;inset:0"><button>Help</button>${cover}</div>`);
+    return act.hover(page, { name: 'Help', timeout: 500 }).then(() => 'hovered', (e) => `${e.code} ${e.evidence.over}`);
+  };
+  assert.match(await over('<b class="spin" style="position:absolute;inset:0"></b>'), /^TARGET_COVERED <b [^>]*class="spin"/);
+  assert.equal(await over('<div role="dialog" aria-label="Discard?" style="position:absolute;inset:0">Sure?</div>'), 'TARGET_COVERED the dialog "Discard?"');
+});
+
 // No org: an object home that swaps its address for its list's 700 ms after it opens, as Lightning's does, and one that keeps it.
 test('a click on an object home waits until it is its list, and once only on a home that is no list', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

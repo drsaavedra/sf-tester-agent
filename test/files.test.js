@@ -225,6 +225,9 @@ test('an upload into an input under a dialog names the dialog', { timeout: 30_00
   assert.deepEqual([e?.code, e?.evidence?.over], ['UPLOAD_COVERED', 'the dialog "Edit Account"'], String(e));
   const spinner = await upload(over('<b class="spin" style="display:block;height:100%"></b>'));
   assert.deepEqual([spinner?.code, /^<b [^>]*class="spin"/.test(spinner?.evidence?.over)], ['UPLOAD_COVERED', true], String(spinner));
+  // The dialog the input is in is no cover: what lies over it there is.
+  const own = await upload('<div role="dialog" aria-label="Upload Files" style="position:fixed;inset:0"><label for="f">Up</label><input id="f" type="file"><b class="spin" style="position:absolute;inset:0"></b></div>');
+  assert.deepEqual([own?.code, /^<b [^>]*class="spin"/.test(own?.evidence?.over)], ['UPLOAD_COVERED', true], String(own));
 });
 
 test('an upload whose button opens no file picker says so, no org', { timeout: 30_000 }, async (t) => {
