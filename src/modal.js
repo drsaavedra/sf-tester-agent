@@ -116,7 +116,8 @@ async function close(dialog, { timeout = 30_000 } = {}) {
     button = buttons(/^OK$/);
   }
   await button.first().click({ timeout });
-  await handle.waitForElementState('hidden', { timeout });
+  // A page that navigates as it closes takes the dialog with it.
+  await handle.waitForElementState('hidden', { timeout }).catch((e) => { if (!lost(e) && !/not attached/i.test(e.message)) throw e; });
   const behind = () => page.evaluateHandle(inMiddle).then((h) => h.asElement(), (e) => { if (!lost(e)) throw e; });
   let next;
   for (const end = Date.now() + 1_000; (next = await behind()) && Date.now() < end;) await page.waitForTimeout(100); // a layer of its own may fade a moment longer

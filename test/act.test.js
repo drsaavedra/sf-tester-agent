@@ -2603,6 +2603,18 @@ test('a click on a control that stays disabled is CONTROL_DISABLED, and one enab
   await assert.rejects(act.click(page, { name: 'Under', timeout: 500 }), (e) => e.name === 'TimeoutError' && /intercepts pointer events/.test(e.message), 'control: a covered one is not disabled');
 });
 
+// No org: a Close that leaves the page (a page's own error dialog, measured) takes the dialog and its document away.
+test('modal.close of a dialog whose page navigates as it closes answers closed', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.context().addInitScript(() => { window.$A = { get: () => 'en_US' }; });
+  await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/next') ? '<main>Next</main>'
+    : `<div role="dialog" aria-label="Gone"><button onclick="${r.request().url().endsWith('/stays') ? '' : "location.href = '/next'"}">Close</button></div>` }));
+  const close = async (at) => { await page.goto(`http://org.test${at}`); return modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 1_000 }); };
+  assert.equal(await close('/leaves'), undefined);
+  await page.getByText('Next').waitFor();
+  await assert.rejects(close('/stays'), { name: 'TimeoutError' }, 'control: one that stays open is not closed');
+});
+
 // No org: a text that the click itself took away was there, though no poll of the wait after it could see it.
 test('waitFor gone gives no neverSeen for a text the action before it took away', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
