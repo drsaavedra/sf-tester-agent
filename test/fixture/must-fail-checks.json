@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "id": "standard-user-deletes-case", "kind": "grants", "requirement": "False on purpose: a Standard User with SfUi_Probe_Read can delete a Case",
+      "covers": ["permissionsets/SfUi_Probe_Read"],
+      "persona": { "profile": "Standard User", "permissionSets": ["SfUi_Probe_Read"] },
+      "object": "Case",
+      "expect": { "read": true, "delete": true }
+    }
+  ]
+}
