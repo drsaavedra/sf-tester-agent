@@ -18,6 +18,11 @@ concurrency:
   group: repair
   cancel-in-progress: false
 
+# Named, bash stops at a failure inside a pipe too; the default shell does not.
+defaults:
+  run:
+    shell: bash
+
 env:
   # The same Node as validation.yml's NODE_VERSION; change both together.
   NODE_VERSION: 24.x
@@ -26,12 +31,13 @@ jobs:
   # No secret. The report and the log of the failed run, and the routes that failed in it.
   evidence:
     # branches: takes a fork's branch named main too, so the event, the repository and the file are checked here.
+    # startsWith: GitHub can put @ and the branch after the path.
     if: >-
       github.event.workflow_run.conclusion == 'failure'
       && github.event.workflow_run.event == 'schedule'
       && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository
-      && github.event.workflow_run.path == '.github/workflows/validation.yml'
+      && startsWith(github.event.workflow_run.path, '.github/workflows/validation.yml')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -52,7 +58,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
         run: |
-          open=$(gh api "repos/$GH_REPO/pulls?state=open&per_page=100" --jq '[.[] | select(.head.ref | startswith("repair/"))] | length')
+          open=$(gh api "repos/$GH_REPO/pulls?state=open&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GH_REPO and (.head.ref | startswith("repair/")))] | length')
           if [ "$open" != 0 ]; then echo "A repair pull request is open. Merge or close it first." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
           mkdir evidence
           gh run download "$RUN" --name replay-report --dir evidence || echo "The run kept no replay report"
@@ -185,7 +191,6 @@ jobs:
           path: ${{ runner.temp }}/repair
       - name: Refuse a change of what a check expects
         id: gate
-        shell: bash
         run: |
           head=$(.github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired")
           node .github/repair/gate.js "$GITHUB_SHA" "$head" | tee gate.txt || { rc=$?; { echo '```'; head -c 50000 gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit "$rc"; }
@@ -262,13 +267,14 @@ jobs:
           head=$(.github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired")
           if [ "$head" != "$GATED" ]; then echo "The commit is $head, and the gate passed $GATED"; exit 1; fi
           git push origin "$head:refs/heads/$BRANCH"
-          { head -c 50000 "$RUNNER_TEMP/repair/note.md"; printf '\n\nAn agent wrote this for the failed run %s. The gate, the unit tests, the failed routes and the must-fail routes passed. A person reviews and merges it.\n' "$FAILED"; } > "$RUNNER_TEMP/body.md"
+          # As a code block, so that a name or an issue in the agent's note calls nobody and closes nothing.
+          { printf 'An agent wrote this repair for the failed run %s. The gate, the unit tests, the failed routes and the must-fail routes passed. A person reviews and merges it. Its note:\n\n' "$FAILED"; head -c 50000 "$RUNNER_TEMP/repair/note.md" | tr -d '\r' | sed 's/^/    /'; } > "$RUNNER_TEMP/body.md"
           url=$(gh pr create --base main --head "$BRANCH" --title 'Repair a failed route replay' --body-file "$RUNNER_TEMP/body.md")
           echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "pr=${url##*/}" >> "$GITHUB_OUTPUT"
 
-  # GitHub: "events triggered by the GITHUB_TOKEN will not create a new workflow run", so the pull request's gate is
-  # called here, and not left to its own event.
+  # The runs of a pull request that the GITHUB_TOKEN opened wait for a person's approval, so its gate is called here, and
+  # not left to its own event.
   pull-request-gate:
     needs: raise
     permissions:
