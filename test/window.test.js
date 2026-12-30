@@ -304,7 +304,7 @@ test('an error of a tool that closed the window itself keeps its own code', { ti
   const recordId = '001000000000001';
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   const r = await call('sf_click', { recordId, name: 'Quiet soon' }); // disabled, on the record under the window
-  assert.deepEqual([r.code, /Call log/.test(r.message), r.evidence?.windowClosed], ['LOCATOR_TIMEOUT', true, ['http://org.test/second']], JSON.stringify(r));
+  assert.deepEqual([r.code, r.evidence?.windowClosed], ['CONTROL_DISABLED', ['http://org.test/second']], JSON.stringify(r));
   for (const [id, message] of [['closes it', /has been closed/], ['has a bug', /a bug/]]) {
     await call('sf_click', { recordId, role: 'link', name: 'Open second' });
     const own = await call('sf_actions', { recordId: id });
