@@ -381,7 +381,7 @@
         {
           "tool": "sf_hover",
           "args": {
-            "name": "Open inputs dialog"
+            "selector": "c-sf-ui-inputs lightning-button button"
           }
         }
       ],
