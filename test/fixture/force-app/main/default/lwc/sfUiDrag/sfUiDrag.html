@@ -1,0 +1,18 @@
+<template>
+    <lightning-card title="SF UI Drag">
+        <div class="slds-p-horizontal_medium">
+            <ul aria-label="Open items">
+                <template for:each={open} for:item="name">
+                    <li key={name} draggable="true" data-name={name} ondragstart={start} class="slds-box slds-box_xx-small">{name}</li>
+                </template>
+            </ul>
+            <template for:each={zones} for:item="zone">
+                <section key={zone.name} aria-label={zone.name} data-zone={zone.name} class={zone.cls} ondragenter={enter} ondragleave={leave} ondragover={over} ondrop={drop}>
+                    <h3>{zone.name}</h3>
+                    <template for:each={zone.items} for:item="name"><p key={name}>{name}</p></template>
+                </section>
+            </template>
+            <p role="status">{log}</p>
+        </div>
+    </lightning-card>
+</template>

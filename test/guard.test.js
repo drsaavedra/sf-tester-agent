@@ -197,6 +197,11 @@ test('a tester opens only web pages, and uploads no file from the key', () => {
     assert.ok(denied(t, { paths: ['README.md'] }), `${t}: a relative path, which its server resolves where the guard cannot see`);
     allowed(t, { paths: [`${bench}-uploads/k/bench-upload.txt`] });
   }
+  // An upload that also names its input is judged by every path, as one that does not.
+  const up = 'mcp__sf-tester__sf_upload_file', aim = { name: 'Contract', nth: 1, inModal: true };
+  for (const p of [path.join(REPO, 'bench', 'defects.json'), 'README.md']) assert.ok(denied(up, { ...aim, paths: [path.join(REPO, 'src', 'server.js'), p] }), p);
+  allowed(up, { ...aim, paths: [`${bench}-uploads/k/bench-upload.txt`] });
+  assert.ok(denied('mcp__sf-tester__sf_run_route', { steps: [{ tool: 'sf_upload_file', args: { ...aim, paths: [path.join(REPO, 'bench', 'defects.json')] } }] }), 'in a route step');
 });
 
 test('a check file or project sf_verify_checks reads is judged like a Read: absolute, and not in the key', () => {

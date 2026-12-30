@@ -144,6 +144,24 @@ test('a check on the kept record keeps the carry; one on another record is NO_EN
   assert.equal(first.body.route.saved, true, JSON.stringify(first.body));
   assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_assert_field', 'sf_click'], 'a first step that opens the kept record needs no carry');
 });
+// A drag is an action of the route: a scenario keeps it, its target included, and a step fills an earlier value into it.
+test('a drag is captured with its target and runs as a route step', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const drag = ['sf_drag', { text: 'Card', to: { text: 'Done', nth: 2 } }];
+  const out = await run(call, 'Drags', 'PASS', [open, drag, ['sf_api', check]]);
+  assert.equal(out.body.route.saved, true, JSON.stringify(out.body));
+  assert.deepEqual(saved().at(-1).route[1], { tool: 'sf_drag', args: drag[1] });
+  const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_drag', args: { text: 'Card', to: { text: 'x {{step0.recordId}}' } } }] });
+  assert.equal(r.body.last?.dragged?.to.text ?? JSON.stringify(r.body), 'x 001STUB0000000A');
+  const bad = await call('sf_run_route', { steps: [{ tool: 'sf_drag', args: { text: 'Card', to: { txet: 'Done' } } }] });
+  assert.equal(bad.body.code, 'BAD_ARGS', 'a mistyped target key is refused before the run');
+  // Its own rules too: both or neither end, an offset of nothing, a page for no component.
+  for (const ends of [{}, { to: { text: 'Done' }, by: { x: 5 } }, { by: { x: 0 } }, { to: { text: 'Done', flexiPageApiName: 'Page' } }]) {
+    const { body } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_drag', args: { text: 'Card', ...ends } }] });
+    assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
+    assert.match(body.message, /^(BAD_ARGS: )?step 1 sf_drag: /, 'refused before the first step');
+  }
+});
 test('sf_login_as and sf_start drop the page the last scenario left', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   await run(call, 'Opens', 'PASS', [open, ['sf_api', check]]);

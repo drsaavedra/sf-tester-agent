@@ -97,6 +97,11 @@ async function latestVersion(s, signal) {
 
 // Each browser's Chrome process, read at launch: once Chrome has gone, Playwright no longer hands it out.
 const chromes = new WeakMap();
+// ponytail: in-process internals, as Playwright's Electron client reads them; launchServer().process() is public.
+function keepChrome(browser) {
+  try { chromes.set(browser, browser._connection?.toImpl?.(browser)?.options?.browserProcess?.process); } catch { /* no handle: plain bounded close */ }
+  return browser;
+}
 
 // The default screen of a 13-inch MacBook Air (13.6", 2560x1664 at its default scaling), in CSS px.
 const VIEWPORT = { width: 1470, height: 956 };
@@ -132,8 +137,7 @@ async function start({ instanceUrl, accessToken, username }, { headless = true, 
     throw e.name === 'TimeoutError' ? startTimeout(e, budget) : e; // a launch that outlasts the deadline
   });
   try {
-    // ponytail: in-process internals, as Playwright's Electron client reads them; launchServer().process() is public.
-    try { chromes.set(browser, browser._connection?.toImpl?.(browser)?.options?.browserProcess?.process); } catch { /* no handle: plain bounded close */ }
+    keepChrome(browser);
     const context = await browser.newContext({ viewport: VIEWPORT });
     // Lightning's load event can pass Playwright's 30 s default with several browsers starting; 60 s matches its wait.
     context.setDefaultNavigationTimeout(60_000);
@@ -347,8 +351,6 @@ function pageErrors(s) {
   return out;
 }
 
-// Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
-// waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
 // A real resize: the page reflows to it, so a breakpoint or a narrower window can be measured. Height defaults to now.
 async function resize(s, { width, height }) {
   await s.page.setViewportSize({ width, height: height ?? s.page.viewportSize().height });
@@ -358,6 +360,8 @@ async function resize(s, { width, height }) {
 // The size the page has now: a resize holds for the whole session, so a route saved later must set this one, not the default.
 const viewportOf = (s) => s.page.viewportSize();
 
+// Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
+// waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
 async function end(s) {
   const closed = s.browser.close();
   if (await Promise.race([closed.then(() => true), sleep(5_000)])) return;
@@ -368,4 +372,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, end, skewFrom, VIEWPORT };
+module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };

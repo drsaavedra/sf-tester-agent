@@ -1162,9 +1162,9 @@ const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, fra
   return (await lib.layer.oneFrame(scope, frame, 20_000)).contentFrame().locator('body');
 };
 
-tool('sf_upload_file', 'Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would; presses Done on the Upload Files dialog, waiting for it however late once the uploader sends its request; at.fileSet and at.done say when. Throws NO_SINGLE_FILE_INPUT, and UPLOAD_FAILED when the dialog shows an alert or not every file uploaded (count, alerts; it closes the dialog once the page has finished opening it, so the page stays usable, and closed says whether it did; viewport says whether the page behind was seen hidden first).',
-  { paths: z.array(z.string()).describe('absolute file paths'), ...where },
-  async ({ paths, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths));
+tool('sf_upload_file', 'Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would, or to the one name or nth picks (the Upload Files button of a related list counts as one); presses Done on the Upload Files dialog, waiting for it however late once the uploader sends its request; at.fileSet and at.done say when. unconfirmed: no dialog and no request of Lightning\'s uploader was seen, so read the page. Throws NO_SINGLE_FILE_INPUT (inputs lists their names), and UPLOAD_FAILED when the dialog shows an alert, not every file uploaded, or a related list\'s button opened none (count, alerts; it closes the dialog once the page has finished opening it, so the page stays usable, and closed says whether it did; viewport says whether the page behind was seen hidden first).',
+  { paths: z.array(z.string()).describe('absolute file paths'), name: z.string().optional().describe('the input\'s label or accessible name'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several inputs, or of several with that name'), ...where },
+  async ({ paths, name, nth, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths, { name, nth }));
 
 // Narrowing shared by the tools that aim at one element: the table row with some text, the cell under a header.
 const aim = { row: z.string().optional().describe('the whole text of a cell, or of cells side by side, in the one table row to look in'), column: z.string().optional().describe('column header: look only in the cell under it'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several same-named matches, when no row tells them apart (a list still rendering holds fewer: wait and retry)') };
@@ -1177,8 +1177,8 @@ tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens 
     return lib.act.click(scope, { name, role, text, row, column, nth, download });
   });
 
-tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label. row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date, time or number in the user\'s format.',
-  { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox...)'), ...aim, ...where },
+tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label; a slider takes a number, by its arrow keys when it listens for nothing else (a column divider). row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date, time or number in the user\'s format.',
+  { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const out = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
     if (state.form) lib.form.filled(state.form, name, value); // a left save then checks it
@@ -1211,6 +1211,22 @@ tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), focus: z.boolean().optional(), ...aim, ...where },
   async ({ name, role, text, focus, row, column, nth, ...at }) => lib.act.hover(await scopeOf(need(), at), { name, role, text, focus, row, column, nth }));
 
+tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to another element (to), or by an offset in px (by: a column divider, aimed as the slider "<column> column width"). Returns facts to judge, not a verdict: dropped (false: the page took no drop, but the order changed), moved (px; with to, as seen from the target, so a message that opens between them counts too), resized, order, url, and what the source\'s place, the target\'s place and elsewhere lost and gained (texts, values, [images]): a page can refuse a drop in words. It reads the page, not the server: check a saved value with sf_assert_field. DRAG_NO_EFFECT: nothing came of it at either end; saw has text that changed. DRAG_BLOCKED: an end is covered, disabled or off the page, and nothing was dragged. DRAG_STOPPED: the mouse was pressed, then the target left or another page opened: read the page before a retry. To move a Kanban card, sf_list move also confirms the save.',
+  {
+    name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), ...aim, ...where,
+    to: z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['inModal', z.boolean().optional()]]))).strict().optional()
+      .describe('the element to drop on, aimed with the same keys; looked for where the source is unless it names a place of its own'),
+    by: z.object({ x: z.number().optional(), y: z.number().optional() }).strict().optional().describe('px right (x) and down (y)'),
+  },
+  async ({ name, role, text, row, column, nth, to, by, ...at }) => {
+    lib.drag.check({ to, by });
+    const scope = await scopeOf(need(), at);
+    const { lwcApiName, flexiPageApiName, inModal, frame, ...target } = to || {};
+    const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, flexiPageApiName, inModal, frame }) : scope;
+    if (state.form) state.form.touched = true; // as a click
+    return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
+  });
+
 tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it.',
   { width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160).optional().describe('default: the current height') },
   async (size) => ({ viewport: await lib.session.resize(need(), size) }));
@@ -1231,7 +1247,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     return expect ? checks.expectReading(out, expect) : out;
   });
 
-tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
+tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
 tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
@@ -1358,6 +1374,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_api' && plain(path)) lib.api.assertRead(path);
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
   if (name === 'sf_wait') lib.act.conditions(rest);
+  if (name === 'sf_drag') lib.drag.check(rest);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules
   // A step runs around the agent's guard hook, which judges the catalogue file of a call only.
   if (name === 'sf_combinations' && rest.catalogue !== undefined) throw new lib.SfUiError('BAD_ARGS', 'a route step reads the route session\'s catalogue: leave catalogue out', { catalogue: rest.catalogue });

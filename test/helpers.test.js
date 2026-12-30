@@ -4,6 +4,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { chromium } = require('playwright-core');
 const { session } = require('..');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
@@ -26,6 +29,19 @@ test('localPage registers the browser close before the launch resolves, no org',
   assert.equal(await page, 'page');
   await closing;
   assert.equal(closed, 1);
+});
+
+// Chrome wakes an updater that keeps its stdout and stderr, so a plain close can end minutes after the test did.
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+test('localPage ends a Chrome whose pipes a process it started still holds, no org', { skip: !fs.existsSync(CHROME) && `needs ${CHROME}`, timeout: 60_000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-'));
+  fs.writeFileSync(path.join(dir, 'chrome.sh'), `#!/bin/sh\nsleep 120 & echo $! > '${dir}/held'\nexec '${CHROME}' "$@"\n`, { mode: 0o755 });
+  t.after(() => process.kill(Number(fs.readFileSync(path.join(dir, 'held'), 'utf8')), 'SIGKILL'));
+  const { launch } = chromium;
+  t.mock.method(chromium, 'launch', () => launch.call(chromium, { headless: true, executablePath: path.join(dir, 'chrome.sh') }));
+  const hooks = [];
+  await localPage({ after: (fn) => hooks.push(fn) });
+  assert.equal(await Promise.race([hooks[0]().then(() => 'ended'), new Promise((r) => { setTimeout(r, 15_000, 'hung'); })]), 'ended');
 });
 
 test('localPage closes nothing when the launch fails, no org', { timeout: 30_000 }, async (t) => {

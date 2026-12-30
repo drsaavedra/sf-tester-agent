@@ -31,6 +31,18 @@ test('act', { skip, timeout: 300_000 }, async (t) => {
     await m.waitFor({ state: 'hidden' });
   });
 
+  await t.test('fill moves a list column by its divider\'s keys, and fails for a width it cannot hold', async () => {
+    await list();
+    const at = { role: 'slider', name: 'Probe Name column width' };
+    const width = () => s.page.getByRole('slider', { name: at.name, exact: true }).evaluate((e) => { let n = e; while (n.localName !== 'th') n = n.parentNode || n.host; return Math.round(n.getBoundingClientRect().width); });
+    const was = await width();
+    await act.fill(s.page, { ...at, value: `${was + 50}` });
+    assert.equal(await width(), was + 50);
+    await assert.rejects(act.fill(s.page, { ...at, value: `${was + 53}` }), (e) => e.code === 'VALUE_NOT_SET' && /moves by 10 a key/.test(e.message));
+    await act.fill(s.page, { ...at, value: `${was}` }); // the org keeps a user's widths
+    assert.equal(await width(), was);
+  });
+
   await t.test('row text that is only part of a name is refused with the rows that hold it', async () => {
     await assert.rejects(act.click(await list(), { name: 'Show Actions', row: 'sf-ui row 1' }),
       (e) => e.code === 'ROW_NOT_FOUND' && e.evidence.rows.length > 1);
@@ -1878,6 +1890,145 @@ test('fill reads the value back: a cut or refused text is VALUE_NOT_SET, a rich 
   await act.fill(page, { role: 'combobox', name: 'Group By', value: 'Detail' });
   await act.fill(page, { name: 'Rate', value: '35' }); // a box that drops its % on focus (as the org's do) gets 35, not 1035
   await act.fill(page, { role: 'slider', name: 'Level', value: '7' }); // a slider is filled, never cleared first
+});
+
+// No org: a slider that listens only for its arrow keys (a column divider), one that listens for nothing, and one with no input.
+test('fill moves a slider by its arrow keys when a typed value does not, and fails when neither does', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto('data:text/html,<main></main>');
+  await page.evaluate(() => {
+    const add = (label, tag, attrs, keys) => {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries({ 'aria-label': label, 'aria-valuenow': 400, 'aria-valuemin': 60, 'aria-valuemax': 900, tabindex: -1, ...attrs })) e.setAttribute(k, v);
+      if (keys) e.addEventListener('keydown', (k) => { const by = { ArrowRight: 10, ArrowLeft: -10 }[k.key]; if (!by) return; k.preventDefault(); const n = Number(keys === 'value' ? e.value : e.getAttribute('aria-valuenow')) + by; e.setAttribute('aria-valuenow', n); e.value = n; });
+      document.querySelector('main').append(e);
+    };
+    const range = { type: 'range', min: 60, max: 900, value: 400 };
+    add('Width', 'input', range, true);
+    add('Own', 'input', range, 'value'); // its keys count from the box, where a typed number must not stay
+    add('Dead', 'input', range, false);
+    add('Knob', 'div', { role: 'slider' }, true);
+  });
+  const now = (name) => page.getByRole('slider', { name }).evaluate((e) => [e.getAttribute('aria-valuenow'), e.value]);
+  const fill = (name, value) => act.fill(page, { role: 'slider', name, value });
+  await fill('Width', '450');
+  assert.deepEqual(await now('Width'), ['450', '450']);
+  await fill('Own', '450');
+  assert.deepEqual(await now('Own'), ['450', '450']);
+  await fill('Knob', '350');
+  assert.equal((await now('Knob'))[0], '350');
+  await assert.rejects(fill('Width', '455'), (e) => e.code === 'VALUE_NOT_SET' && /moves by 10 a key from 450.*give 450 or 460.*It holds 450 now/.test(e.message));
+  assert.deepEqual(await now('Width'), ['450', '450'], 'a value it cannot hold leaves it where it was');
+  await assert.rejects(fill('Width', '5000'), (e) => e.code === 'VALUE_NOT_SET' && /from 60 to 900/.test(e.message) && e.evidence.got === 450);
+  assert.deepEqual(await now('Width'), ['450', '450'], 'nor does a number past its end');
+  await fill('Dead', '500');
+  assert.equal((await now('Dead'))[1], '500', 'an input whose aria-valuenow never changes holds what it was given');
+});
+
+// No org: sliders at the edges of what keys and typed values do. log holds each value the component heard or set.
+test('a slider that refuses a value ends as it was, and an end, a decimal, a right-to-left page and a static number are read right', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto('data:text/html,<main></main>');
+  // One div slider; by: what a key adds, sum: shows the raw sum, lag: ms a key takes.
+  const knob = (o) => page.evaluate(({ now, min = 0, max = 100, by = 10, rtl, dead, focus = true, lag = 0, cap = max, whole, late = 0 }) => {
+    const e = document.createElement('div');
+    for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': 'S', 'aria-valuenow': now, 'aria-valuemin': min, 'aria-valuemax': max, ...(focus && { tabindex: 0 }) })) e.setAttribute(k, v);
+    e.style.cssText = 'width:20px;height:20px'; // one with no box is waited for
+    window.log = [];
+    let held = now;
+    if (!dead) e.addEventListener('keydown', (k) => { const way = { ArrowRight: 1, ArrowLeft: -1 }[k.key] * (rtl ? -1 : 1); for (const t0 = Date.now(); Date.now() - t0 < lag;); const next = held + way * by; if (!whole || (next >= min && next <= max)) held = Math.min(cap, Math.max(min, next)); window.log.push(held); const v = held; if (late) setTimeout(() => e.setAttribute('aria-valuenow', v), late); else e.setAttribute('aria-valuenow', v); });
+    document.querySelector('main').replaceChildren(e);
+  }, o);
+  const fill = (value, more) => act.fill(page, { role: 'slider', name: 'S', value, ...more });
+  const now = () => page.getByRole('slider').evaluate((e) => Number(e.getAttribute('aria-valuenow') ?? e.value));
+  const refused = async (o, value, re, more) => {
+    await knob(o);
+    await assert.rejects(fill(value, more), (e) => { assert.equal(e.code, 'VALUE_NOT_SET', e.stack); assert.match(e.message, re); assert.equal(e.evidence.got, o.now); return true; });
+    assert.equal(await now(), o.now, `${value} leaves it at ${o.now}`);
+  };
+  await refused({ now: 80 }, '500', /from 0 to 100, not "500"/);
+  assert.deepEqual(await page.evaluate(() => window.log), [], 'no key was pressed');
+  await refused({ now: 65, min: 60, max: 900 }, '62', /moves by 10 a key from 65.*give 65/);
+  await refused({ now: 40, cap: 60 }, '90', /held 60 after its arrow keys, not 90\. It holds 40 now$/); // stops at a limit of its own
+  await refused({ now: 65, min: 60, whole: true }, '60', /held 65 after its arrow keys, not 60/); // no short last key
+  await refused({ now: 40, late: 1_300 }, '70', /more than 1 s late/);
+  // Off its grid at an end, the first value is out of reach of the keys: the message has the value read last.
+  await knob({ now: 95, cap: 90 });
+  await assert.rejects(fill('100'), (e) => /It holds 90 now, not the 95 it held before$/.test(e.message) && e.evidence.got === 90);
+  await refused({ now: 40, dead: true }, '50', /neither a typed value nor its arrow keys/);
+  await refused({ now: 40, focus: false }, '50', /takes no focus/);
+  await refused({ now: 0, max: 20_000, by: 1 }, '15000', /needs 14999 arrow keys/);
+  await refused({ now: 0, by: 1, lag: 100 }, '90', /ran out of time after \d+ of 89 arrow keys/, { timeout: 1_500 });
+  for (const [o, value, want] of [[{ now: 0, rtl: true }, '50', 50], [{ now: 100, rtl: true }, '50', 50], [{ now: 65, min: 60 }, '60', 60], [{ now: 0.5, max: 1, by: 0.1 }, '0.8', 0.8]]) {
+    await knob(o);
+    await fill(value);
+    assert.ok(Math.abs((await now()) - want) < 1e-6, `${JSON.stringify(o)}: ${await now()}`);
+  }
+  // Native inputs: the component hears each value; one is cut back by it, one shows a number written once.
+  const range = (attrs, hears = '') => page.evaluate(([a, h]) => { document.querySelector('main').innerHTML = `<input type="range" aria-label="S" ${a}>`; const e = document.querySelector('input'); window.log = []; e.addEventListener('input', () => { if (h === 'sticks' || (h && e.value > 60)) e.value = 60; window.log.push(e.value); }); }, [attrs, hears]);
+  const both = () => page.evaluate(() => [document.querySelector('input').value, window.log.at(-1)]);
+  for (const bad of ['500', '45']) {
+    await range('value="40" step="10"');
+    await assert.rejects(fill(bad), (e) => e.code === 'VALUE_NOT_SET' && e.evidence.got === 40);
+    assert.deepEqual(await both(), ['40', undefined], `${bad}: nothing was typed`);
+  }
+  await range('value="40"', 'cuts');
+  await assert.rejects(fill('90'), (e) => e.code === 'VALUE_NOT_SET' && /held 60 when given 90\. It holds 40 now/.test(e.message));
+  assert.deepEqual(await both(), ['40', '40'], 'the component heard the old value again');
+  await range('value="40" aria-valuenow="40"', 'cuts');
+  await assert.rejects(fill('90'), (e) => e.code === 'VALUE_NOT_SET' && /held 60 when given 90\. It holds 40 now$/.test(e.message));
+  assert.deepEqual(await both(), ['40', '40'], 'a number written once does not hide what the input holds');
+  await range('value="40" aria-valuenow="40"', 'sticks');
+  await assert.rejects(fill('90'), (e) => /It holds 60 now, not the 40 it held before$/.test(e.message) && e.evidence.got === 60, 'nor when it cannot go back');
+  await range('value="5" step="10"');
+  await fill('15');
+  assert.deepEqual(await both(), ['15', '15'], 'steps count from the value attribute');
+  await range('value="40" aria-valuenow="40"');
+  await fill('60');
+  assert.deepEqual(await both(), ['60', '60']);
+});
+
+test('a slider with no number is refused before any key, and its way back is short and read at its end', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto('data:text/html,<main></main>');
+  // lag: ms a key takes to show. cap: where it stops.
+  const knob = (o) => page.evaluate(({ now, max = 1_000, cap = max, lag = 0 }) => {
+    const e = document.createElement('div');
+    for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': 'S', 'aria-valuemin': 0, 'aria-valuemax': max, tabindex: 0, ...(now != null && { 'aria-valuenow': now }) })) e.setAttribute(k, v);
+    e.style.cssText = 'width:20px;height:20px';
+    window.keys = 0;
+    let held = Number(now);
+    e.addEventListener('keydown', (k) => { window.keys += 1; const by = { ArrowRight: 1, ArrowLeft: -1 }[k.key]; if (!by) return; held = Math.min(cap, Math.max(0, held + by)); const v = held; setTimeout(() => e.setAttribute('aria-valuenow', v), lag); });
+    document.querySelector('main').replaceChildren(e);
+  }, o);
+  const refused = async (value, re, got, more) => {
+    const start = Date.now();
+    await assert.rejects(act.fill(page, { role: 'slider', name: 'S', value, ...more }), (e) => { assert.equal(e.code, 'VALUE_NOT_SET', e.stack); assert.match(e.message, re); if (got !== undefined) assert.equal(e.evidence.got, got); return true; });
+    return Date.now() - start;
+  };
+  for (const now of [null, '50%', '']) {
+    await knob({ now });
+    await refused('60', /shows no number/, now);
+    assert.equal(await page.evaluate(() => window.keys), 0, `${now}: no key was pressed`);
+  }
+  // 300 keys there, and 300 back at 150 ms each: the way back ends after 3 s, and the message has the number it shows then.
+  await knob({ now: 0, cap: 300, lag: 150 });
+  const ms = await refused('900', /held 300 after its arrow keys, not 900\. It holds \d+ now, not the 0 it held before$/, undefined, { timeout: 30_000 });
+  const e = await act.fill(page, { role: 'slider', name: 'S', value: '2000' }).then(() => null, (x) => x);
+  assert.ok(ms < 20_000 && e.evidence.got > 200 && e.evidence.got < 300, `${ms} ms, ${e.evidence.got}`);
+  // An input that writes its aria-valuenow a moment late has gone back, though it still shows the number it held.
+  const range = (attrs, script = '') => page.evaluate(([a, s]) => { document.querySelector('main').innerHTML = `<input type="range" aria-label="S" ${a}>`; const e = document.querySelector('input'); new Function('e', s)(e); }, [attrs, script]);
+  await range('value="40" aria-valuenow="40"', "e.addEventListener('input', () => { if (e.value > 60) e.value = 60; setTimeout(() => e.setAttribute('aria-valuenow', e.value), 300); });");
+  await refused('90', /held 60 when given 90\. It holds 40 now$/, 40);
+  // Its own number stands in for an aria-valuenow that is none.
+  await range('value="40" aria-valuenow="40%"');
+  await act.fill(page, { role: 'slider', name: 'S', value: '60' });
+  assert.equal(await page.getByRole('slider').inputValue(), '60');
+  // Off the step: the numbers beside it that the input does take.
+  for (const [attrs, value, re] of [['value="5" step="10"', '20', /takes no "20": the nearest it takes are 15 and 25\./], ['value="5" step="10"', '98', /the nearest it takes is 95\./], ['value="0.2" min="0" max="1" step="0.1"', '0.75', /are 0\.7 and 0\.8\./]]) {
+    await range(attrs);
+    await refused(value, re, Number(attrs.match(/value="([^"]+)/)[1]));
+  }
 });
 
 // No org (F-flow-1, F-flow-2, F-fixtures-6): a Lightning date, time or number box parses its text only on blur, so text

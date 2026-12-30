@@ -33,7 +33,7 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
 
   await t.test('lists the tools', async () => {
     const { tools } = await client.listTools();
-    for (const n of ['sf_start', 'sf_open_record', 'sf_edit_record', 'sf_save', 'sf_modal', 'sf_apex', 'sf_upload_file', 'sf_click', 'sf_fill', 'sf_press', 'sf_wait', 'sf_toasts', 'sf_edit_inline', 'sf_page_errors', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_actions', 'sf_launch_action', 'sf_improvements', 'sf_record_improvement', 'sf_fix_improvement', 'sf_on_top', 'sf_measure', 'sf_viewport', 'sf_hover', 'sf_watch', 'sf_open_tab', 'sf_run_route', 'sf_combinations']) assert.ok(tools.find((x) => x.name === n), n);
+    for (const n of ['sf_start', 'sf_open_record', 'sf_edit_record', 'sf_save', 'sf_modal', 'sf_apex', 'sf_upload_file', 'sf_click', 'sf_fill', 'sf_press', 'sf_wait', 'sf_toasts', 'sf_edit_inline', 'sf_page_errors', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_create_record', 'sf_actions', 'sf_launch_action', 'sf_improvements', 'sf_record_improvement', 'sf_fix_improvement', 'sf_on_top', 'sf_measure', 'sf_viewport', 'sf_hover', 'sf_drag', 'sf_watch', 'sf_open_tab', 'sf_run_route', 'sf_combinations']) assert.ok(tools.find((x) => x.name === n), n);
   });
 
   await t.test('sf_record_improvement and sf_improvements work without a session', async () => {

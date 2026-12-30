@@ -37,8 +37,8 @@ async function localPage(t, browser) {
   if (!browser) {
     // Close is registered before the launch resolves: a test that times out mid-launch never registers a later hook.
     // A failed launch has no browser to close; log its cause, since a test that already timed out never reports it.
-    const launched = require('playwright-core').chromium.launch({ channel: session.browserChannel(), headless: true });
-    t.after(async () => (await launched.catch((e) => console.error('localPage launch failed: ' + e.message)))?.close());
+    const launched = require('playwright-core').chromium.launch({ channel: session.browserChannel(), headless: true }).then(session.keepChrome);
+    t.after(() => endIfStarted(launched.then((b) => ({ browser: b }), (e) => console.error('localPage launch failed: ' + e.message)))); // end, not close: the updater Chrome wakes can hold a close for minutes
     browser = await launched;
   }
   const context = await browser.newContext();

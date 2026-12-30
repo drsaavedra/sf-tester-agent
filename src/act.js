@@ -447,7 +447,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     // A box with a value holds it; a button combobox holds the text it shows (its value attribute is usually empty).
     const holds = ['input', 'textarea', 'select'].includes(e.localName) ? e.value : (e.innerText || '').trim();
     return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox',
-      readOnly: e.readOnly === true, holds, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
+      slider: e.type === 'range' || e.getAttribute('role') === 'slider', readOnly: e.readOnly === true, holds, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
   }, typeof name === 'string' ? name : null, { timeout: ms }), box.isDisabled({ timeout: ms })]); return { ...b, off }; };
   let seen = await look();
   const shut = (b) => b.off || (b.readOnly && !b.combo);
@@ -456,10 +456,11 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   // navigation, two boxes) is the answer, not a false FIELD_NOT_EDITABLE.
   const kept = (e) => { if (e.name !== 'TimeoutError') throw e; return seen; };
   if (shut(seen)) await within(page, 500, async (left) => !shut(seen = await look(Math.max(100, left)).catch(kept)));
-  const { kind, tag, combo, off, readOnly, holds, clear } = seen;
+  const { kind, tag, combo, slider, off, readOnly, holds, clear } = seen;
   // A combobox that takes no text (a lightning-combobox button, a read-only input) opens and picks an option.
   const dropdown = combo && (tag === 'button' || (tag === 'input' && readOnly));
   if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
+  if (slider) return setSlider(box, value, { label: name ?? role, timeout, name: asText, value });
   // An empty box holds nothing to clear, so a neighbour's "Remove Selected" bulk button is not its clear button.
   if (dropdown && clear && holds) {
     throw new SfUiError('SELECTION_HELD', `${name ?? role} holds "${holds}"; clear it first with its "${clear}" button, then fill`, { name: asText, value, holds, clear });
@@ -487,6 +488,104 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   const [got, rich] = await boxValue(box);
   readBack(String(value ?? ''), got, { rich, label: name ?? role, name: asText, value });
   if (kind !== 'select' && String(value ?? '') !== '') await parsed(box, String(value), { label: name ?? role, name: asText, value, timeout });
+}
+
+// Most sliders take a number as an input and a change event. One that shows another number after them (aria-valuenow: a
+// column divider has no such listener), or is no input at all, is moved by its arrow keys. A refusal says what the slider
+// then holds: its first value, or how far the way back came in BACK_MS.
+const MAX_PRESSES = 1_000;
+const BACK_MS = 3_000;
+async function setSlider(box, value, { label, timeout, ...evidence }) {
+  const page = box.page();
+  const want = Number(value);
+  const same = (a, b) => Math.abs(a - b) < 1e-6; // a component that adds its steps up shows 0.7999999999999999
+  // holds: what a range input makes of the number (cut to its ends, set to a step), asked of a copy.
+  const read = () => box.evaluate((e, v) => {
+    const [input, text] = [e.localName === 'input', e.getAttribute('aria-valuenow')];
+    const said = Boolean(text?.trim()) && Number.isFinite(Number(text));
+    const copy = input ? e.cloneNode() : {}; // its step counts from its value attribute when it has no min
+    const takes = (n) => { copy.value = n; return Number(copy.value); };
+    const near = [-1, 0, 1].map((i) => takes(Number(v) + i * (Number(e.step) || 1)));
+    return { input, text, now: said ? Number(text) : input ? Number(e.value) : NaN, said, old: e.value, holds: takes(v), step: e.step,
+      near: [Math.max(...near.filter((n) => n < v)), Math.min(...near.filter((n) => n > v))].filter(Number.isFinite),
+      min: Number(e.min || e.getAttribute('aria-valuemin') || 0), max: Number(e.max || e.getAttribute('aria-valuemax') || 100) };
+  }, String(want), { timeout });
+  const start = await read();
+  const refuse = async (why, typed) => {
+    const held = (r) => (typed ? Number(r.old) : r.now);
+    const was = held(start);
+    let got;
+    await within(page, 1_000, async () => same(got = held(await read()), was)); // a component can write its number late
+    throw new SfUiError('VALUE_NOT_SET', `${label} ${why}. It holds ${got} now${same(got, was) ? '' : `, not the ${was} it held before`}`, { ...evidence, want: String(value), got, min: start.min, max: start.max });
+  };
+  if (Number.isNaN(start.now)) throw new SfUiError('VALUE_NOT_SET', `${label} shows no number to move from (aria-valuenow: ${JSON.stringify(start.text)}), so no key was pressed: drag it with sf_drag`, { ...evidence, want: String(value), got: start.text });
+  if (`${value ?? ''}`.trim() === '' || Number.isNaN(want) || want < start.min || want > start.max) await refuse(`takes a number from ${start.min} to ${start.max}, not "${value}"`);
+  if (!same(start.holds, want)) await refuse(`takes no "${value}": the nearest it takes ${start.near.length > 1 ? 'are' : 'is'} ${start.near.join(' and ')}`);
+  let got = start.now;
+  const shows = (n, ms) => within(page, ms, async () => same(got = (await read()).now, n));
+  const type = (n) => box.fill(String(n), { timeout });
+  if (start.input) {
+    await type(want);
+    if (await shows(want, 500)) return;
+    if (!start.said || !same(got, start.now)) {
+      const held = got;
+      await type(start.old);
+      await refuse(`held ${held} when given ${want}`);
+    }
+    await box.evaluate((e, old) => { e.value = old; }, start.old, { timeout }); // the number it never showed
+  } else if (same(got, want)) return;
+  // Focused by the page's own focus(): LWC takes Playwright's, from its isolated world, for a Tab and skips a tabindex -1 box.
+  const held = await box.evaluate((e) => { e.focus(); return e.matches(':focus'); }, null, { timeout });
+  if (!held) await refuse('takes no focus, so no key reaches it');
+  const end = Date.now() + timeout;
+  const from = got;
+  // The first key goes to the side with more room, so it moves a whole step; the other one, when a right-to-left page is at its end.
+  let [key, back] = start.max - from >= from - start.min ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
+  const moves = async (k) => { await page.keyboard.press(k); return within(page, 1_000, async () => Math.abs((got = (await read()).now) - from) >= 1e-6); };
+  if (!(await moves(key))) {
+    [key, back] = [back, key];
+    if (!(await moves(key))) {
+      // The page wrote its number once and never again, so an input's own value is the one it holds.
+      if (start.input) {
+        await type(want);
+        const held = Number((await read()).old);
+        if (same(held, want)) return;
+        await type(start.old);
+        await refuse(`held ${held} when given ${want}`, true);
+      }
+      await refuse('takes neither a typed value nor its arrow keys');
+    }
+    // The second key's answer can be the first one's, come late: then the second one's is still to come.
+    const seen = got;
+    await page.waitForTimeout(1_500);
+    if (!same((await read()).now, seen)) await refuse('answers its arrow keys more than 1 s late');
+  }
+  const step = got - from;
+  const count = (want - got) / step;
+  const whole = same(count, Math.round(count));
+  const presses = whole ? Math.abs(Math.round(count)) : Math.ceil(Math.abs(count)); // the last one to an end can be short
+  const on = count >= 0 ? key : back;
+  let done = 0;
+  // Back towards the first value, read after each key: until it shows it, passes it, stops, or the time is over.
+  const reset = async () => {
+    const until = Date.now() + BACK_MS;
+    for (let last = NaN; Date.now() < until && !same(got, from) && !same(got, last) && !((last - from) * (got - from) < 0);) {
+      last = got;
+      await page.keyboard.press((from > got) === (step > 0) ? key : back);
+      await within(page, 1_000, async () => !same(got = (await read()).now, last));
+    }
+  };
+  if (!whole && !same(want, start.min) && !same(want, start.max)) {
+    await reset();
+    const near = [Math.floor, Math.ceil].map((f) => Number((from + f((want - from) / Math.abs(step)) * Math.abs(step)).toFixed(6))).filter((n) => n >= start.min && n <= start.max);
+    await refuse(`moves by ${Number(Math.abs(step).toFixed(6))} a key from ${from}, so it cannot hold ${want}: give ${near.join(' or ')}, or drag it with sf_drag`);
+  }
+  if (presses > MAX_PRESSES) { await reset(); await refuse(`needs ${presses} arrow keys to reach ${want}, more than ${MAX_PRESSES}: drag it with sf_drag`); }
+  while (done < presses && Date.now() < end) { await page.keyboard.press(on); done += 1; }
+  if (await shows(want, 1_000)) return;
+  const why = done < presses ? `ran out of time after ${done} of ${presses} arrow keys to ${want}` : `held ${got} after its arrow keys, not ${want}`;
+  await reset();
+  await refuse(why);
 }
 
 // A Lightning date, time or number box parses its text only once focus leaves it, then may drop it with the text

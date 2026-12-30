@@ -10,7 +10,7 @@ const CLASSES = {
     'sf_edit_record', 'sf_edit_inline', 'sf_create_record', 'sf_on_top', 'sf_hover', 'sf_measure', 'sf_wait', 'sf_watch'],
   login: ['sf_start', 'sf_login_as'],
   // sf_fill: a component that saves on change saves what it types.
-  uiWrite: ['sf_save', 'sf_click', 'sf_press', 'sf_upload_file', 'sf_launch_action', 'sf_list', 'sf_fill'],
+  uiWrite: ['sf_save', 'sf_click', 'sf_drag', 'sf_press', 'sf_upload_file', 'sf_launch_action', 'sf_list', 'sf_fill'],
   // sf_verify_checks also runs a check-only validate as the persona: its Apex rolls back, the org keeps the deploy's status.
   // sf_preflight reads the Login As policy through readMetadata too, as sf_login_as does.
   apiRead: ['sf_api', 'sf_verify_checks', 'sf_preflight'],
