@@ -363,6 +363,24 @@ test('a scenario that ends after its window closed itself is judged on the page 
   assert.ok(route, 'a route was tried');
 });
 
+test('a wait in a dialog that had not opened yet, and passed when sent again, is saved with the time the page had', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const catalogue = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-window-')), 'routes.json');
+  await call('sf_start', { org: 'stub', saveRoutes: true, catalogue });
+  await call('sf_scenario', { plan: [{ title: 'Late', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Late' });
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Late dialog' });
+  const wait = (timeoutMs) => call('sf_wait', { text: 'Go late', inModal: true, timeoutMs });
+  assert.equal((await wait(500)).code, 'NO_DIALOG');
+  assert.equal((await wait(5_000)).ok, true);
+  const end = await call('sf_scenario', { end: 'Late', result: 'PASS' });
+  assert.equal(end.route?.saved, true, JSON.stringify(end));
+  const { combinations, candidates } = JSON.parse(fs.readFileSync(catalogue, 'utf8'));
+  const ms = [...combinations, ...candidates][0].route.find((x) => x.tool === 'sf_wait').args.timeoutMs;
+  assert.ok(ms >= 5_500, `the first wait's time counts: ${ms}`);
+});
+
 test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {
   const browser = await chromium.launch({ channel: session.browserChannel(), headless: true });
   t.after(() => browser.close());
