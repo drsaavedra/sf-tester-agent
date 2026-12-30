@@ -10,12 +10,16 @@ const { cut, DIALOG_MAX, lost } = require('./act');
 const { composed } = require('./composed');
 const { SfUiError } = require('./errors');
 
+// One compound selector, not a list or an or(): Playwright sorts the matches of those by parentElement, which jumps from
+// an Aura component (composed.js), and loses a dialog in one.
+const DIALOG = ':not(:not([role=dialog]):not([role=alertdialog]):not(dialog))';
+
 // One deadline for both waits; 0 is one short look (Playwright reads a 0 timeout as none, so it would wait for ever).
 async function find(s, { timeout = 30_000, body = false } = {}) {
   const until = Date.now() + timeout;
-  // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). includeHidden: a stacked panel on an Aura
-  // template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
-  const any = s.page.getByRole('dialog', { includeHidden: true }).or(s.page.getByRole('alertdialog', { includeHidden: true })).locator('visible=true');
+  // LightningAlert and LightningConfirm are role alertdialog (F-fixtures-4). By attribute, not getByRole: a stacked panel
+  // on an Aura template page sets aria-hidden on div.viewport, which holds the drawn dialogs too (F-fixtures-26).
+  const any = s.page.locator(DIALOG).locator('visible=true');
   let ready; // the mark of the dialog whose body has drawn
   for (;;) {
     await any.last().waitFor({ state: 'visible', timeout: floored(until) }).catch((e) => {
@@ -23,7 +27,10 @@ async function find(s, { timeout = 30_000, body = false } = {}) {
       throw new SfUiError('NO_DIALOG', `no dialog is open${timeout ? `, and none opened within ${timeout / 1000} s` : ''}: open it first, or look on the page without inModal`, { url: s.page.url() });
     });
     const now = await any.evaluateAll(newest, `d${Date.now()}${Math.random().toString(36).slice(2)}`).catch((e) => { if (!lost(e)) throw e; }); // a navigation took it
-    if (!now) continue; // closed since the wait
+    if (!now) { // closed since the wait, or cut by a navigation: a look with no time left gets 1 s more to tell
+      if (Date.now() < until + 1_000) continue;
+      throw Object.assign(new Error(`a dialog shows, but it could not be read within ${timeout / 1000} s`), { name: 'TimeoutError' });
+    }
     // Held by a mark on it: a locator of shown dialogs loses it when the page hides it a moment later (R9), and its place
     // among them shifts when an earlier one closes before the click.
     const dialog = s.page.locator(`[data-sf-ui-dialog="${now.mark}"]`);
@@ -57,7 +64,15 @@ const newest = composed((els, mark) => {
     if (x < f.left || x > f.right || y < f.top || y > f.bottom) return false;
     return chain(hitAt(x, y)).includes(d);
   };
-  const all = els.map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: chain(d).find((e) => e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') }));
+  // Page order through shadow roots: the selector gives the matches one root at a time.
+  const order = (a, b) => {
+    const [x, y] = [chain(a).reverse(), chain(b).reverse()];
+    const i = x.findIndex((n, k) => n !== y[k]);
+    if (i < 0) return -1; // a holds b
+    for (tree.currentNode = x[i]; tree.nextSibling();) if (tree.currentNode === y[i]) return -1;
+    return 1;
+  };
+  const all = els.sort(order).map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: chain(d).find((e) => e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') }));
   const form = all.findLast((x) => x.modal);
   const top = all.findLast((x) => x.modal && !x.by) || all.findLast((x) => !x.by && (!form || over(x.d, form.d))) || form || all.at(-1);
   if (!top) return null;

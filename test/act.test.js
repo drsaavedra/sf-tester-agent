@@ -928,6 +928,53 @@ test('modal.find sees the hidden box over a dialog that a patched parentElement 
   });
 });
 
+test('modal.find takes the modal that a patched parentElement skips, beside another dialog, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const other = { hidden: '<div role="dialog" aria-label="Panel" style="display:none"></div>', shown: '<div role="dialog" aria-label="Panel">Notes</div>', native: '<dialog open aria-label="Panel">Notes</dialog>' };
+  for (const role of ['dialog', 'alertdialog']) for (const [how, panel] of Object.entries(other)) for (const cls of ['', 'aura']) await t.test(`${role}, ${how}, ${cls || 'control: no patch'}`, async () => {
+    await page.setContent(`<main><div><div class="${cls}"><div role="${role}" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div></div></div></main>${panel}`);
+    await jump(page);
+    // Its own end: the fault was a loop with none.
+    const found = await Promise.race([modal.find({ page }, { timeout: 2_000 }), new Promise((ok) => { setTimeout(ok, 5_000, null); })]);
+    assert.ok(found, 'no answer in 5 s');
+    assert.equal(await found.getAttribute('aria-label'), 'Edit');
+  });
+  await page.setContent('<main></main><dialog open aria-label="Native">Notes</dialog>');
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Native');
+});
+
+test('modal.find ends when a dialog shows and cannot be read, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<div role="dialog" aria-label="Edit"><input aria-label="Name"></div>');
+  const held = await modal.find({ page }, { timeout: 5_000 });
+  // The wait answers at once, so a busy machine does not turn the fault into a wait that found no dialog.
+  const locators = Object.getPrototypeOf(page.locator('a'));
+  t.mock.method(locators, 'waitFor', async () => {});
+  let misses = 1;
+  const read = locators.evaluateAll;
+  const unread = t.mock.method(locators, 'evaluateAll', function (...a) { return misses-- > 0 ? new Promise((ok) => { setTimeout(ok, 20, null); }) : read.apply(this, a); });
+  assert.equal(await held.newer(), null, 'one lost read is made again, with no time left too');
+  misses = Infinity;
+  const ended = await Promise.race([modal.find({ page }, { timeout: 500 }).catch((e) => e), new Promise((ok) => { setTimeout(ok, 5_000, 'still looking after 5 s'); })]);
+  unread.mock.restore(); // ends a loop that has no end of its own
+  assert.equal(ended.name, 'TimeoutError', String(ended));
+  assert.match(ended.message, /a dialog shows, but it could not be read within 0.5 s/);
+});
+
+test('modal.find takes the later of two dialogs when the earlier is in a shadow root, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const box = (label) => `<div role="dialog" aria-modal="true" aria-label="${label}"><input aria-label="Name"></div>`;
+  for (const [light, last] of [[`<x-f></x-f><main>${box('Light')}</main>`, 'Light'], [`<main>${box('Light')}</main><x-f></x-f>`, 'Shadow']]) {
+    await page.setContent(light);
+    await page.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, box('Shadow'));
+    assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), last);
+  }
+  // One slotted into another: the inner one is the newer.
+  await page.setContent(`<x-f>${box('Inner')}</x-f>`);
+  await page.evaluate(() => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<div role="dialog" aria-modal="true" aria-label="Outer">Outer <slot></slot></div>'; });
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Inner');
+});
+
 test('modal.find sees a hidden box in the shadow root a dialog is slotted into, or around the root it is in, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const dialog = '<div role="dialog" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div>';
