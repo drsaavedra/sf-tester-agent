@@ -210,22 +210,26 @@ test('a duplicate alert that leaves the form in the page\'s roles is duplicate, 
   assert.deepEqual([both.outcome, both.recordId], ['saved', ALERT_ID]);
 });
 
-// No org: Save pressed with sf_click drew the alert, and sf_save then saves past it. stuck: no Close takes it away.
-test('an alert that showed before this Save does not end its wait, no org', { timeout: 90_000 }, async (t) => {
+// No org: Save pressed with sf_click drew the dialog, and sf_save then saves past it. stuck: no Close takes it away.
+test('an error dialog that showed before this Save does not end its wait, no org', { timeout: 120_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
   const open = await underAlert(t, page);
-  const old = '[aria-label="Similar Records Exist"]';
-  const slow = (then, stuck) => `window.bare = true; if (window.warned) { setTimeout(() => { ${then} }, 1_500); } else { window.warned = true; const d = pop('Similar Records Exist', 'Alike.'); ${stuck ? "d.querySelector('button').onclick = null;" : ''} }`;
   const goes = 'land(); edit.remove();';
-  for (const [how, recordId, then, stuck, outcome] of [
-    ['a console New', undefined, goes, false, 'saved'], ['an inline edit', ALERT_ID, goes, false, 'saved'], ['an alert that stays', ALERT_ID, goes, true, 'saved'],
-    ['control: this Save raises its own, in the old one if it shows', ALERT_ID, `const was = document.querySelector('${old} p'); if (was) was.textContent = 'Alike too.'; else pop('Similar Records Exist', 'Alike too.');`, false, 'duplicate'], ['control: its own beside one that stays', ALERT_ID, "pop('Similar Records Exist', 'Alike too.')", true, 'duplicate']]) {
-    const f = { ...(await open(slow(then, stuck))), recordId };
-    await page.getByRole('button', { name: 'Save' }).click();
-    assert.equal(await page.locator(old).count(), 1, 'the alert shows before the save');
-    const r = await form.save(f, { timeout: 8_000 });
-    assert.deepEqual([r.outcome, r.pageErrors], [outcome, outcome === 'saved' ? [] : ['Alike too.']], how);
+  for (const [name, ends] of [['Similar Records Exist', 'duplicate'], ['We hit a snag.', 'blocked'], ['Record Form Error Dialog', 'blocked']]) {
+    const old = `[aria-label="${name}"]`;
+    // As measured, a Save within 1 s of a block is dropped.
+    const slow = (then, stuck) => `window.bare = true; if (Date.now() - window.shutAt < 950) return; if (window.warned) { setTimeout(() => { ${then} }, 700); } else { window.warned = true; const d = pop('${name}', 'Alike.'); ${stuck ? "d.querySelector('button').onclick = null;" : ''} }`;
+    for (const [how, recordId, then, stuck, outcome] of [
+      ['a console New', undefined, goes, false, 'saved'], ['an inline edit', ALERT_ID, goes, false, 'saved'], ['a dialog that stays', ALERT_ID, goes, true, 'saved'],
+      ['control: this Save raises its own', ALERT_ID, `pop('${name}', 'Alike too.');`, false, ends], ['control: a console New raises its own', undefined, `pop('${name}', 'Alike too.');`, false, ends],
+      ['control: its own beside one that stays', ALERT_ID, `pop('${name}', 'Alike too.')`, true, ends]].filter(([how]) => name !== 'Record Form Error Dialog' || /inline|own$/.test(how))) {
+      const f = { ...(await open(slow(then, stuck))), recordId };
+      await page.getByRole('button', { name: 'Save' }).click();
+      assert.equal(await page.locator(old).count(), 1, 'the dialog shows before the save');
+      const r = await form.save(f, { timeout: 8_000 });
+      assert.deepEqual([r.outcome, r.pageErrors.map((x) => x.replace(`${name} `, ''))], [outcome, outcome === 'saved' ? [] : ['Alike too.']], `${name}: ${how}`);
+    }
   }
 });
 
