@@ -529,7 +529,7 @@ test('the user, the app and the API as the user are read on the first window, wh
 });
 
 test('a list step in a window leaves the console page under it held to the list it opened last', async () => {
-  const page = (born) => ({ evaluate: async () => ({ born, reload: false }) });
+  const page = (born) => ({ on: () => {}, evaluate: async () => ({ born, reload: false }) });
   const [console_, over] = [page(1), page(2)];
   const s = { page: console_ };
   await nav.hold(s, { title: 'Accounts All' });

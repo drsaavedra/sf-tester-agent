@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, nav, api } = require('..');
+const { session, nav, go, api } = require('..');
 const { auth, env, skip, account, probe, record: own, stamp, localPage, startSession } = require('./helpers');
 
 test('nav', { skip, timeout: 600_000 }, async (t) => {
@@ -1000,6 +1000,42 @@ test('openRecord takes the Aura highlights panel as loaded, no org', { timeout: 
   await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<header data-aura-class="forceHighlightsPanel"><h1>Task L11</h1></header>' }));
   const r = await nav.openRecord({ page, origin: 'https://x.lightning.force.com' }, '00T000000000001AAA', { objectApiName: 'Task', timeout: 3_000 });
   assert.equal(r.objectApiName, 'Task');
+});
+
+test('the list a console holds is let go once a tool opens another page, though a reload follows; a reload alone keeps it, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const origin = 'https://x.lightning.force.com';
+  await page.route(`${origin}/**`, (r) => r.fulfill({ contentType: 'text/html', body: '<main><header data-aura-class="forceHighlightsPanel"><h1>Task</h1></header></main>' }));
+  const s = { page, context: page.context(), origin };
+  await page.goto(`${origin}/lightning/o/Account/list?filterName=All`);
+  await nav.hold(s, { title: 'Accounts All' });
+  await go.go(s, { to: 'reload' });
+  assert.equal((await nav.held(s))?.title, 'Accounts All', 'a reload brings the same tabs back');
+  await nav.openRecord(s, '00T000000000001AAA', { objectApiName: 'Task', timeout: 10_000 });
+  await go.go(s, { to: 'reload' });
+  assert.equal((await nav.held(s))?.title, undefined, 'the record page was between'); // the title: a failure would print the whole page
+});
+
+// The read of a new page as it loads and a tool's own read can be under way together.
+test('two reads of a held list on a new page both let it go, no org', async () => {
+  let born = 1;
+  const s = { page: { on: () => {}, evaluate: async () => ({ born, reload: false }) } };
+  await nav.hold(s, { title: 'Accounts All' });
+  born = 2;
+  assert.deepEqual(await Promise.all([nav.held(s), nav.held(s)]), [null, null]);
+});
+
+test('a console page is listened to once however many lists it holds, and a read that its next page cuts off is no error, no org', async () => {
+  const heard = [];
+  let read = async () => ({ born: 1, reload: false });
+  const s = { page: { on: (name, run) => heard.push(run), evaluate: () => read() } };
+  await nav.hold(s, { title: 'Accounts All' });
+  await nav.hold(s, { title: 'Things All' });
+  assert.equal(heard.length, 1);
+  read = async () => { throw new Error('Execution context was destroyed'); };
+  heard[0]();
+  await new Promise((r) => { setImmediate(r); }); // a rejection nobody took fails the test here
+  assert.equal(s.panelList.title, 'Things All');
 });
 
 // No org: an empty split view (the Task home's Recently Viewed, measured on sfui-s4-flow) keeps its grid hidden.
