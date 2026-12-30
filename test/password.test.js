@@ -116,3 +116,21 @@ test('an error that quotes a password box as the page wrote it leaves its value 
   }
   assert.match(JSON.stringify(await call('sf_click', { role: 'textbox', name: 'Plain' })), /value=[^ ]*hunter2/, 'control: a plain box says it');
 });
+
+test('a password box switched to show what it holds is still one to sf_fill, so a route keeps no value', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const flip = (box) => `onclick="const b = ${box}; b.type = b.type === 'text' ? 'password' : 'text'"`;
+  await page.goto(`data:text/html,${encodeURIComponent(`<main><input type="password" aria-label="Pass"><button ${flip('this.previousSibling')}>Show</button><input aria-label="Plain" maxlength="3"><div id="h"></div></main>
+    <script>h.attachShadow({ mode: 'open' }).innerHTML = \`<input type="password" aria-label="Inner" maxlength="3"><button ${flip('this.previousSibling')}>Show inner</button>\`</script>`)}`);
+  await act.click(page, { name: 'Show' });
+  assert.equal(await page.getByLabel('Pass').getAttribute('type'), 'text', 'the box shows what it holds');
+  assert.equal(await act.fill(page, { name: 'Pass', value: HELD }), act.SECRET);
+  assert.match(await act.snapshot(page), /textbox "Pass": hunter2/, 'a snapshot says what the page shows');
+  await page.reload(); // no box is marked yet
+  await page.getByRole('button', { name: 'Show inner' }).focus();
+  await act.press(page, { key: 'Enter' });
+  assert.equal(await page.getByLabel('Inner').getAttribute('type'), 'text');
+  const inner = await act.fill(page, { name: 'Inner', value: HELD }).catch((e) => e);
+  assert.match(inner.message, /Inner holds 3 characters, not the 7 typed$/, 'in a shadow root, by the keyboard, and in an error');
+  assert.equal(await act.fill(page, { name: 'Plain', value: 'abc' }), 'input', 'control: a box that was never one');
+});

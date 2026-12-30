@@ -290,6 +290,10 @@ async function recordToasts(context) {
   await context.addInitScript(() => {
     // A record page moves focus to body once after it draws, closing any popup opened before: nav.openRecord waits for it.
     window.addEventListener('focusin', (e) => { if (e.composedPath()[0] === document.body) window.__sfUiPageFocus = Date.now(); }, true);
+    // A press can switch a password box to show its text, so each one is marked first: fill still keeps its value to itself.
+    const roots = (n) => [n, ...[...n.querySelectorAll('*')].flatMap((e) => (e.shadowRoot ? roots(e.shadowRoot) : []))];
+    const mark = () => { for (const r of roots(document)) for (const e of r.querySelectorAll('input[type=password]')) e.setAttribute('data-sf-ui-password', ''); };
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, mark, true);
     const pending = new Set(); // LWC toasts no force:showToast has answered yet
     window.addEventListener('force:showToast', (e) => {
       const d = (e.getParams && e.getParams()) || (e.detail && (e.detail.data || e.detail)) || {};
@@ -693,7 +697,7 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     }
     // A box with a value holds it; a button combobox holds the text it shows (its value attribute is usually empty).
     const holds = ['input', 'textarea', 'select'].includes(e.localName) ? e.value : (e.innerText || '').trim();
-    return { kind: e.localName === 'select' ? 'select' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox',
+    return { kind: e.localName === 'select' ? 'select' : e.hasAttribute('data-sf-ui-password') ? 'password' : e.type, tag: e.localName, combo: e.getAttribute('role') === 'combobox',
       slider: e.type === 'range' || e.getAttribute('role') === 'slider', readOnly: e.readOnly === true, holds, clear: clearBy && (clearBy.getAttribute('aria-label') || clearBy.title || clearBy.textContent).trim() };
   }, typeof name === 'string' ? name : null, { timeout: ms }), box.isDisabled({ timeout: ms })]); return { ...b, off }; };
   let seen = await look();
