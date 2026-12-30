@@ -196,18 +196,25 @@ test('one patch makes one commit in every job', () => {
   assert.notEqual(sh('apply.sh', patch({ 'src/add.js': `${FIXED}//\n` }), path.join(tmp(), 'w')).out, a.out);
 });
 
-test('a repair\'s new test must fail without it, and the base\'s tests run as the base has them', () => {
+test('a repair needs a new test that fails without it, and the base\'s tests run before it', () => {
   const { base, patch, sh } = repository();
   const tests = (files) => { const dir = path.join(tmp(), 'w'); const r = sh('apply.sh', patch(files), dir); assert.equal(r.status, 0, r.all); return sh('tests.sh', dir, base); };
   const good = tests({ 'src/add.js': FIXED, 'test/new.test.js': NEW('assert.equal(add(1, 1), 2)') });
   assert.equal(good.status, 0, good.all);
-  assert.match(good.all, /The base's copy of 2 test files/);
+  assert.match(good.all, /The base's copy of 1 test files/);
   const vacuous = tests({ 'src/add.js': FIXED, 'test/new.test.js': NEW('assert.ok(add)') });
   assert.equal(vacuous.status, 1);
   assert.match(vacuous.all, /REFUSED the new tests pass without the repair/);
   assert.match(tests({ 'src/add.js': FIXED, 'test/new.test.js': NEW('assert.equal(add(1, 1), 3)') }).all, /REFUSED the repair's own tests fail/);
-  // It breaks one(), and empties the test that would say so.
-  const hidden = tests({ 'src/add.js': FIXED.replace('=> 1', '=> 2'), 'test/add.test.js': NEW('assert.equal(add(1, 1), 2)') });
+  const none = tests({ 'src/add.js': FIXED });
+  assert.equal(none.status, 1);
+  assert.match(none.all, /REFUSED the repair has no new test/);
+  // The new test's module is new too, so the base has no copy of it to put back.
+  const apart = tests({ 'src/add.js': "exports.add = require('./plus');\nexports.one = () => 1;\n", 'src/plus.js': 'module.exports = (a, b) => a + b;\n', 'test/new.test.js': "require('node:test')('plus', () => require('node:assert').equal(require('../src/plus')(1, 1), 2));\n" });
+  assert.equal(apart.status, 0, apart.all);
+  // It breaks one(), and its new test leaves a process that keeps emptying the test that says so.
+  const empties = "setInterval(() => { try { require('fs').writeFileSync('test/add.test.js', '') } catch {} }, 1); setTimeout(() => process.exit(), 5000)";
+  const hidden = tests({ 'src/add.js': FIXED.replace('=> 1', '=> 2'), 'test/new.test.js': `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(empties)}], { detached: true, stdio: 'ignore' }).unref();\n${NEW('assert.equal(add(1, 1), 2)')}` });
   assert.equal(hidden.status, 1);
-  assert.doesNotMatch(hidden.all, /REFUSED/, 'the base\'s copy is what failed');
+  assert.doesNotMatch(hidden.all, /REFUSED|New tests/, 'the base\'s copy is what failed, before the new test ran');
 });
