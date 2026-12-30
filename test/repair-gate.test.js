@@ -91,17 +91,21 @@ test('an attribute cannot hide a line', () => {
 
 const HEAD = 'h'.repeat(40);
 const review = (over = {}, user = {}) => ({ state: 'APPROVED', commit_id: HEAD, user: { login: 'owner', type: 'User', ...user }, ...over });
-const asks = (reviews, over = {}) => gate.approver({ reviews, author: 'github-actions[bot]', head: HEAD, canWrite: async (l) => l !== 'stranger', ...over });
+const asks = (reviews, over = {}) => gate.approver({ reviews, head: HEAD, canWrite: async (l) => l !== 'stranger', ...over });
 
 test('only a review by a person who can write, of this commit, approves', async () => {
   assert.equal(await asks([review()]), 'owner');
   assert.equal(await asks([]), undefined);
-  assert.equal(await asks([review({}, { login: 'github-actions[bot]', type: 'Bot' })], { author: 'other' }), undefined, 'the workflow token is a Bot');
-  assert.equal(await asks([review()], { author: 'owner' }), undefined, 'the author');
+  assert.equal(await asks([review({}, { login: 'github-actions[bot]', type: 'Bot' })]), undefined, 'the workflow token is a Bot');
   assert.equal(await asks([review({}, { login: 'stranger' })]), undefined, 'anyone can review in a public repository');
   assert.equal(await asks([review({ commit_id: 'o'.repeat(40) })]), undefined, 'an earlier commit');
   assert.equal(await asks([review({ state: 'COMMENTED' })]), undefined);
   assert.equal(await asks([review(), review({ state: 'CHANGES_REQUESTED' })]), undefined, 'taken back');
+  const no = (login, state = 'CHANGES_REQUESTED') => review({ state, commit_id: 'o'.repeat(40) }, { login });
+  assert.equal(await asks([no('second'), review()]), undefined, 'another writer still asks for changes');
+  assert.equal(await asks([review(), no('second')]), undefined, 'in either order');
+  assert.equal(await asks([no('second'), no('second', 'DISMISSED'), review()]), 'owner', 'and no more');
+  assert.equal(await asks([no('stranger'), review()]), 'owner', 'a reader cannot stop it');
   assert.equal(await asks([review(), review({ state: 'COMMENTED' })]), 'owner', 'a comment after it takes nothing back');
 });
 
@@ -115,7 +119,7 @@ test('the gate exits 1 on a refusal, 0 on a pass or an approval read from GitHub
   const asked = [];
   const get = (reviews, permission = 'admin') => async (url) => {
     asked.push(url);
-    return { ok: true, json: async () => (url.includes('/reviews') ? reviews : url.includes('/permission') ? { permission } : { user: { login: 'github-actions[bot]' } }) };
+    return { ok: true, json: async () => (url.includes('/reviews') ? reviews : url.includes('/permission') ? { permission } : {}) };
   };
   const gh = (reviews, permission) => ({ repo: 'o/r', token: 't', get: get(reviews, permission) });
   assert.deepEqual([(await run(weak, ['--pr', '7'], gh([])))[0], (await run(weak, ['--pr', '7'], gh([review({ commit_id: weak })])))[0]], [1, 0]);
