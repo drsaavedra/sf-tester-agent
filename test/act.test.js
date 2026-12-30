@@ -1692,8 +1692,9 @@ test('hover by selector stops at a shape of the chart that shows, and goes over 
   const rect = (id, more) => `<rect id="${id}" width="200" height="110" ${more}></rect>`;
   assert.equal(await over('', rect('other', 'fill="red"')), 'TARGET_COVERED other');
   assert.equal(await over('', `${rect('other', 'fill="red"')}${rect('hit', 'fill="transparent"')}`), 'TARGET_COVERED hit', 'a solid one under a clear one');
+  assert.equal(await over('', '<path id="line" d="M0 70H200" fill="none" stroke="red" stroke-width="120"></path>'), 'TARGET_COVERED line', 'the line of another series');
   assert.equal(await over(rect('plot', 'fill="white"'), ''), 'plot', 'the plot behind the bar');
-  for (const clear of ['fill="none" pointer-events="all"', 'fill="red" fill-opacity="0"', 'fill="red" opacity="0"', 'fill="rgba(1, 2, 3, 0)"']) assert.equal(await over('', rect('hit', clear)), 'hit', clear);
+  for (const clear of ['fill="none" pointer-events="all"', 'fill="red" fill-opacity="0"', 'fill="red" opacity="0"', 'fill="rgba(1, 2, 3, 0)"', ...['stroke-opacity="0"', 'stroke-width="0"', 'opacity="0"'].map((x) => `fill="transparent" stroke="red" ${x}`)]) assert.equal(await over('', rect('hit', clear)), 'hit', clear);
 });
 
 test('a hover names what covers its target inside the same dialog, and a second dialog over it, no org', { timeout: 30_000 }, async (t) => {

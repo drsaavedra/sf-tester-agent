@@ -550,7 +550,8 @@ async function underOwnChart(target, timeout) {
     const over = chain(hitAt(x, y));
     // An svg draws in document order: what follows the shape lies over it.
     const above = (n) => el.ownerSVGElement.contains(n) && !!(el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) && !el.contains(n);
-    const clear = (n) => { const css = getComputedStyle(n); return css.fill === 'none' || /^rgba.*, 0\)$/.test(css.fill) || css.fillOpacity === '0' || !n.checkVisibility({ opacityProperty: true }); };
+    const unseen = (paint, opacity) => paint === 'none' || /^rgba.*, 0\)$/.test(paint) || opacity === '0';
+    const clear = (n) => { const css = getComputedStyle(n); return !n.checkVisibility({ opacityProperty: true }) || (unseen(css.fill, css.fillOpacity) && (unseen(css.stroke, css.strokeOpacity) || !parseFloat(css.strokeWidth))); };
     return !!el.ownerSVGElement && !over.includes(el) && over.includes(el.ownerSVGElement) && !!el.isPointInFill?.(new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse()))
       && el.getRootNode().elementsFromPoint(x, y).filter(above).every(clear);
   }), null, { timeout });
