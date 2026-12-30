@@ -54,6 +54,15 @@ jobs:
           name: replay-report-preview
           path: replay.xml
           if-no-files-found: ignore
+      # After the replay, so that a new component fails the run by its name and does not stop the routes.
+      - name: Name each component of the release that the manifest has no row for
+        # It reads only the org, so a fixture that the release broke does not stop it.
+        if: ${{ !cancelled() && steps.create.outcome == 'success' }}
+        run: node test/fixture-components/list-components.js --org preview
+      # Only a row whose note names a route is driven again; the step prints how many are not.
+      - name: Say which manifest rows the replay covered
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node test/fixture-components/replayed-rows.js replay.xml
       # The fixture's Apex on the preview release, run after the replay so a red test does not stop the routes.
       - name: Run the fixture's Apex tests
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

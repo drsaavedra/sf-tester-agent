@@ -4,7 +4,7 @@
 - Break run date: 2026-11-14; the rows left open after it: 2026-12-30
 - Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows); on 2026-12-30 the admin, and Probe Breaker for a few rows
 
-46 driven, 3 seen, of 66 components.
+46 driven, 3 seen, of 94 components.
 
 Generated from `test/fixture-components/manifest.md`. A box is ticked only when a break run has driven the component with sf-tester's tools; `seen` means it was only seen on the page. `Tool` names the tools that worked or read the component, not those that only opened its page.
 
@@ -98,6 +98,34 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | runtime_industries_csv_dataimport:impBeg | [ ] | none | limitation | needs an industries data import product; unverified: read from the name |
 | Select Service Appointment Type | [ ] | none | limitation | needs Salesforce Scheduler; unverified: read from the name |
 | Slack Channel Selector (Deprecated) | [ ] | none | limitation | needs Slack; deprecated; unverified: read from the name |
+| [Review Extracted Data](https://help.salesforce.com/s/articleView?id=platform.automate_flow_ref_screencmp_review_extracted_data.htm&type=5) | [ ] | none | limitation | needs the MuleSoft for Flow: IDP add-on (Salesforce Help) |
+| [Add Service Appointment Attendees](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_add_service_appointment_attendees.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Appointment Booking Invitation Details](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_appt_booking_invitation_details.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Configure Rates](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_configure_rates.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Filter Service Appointment Reassignments](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_filter_service_appt_invitee_reassignments.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Modify or Cancel Service Appointment](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_modify_or_cancel_service_appointment.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Multi-Select Waitlist](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_multi_select_waitlist.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Payment Link](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_payment_link.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Payments Page](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_payments_page.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Preview Payment Configuration](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_preview_payment_configuration.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Reassign Service Appointments](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_rasgn_service_appts.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Review Inbound or Outbound Service Appointment](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_review_in_out_srvc_appt.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Review Service Appointment](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_review_srvc_appt.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Review URL for Appointment Booking](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_review_url_for_appt_booking.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Actionable List Member Status](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_actionable_list_mbr_status.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Appointment Invitee](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_appt_invitee.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Appointment Type](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_appt_type.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Payment Parameters](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_payment_parameters.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Service Appointment Time](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_srvc_appt_time.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Service Resource](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_srvc_resource.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Service Resource and Service Appointment Time](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_srvc_resource_and_time.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Service Resources](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_srvc_resources.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Service Territory](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_srvc_territory.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Select Work Type Groups](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_select_worktype_groups.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Send Appointment Invitation URL Email](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_send_appointment_invt_url_email.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Service Appointment Summary](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_service_appointment_summary.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Service Appointment Confirmation](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_srvc_appointment_confirmation.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
+| [Service Resource Availability](https://help.salesforce.com/s/articleView?id=platform.ls_flowscreencmp_srvc_resource_availability.htm&type=5) | [ ] | none | limitation | in Enterprise and Unlimited Editions only (Salesforce Help); the fixture org is a Developer edition |
 
 ## flow: outside Lightning Experience
 

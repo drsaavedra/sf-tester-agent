@@ -56,6 +56,17 @@ test('both workflows log in through the script, and the report is uploaded only 
   assert.match(workflow('validation.yml'), /cli\.js replay .*--junit replay\.xml/, 'and the file the replay writes');
 });
 
+test('the weekly run replays the org routes only, and with no secret it fails and names the secret to set', (t) => {
+  const yml = workflow('validation.yml');
+  const job = (name) => yml.match(new RegExp(`^  ${name}:\\n[\\s\\S]*?(?=^  \\S|(?![\\s\\S]))`, 'm'))[0];
+  assert.ok(/^on:\n(?: {2,}.*\n)*? {2}schedule:\n {4}- cron: '0 16 \* \* 0'\n/m.test(yml), 'the weekly run is off');
+  assert.match(job('npm-tests'), /github\.event_name != 'schedule' &&/);
+  assert.match(job('replay-routes'), /\n {4}if: >-\n {6}!cancelled\(\) && github\.event_name != 'push'\n {6}&& \(github\.event_name != 'pull_request' \|\| /, 'a schedule reaches the replay');
+  assert.doesNotMatch(job('replay-routes'), /schedule'|secrets\.\w+ *[!=]=|continue-on-error/, 'nothing skips the replay on a schedule');
+  const r = login(t, { reply: '', url: '' });
+  assert.deepEqual([r.status, r.shown.startsWith('Set the SF_TESTER_VALIDATION_AUTH_URL secret')], [1, true], r.shown);
+});
+
 test('the scrub takes what the login saved out of a report, and fails when it cannot', { skip }, (t) => {
   const user = "o'b|r&n@probe.test";
   const { dir } = login(t, { reply: JSON.stringify({ result: { ...ORG, username: user } }) });
