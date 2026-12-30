@@ -574,3 +574,10 @@ test('a load that is cancelled every time ends coded, and any other failure at o
   await assert.rejects(window.visit(failing('page.goto: net::ERR_NAME_NOT_RESOLVED at x'), 'x'), /NAME_NOT_RESOLVED/);
   assert.equal(tries, 4);
 });
+
+test('a tab whose page opens a dialog on load answers with that dialog', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_open_tab', { tab: 'Greets' });
+  assert.match(r.snapshot ?? JSON.stringify(r), /dialog "New Order":\n\s*- button "Save"/);
+  assert.match((await call('sf_open_tab', { tab: 'First' })).snapshot, /^- main:/, 'a page with no dialog is still its main area');
+});

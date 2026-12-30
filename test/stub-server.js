@@ -199,7 +199,7 @@ lib.go.go = async (s, { to, name }) => {
 const realOpenTab = lib.nav.openTab;
 lib.nav.openTab = (s, tab, opts) => {
   if (process.env.STUB_PUSHSTATE) s.page.emit?.('framenavigated', s.page.mainFrame?.()); // Lightning rewrites the URL in place: no page load
-  const main = { or: () => ({ first: () => ({ waitFor: async () => {} }) }), locator() { return this; }, ariaSnapshot: async () => 'tab main' };
+  const main = { or: () => ({ first: () => ({ waitFor: async () => {} }) }), locator() { return this; }, count: async () => 1, ariaSnapshot: async () => 'tab main' };
   let at;
   const page = {
     url: () => at,
@@ -212,7 +212,7 @@ lib.nav.openTab = (s, tab, opts) => {
 // An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
 const realOpenList = lib.nav.openList;
 lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'CustomHome__c'
-  ? { customHome: true, reloaded: true, warning: 'the home of CustomHome__c is a custom page and not a list', locator() { return this; }, ariaSnapshot: async () => 'custom home' }
+  ? { customHome: true, reloaded: true, warning: 'the home of CustomHome__c is a custom page and not a list', locator() { return this; }, count: async () => 1, ariaSnapshot: async () => 'custom home' }
   : realOpenList(s, objectApiName, ...rest));
 // The New form opens, on a page loaded twice; Custom__c's New is overridden by a component, and so is every Edit.
 lib.form.createRecord = async (s, objectApiName) => (objectApiName === 'Custom__c' ? { customForm: true, snapshot: 'stub' }

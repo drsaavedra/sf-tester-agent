@@ -49,6 +49,7 @@ const PAGES = {
   '/lightning/r/Report/00O000000000004/view': REPORT('Report: Bare').replace('title="Analytics"', ''),
   '/lightning/r/Dashboard/01Z000000000001/view': REPORT('Looks like something went wrong.'),
   '/lightning/n/First': FIRST,
+  '/lightning/n/Greets': `<main id="m"><h1>Under</h1></main><script>setTimeout(() => { m.setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label="New Order"><button>Save</button></div>'); }, 500)</script>`,
   '/lightning/r/Account/001000000000002/view': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><a href="/third">On to third</a><button onclick="window.addEventListener(\'beforeunload\', (e) => e.preventDefault())">Hold</button><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
   '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',

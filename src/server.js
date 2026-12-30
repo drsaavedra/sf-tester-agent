@@ -446,6 +446,8 @@ const appNow = (s, list) => lib.session.currentApp(s, list).then(
   ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: 'the page shows no Lightning app' }),
   (e) => ({ app: null, appReason: String(e.message || e).slice(0, 300) }));
 
+// A dialog that opens with the page hides its main from assistive tech, so main finds nothing: read then as sf_page_snapshot reads.
+const pageSnapshot = async (main) => snapshot((await main.count()) ? main : await lib.act.mainOf(state.s.page));
 const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await lib.act.ariaOf(locator), max));
 
 tool('sf_improvements', 'For maintainers: known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. Fixed ones only with all; skipped counts log lines that did not parse, when any. Needs no session.',
@@ -1070,15 +1072,15 @@ tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) 
 
 tool('sf_open_tab', 'Open a custom tab by its API name, its label, or its API name without a managed package\'s ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. Returns the tab as { name, label }, plus warning when the value is an API name that is also another tab\'s label (the name wins), an API-name-shaped underscore value that is only a tab\'s label (opened by label), or a name with no prefix (the warning names the tab opened), the label being what the user sees (null, with labelReason, when the list could not be read or lacks the tab), and the main area snapshot. A Visualforce page sits in an iframe: measure inside it with sf_measure frame iframe[name^=vfFrameId]. Throws TAB_UNAVAILABLE with the tabs the user can open (tabsReason when the list could not be read), or AMBIGUOUS when two tabs share the label or the name after a prefix.',
   { tab: z.string().min(1).describe('tab API name (e.g. My_VF_Tab) or label') },
-  async ({ tab }) => { const { main, tab: opened } = await lib.nav.openTab(need(), tab); return { tab: opened, url: state.s.page.url(), snapshot: await snapshot(main) }; });
+  async ({ tab }) => { const { main, tab: opened } = await lib.nav.openTab(need(), tab); return { tab: opened, url: state.s.page.url(), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out. Returns the main area snapshot (the split pane for a list shown as Split View, with warning when that pane does not render; an empty Split View list hides its pane, so it returns the main area with no warning), with warning naming the list view opened for a label or a name with no prefix. A console app can show the list in its side panel, beside another tab: the snapshot is the panel, url is that of the other tab, and warning says so. An object home that is a custom page (a Tab override) returns that page with warning: go on with sf_click and sf_fill. reloaded, on an error too: a blank console page needed a second load. Throws LIST_UNAVAILABLE when no one list view or several match the name, with listViews (apiName, label; the 20 nearest the name), listViewCount, and matches for several; when a custom home shows its error card (Something went wrong); and when the list does not load and whether the home is a custom page could not be read, with overridesUnread.',
   { objectApiName: z.string(), listView: z.string().optional() },
-  async ({ objectApiName, listView }) => { const main = await lib.nav.openList(need(), objectApiName, listView); return { url: state.s.page.url(), ...(main.warning && { warning: main.warning }), ...(main.reloaded && { reloaded: true }), snapshot: await snapshot(main) }; });
+  async ({ objectApiName, listView }) => { const main = await lib.nav.openList(need(), objectApiName, listView); return { url: state.s.page.url(), ...(main.warning && { warning: main.warning }), ...(main.reloaded && { reloaded: true }), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_open_related_list', 'Open a record\'s related list by relationship name (Contacts, Things__r). Returns the main area snapshot. Throws LIST_UNAVAILABLE.',
   { recordId: z.string(), relationship: z.string() },
-  async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
+  async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_go', 'Go where no other tool goes. back: the page before, as the browser\'s Back does, in a window too; one with no page before closes (closed); NOTHING_BACK on the session\'s first page. reload: load the page again. Or a page: home, chatter, flow (a screen flow run on its own page, name its API name, recordId its recordId input) or component (one with its own URL, name its API name; recordId arrives as the state c__recordId, or ns__recordId in a namespace). Returns url and snapshot once drawn, with frame for a report or dashboard; PLACE_UNAVAILABLE with the page\'s own words when it does not open.',
   { to: z.enum(lib.go.TO), name: z.string().min(1).optional().describe('flow or component: its API name'), recordId: z.string().optional().describe('flow or component: the record to give it') },
@@ -1114,7 +1116,7 @@ tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each 
 
 tool('sf_search', 'Global search from the header box, as a user types it. Returns the results page snapshot once it shows a result row or its no-match text (SEARCH_FAILED when it shows neither within 60 s, the box takes no typing, or the results page never opens; ACTION_NOT_AVAILABLE when the header box does not open in about 20 s: a tool or page fault, never a missing permission, evidence.header 0 means the page has no #oneHeader, and evidence.lastClick names the two Search buttons the last such click met; when the box is not open yet, two Search buttons inside the header at two clicks a second apart end the call AMBIGUOUS: controls names each, or lastClick (each button matched, up to 10) when they counted fewer). The box keeps the first 100 characters of a longer term, and that is what is searched. A new record can take a minute to be searchable.',
   { text: z.string() },
-  async ({ text }) => { const main = await lib.nav.search(need(), text); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
+  async ({ text }) => { const main = await lib.nav.search(need(), text); return { url: state.s.page.url(), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_actions', 'Open the record page and list the actions it offers this user (Edit, Delete, quick actions): apiName, label, type. On a page with Dynamic Actions, the page\'s own list after its visibility rules; an action whose rule cannot be decided here carries shown: "unknown" and its visibilityRule.',
   { recordId: z.string() },
