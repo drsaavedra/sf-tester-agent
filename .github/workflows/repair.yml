@@ -168,7 +168,7 @@ jobs:
         shell: bash
         run: |
           head=$(.github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired")
-          node .github/repair/gate.js "$GITHUB_SHA" "$head" | tee gate.txt || { rc=$?; { echo '```'; cat gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit "$rc"; }
+          node .github/repair/gate.js "$GITHUB_SHA" "$head" | tee gate.txt || { rc=$?; { echo '```'; head -c 50000 gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit "$rc"; }
           echo "head=$head" >> "$GITHUB_OUTPUT"
       - name: Test the repair with the base's tests
         run: |
