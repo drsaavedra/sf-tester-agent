@@ -17,6 +17,12 @@
                 <identifier>c_sfUiCAuraRecord</identifier>
             </componentInstance>
         </itemInstances>
+        <itemInstances>
+            <componentInstance>
+                <componentName>c:sfUiCAuraPublisher</componentName>
+                <identifier>c_sfUiCAuraPublisher</identifier>
+            </componentInstance>
+        </itemInstances>
         <name>main</name>
         <type>Region</type>
     </flexiPageRegions>
