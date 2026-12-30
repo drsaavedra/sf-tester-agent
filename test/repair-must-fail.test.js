@@ -114,7 +114,7 @@ test('a kept report is judged, and a call with neither an org nor a report is re
 
 test('a repair counts only when a route still fails without it, and then each passes with it', async () => {
   const red = { code: 1, xml: junit([{ id: 'a@page', status: 'fail', step: 0, error: 'x', ms: 1 }]) };
-  const pass = { code: 0, xml: '' };
+  const pass = { code: 0, xml: junit([{ id: 'a@page', status: 'pass', ms: 1 }]) };
   const ended = async (...replays) => {
     const [asked, out] = [[], []];
     const code = await again.main(['--org', 'o', '--src', 'fixed', '--only', '^a@page$'], { log: (l) => out.push(l), replay: async (a) => { asked.push(a.src); return replays[asked.length - 1]; } });
