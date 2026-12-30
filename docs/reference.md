@@ -848,6 +848,9 @@ On a new release, read these pages before you trust a pass:
    Administrator on Account. Thus `sf_preflight` reads `UserEntityAccess` through the data API, not Tooling, and asks
    only `IsReadable`. Does the Tooling row still disagree?
 5. `UserRecordAccess`: does it still ignore restriction rules?
+6. "Using Frontdoor.jsp to Bridge an Existing Session Into Salesforce" in Salesforce Help: does `secur/frontdoor.jsp` still take a session id? `sf_start` opens the browser with it. On 2026-12-30 the page gave no end date.
+7. "Log In as Another User" in Salesforce Help: can an administrator still log in as any user? `sf_login_as` uses `servlet/servlet.su`. We found that address on no page of the Salesforce documentation, thus it can change with no notice.
+8. The release notes of the Salesforce CLI: does the CLI still give an access token that `secur/frontdoor.jsp` takes as a session id? On 2026-12-30 we found no page that says which scopes that token has.
 
 Then run `npm test` with `SF_TESTER_ORG` and `SF_TESTER_USER` (see "Tests") on a scratch org of the new release and
 update the table.
