@@ -28,7 +28,7 @@ test('only a failed scheduled run of the validation workflow on main starts the 
   assert.match(head, /^on:\n {2}workflow_run:\n {4}workflows: \[validation\]\n {4}types: \[completed\]\n {4}branches: \[main\]\n\npermissions: \{\}\n/m, 'one event, and no permission by default');
   assert.match(read('validation.yml'), /^name: validation$/m, 'the name it waits for');
   const first = jobs.evidence.match(/^ {4}if: >-\n((?: {6}.*\n)+)/m)[1].replace(/\s+/g, ' ').trim();
-  assert.equal(first, ['conclusion == \'failure\'', 'event == \'schedule\'', 'head_branch == \'main\'', 'head_repository.full_name == github.repository', 'path == \'.github/workflows/validation.yml\''].map((x) => `github.event.workflow_run.${x}`).join(' && '));
+  assert.equal(first, ['conclusion == \'failure\'', 'event == \'schedule\'', 'head_branch == \'main\'', 'head_repository.full_name == github.repository'].map((x) => `github.event.workflow_run.${x}`).concat("startsWith(github.event.workflow_run.path, '.github/workflows/validation.yml')").join(' && '));
   // Every other job waits for that one, and none runs after a skip.
   for (const [name, job] of Object.entries(jobs)) {
     if (name !== 'evidence') assert.match(job, /^ {4}needs: /m, name);
@@ -75,6 +75,28 @@ test('each action is pinned to a full commit, and each global package to a versi
 
 test('an expression with a text from outside never stands in a script', () => {
   for (const yml of [REPAIR, GATE]) for (const [, script] of yml.matchAll(/^ {8}run: \|\n((?: {10}.*\n|\n)+)/gm)) assert.doesNotMatch(script, /\$\{\{/);
+});
+
+test('only this repository\'s own repair branch counts as an open repair', () => {
+  const filter = REPAIR.match(/--jq '(.*?)'\)/)[1];
+  const pull = (full, ref) => ({ head: { ref, repo: full && { full_name: full } } });
+  const r = spawnSync('jq', [filter], { input: JSON.stringify([pull('o/r', 'repair/run-1'), pull('fork/r', 'repair/x'), pull(null, 'repair/y'), pull('o/r', 'other')]), encoding: 'utf8', env: { ...process.env, GH_REPO: 'o/r' } });
+  assert.equal(r.stdout.trim(), '1', r.stderr);
+});
+
+test('a script stops when a command inside a pipe fails', () => {
+  assert.match(split(REPAIR).head, /^defaults:\n {2}run:\n {4}shell: bash\n/m);
+  assert.doesNotMatch(split(REPAIR).jobs.evidence, /shell:/);
+});
+
+test('the agent\'s note is a code block in the pull request', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'repair')); fs.writeFileSync(path.join(dir, 'repair', 'note.md'), 'Cause: tool\n\rFixes #1\n```\n@name');
+  const line = split(REPAIR).jobs.raise.match(/^ {10}(\{ printf .*body\.md")$/m)[1];
+  const r = spawnSync('bash', ['-c', line], { env: { ...process.env, RUNNER_TEMP: dir, FAILED: 'url' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const [, note] = fs.readFileSync(path.join(dir, 'body.md'), 'utf8').split('Its note:\n\n');
+  assert.equal(note.trimEnd(), '    Cause: tool\n    Fixes #1\n    ```\n    @name');
 });
 
 test('the failed routes of a report, as one pattern: no pass, no cleanup, no run error', () => {
