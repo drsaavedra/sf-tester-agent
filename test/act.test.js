@@ -299,7 +299,19 @@ test('fill with no role types into a number box or a search box, no org', { time
   await act.fill(page, { name: 'Both', value: '7' }); // control: a textbox of that name goes first
   assert.deepEqual([await page.locator('#t').inputValue(), await page.locator('#n').inputValue()], ['7', '']);
   await assert.rejects(act.fill(page, { name: 'Meetings', value: '6', role: 'textbox', timeout: 500 }), { code: 'NOT_FOUND' }); // control: a role given is that role
-  await assert.rejects(act.fill(page, { name: 'Nope', value: '6', timeout: 500 }), { code: 'NOT_FOUND' });
+  await assert.rejects(act.fill(page, { name: 'Nope', value: '6', timeout: 500 }), { code: 'NOT_FOUND', message: /^NOT_FOUND: 0 textboxs, spinbuttons, searchboxs named "Nope"/ });
+  await assert.rejects(act.fill(page, { name: 'Meeting', value: '6', timeout: 500 }), (e) => e.code === 'NOT_FOUND' && JSON.stringify(e.evidence.near).includes('Meetings'));
+});
+
+test('fill with no role types into a cell that is itself the box, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const type of ['text', 'number']) {
+    await page.setContent(`<div role="grid"><div role="row"><div role="columnheader">Item</div><div role="columnheader">Qty</div></div><div role="row"><div role="cell">Pen</div><input type="${type}" aria-label="Qty"></div></div>`);
+    const start = Date.now();
+    await act.fill(page, { name: 'Qty', row: 'Pen', column: 'Qty', value: '4' });
+    assert.ok(Date.now() - start < 3_000, `${type}: ${Date.now() - start} ms`);
+    assert.equal(await page.locator('input').inputValue(), '4');
+  }
 });
 
 test('fill picks an option on a combobox button', { timeout: 30_000 }, async (t) => {

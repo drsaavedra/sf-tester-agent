@@ -231,18 +231,18 @@ async function resolveIn(scope, { name, role, others = [], text, row, partRow = 
     const at = await header.evaluate((th) => [...th.parentElement.children].indexOf(th) + 1, null, READ);
     within = (row ? within : byRole(scope, 'row')).locator(`:scope > :nth-child(${at})`);
   }
+  // Under a column, the scoped cell can be the target itself (role cell, gridcell, rowheader), not only what it holds.
+  const named = (r) => { const held = byRole(within, r, { name, exact: true }); return column ? held.or(within.and(byRole(scope, r, { name, exact: true }))) : held; };
   // others: roles taken when nothing has the first one. A box that already shows ends the wait.
   if (others.length) {
-    const has = (r) => byRole(within, r, { name, exact: true }).count();
+    const has = (r) => named(r).count();
     for (const end = Date.now() + timeout; !(await has(role)); await new Promise((r) => setTimeout(r, 100))) {
       const other = []; for (const r of others) if (await has(r)) other.push(r);
       if (other.length) role = other[0];
       if (other.length || Date.now() >= end) { timeout = 1; break; }
     }
   }
-  let all = text ? within.getByText(text, { exact: true }).locator('visible=true') : byRole(within, role, { name, exact: true });
-  // Under a column, the scoped cell can be the target itself (role cell, gridcell, rowheader), not only what it holds.
-  if (column && !text) all = all.or(within.and(byRole(scope, role, { name, exact: true })));
+  let all = text ? within.getByText(text, { exact: true }).locator('visible=true') : named(role);
   await all.first().waitFor({ timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   let count = await all.count();
   if (text && !count) {
@@ -252,9 +252,9 @@ async function resolveIn(scope, { name, role, others = [], text, row, partRow = 
     if (count) all = within.locator(`[data-sf-ui-text="${m}"]`);
   }
   const miss = async () => {
-    const what = text ? `elements with text "${text}"` : `${role}s${name == null ? '' : ` named "${name}"`}`;
+    const what = text ? `elements with text "${text}"` : `${[role, ...(count ? [] : others)].join('s, ')}s${name == null ? '' : ` named "${name}"`}`;
     const where = `${row ? ` in the row with "${row}"` : ''}${column ? ` under "${column}"` : ''}`;
-    const like = !count && (await near(text ?? name, (re) => (text ? within.getByText(re).locator('visible=true') : byRole(within, role, { name: re }))));
+    const like = !count && (await near(text ?? name, (re) => (text ? within.getByText(re).locator('visible=true') : others.reduce((l, r) => l.or(byRole(within, r, { name: re })), byRole(within, role, { name: re })))));
     // A column with no row is one cell per row, which ariaSnapshot refuses, so the snapshot is then the scope's.
     // An nth past the matches is not there: NOT_FOUND, even when some match.
     throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} ${what}${where}${count && nth ? `, so no number ${nth}` : ''}${!count && !row && (role === 'link' || text != null) ? await undrawn(scope, byRole) : ''}`, { role, name: name instanceof RegExp ? String(name) : name, text, row, column, nth, count, ...(like && { near: like }), snapshot: await snapshot(row ? within : scope) });
