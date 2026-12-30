@@ -829,8 +829,9 @@ async function save(f, { timeout = 30_000 } = {}) {
   const created = (u) => { const id = nav.recordIdOf(u); return id && id !== shown ? id : undefined; };
   await press(f, 'Save');
   const clicked = Date.now();
-  // None of the four by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
-  await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout })]).catch(async (e) => {
+  // None of the five by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
+  // warned: a duplicate alert came first, which on an inline edit leaves the form in the page's roles (measured).
+  const warned = await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout }), alert.first().waitFor({ timeout }).then(() => true)]).catch(async (e) => {
     if (e.name !== 'TimeoutError') throw e;
     await stillOpen(f);
     throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
@@ -847,13 +848,18 @@ async function save(f, { timeout = 30_000 } = {}) {
   }
   // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
   // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it. A panel open beside it is none.
-  if (!(await f.scope.count()) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
+  if ((warned || !(await f.scope.count())) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
     const shown = page.getByRole('dialog');
-    await alert.or(shown.and(page.locator('[aria-modal="true"]'))).first().waitFor({ timeout: 2_000 }).catch(miss);
-    // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
-    const over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    // Lightning draws the alert twice, the second in place of the first: a look between the two finds no dialog.
+    let over = [];
+    for (const end = Date.now() + 2_000; !over.length && Date.now() < end; await page.waitForTimeout(100)) {
+      await alert.or(shown.and(page.locator('[aria-modal="true"]'))).first().waitFor({ timeout: 2_000 }).catch(miss);
+      // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
+      over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    }
     // An allow rule's alert is a popover beside the footer: a user reads it and saves again. Closed here, the form takes that save.
-    if (over.includes(DUPLICATES) && (await alert.count())) {
+    // One that went by itself wrote nothing either, so a form it leaves open is never read as saved.
+    if (over.length ? over.includes(DUPLICATES) && (await alert.first().waitFor({ timeout: 1_000 }).then(() => true, miss)) : warned && (await isOpen(f))) {
       const alerts = await alerted(alert);
       await handBack(f);
       return { outcome: 'duplicate', toasts: raised(page), fieldErrors: [], ...alerts };

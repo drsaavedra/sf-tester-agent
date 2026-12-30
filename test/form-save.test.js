@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { form, api, nav } = require('..');
 const { SfUiError } = require('../src/errors');
-const { auraLookup, auraRow, switcherLookup } = require('./form-pages');
+const { auraLookup, auraRow, switcherLookup, ALERT_ID, underAlert } = require('./form-pages');
 
 // No org, the review's N3 and N8: a save that left the record proves a confirm field (an id picked by name, a ""
 // clear) as a save that stays does: compared, or held before; one not compared is SAVE_UNCONFIRMED.
@@ -136,24 +136,8 @@ test('a dialog over the New modal that no button closes is FORM_COVERED, no org'
 test('a create under a duplicate rule says saved, duplicate or blocked as it was, no org', { timeout: 90_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
-  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
-  t.mock.method(api, 'call', async (s, path) => (path.includes('/records/') ? { fields: { Name: { value: 'Stored' } } } : { createable: true, label: 'Account', recordTypeInfos: {}, fields: {} }));
-  t.mock.method(nav, 'openList', async () => {});
-  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [] }));
-  const ID = '001C100000XVXrEIAX';
-  const pops = `const edit = document.getElementById('edit');
-    window.pop = (name, text) => { edit.setAttribute('aria-hidden', 'true'); const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', name);
-      d.innerHTML = '<button>Close error dialog</button><h2>' + name + '</h2><p>' + text + '</p><a href="#">View Duplicates</a>'; d.style.cssText = 'position:fixed;bottom:60px;width:300px;background:#fff';
-      d.querySelector('button').onclick = () => { window.shutAt = Date.now(); d.remove(); edit.removeAttribute('aria-hidden'); if (window.again) { window.again -= 1; window.pop(name, text); } }; document.body.append(d); };
-    window.land = () => history.pushState({}, '', '/lightning/r/Account/${ID}/view');`;
-  const open = async (onSave) => {
-    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
-    await page.evaluate((js) => document.querySelector('button').addEventListener('click', () => {
-      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" id="edit" aria-label="New Account" style="position:fixed;inset:0"><input aria-label="Name" value="Typed"><button id="save">Save</button></div>');
-      document.getElementById('save').addEventListener('click', new Function(js));
-    }), `${pops} ${onSave}`);
-    return form.createRecord({ page }, 'Account', { timeout: 3_000 });
-  };
+  const ID = ALERT_ID;
+  const open = await underAlert(t, page);
   const alone = async () => assert.equal(await page.getByRole('dialog').count(), 0, 'no alert is left for the next step');
   for (const name of ['Similar Records Exist', 'We hit a snag.']) {
     const f = await open(`land(); pop('${name}', 'Alike.'); setTimeout(() => edit.remove(), 400);`);
@@ -201,6 +185,43 @@ test('a create under a duplicate rule says saved, duplicate or blocked as it was
   await assert.rejects(form.save(await open(two), { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.join() === 'One,Two');
   const blocked = await form.save(await open("pop('We hit a snag.', 'You cannot save this record.');"), { timeout: 4_000 });
   assert.deepEqual(blocked, { outcome: 'blocked', toasts: [], fieldErrors: [], pageErrors: ['You cannot save this record.'] });
+});
+
+// No org, measured on an org: over an inline edit and a console's New the alert leaves the form in the page's roles.
+test('a duplicate alert that leaves the form in the page\'s roles is duplicate, no org', { timeout: 90_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const open = await underAlert(t, page);
+  const once = "window.bare = true; if (window.warned) { land(); edit.remove(); } else { window.warned = true; pop('Similar Records Exist', 'Alike.'); }";
+  for (const recordId of [undefined, ALERT_ID]) { // a console's New, an inline edit
+    const f = { ...(await open(once)), recordId };
+    const r = await form.save(f, { timeout: 8_000 });
+    assert.deepEqual(r, { outcome: 'duplicate', toasts: [], fieldErrors: [], pageErrors: ['Alike.'] });
+    assert.equal(await page.getByRole('dialog', { name: 'Similar Records Exist' }).count(), 0, 'the alert is closed');
+    const again = await form.save(f, { timeout: 8_000 });
+    assert.deepEqual([again.outcome, again.recordId], ['saved', ALERT_ID], 'the second save goes through');
+  }
+  // One that goes by itself leaves the form open with nothing written: never saved. Its size is read once it shows.
+  const goes = "window.bare = true; const d = pop('Similar Records Exist', 'Alike.'); d.getBoundingClientRect = () => { d.remove(); return new DOMRect(); };";
+  const gone = await form.save({ ...(await open(`land(); ${goes}`)), recordId: ALERT_ID }, { timeout: 8_000 });
+  assert.deepEqual([gone.outcome, gone.pageErrors], ['duplicate', []]);
+  // One that goes with the form is a save that went through.
+  const both = await form.save(await open(goes.replace('d.remove();', 'd.remove(); edit.remove(); land();')), { timeout: 8_000 });
+  assert.deepEqual([both.outcome, both.recordId], ['saved', ALERT_ID]);
+});
+
+// No org: Lightning draws the alert twice, the second in place of the first (measured), and a look between the two finds
+// no dialog over a form still aria-hidden. going: the first draw goes as its size is read, unsized or as the one named.
+test('a look between the two draws of a duplicate alert is no closed form, no org', { timeout: 90_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const open = await underAlert(t, page);
+  const twice = (going) => `const d = pop('Similar Records Exist', 'Alike.'); const real = d.getBoundingClientRect.bind(d);
+    d.getBoundingClientRect = () => { setTimeout(() => pop('Similar Records Exist', 'Alike.'), 400); ${going} };`;
+  for (const [how, going] of [['before it is named', 'd.remove(); return new DOMRect();'], ['after it is named', 'queueMicrotask(() => d.remove()); return real();']]) {
+    const r = await form.save(await open(twice(going)), { timeout: 8_000 });
+    assert.deepEqual([r.outcome, r.pageErrors, r.errorDialogLeft], ['duplicate', ['Alike.'], undefined], how);
+  }
 });
 
 // No org, the gate's H1: a create left open by CREATE_UNCONFIRMED never drives a later dialog with a Save (the activity
