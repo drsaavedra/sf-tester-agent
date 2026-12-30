@@ -85,6 +85,7 @@
                 <fieldInstanceProperties><name>uiBehavior</name><value>none</value></fieldInstanceProperties>
                 <fieldItem>Record.Note__c</fieldItem>
                 <identifier>RecordNoteField</identifier>
+                <visibilityRule><criteria><leftValue>{!Record.Status__c}</leftValue><operator>NE</operator><rightValue>Closed Lost</rightValue></criteria></visibilityRule>
             </fieldInstance>
         </itemInstances>
         <name>Facet-shape-col1</name>

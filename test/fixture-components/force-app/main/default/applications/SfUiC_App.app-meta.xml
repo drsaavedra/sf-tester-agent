@@ -10,6 +10,14 @@
     </actionOverrides>
     <actionOverrides>
         <actionName>View</actionName>
+        <content>SfUi_Dyn_Gated_Page</content>
+        <formFactor>Large</formFactor>
+        <pageOrSobjectType>SfUiDyn__c</pageOrSobjectType>
+        <skipRecordTypeSelect>false</skipRecordTypeSelect>
+        <type>Flexipage</type>
+    </actionOverrides>
+    <actionOverrides>
+        <actionName>View</actionName>
         <content>SfUiC_Account_Page</content>
         <formFactor>Large</formFactor>
         <pageOrSobjectType>Account</pageOrSobjectType>

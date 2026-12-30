@@ -102,10 +102,17 @@
 </fields>
 <fields>
 <name>Time</name>
-<dataType>Time</dataType>
-<fieldText>SFUIC Time</fieldText>
-<fieldType>InputField</fieldType>
-<isRequired>false</isRequired>
+<extensionName>flowruntime:time</extensionName>
+<fieldType>ComponentInstance</fieldType>
+<inputParameters>
+<name>label</name>
+<value>
+<stringValue>SFUIC Time</stringValue>
+</value>
+</inputParameters>
+<inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
+<isRequired>true</isRequired>
+<storeOutputAutomatically>true</storeOutputAutomatically>
 </fields>
 <fields>
 <name>Password_Label</name>
