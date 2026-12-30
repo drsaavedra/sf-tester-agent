@@ -860,6 +860,15 @@ new scratch org of the next release (`--release preview`), sets up the fixture, 
 `card-move@kanban`, which needs the one-time Kanban Settings that a new org lacks, and the routes marked `sideEffects`,
 which it does not pass `--side-effects` for, and then runs the fixture's Apex tests.
 
+After the replay, the workflow compares the release with the component list in `test/fixture-components/manifest.md`:
+
+- `list-components.js` reads the component reference, the Salesforce Help sitemap, and the page types and quick action
+  types of the org. It fails, and names each component that has no row. It also fails when a source gives no component.
+  No API lists the components of the App Builder and Flow Builder palettes. The script prints these surfaces as
+  `NOT CHECKED`: compare them by hand. The documentation can be behind the release of the org.
+- `replayed-rows.js` prints the rows whose route passed, failed or did not run. It also prints the number of driven rows
+  that have no saved route. The run says nothing about those rows.
+
 ## Replay in CI
 
 A saved route ends in steps that fail on a wrong result, so replaying it is a regression test that needs no model
