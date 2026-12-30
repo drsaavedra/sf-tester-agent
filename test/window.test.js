@@ -503,6 +503,17 @@ test('the user, the app and the API as the user are read on the first window, wh
   }
 });
 
+test('a list step in a window leaves the console page under it held to the list it opened last', async () => {
+  const page = (born) => ({ evaluate: async () => ({ born, reload: false }) });
+  const [console_, over] = [page(1), page(2)];
+  const s = { page: console_ };
+  await nav.hold(s, { title: 'Accounts All' });
+  s.page = over;
+  assert.equal(await nav.held(s), null, 'the window shows no panel');
+  s.page = console_;
+  assert.equal((await nav.held(s))?.title, 'Accounts All');
+});
+
 test('an Apex call in a window is heard', { timeout: 30_000 }, async (t) => {
   const heard = [];
   const context = { on: (name) => heard.push(name), off: () => heard.pop() };

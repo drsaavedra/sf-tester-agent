@@ -151,11 +151,11 @@ function homeUnread(s, home, custom) {
 // that tab's (measured); any other object opens as a tab of its own.
 const consolePanel = (page) => page.locator(A.consolePanel).filter({ visible: true }).first();
 // The list opened last in a console while main does not show it: { objectApiName, view (its label), title, panel }. sf_list is
-// held to it until the page has left, which a reload has not: the same tabs come back.
+// held to it until the page has left, which a reload has not: the same tabs come back. A window over the page has none.
 const pageNow = (s) => s.page.evaluate(() => ({ born: performance.timeOrigin, reload: performance.getEntriesByType('navigation')[0]?.type === 'reload' }));
-const hold = async (s, opened) => { s.panelList = Object.assign(opened, { born: (await pageNow(s)).born }); };
+const hold = async (s, opened) => { s.panelList = Object.assign(opened, { page: s.page, born: (await pageNow(s)).born }); };
 async function held(s) {
-  if (!s.panelList) return null;
+  if (s.panelList?.page !== s.page) return null;
   const { born, reload } = await pageNow(s);
   if (born !== s.panelList.born && !reload) s.panelList = null;
   return s.panelList;
