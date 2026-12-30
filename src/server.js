@@ -1275,7 +1275,10 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
   { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const tag = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
-    if (tag === lib.act.SECRET) return { [SECRET]: true };
+    if (tag === lib.act.SECRET) {
+      if (formHere()) state.form.touched = true; // its value is not kept, so the save cannot check it
+      return { [SECRET]: true };
+    }
     if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 

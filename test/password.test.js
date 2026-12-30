@@ -3,10 +3,28 @@
 // What a password box holds is in no answer: a snapshot, a near, an error, a watch. No org.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { act, session, watch } = require('..');
-const { localPage } = require('./helpers');
+const { localPage, connectClient } = require('./helpers');
 
 const HELD = 'hunter2';
+
+// The server on a page served from window-stub.js that has a password box; saves are stubbed.
+async function server(t) {
+  const client = new Client({ name: 'password-test', version: '0' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-password-'));
+  const file = path.join(dir, 'routes.json');
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'window-stub.js'), path.join(__dirname, '..', 'src', 'server.js')],
+    env: { ...process.env, SF_TESTER_IMPROVEMENTS: path.join(dir, 'improvements.jsonl'), SF_TESTER_COMBINATIONS: file, SF_TESTER_PROMOTE: 'manual' } }));
+  const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
+  await call('sf_start', { org: 'stub' });
+  await call('sf_open_tab', { tab: 'Signs' });
+  return { call, file };
+}
 
 // First in this file: the mask is registered once a process, which the count of registers proves. No browser.
 test('no start asks for a context before the mask is registered, and a register that failed is tried again', { timeout: 10_000 }, async (t) => {
@@ -76,4 +94,13 @@ test('sf_watch reads the value attribute of a plain box, not of a password one',
   await page.setContent(`<input id="a" type="password" value="${HELD}"><input id="b" value="${HELD}">`);
   const read = async (selector) => { await watch.start(page, { selector, attrs: ['value'] }); return (await watch.read(page, { stop: true })).samples[0].attrs.value; };
   assert.deepEqual([await read('#a'), await read('#b')], [act.SECRET, HELD]);
+});
+
+test('a password typed while a form is open counts as a change to it', { timeout: 30_000 }, async (t) => {
+  const { call } = await server(t);
+  for (const [name, touched] of [['User', false], ['Pass', true]]) { // a plain box is told to the form by its label instead
+    await call('sf_edit_record', { recordId: '001000000000001' });
+    assert.equal((await call('sf_fill', { name, value: HELD })).ok, true);
+    assert.equal((await call('sf_save')).touched, touched, name);
+  }
 });
