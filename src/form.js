@@ -764,7 +764,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   const snag = kinds[0].or(kinds[1]).first();
   // A duplicate rule's popover, beside the footer; late, any that can show over the new record as the form goes.
   const popover = (name) => page.getByRole('dialog', { name }).filter({ has: page.getByRole('button', { name: CLOSE_ERROR }) });
-  const alert = popover(DUPLICATES);
+  const anyAlert = popover(DUPLICATES);
+  const alert = anyAlert.and(page.locator(':not([data-sf-tester-old])'));
   const late = alert.or(popover('We hit a snag.'));
   const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
   // Closes one error popover, each step within ms(): null when it had gone, or its Close does not hide it. A Close button
@@ -825,6 +826,9 @@ async function save(f, { timeout = 30_000 } = {}) {
   const same = (values) => { const unchanged = values && unchangedBy(f, values); return unchanged ? { unchanged } : {}; };
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
+  // An alert an earlier press left is closed, as after a duplicate; one that stays is marked, so it ends no wait of this Save.
+  await alerted(anyAlert);
+  await anyAlert.evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
   // A saved create lands on its new record's page, which is where its id comes from; its toast can fire on the way.
   const created = (u) => { const id = nav.recordIdOf(u); return id && id !== shown ? id : undefined; };
   await press(f, 'Save');

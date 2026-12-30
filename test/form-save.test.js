@@ -210,6 +210,25 @@ test('a duplicate alert that leaves the form in the page\'s roles is duplicate, 
   assert.deepEqual([both.outcome, both.recordId], ['saved', ALERT_ID]);
 });
 
+// No org: Save pressed with sf_click drew the alert, and sf_save then saves past it. stuck: no Close takes it away.
+test('an alert that showed before this Save does not end its wait, no org', { timeout: 90_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const open = await underAlert(t, page);
+  const old = '[aria-label="Similar Records Exist"]';
+  const slow = (then, stuck) => `window.bare = true; if (window.warned) { setTimeout(() => { ${then} }, 1_500); } else { window.warned = true; const d = pop('Similar Records Exist', 'Alike.'); ${stuck ? "d.querySelector('button').onclick = null;" : ''} }`;
+  const goes = 'land(); edit.remove();';
+  for (const [how, recordId, then, stuck, outcome] of [
+    ['a console New', undefined, goes, false, 'saved'], ['an inline edit', ALERT_ID, goes, false, 'saved'], ['an alert that stays', ALERT_ID, goes, true, 'saved'],
+    ['control: this Save raises its own, in the old one if it shows', ALERT_ID, `const was = document.querySelector('${old} p'); if (was) was.textContent = 'Alike too.'; else pop('Similar Records Exist', 'Alike too.');`, false, 'duplicate'], ['control: its own beside one that stays', ALERT_ID, "pop('Similar Records Exist', 'Alike too.')", true, 'duplicate']]) {
+    const f = { ...(await open(slow(then, stuck))), recordId };
+    await page.getByRole('button', { name: 'Save' }).click();
+    assert.equal(await page.locator(old).count(), 1, 'the alert shows before the save');
+    const r = await form.save(f, { timeout: 8_000 });
+    assert.deepEqual([r.outcome, r.pageErrors], [outcome, outcome === 'saved' ? [] : ['Alike too.']], how);
+  }
+});
+
 // No org: Lightning draws the alert twice, the second in place of the first (measured), and a look between the two finds
 // no dialog over a form still aria-hidden. going: the first draw goes as its size is read, unsized or as the one named.
 test('a look between the two draws of a duplicate alert is no closed form, no org', { timeout: 90_000 }, async (t) => {
