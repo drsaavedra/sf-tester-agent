@@ -518,15 +518,19 @@ async function bySelector(scope, { selector, nth, timeout }) {
   return all.nth((nth || 1) - 1);
 }
 
-// Whether a chart's shape, filled at its centre, lies there under another shape of the same chart: a clear one over a
-// column of bars takes the mouse and opens the tooltip, so the mouse goes to that point all the same.
+// Whether a chart's shape, filled at its centre, does not take the mouse there, but another shape of the same chart does: a
+// clear one over a column of bars opens the tooltip, so the mouse goes to that point all the same. Not under one that shows.
 async function underOwnChart(target, timeout) {
   await target.scrollIntoViewIfNeeded({ timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
   return target.evaluate(composed((el) => {
     const r = el.getBoundingClientRect();
     const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
     const over = chain(hitAt(x, y));
-    return !!el.ownerSVGElement && !over.includes(el) && over.includes(el.ownerSVGElement) && !!el.isPointInFill?.(new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse()));
+    // An svg draws in document order: what follows the shape lies over it.
+    const above = (n) => el.ownerSVGElement.contains(n) && !!(el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) && !el.contains(n);
+    const clear = (n) => { const css = getComputedStyle(n); return css.fill === 'none' || /^rgba.*, 0\)$/.test(css.fill) || css.fillOpacity === '0' || !n.checkVisibility({ opacityProperty: true }); };
+    return !!el.ownerSVGElement && !over.includes(el) && over.includes(el.ownerSVGElement) && !!el.isPointInFill?.(new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse()))
+      && el.getRootNode().elementsFromPoint(x, y).filter(above).every(clear);
   }), null, { timeout });
 }
 

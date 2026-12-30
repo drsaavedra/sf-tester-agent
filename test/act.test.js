@@ -1662,6 +1662,19 @@ test('hover by selector goes through the chart\'s own clear shape, not a layer o
   await assert.rejects(act.hover(page, { selector: '.bar', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.evidence.over === 'the dialog "New Order"');
 });
 
+test('hover by selector stops at a shape of the chart that shows, and goes over one below it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const over = async (before, after) => {
+    await page.setContent(`<svg width="300" height="200" onmouseover="document.title = event.target.id">${before}<rect class="bar" x="20" y="20" width="60" height="100" fill="blue" pointer-events="none"></rect>${after}</svg>`);
+    return act.hover(page, { selector: '.bar', timeout: 500 }).then(() => page.title(), (e) => `${e.code} ${/id="(\w+)"/.exec(e.evidence.over)?.[1]}`);
+  };
+  const rect = (id, more) => `<rect id="${id}" width="200" height="110" ${more}></rect>`;
+  assert.equal(await over('', rect('other', 'fill="red"')), 'TARGET_COVERED other');
+  assert.equal(await over('', `${rect('other', 'fill="red"')}${rect('hit', 'fill="transparent"')}`), 'TARGET_COVERED hit', 'a solid one under a clear one');
+  assert.equal(await over(rect('plot', 'fill="white"'), ''), 'plot', 'the plot behind the bar');
+  for (const clear of ['fill="none" pointer-events="all"', 'fill="red" fill-opacity="0"', 'fill="red" opacity="0"', 'fill="rgba(1, 2, 3, 0)"']) assert.equal(await over('', rect('hit', clear)), 'hit', clear);
+});
+
 test('a hover names what covers its target inside the same dialog, and a second dialog over it, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const over = async (cover) => {
