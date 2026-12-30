@@ -181,6 +181,15 @@ async function resolve(scope, aim) {
 
 const READ = { timeout: 1_000 }; // a read of an element just found: one gone since then ends the look, not the call
 
+// What a miss in a list must say when its status line ("50+ items") counts more rows than the page drew: a list view or a
+// related list draws the rest as the user scrolls.
+async function undrawn(scope, byRole) {
+  const lines = (await scope.getByRole('status').allInnerTexts().catch(() => [])).map((t) => /^\s*(\d+)(\+?) items?\b/.exec(t)).filter(Boolean);
+  const drew = await byRole(scope, 'row').filter({ hasNot: (scope.page?.() || scope).getByRole('columnheader') }).count();
+  const [, items, more] = lines.length === 1 ? lines[0] : [];
+  return items && (more || items > drew) ? `; the page drew ${drew} of ${items}${more} rows: sf_hover the last one to draw more` : '';
+}
+
 // One look: the element, or miss, which throws what was there. Two or more, or an nth past those there, is no wait.
 async function resolveIn(scope, { name, role, text, row, partRow = false, column, nth, timeout, includeHidden = Boolean(scope.hiddenBy) }) {
   // In a row, a role alone is that row's one such element: a list view names its checkbox by position ("Select Item 2").
@@ -198,7 +207,7 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
       const held = count ? rows : await rowsOf(scope, row, { byRole, part: true });
       const texts = (count ? await held.allInnerTexts() : held.held).slice(0, count || 10).map((r) => r.replace(/\s+/g, ' ').trim().slice(0, 120));
       const of = await byRole(scope, 'row').count(); // 0 of 0 is no table yet, 0 of 40 a wrong text
-      throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}`, { row, rows: texts,
+      throw new SfUiError(count ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${count} of ${of} rows contain "${row}"${texts.length && !count ? ` as a whole cell; ${await held.count()} hold it as part of one: give all of its text` : ''}${count || texts.length ? '' : await undrawn(scope, byRole)}`, { row, rows: texts,
         ...(!count && { near: await near(row, (re) => byRole(scope, 'row').filter({ hasText: re })), snapshot: await snapshot(scope) }) });
     };
     if (count > 1) await miss();
@@ -239,7 +248,7 @@ async function resolveIn(scope, { name, role, text, row, partRow = false, column
     const like = !count && (await near(text ?? name, (re) => (text ? within.getByText(re).locator('visible=true') : byRole(within, role, { name: re }))));
     // A column with no row is one cell per row, which ariaSnapshot refuses, so the snapshot is then the scope's.
     // An nth past the matches is not there: NOT_FOUND, even when some match.
-    throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} ${what}${where}${count && nth ? `, so no number ${nth}` : ''}`, { role, name: name instanceof RegExp ? String(name) : name, text, row, column, nth, count, ...(like && { near: like }), snapshot: await snapshot(row ? within : scope) });
+    throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} ${what}${where}${count && nth ? `, so no number ${nth}` : ''}${!count && !row && (role === 'link' || text != null) ? await undrawn(scope, byRole) : ''}`, { role, name: name instanceof RegExp ? String(name) : name, text, row, column, nth, count, ...(like && { near: like }), snapshot: await snapshot(row ? within : scope) });
   };
   if (!count) return { miss };
   if (nth ? count < nth : count > 1) await miss();

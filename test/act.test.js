@@ -786,6 +786,22 @@ test('a dialog replaced after its target was found, or while its header loads, i
   });
 });
 
+test('a miss in a list that drew only some of its rows says so, and one in a list drawn whole does not, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const list = (status) => `<main><div role="status">${status} • </div><table role="grid"><tr><th role="columnheader">Name</th></tr>
+    <tr><td><a href="#">One</a></td></tr><tr><td><a href="#">Two</a></td></tr></table><button>New</button></main>`;
+  const missed = (aim) => act.click(page.locator('main'), { ...aim, timeout: 300 }).then(() => 'clicked', (e) => `${e.code} ${/drew [^:]*/.exec(e.message)?.[0] ?? 'no hint'}`);
+  await page.setContent(list('50+ items'));
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND drew 2 of 50+ rows');
+  assert.equal(await missed({ row: 'Forty', role: 'link' }), 'ROW_NOT_FOUND drew 2 of 50+ rows');
+  assert.equal(await missed({ name: 'Save' }), 'NOT_FOUND no hint', 'a button is not in a row that is to come');
+  await page.setContent(list('30 items'));
+  assert.equal(await missed({ text: 'Forty' }), 'NOT_FOUND drew 2 of 30 rows');
+  await page.setContent(list('2 items'));
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint');
+  assert.equal(await missed({ row: 'Forty', role: 'link' }), 'ROW_NOT_FOUND no hint');
+});
+
 test('a 1 px checkbox with its drawn box beside it and no label is clicked there, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   // As the Recycle Bin and the Add Products picker draw one.
