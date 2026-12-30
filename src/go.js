@@ -85,7 +85,8 @@ async function goBack(s, end, mark) {
     const { currentIndex, entries } = await history();
     const url = entries[currentIndex - 1]?.url;
     if (!url || !/^https?:/.test(url) || LOGIN_PAGE.test(url)) return undefined;
-    for (const root of [body(s), ...(shownReport(s.page.url()) ? [iframeOf(s).contentFrame().locator('body')] : [])]) await read(root, end, { mark, put: true });
+    const inFrame = shownReport(s.page.url()) && (await wait.within(iframeOf(s).count().catch(() => 0), wait.left(end), 0)); // a read of no frame waits for one
+    for (const root of [body(s), ...(inFrame ? [iframeOf(s).contentFrame().locator('body')] : [])]) await read(root, end, { mark, put: true });
     await wait.within(s.page.evaluate(() => { window.history.back(); }), wait.left(end));
     while ((await history()).currentIndex === currentIndex) {
       if (Date.now() > end) throw new SfUiError('PLACE_UNAVAILABLE', 'the page did not go back in time', { url: s.page.url() });

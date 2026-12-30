@@ -44,6 +44,7 @@ const PAGES = {
   '/lightning/flow/No_Flow': '<main>Flow "No_Flow" is not found or doesn\'t have an active version. Contact your admin for more information.</main>',
   '/lightning/cmp/c__myCard': '<main><h1>Card</h1></main>',
   '/lightning/r/Report/00O000000000001/view': REPORT('Report: Sales'),
+  '/lightning/r/Report/00O000000000009/view': '<main><h1>No frame here</h1></main>',
   '/lightning/r/Report/00O000000000002/view': REPORT('Report: Plain').replace('title="Analytics"', 'name="rep:1"'),
   '/lightning/r/Report/00O000000000003/view': REPORT('Report: Quoted').replace('title="Analytics"', "title='The &quot;big&quot; one'"),
   '/lightning/r/Report/00O000000000004/view': REPORT('Report: Bare').replace('title="Analytics"', ''),

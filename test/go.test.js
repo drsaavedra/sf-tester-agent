@@ -87,12 +87,23 @@ test('back out of a window over a report gives the frame of the report', { timeo
   assert.deepEqual([back.closed, back.frame, /Total Records 3/.test(back.snapshot)], ['http://org.test/second', r.frame, true], JSON.stringify(back));
 });
 
+test('back from a report page that drew no frame does not wait for one', { timeout: 90_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_open_record', { recordId: '/lightning/page/home' });
+  await call('sf_open_record', { recordId: '/lightning/r/Report/00O000000000009/view' });
+  const start = Date.now();
+  const back = await call('sf_go', { to: 'back' });
+  const ms = Date.now() - start;
+  assert.deepEqual([back.url, back.warning], ['http://org.test/lightning/page/home', undefined], JSON.stringify(back));
+  assert.ok(ms < 15_000, `${ms} ms, 30 s of it on a frame that is not there`);
+});
+
 test('back takes the page it goes to from the history, since the address can lag behind', async () => {
   const entries = [{ url: 'https://x/lightning/page/home' }, { url: 'https://x/lightning/r/Report/00O000000000002/view' }];
   let currentIndex = 1;
   const body = { evaluate: async () => ({ text: 'Home', left: false }), locator: () => assert.fail('it waited for a report') };
   const inner = { locator: () => ({ evaluate: async () => null }), getByRole: () => assert.fail('it waited for a report') };
-  const frame = { locator: () => frame, first: () => frame, contentFrame: () => inner };
+  const frame = { locator: () => frame, first: () => frame, count: async () => 1, contentFrame: () => inner };
   const page = { url: () => entries[1].url, locator: (sel) => (sel === 'body' ? body : frame), evaluate: async () => { currentIndex = 0; } };
   const s = { page, context: { newCDPSession: async () => ({ send: async () => ({ currentIndex, entries }), detach: async () => {} }) } };
   assert.deepEqual(await go.go(s, { to: 'back' }), {});
