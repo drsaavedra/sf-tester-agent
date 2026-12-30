@@ -919,6 +919,21 @@ const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
 });
 
+test('a click says what it opened beside a dialog or a menu that a patched parentElement skips, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const menu = (name, item) => `<div role="menu" aria-label="${name}" style="position:absolute;top:200px"><button role="menuitem">${item}</button></div>`;
+  for (const cls of ['', 'aura']) for (const [what, open, hidden] of [['dialog', '<div role="dialog" aria-label="Edit">Fields</div>', '<div role="dialog" style="display:none"></div>'], ['menu', menu('Old', 'Old item'), '<div role="menu" style="display:none"></div>']]) {
+    await t.test(`${what}, ${cls || 'control: no patch'}`, async () => {
+      await page.setContent(`<main><button aria-haspopup="menu" aria-expanded="false" onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', document.querySelector('template').innerHTML), 500)">More</button>
+        <div><div class="${cls}">${open}</div></div></main>${hidden}<template>${menu('New', 'New item')}</template>`);
+      await jump(page);
+      const { opened } = await act.click(page.locator('main'), { name: 'More' });
+      assert.match(String(opened), /New item/);
+      assert.doesNotMatch(String(opened), /Old item/);
+    });
+  }
+});
+
 test('modal.find sees the hidden box over a dialog that a patched parentElement skips, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   for (const cls of ['', 'aura']) await t.test(cls || 'control: no patch', async () => {

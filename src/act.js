@@ -426,10 +426,12 @@ async function savedDownload(d, { name, text, page }) {
 
 // The menus, lists and dialogs shown before a click, and the boxes that hold its control, marked, and whether the control
 // says it opens a menu or a list (and is not open now).
-const [POPUPS, DIALOGS] = ['[role=menu], [role=listbox]', '[role=dialog], [role=alertdialog]'];
+// One compound selector each, as in modal.js: a list, an and() or an or() loses one behind an Aura component's parent jump.
+const anyRole = (...roles) => `:not(${roles.map((r) => `:not([role=${r}])`).join('')})`;
+const [POPUPS, DIALOGS, LAYERS] = [anyRole('menu', 'listbox'), anyRole('dialog', 'alertdialog'), anyRole('menu', 'listbox', 'dialog', 'alertdialog')];
 async function popupsOf(target, page) {
   const mark = `p${(marks += 1)}`;
-  await page.locator(`${POPUPS}, ${DIALOGS}`).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
+  await page.locator(LAYERS).locator('visible=true').evaluateAll((els, m) => els.forEach((e) => e.setAttribute('data-sf-ui-shown', m)), mark).catch((e) => { if (!lost(e)) throw e; });
   const says = await target.evaluate(composed((e, m) => {
     for (const n of chain(e)) n.__sfUiHolds = m;
     return !/^(false|dialog)?$/.test(e.getAttribute('aria-haspopup') || '') && e.getAttribute('aria-expanded') !== 'true';
@@ -448,7 +450,7 @@ async function openedBy(el, page, { mark: before, says }) {
     pop?.setAttribute('data-sf-ui-opened', m);
     return !!pop;
   }, mark).catch(() => false);
-  const fresh = (css) => page.locator(css).and(page.locator(`:not([data-sf-ui-shown="${before}"])`)).locator('visible=true');
+  const fresh = (css) => page.locator(`${css}:not([data-sf-ui-shown="${before}"])`).locator('visible=true');
   const item = page.locator('[role^=menuitem], [role=option], [role=treeitem]').locator('visible=true');
   const layers = page.locator(`[data-sf-ui-opened="${mark}"]`).locator('visible=true');
   const pop = (found ? layers : layers.filter({ has: item })).last(); // no has in evaluateAll: synthetic shadow hides slotted items there
