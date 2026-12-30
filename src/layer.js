@@ -417,6 +417,9 @@ async function oneFrame(scope, frame, timeout) {
     }));
     throw new SfUiError(n ? 'AMBIGUOUS' : 'NOT_FOUND', `${n} visible iframes match ${frame}; one off-screen still counts, so narrow by title`, { frame, count: n, matches });
   }
+  const { tag, holds } = await frames.first().evaluate((f) => ({ tag: f.localName, holds: f.matches('embed, object') }));
+  if (holds) throw new SfUiError('BAD_ARGS', `${frame} is an <${tag}>, which the browser draws itself (a PDF, in its own viewer), so no tool reads or clicks inside it: only sf_screenshot shows it`, { frame, tag });
+  if (!/^i?frame$/.test(tag)) throw new SfUiError('BAD_ARGS', `${frame} is a <${tag}>, not an iframe: leave frame out, or select the iframe itself`, { frame, tag });
   return frames.first();
 }
 
