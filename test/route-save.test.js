@@ -1590,7 +1590,7 @@ test('a catalogue given to sf_combinations or sf_promote_route is used before th
   assert.deepEqual((await call('sf_combinations', { session: two, component: 'k@x' })).body.combinations, [], 'control: the session\'s own has none');
   // Checked as sf_start checks it.
   for (const name of ['sf_combinations', 'sf_promote_route']) {
-    const r = await call(name, { id: 'k@x', catalogue: 'routes.json' });
+    const r = await call(name, { [name === 'sf_combinations' ? 'component' : 'id']: 'k@x', catalogue: 'routes.json' });
     assert.deepEqual([r.body.code, r.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], `${name}: ${JSON.stringify(r.body)}`);
   }
   // A route step runs around the guard hook, which judges a call's catalogue only.
