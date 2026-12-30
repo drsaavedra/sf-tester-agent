@@ -335,8 +335,7 @@ async function openApp(s, name, { timeout = 60_000 } = {}) {
     const seen = await s.page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : null)).catch(() => null);
     return new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: the page shows app ${seen || 'none'} at ${s.page.url()}`, { app: name, id, appContextId: seen, url: s.page.url() });
   };
-  await windows.home(s);
-  await s.page.goto(`${s.origin}/lightning/app/${id}`, { timeout: wait.left(end) }).catch(async (e) => { throw e.name === 'TimeoutError' ? await notOpened() : e; });
+  await windows.visit(s, `${s.origin}/lightning/app/${id}`, { timeout: wait.left(end) }).catch(async (e) => { throw e.name === 'TimeoutError' ? await notOpened() : e; });
   // Loaded once the URL has left /lightning/app/ for the app's first page and Lightning names the app; a console
   // app stays on /lightning with no slash after it, which wait.lightning's URL test never matches.
   const loaded = (want) => !location.pathname.startsWith('/lightning/app/') && window.$A && $A.get && $A.get('$SObjectType.CurrentUser.Id') && $A.get('$Global.appContextId') === want;

@@ -547,3 +547,30 @@ test('an Apex call in a window is heard', { timeout: 30_000 }, async (t) => {
   rec.stop();
   assert.deepEqual(heard, []);
 });
+
+test('a page opens though the one before it is still reloading', { timeout: 60_000 }, async (t) => {
+  const browser = await chromium.launch({ channel: session.browserChannel(), headless: true });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  let asked = 0;
+  await context.route('**/*', async (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === '/next') { asked += 1; await new Promise((ok) => { setTimeout(ok, 500); }); }
+    await r.fulfill({ contentType: 'text/html', body: `<h1>${pathname}</h1>` }).catch(() => {}); // a cancelled one takes no answer
+  });
+  const page = await context.newPage();
+  await page.goto('http://org.test/first');
+  await page.evaluate(() => { setTimeout(() => window.location.reload(), 150); });
+  await window.visit({ page }, 'http://org.test/next');
+  assert.equal(await page.locator('h1').innerText(), '/next');
+  assert.equal(asked, 2, 'the reload cancelled the first try');
+});
+
+test('a load that is cancelled every time ends coded, and any other failure at once', async () => {
+  let tries = 0;
+  const failing = (message) => ({ page: { url: () => 'http://org.test/now', waitForLoadState: async () => {}, goto: async () => { tries += 1; throw new Error(message); } } });
+  await assert.rejects(window.visit(failing('page.goto: net::ERR_ABORTED at x'), 'x'), (e) => e.code === 'PAGE_NOT_OPENED' && e.evidence.url === 'http://org.test/now');
+  assert.equal(tries, 3);
+  await assert.rejects(window.visit(failing('page.goto: net::ERR_NAME_NOT_RESOLVED at x'), 'x'), /NAME_NOT_RESOLVED/);
+  assert.equal(tries, 4);
+});

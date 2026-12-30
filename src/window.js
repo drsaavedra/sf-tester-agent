@@ -3,6 +3,7 @@
 // The windows a page opens and the browser prompts it raises, kept on the session. A window becomes s.page only in
 // settle, which the server runs around each tool call, and launch and mass once their dialog did not come.
 const wait = require('./wait');
+const { SfUiError } = require('./errors');
 
 // How long a call waits for a window: until it shows its page (a cold Printable View took 3.8 s on a scratch org), until
 // Playwright names it or its page answers a read, and until its opener fills an empty one.
@@ -195,6 +196,24 @@ async function home(s) {
   s.left.push(...empty.map(({ page }) => (blank(page) ? 'a window that had not loaded yet' : page.url())));
 }
 
+// Loads a page, and again when one that was on its way cancelled it (a click that reloads the page): three times at most,
+// since an address that gives no page fails the same way.
+async function load(s, go, timeout = 60_000) {
+  const end = Date.now() + timeout;
+  for (let tries = 1; ; tries += 1) {
+    const e = await go(wait.left(end)).then(() => null, (err) => err);
+    if (!e) return;
+    if (!/net::ERR_ABORTED|interrupted by another navigation/.test(e.message)) throw e;
+    if (tries === 3) throw new SfUiError('PAGE_NOT_OPENED', 'another page load cancelled this one three times: wait for what the page shows with sf_wait, then open it again', { url: s.page.url() });
+    await s.page.waitForLoadState('domcontentloaded', { timeout: wait.left(end, 10_000) }).catch(() => {});
+  }
+}
+// Opens an address in the first window: every tool that opens a page goes through here.
+async function visit(s, url, { timeout } = {}) {
+  await home(s);
+  await load(s, (left) => s.page.goto(url, { timeout: left }), timeout);
+}
+
 // Runs a wait on the session's page and on each window that opens meanwhile, until one holds: on names its page then.
 async function watching(s, run) {
   const [asked, waits, seen] = [s.page, [], new Set()];
@@ -214,4 +233,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, resize, watching, answering };
+module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, load, visit, resize, watching, answering };

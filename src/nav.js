@@ -27,8 +27,7 @@ async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {})
   segment(recordId, objectApiName);
   recordOnly(recordId);
   const path = `/lightning/r/${objectApiName ? `${objectApiName}/` : ''}${recordId}/view`;
-  await windows.home(s);
-  await s.page.goto(s.origin + path, { timeout });
+  await windows.visit(s, s.origin + path, { timeout });
   const loaded = s.page.locator(`${A.highlights}, ${A.pageError}`).first();
   const home = s.page.locator(`${A.recordHome} > *`).locator('visible=true').first();
   await loaded.or(home).first().waitFor({ state: 'visible', timeout }).catch((e) => {
@@ -256,8 +255,7 @@ async function goToList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
     }
   }
   const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
-  await windows.home(s);
-  await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
+  await windows.visit(s, `${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
   const end = Date.now() + timeout;
   const views = info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id];
   const panel = await inConsolePanel(s, objectApiName, info && info.label, timeout, home, views);
@@ -288,7 +286,7 @@ async function openRelatedList(s, recordId, relationshipApiName, { timeout = 60_
   if (!childRelationships.some((r) => r.relationshipName === relationshipApiName)) {
     throw new SfUiError('LIST_UNAVAILABLE', `${objectApiName} has no related list ${relationshipApiName}`, { objectApiName, relationshipApiName, url: s.page.url() });
   }
-  await s.page.goto(`${s.origin}/lightning/r/${objectApiName}/${recordId}/related/${encodeURIComponent(relationshipApiName)}/view`);
+  await windows.visit(s, `${s.origin}/lightning/r/${objectApiName}/${recordId}/related/${encodeURIComponent(relationshipApiName)}/view`);
   return listLoaded(s, `${relationshipApiName} of ${recordId}`, timeout);
 }
 
@@ -352,8 +350,7 @@ function pickTab(items, tab) {
 async function openTab(s, tab, { timeout = 60_000 } = {}) {
   if (/^\.+$/.test(tab)) throw new SfUiError('BAD_ARGS', `not a tab: ${tab}`, { tab }); // the URL parser would read it as a step up
   const go = async (name) => {
-    await windows.home(s);
-    await s.page.goto(`${s.origin}/lightning/n/${encodeURIComponent(name)}`);
+    await windows.visit(s, `${s.origin}/lightning/n/${encodeURIComponent(name)}`);
     const main = s.page.getByRole('main');
     const missing = s.page.getByRole('heading', { name: "Page doesn't exist" });
     await main.or(missing).first().waitFor({ timeout });

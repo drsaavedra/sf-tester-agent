@@ -68,8 +68,7 @@ function check({ to, name, recordId }) {
 async function place(s, to, name, recordId, end) {
   nav.segment(name, recordId);
   const what = [to, name].filter(Boolean).join(' ');
-  await windows.home(s);
-  await s.page.goto(s.origin + PLACES[to](name, recordId), { timeout: DRAW_MS });
+  await windows.visit(s, s.origin + PLACES[to](name, recordId), { timeout: DRAW_MS });
   const { text } = await drawn(body(s), { end, what });
   await requireEnglish(s); // NONE knows English only
   if (NONE.test(text)) throw new SfUiError('PLACE_UNAVAILABLE', `${what} did not open: ${text.slice(0, 200)}${to === 'component' ? ' Its lightning__UrlAddressable target is what gives a component a URL, and its name is case-sensitive.' : ''}`, { to, name, url: s.page.url() });
@@ -100,7 +99,7 @@ async function goBack(s, end, mark) {
 async function move(s, to, end) {
   const mark = Date.now(); // a page shown again can hold an older one
   const what = `the page after ${to}`;
-  if (to === 'reload') await s.page.reload({ timeout: DRAW_MS });
+  if (to === 'reload') await windows.load(s, (timeout) => s.page.reload({ timeout }), DRAW_MS);
   const url = to === 'reload' ? s.page.url() : await goBack(s, end, mark);
   if (!url) {
     if (!(s.windows?.length > 1)) throw new SfUiError('NOTHING_BACK', 'this page is the first the session opened, so there is no page to go back to', { url: s.page.url() });
@@ -134,8 +133,7 @@ async function openReport(s, recordId) {
   nav.segment(recordId);
   const objectApiName = nav.reportOf(recordId);
   const end = Date.now() + DRAW_MS;
-  await windows.home(s);
-  await s.page.goto(`${s.origin}/lightning/r/${objectApiName}/${recordId}/view`, { timeout: DRAW_MS });
+  await windows.visit(s, `${s.origin}/lightning/r/${objectApiName}/${recordId}/view`, { timeout: DRAW_MS });
   const { frame, root } = await report(s, { end, what: `${objectApiName} ${recordId}` });
   return { recordId, objectApiName, url: s.page.url(), frame, root };
 }
