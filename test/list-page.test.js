@@ -1325,8 +1325,9 @@ const PANEL = (delay, dead) => `<div role="main"><div role="status" aria-label="
 <button onclick="sessionStorage.saved = sessionStorage.removed">Save</button></div>
 <table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>
 <script>sessionStorage.loads = +(sessionStorage.loads || 0) + 1;</script>`;
-const panelRun = async (t, delay, dead) => {
+const panelRun = async (t, delay, dead, before = () => {}) => {
   const s = await page(t, PANEL(delay, dead));
+  before(s.page);
   const KIND = [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }];
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] }
     : { ...INFO, filteredByInfo: (await s.page.evaluate(() => sessionStorage.saved)) ? [] : KIND }));
@@ -1336,6 +1337,11 @@ const panelRun = async (t, delay, dead) => {
 };
 test('a Filters panel that never renders on its page load is opened after one reload, and the result says so', { timeout: 30_000 }, async (t) => {
   assert.deepEqual(await panelRun(t, 0, true), [0, true, [2, 2]]);
+});
+test('a reload for the Filters panel that another page load cancels is made again', { timeout: 30_000 }, async (t) => {
+  let cancelled = 0;
+  const cut = (page) => { const reload = page.reload.bind(page); page.reload = async (o) => { if (cancelled) return reload(o); cancelled = 1; throw new Error('page.reload: net::ERR_ABORTED; maybe frame was detached?'); }; };
+  assert.deepEqual([await panelRun(t, 0, true, cut), cancelled], [[0, true, [2, 2]], 1]);
 });
 test('a Filters panel that takes 2 s to open gets one click and no reload', { timeout: 30_000 }, async (t) => {
   assert.deepEqual(await panelRun(t, 2_000, false), [0, undefined, [1, 1]]);

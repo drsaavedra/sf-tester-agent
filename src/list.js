@@ -623,7 +623,7 @@ async function filtersPanel(c) {
   const keep = (await termOf(c)) ? { search: await termOf(c) } : (await statusOf(c)).selected ? { ticked: (await statusOf(c)).selected } : (await c.main.getByRole('button', { name: 'Save', exact: true }).isVisible()) ? { draft: true } : undefined;
   if (keep) throw new SfUiError('NOT_FOUND', `the Filters panel did not render, and a reload would drop the ${{ search: 'search', ticked: 'ticked rows', draft: 'inline draft' }[Object.keys(keep)[0]]}`, keep);
   try { // a panel that never renders is NOT_FOUND, not Playwright's TimeoutError
-    await c.s.page.reload();
+    await windows.load(c.s, (timeout) => c.s.page.reload({ timeout }));
     await nav.listShown(c.s, `the list ${c.info.label}`, 30_000, c.info.label);
     if ((await button.getAttribute('aria-pressed', { timeout: 10_000 })) !== 'true') await act.click(c.main, { name: 'Filters' });
     await body.or(panel).first().waitFor({ timeout: 10_000 });
