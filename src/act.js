@@ -182,12 +182,12 @@ async function resolve(scope, aim) {
 const READ = { timeout: 1_000 }; // a read of an element just found: one gone since then ends the look, not the call
 
 // What a miss in a list must say when its status line ("50+ items") counts more rows than the page drew: a list view or a
-// related list draws the rest as the user scrolls.
+// related list draws the rest as the user scrolls. With no row drawn it is no list of rows: a board's line counts cards.
 async function undrawn(scope, byRole) {
-  const lines = (await scope.getByRole('status').allInnerTexts().catch(() => [])).map((t) => /^\s*(\d+)(\+?) items?\b/.exec(t)).filter(Boolean);
+  const lines = (await scope.getByRole('status').allInnerTexts().catch(() => [])).map(require('./list').counts).filter((c) => c.items !== null);
   const drew = await byRole(scope, 'row').filter({ hasNot: (scope.page?.() || scope).getByRole('columnheader') }).count();
-  const [, items, more] = lines.length === 1 ? lines[0] : [];
-  return items && (more || items > drew) ? `; the page drew ${drew} of ${items}${more} rows: sf_hover the last one to draw more` : '';
+  const { items, more } = lines.length === 1 ? lines[0] : {};
+  return drew && (more || items > drew) ? `; the page drew ${drew} of ${items}${more ? '+' : ''} rows: sf_hover the last one to draw more` : '';
 }
 
 // One look: the element, or miss, which throws what was there. Two or more, or an nth past those there, is no wait.

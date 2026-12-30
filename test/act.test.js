@@ -798,6 +798,10 @@ test('a miss in a list that drew only some of its rows says so, and one in a lis
   assert.equal(await missed({ name: 'Save' }), 'NOT_FOUND no hint', 'a button is not in a row that is to come');
   await page.setContent(list('30 items'));
   assert.equal(await missed({ text: 'Forty' }), 'NOT_FOUND drew 2 of 30 rows');
+  await page.setContent(list('3 items selected'));
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint', 'the ticked rows are not the size of the list');
+  await page.setContent('<main><div role="status">3 items • </div><ul><li><a href="#">A</a></li><li><a href="#">B</a></li><li><a href="#">C</a></li></ul></main>');
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint', 'cards are no rows');
   await page.setContent(list('2 items'));
   assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint');
   assert.equal(await missed({ row: 'Forty', role: 'link' }), 'ROW_NOT_FOUND no hint');
