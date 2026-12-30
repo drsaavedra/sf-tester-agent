@@ -115,6 +115,7 @@ test('an error that quotes a password box as the page wrote it leaves its value 
     assert.match(JSON.stringify(e), new RegExp(`value=[^ ]*${act.SECRET}`));
   }
   assert.match(JSON.stringify(await call('sf_click', { role: 'textbox', name: 'Plain' })), /value=[^ ]*hunter2/, 'control: a plain box says it');
+  assert.match((await call('sf_page_snapshot')).snapshot, /<input type=.*password.*> <apex:outputText value=.*Hello/, 'control: the element after one in source text');
   await call('sf_click', { name: 'Show' });
   const shown = JSON.stringify(await call('sf_click', { role: 'textbox', name: 'Short' }));
   assert.match(shown, new RegExp(`<input value=[^ ]*${act.SECRET}[^ ]* type=[^ ]*text`), 'one that shows its text now');
