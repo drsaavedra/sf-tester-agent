@@ -136,6 +136,12 @@ test('lwc.locate asks Tooling only for a host still hidden after 2 s, no org', {
   await assert.rejects(lwc.locate({ page }, id, 'recordBanner', { timeout: 5_000 }), (e) => e.code === 'BAD_ARGS');
   assert.match(qs[1], /DeveloperName = 'recordBanner' AND NamespacePrefix = 'acme' LIMIT 1$/);
   assert.equal(qs.length, 2);
+  // A standard component whose tag never shows: not "did not render", since the page may well show it.
+  t.mock.method(api, 'call', async () => ({ records: [] }));
+  place = { tag: 'runtime_sales_activities-activity-panel', componentName: 'runtime_sales_activities:activityPanel', tabs: [] };
+  await assert.rejects(lwc.locate({ page }, id, 'activityPanel', { timeout: 4_000 }), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'noHost' && /aim at what it shows/.test(e.message));
+  place = { tag: 'acme-record-banner', componentName: 'acme:recordBanner', tabs: [] }; // control: a component of the org's own did not render
+  await assert.rejects(lwc.locate({ page }, id, 'recordBanner', { timeout: 3_000 }), (e) => e.evidence.reason === 'notRendered');
 });
 
 // No org: the 2 s look, the Tooling call and the render wait share one timeout; a Tooling error does not fail the call.
