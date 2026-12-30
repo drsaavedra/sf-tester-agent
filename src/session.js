@@ -321,8 +321,8 @@ async function currentApp(s, list) {
   const bar = (await page.locator('one-appnav .appName, .slds-context-bar__app-name').first().innerText({ timeout: 1_000 }).catch(() => '')).trim();
   const named = bar ? list.filter((a) => a.label === bar) : [];
   const app = named.find((a) => a.id === s.app?.id) || (named.length === 1 && named[0]);
-  // After a Login As the page can still name the app of the user before, which this one cannot open.
-  if (!app) return { label: undefined, developerName: undefined, ...(id ? { id: undefined, reason: list.length ? `the page names the app ${id}, which is not one this user can open` : 'this user can open no Lightning app' } : { id }) };
+  // After a Login As the page can still name the app of the user before; and a Classic app that shows in Lightning is on no list.
+  if (!app) return { label: undefined, developerName: undefined, ...(id ? { id: undefined, reason: list.length ? `the page names the app ${id}, which is not in this user's list of Lightning apps: a Classic app, or the app of the user before a login` : 'this user can open no Lightning app' } : { id }) };
   return { label: app.label, developerName: app.developerName, id: app.id, reason: 'Lightning does not name the app on this page: read from its navigation bar' };
 }
 
