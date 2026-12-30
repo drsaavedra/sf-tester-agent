@@ -1368,7 +1368,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `START_FAILED` | 1 | `replay.js` | sf_start {org}: {started.text} |
 | `START_TIMEOUT` | 2 | `server.js`, `session.js` | the start deadline left under {...} s to open {app} |
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |
-| `TARGET_COVERED` | 1 | `act.js` | {...} is covered by {over}, so the mouse does not reach it: close or wait out what covers it |
+| `TARGET_COVERED` | 1 | `act.js` | {...} is covered by {over}, so the mouse does not reach it: close or wait out what covers it, or, for a `selector`, none of the points tried on it shows, so what covers it takes the mouse of a user too |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
 | `TIMEOUT` | 9 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
