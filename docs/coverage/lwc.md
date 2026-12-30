@@ -1,10 +1,10 @@
 # LWC: what sf-tester can test
 
-- Break run sha: 87463b99d83930d28df8dfecc4809be3e3a27c6e
-- Break run date: 2026-11-14
-- Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows)
+- Break run sha: 87463b99d83930d28df8dfecc4809be3e3a27c6e; the rows left open after it: 0344da3 and the commits before it on the same branch
+- Break run date: 2026-11-14; the rows left open after it: 2026-12-30
+- Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows); on 2026-12-30 the admin, and Probe Breaker for a few rows
 
-93 driven, 8 seen, of 176 components.
+112 driven, 4 seen, of 176 components.
 
 Generated from `test/fixture-components/manifest.md`. A box is ticked only when a break run has driven the component with sf-tester's tools; `seen` means it was only seen on the page.
 
@@ -12,14 +12,14 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 
 | Component | Can be tested | In the fixture | Note |
 |---|---|---|---|
-| [lightning-button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button) | [ ] | in fixture |  |
+| [lightning-button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button) | [x] | in fixture |  |
 | [lightning-button-group](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-group) | [x] | deployed |  |
-| [lightning-button-icon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-icon) | [ ] | in fixture |  |
+| [lightning-button-icon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-icon) | [x] | in fixture |  |
 | [lightning-button-icon-stateful](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-icon-stateful) | [x] | in fixture |  |
 | [lightning-button-menu](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-menu) | [x] | in fixture |  |
 | [lightning-button-stateful](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-stateful) | [x] | in fixture |  |
 | [lightning-click-to-dial](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-click-to-dial) | [x] | deployed |  |
-| [lightning-flow](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-flow) | [ ] | in fixture |  |
+| [lightning-flow](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-flow) | [x] | in fixture |  |
 
 ## base: containers
 
@@ -28,7 +28,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning-accordion](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-accordion) | [x] | in fixture |  |
 | [lightning-card](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-card) | [ ] | in fixture |  |
 | [lightning-carousel](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-carousel) | [x] | deployed |  |
-| [lightning-quick-action-panel](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-quick-action-panel) | [ ] | in fixture |  |
+| [lightning-quick-action-panel](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-quick-action-panel) | [x] | in fixture |  |
 | [lightning-layout](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-layout) | [ ] | deployed |  |
 | [lightning-tabset](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-tabset) | [x] | in fixture |  |
 | [lightning-tile](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-tile) | [x] | deployed |  |
@@ -40,7 +40,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning-avatar](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-avatar) | [x] | deployed |  |
 | [lightning-badge](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-badge) | [x] | deployed |  |
 | [lightning-dynamic-icon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-dynamic-icon) | [x] | deployed |  |
-| [lightning-helptext](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-helptext) | [ ] | in fixture |  |
+| [lightning-helptext](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-helptext) | [x] | in fixture |  |
 | [lightning-icon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-icon) | [ ] | in fixture |  |
 | [lightning-map](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-map) | [x] | deployed |  |
 | [lightning-pill](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-pill) | [x] | deployed |  |
@@ -53,14 +53,14 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning-checkbox-group](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-checkbox-group) | [x] | in fixture |  |
 | [lightning-combobox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-combobox) | [x] | in fixture |  |
 | [lightning-dual-listbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-dual-listbox) | [x] | in fixture |  |
-| [lightning-file-upload](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-file-upload) | [ ] | in fixture |  |
+| [lightning-file-upload](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-file-upload) | [x] | in fixture |  |
 | [lightning-input type=text](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=checkbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=checkbox-button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=toggle](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=date](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=datetime](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
-| [lightning-input type=time](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [ ] | in fixture |  |
+| [lightning-input type=time](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=email](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
 | [lightning-input type=file](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | deployed |  |
 | [lightning-input type=password](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | in fixture |  |
@@ -73,7 +73,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning-input-name](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input-name) | [x] | in fixture |  |
 | [lightning-input-rich-text](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input-rich-text) | [x] | in fixture |  |
 | [lightning-radio-group](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-radio-group) | [x] | in fixture |  |
-| [lightning-record-picker](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-record-picker) | [ ] | in fixture |  |
+| [lightning-record-picker](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-record-picker) | [x] | in fixture |  |
 | [lightning-select](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-select) | [x] | deployed |  |
 | [lightning-slider](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-slider) | [x] | in fixture |  |
 | [lightning-textarea](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-textarea) | [x] | in fixture |  |
@@ -82,7 +82,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 
 | Component | Can be tested | In the fixture | Note |
 |---|---|---|---|
-| [lightning-record-edit-form with lightning-input-field](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-record-edit-form) | [ ] | in fixture |  |
+| [lightning-record-edit-form with lightning-input-field](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-record-edit-form) | [x] | in fixture |  |
 | [lightning-record-view-form with lightning-output-field](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-record-view-form) | [x] | deployed |  |
 | [lightning-record-form](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-record-form) | [x] | deployed |  |
 
@@ -125,20 +125,20 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 |---|---|---|---|
 | [lightning-datatable: row selection, sort, row action menu, button column, inline edit (five interactions in five fixture tables)](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [x] | in fixture |  |
 | [lightning-tree](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-tree) | [x] | in fixture |  |
-| [lightning-tree-grid](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-tree-grid) | [ ] | in fixture |  |
+| [lightning-tree-grid](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-tree-grid) | [x] | in fixture |  |
 
 ## modules
 
 | Component | Can be tested | In the fixture | Note |
 |---|---|---|---|
-| [lightning/modal LightningModal](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-modal.md) | [ ] | in fixture |  |
-| [lightning/alert](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-alert.md) | [ ] | deployed |  |
-| [lightning/confirm](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-confirm.md) | [ ] | deployed |  |
+| [lightning/modal LightningModal](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-modal.md) | [x] | in fixture |  |
+| [lightning/alert](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-alert.md) | [x] | deployed |  |
+| [lightning/confirm](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-confirm.md) | [x] | deployed |  |
 | [lightning/prompt](https://developer.salesforce.com/docs/platform/lwc/guide/use-dialog-prompt.md) | [x] | deployed |  |
-| [lightning/platformShowToastEvent](https://developer.salesforce.com/docs/platform/lwc/guide/use-toast.md) | [ ] | in fixture |  |
-| [lightning/toast with lightning/toastContainer](https://developer.salesforce.com/docs/platform/lwc/guide/use-toast.md) | [ ] | deployed |  |
+| [lightning/platformShowToastEvent](https://developer.salesforce.com/docs/platform/lwc/guide/use-toast.md) | [x] | in fixture |  |
+| [lightning/toast with lightning/toastContainer](https://developer.salesforce.com/docs/platform/lwc/guide/use-toast.md) | [x] | deployed |  |
 | [lightning/navigation (targets that open standard UI)](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-navigation) | [x] | deployed |  |
-| [lightning/flowSupport (custom flow screen component navigation)](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-flow-support) | [ ] | deployed |  |
+| [lightning/flowSupport (custom flow screen component navigation)](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-flow-support) | [x] | deployed |  |
 
 ## lwc: API or data module
 
@@ -184,8 +184,8 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning-carousel-image](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-carousel-image) | [x] | deployed |  |
 | [lightning-layout-item](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-layout-item) | [x] | deployed |  |
 | [lightning-menu-item](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-menu-item) | [x] | in fixture |  |
-| [lightning-modal-body](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-modal-body) | [ ] | in fixture |  |
-| [lightning-modal-footer](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-modal-footer) | [ ] | in fixture |  |
+| [lightning-modal-body](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-modal-body) | [x] | in fixture |  |
+| [lightning-modal-footer](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-modal-footer) | [x] | in fixture |  |
 | [lightning-modal-header](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-modal-header) | [ ] | in fixture |  |
 | [lightning-progress-step](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-progress-step) | [x] | deployed |  |
 | [lightning-tab](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-tab) | [x] | in fixture |  |
@@ -269,7 +269,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 |---|---|---|---|
 | [lightning-datatable: infinite loading](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [x] | deployed |  |
 | [lightning-datatable: header actions and wrap text](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [x] | deployed |  |
-| [lightning-datatable: column resize](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [ ] | deployed |  |
+| [lightning-datatable: column resize](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [x] | deployed |  |
 | [lightning-datatable: single-row selection with a radio button (max-row-selection 1)](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [x] | deployed |  |
 | [lightning-datatable: a custom data type](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-datatable) | [x] | deployed |  |
 
