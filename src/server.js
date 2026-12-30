@@ -202,6 +202,7 @@ const captured = (name, run) => async (args, extra = {}) => {
     if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
     throw e;
   }
+  if (led && out?.[SECRET]) (led.boxes ??= new Set()).add(args.name); // in a scenario or not: sf_save_route reads it
   // The project a red's explain scans: the one this session's last verify read.
   if (led && name === 'sf_verify_checks') led.verifyAt = { project: args.project, checksFile: args.checksFile };
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
@@ -1663,6 +1664,10 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     planRoute(entry.route);
     const placed = entry.route.findIndex((r) => byPlace(r.tool, r.args));
     if (placed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${placed} sf_apex: call is a place in this run's list, which a replay can fill in another order; read the whole list, or leave the step out`, { step: placed });
+    // What the route types in a box this session masked would be stored in clear; "" only clears it.
+    const boxes = ledgers.get(state.id)?.boxes;
+    const typed = entry.route.findIndex((r) => r.tool === 'sf_fill' && boxes?.has(r.args?.name) && r.args.value !== '' && !/^\{\{\w+\}\}$/.test(r.args.value));
+    if (typed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${typed} sf_fill: "${entry.route[typed].args.name}" is a password box, and a route keeps no password: make its value a {{name}} placeholder, listed in needs`, { step: typed });
     // A literal Id, or the Name of a record this run created, ties the route to that record: refused, naming what to use.
     lib.combinations.refuseLiterals((await literalsOf(ledgers.get(state.id), entry.route)).hits, entry.id);
     // A step's user is a username, which no other org has, and a green one leaves the next route on that user.

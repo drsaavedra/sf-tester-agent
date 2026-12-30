@@ -134,3 +134,20 @@ test('a password box switched to show what it holds is still one to sf_fill, so 
   assert.match(inner.message, /Inner holds 3 characters, not the 7 typed$/, 'in a shadow root, by the keyboard, and in an error');
   assert.equal(await act.fill(page, { name: 'Plain', value: 'abc' }), 'input', 'control: a box that was never one');
 });
+
+test('sf_save_route refuses a password typed in a box this session masked, and takes a placeholder', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await server(t);
+  const save = (id, name, value) => call('sf_save_route', { id, component: 'c', container: 'x', interaction: 'i', task: 't', requirement: 'r', needs: ['pass'],
+    route: [{ tool: 'sf_open_tab', args: { tab: 'Signs' } }, { tool: 'sf_fill', args: { name, value } }] });
+  const early = await save('early@x', 'Pass', 'typed before');
+  assert.equal(early.saved?.id, 'early@x', 'the limit: no run has shown that the box is a password one');
+  await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'Signs' } }, { tool: 'sf_fill', args: { name: 'Pass', value: HELD } }, { tool: 'sf_fill', args: { name: 'User', value: 'ann' } }] });
+  for (const value of [HELD, `${HELD}{{pass}}`]) {
+    const no = await save('no@x', 'Pass', value);
+    assert.equal(no.code, 'BAD_ARGS', JSON.stringify(no));
+    assert.match(no.message, /^BAD_ARGS: step 1 sf_fill: "Pass" is a password box/);
+    assert.doesNotMatch(JSON.stringify(no), /hunter2/);
+  }
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /hunter2/);
+  for (const [id, name, value] of [['ph@x', 'Pass', '{{pass}}'], ['clear@x', 'Pass', ''], ['plain@x', 'User', 'ann']]) assert.equal((await save(id, name, value)).saved?.id, id, `control: ${id}`);
+});

@@ -70,7 +70,7 @@ warning. A persona route and a remap are always held as a candidate for a person
 Name of a record the run created, is never promoted. When `end` cannot read a record's Name (an org error or no answer
 in 10 s), it keeps the route a candidate and says `unread`, as a created Name may be left in a step. `sf_save_route` and `sf_promote_route` do not swap literals: they
 refuse such a route with `BAD_ARGS`, which names each literal with its step, its argument and the `{{name}}` placeholder
-or `{{stepN.<path>}}` to use. A literal that `end` cannot swap, a Name held only URL-encoded (`SMOKE+TEST+42`), stays in
+or `{{stepN.<path>}}` to use. `sf_save_route` also refuses a password that a step types in a box that `sf_fill` found to be a password box in the same session. A literal that `end` cannot swap, a Name held only URL-encoded (`SMOKE+TEST+42`), stays in
 the route: `end` saves it as a candidate that lists its `literals`. A Name is the field that object-info marks as the object's name (a Case's CaseNumber), found plain
 or URL-encoded in a step's arguments. A name field that is a picklist, such as a Task's Subject, names nothing, so a
 free-text Subject is not caught. A Name is caught only when a step of the route holds the Id of that record: a record the run created
@@ -1277,7 +1277,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 71 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 72 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
