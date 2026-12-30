@@ -765,6 +765,9 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
     const typing = replaceText(box, String(value ?? ''), { timeout });
     // Playwright's call log quotes what it typed.
     await (secret ? typing.catch((e) => { e.message = e.message.split(`fill("${value}")`).join(`fill("${SECRET}")`); throw e; }) : typing);
+    // It sends no key event, and a form can wait for one (a Chatter poll's Ask button): Shift is a key that types nothing.
+    // Pressed on the page, not the box: a box that left the page as it was filled would be waited on.
+    await page.keyboard.press('Shift');
   }
   if (secret) {
     const [[got], want] = [await boxValue(box), String(value ?? '')];

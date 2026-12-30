@@ -1428,6 +1428,9 @@ Some codes have cases that their message in the table does not show:
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
   example `1500.5`. The tool types it with the decimal mark of the user, then reads the number that the box holds. If the number is
   different, the call fails before the save. The tool drops a currency sign, a percent sign and the marks between thousands (`$1,500.5` is `1500.5`). A number with a decimal comma (`1500,5` or `0,500`) or with other text (`1.5k`) is refused before the tool types it, for each user. `sf_fill` types the text as you give it, so give a number in the format of the user.
+- `sf_fill` in a text box presses Shift after it puts the text in, because some forms read a box only when a key comes. An example is a Chatter poll.
+  Shift types nothing. The tool then stays in the box, but it leaves a Lightning date, time or number box. Some forms read a box only when the user leaves it.
+  An example is the Filter Logic box of a list view, which shows no Save before that. Use `sf_press` with `Tab` there.
 - `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, or a `type` with no `toast`. A route is refused before its first step.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left

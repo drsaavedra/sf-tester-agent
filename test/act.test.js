@@ -2407,6 +2407,26 @@ test('fill reads the value back: a cut or refused text is VALUE_NOT_SET, a rich 
   await act.fill(page, { role: 'slider', name: 'Level', value: '7' }); // a slider is filled, never cleared first
 });
 
+// No org: a Chatter poll's form reads its boxes on keyup only, and keeps Ask disabled until each one has text.
+test('fill sends each text box a key that types nothing, so a form that listens for keys takes the text', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<form onsubmit="log.push('submit'); return false"><label>Question<textarea></textarea></label><label>Choice 1<input></label><label>Choice 2<input></label>
+    <label>Code<input type="password"></label><button disabled>Ask</button></form><div role="textbox" aria-label="Story" contenteditable="true"></div>
+    <input role="combobox" aria-label="Company" aria-expanded="false" oninput="found.hidden = false; this.setAttribute('aria-expanded', true)"><div role="listbox" id="found" aria-label="Company" hidden><div role="option">Acme</div></div>
+    <script>var log = [], held = new Set(), found = document.getElementById('found');
+    for (const type of ['keydown', 'keyup', 'change']) addEventListener(type, (e) => log.push(type + ' ' + (e.key ?? e.target.getAttribute('aria-label') ?? e.target.parentNode.innerText.trim())));
+    addEventListener('keydown', (e) => { if (e.key !== 'Shift') found.hidden = true; });
+    document.forms[0].addEventListener('keyup', (e) => { if (e.target.value) held.add(e.target); document.querySelector('button').disabled = held.size < 4; });</script>`);
+  const boxes = [['Question', 'Lunch?'], ['Choice 1', 'yes'], ['Choice 2', 'no'], ['Code', 'pw-1']];
+  for (const [name, value] of boxes) await act.fill(page, { name, value });
+  assert.equal(await page.getByRole('button', { name: 'Ask' }).isEnabled(), true, 'the form took each text');
+  assert.deepEqual(await page.evaluate(() => [...document.forms[0].querySelectorAll('textarea, input')].map((e) => e.value)), boxes.map(([, v]) => v), 'the key typed nothing');
+  await act.fill(page, { name: 'Story', value: 'Once' }); // each fill below reads its own text back
+  await act.fill(page, { role: 'combobox', name: 'Company', value: 'Ac' });
+  assert.equal(await page.getByRole('option', { name: 'Acme' }).isVisible(), true, 'its list stays open');
+  assert.deepEqual(await page.evaluate(() => log.filter((x) => !/^key(down|up) Shift$/.test(x))), ['Question', 'Choice 1', 'Choice 2', 'Code'].map((n) => `change ${n}`), 'no other key, no submit, and Company is not left: its change waits for that');
+});
+
 // No org: a slider that listens only for its arrow keys (a column divider), one that listens for nothing, and one with no input.
 test('fill moves a slider by its arrow keys when a typed value does not, and fails when neither does', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
