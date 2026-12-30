@@ -13,8 +13,6 @@ const GLOSSARY = path.join(__dirname, 'fixture-components', 'glossary.py');
 const COVERAGE = path.join(__dirname, '..', 'docs', 'coverage');
 const SERVER = path.join(__dirname, '..', 'src', 'server.js');
 const HELD = new Set(['deployed', 'in fixture', 'new', 'built']);
-// Pairs that no run has worked yet, so no tool and no reason is on record. Take a row out when it gets one; add none.
-const NO_TOOL_YET = ['P-001', 'P-002', 'P-003', 'P-004', 'P-012', 'P-016', 'P-020', 'P-022', 'P-023', 'P-030', 'P-033', 'P-034'];
 
 const python = (...args) => {
   const r = spawnSync('python3', args, { encoding: 'utf8' });
@@ -34,9 +32,7 @@ test('each component an org can hold names its tool, or says why it has none', (
   const held = rows(fs.readFileSync(MANIFEST, 'utf8')).filter((r) => HELD.has(r.status));
   assert.ok(held.length > 600, `read only ${held.length} rows that an org can hold`);
   const open = held.filter((r) => !answered(r)).map((r) => r.id);
-  assert.deepEqual(open.filter((id) => !NO_TOOL_YET.includes(id)), [], 'these rows name no tool of src/server.js and have no "no tool: <why>" in the note');
-  assert.deepEqual(NO_TOOL_YET.filter((id) => !open.includes(id)), [], 'these rows are answered now: take them out of NO_TOOL_YET');
-  assert.ok(NO_TOOL_YET.length <= 12, 'NO_TOOL_YET may only get shorter: give the new row a tool or a reason');
+  assert.deepEqual(open, [], 'these rows name no tool of src/server.js and have no "no tool: <why>" in the note');
 });
 
 test('docs/coverage is what glossary.py makes from the manifest', (t) => {

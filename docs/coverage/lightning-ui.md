@@ -4,7 +4,7 @@
 - Break run date: 2026-11-14; the rows left open after it: 2026-12-30
 - Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows); on 2026-12-30 the admin, and Probe Breaker for a few rows
 
-307 driven, 31 seen, of 492 components.
+308 driven, 30 seen, of 492 components.
 
 Generated from `test/fixture-components/manifest.md`. A box is ticked only when a break run has driven the component with sf-tester's tools; `seen` means it was only seen on the page. `Tool` names the tools that worked or read the component, not those that only opened its page.
 
@@ -341,7 +341,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [Related list New button](https://help.salesforce.com/s/articleView?id=xcloud.basics_understanding_related_lists_lex.htm&type=5) | [x] | sf_open_related_list, sf_click, sf_wait, sf_modal, sf_fill, sf_toasts | in fixture |  |
 | [Related list with more records than the card shows (count 6+, View All)](https://help.salesforce.com/s/articleView?id=xcloud.basics_understanding_related_lists_lex.htm&type=5) | [x] | sf_hover, sf_measure, sf_click, sf_wait | deployed |  |
 | [Inline edit on a related list View All page (not named in the fetched docs)](https://help.salesforce.com/s/articleView?id=xcloud.basics_list_views_lex_considerations.htm&type=5) | [ ] | none | in fixture | The View All page of a related list offers no inline edit: its rows draw only Preview and Show Actions, with no edit pencil, on three lists (SfUiC_Item__c, SfUiDyn__c, Contact) as an admin who can edit the records; a record of it is edited with Edit under Show Actions |
-| [Related Record component: inline edit, create, link and unlink](https://help.salesforce.com/s/articleView?id=platform.lightning_page_components.htm&type=5) | [ ] | none | deployed | Create is not offered because the fixture's Related Record component sets only an update action (Account.SfUiC_Edit_Account) and no create action; it can be driven once a deploy adds a create action to the component on SfUiC_Hub_Page |
+| [Related Record component: inline edit, create, link and unlink](https://help.salesforce.com/s/articleView?id=platform.lightning_page_components.htm&type=5) | [x] | sf_click, sf_fill, sf_assert_field | deployed |  |
 | [Files related list (upload, Add Files)](https://help.salesforce.com/s/articleView?id=xcloud.basics_list_views_lex_considerations.htm&type=5) | [x] | sf_upload_file, sf_open_related_list, sf_click, sf_wait | deployed |  |
 | [Notes & Attachments related list](https://help.salesforce.com/s/articleView?id=xcloud.basics_list_views_lex_considerations.htm&type=5) | [x] | sf_create_record, sf_click, sf_upload_file | deployed |  |
 | [Notes related list (enhanced notes)](https://help.salesforce.com/s/articleView?id=xcloud.basics_list_views_lex_considerations.htm&type=5) | [x] | sf_open_related_list, sf_click, sf_fill, sf_wait | deployed |  |
