@@ -13,7 +13,7 @@ const path = require('node:path');
 const { parseArgs } = require('node:util');
 const cli = require('../../src/cli');
 const { server } = require('../../src/replay');
-const { failedRoutes } = require('./failed-routes');
+const { routes, failedRoutes } = require('./failed-routes');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -44,7 +44,13 @@ async function main(argv, { log = console.log, replay = run } = {}) {
   }
   if (!failedRoutes(before.xml).length) { log('The replay without the repair did not run'); return 2; }
   log('With the repair: each of the routes must pass');
-  return (await replay({ org, src, only })).code;
+  const after = await replay({ org, src, only });
+  if (after.code !== 0) return after.code;
+  // A skipped route does not fail the replay, but it shows nothing: a repair can be what makes it skip.
+  const passed = new Set(routes(after.xml).filter((r) => !r.failed && !r.skipped).map((r) => r.id));
+  const left = routes(before.xml).map((r) => r.id).filter((id) => !passed.has(id));
+  if (left.length) log(`These routes did not pass with the repair, they did not run: ${left.join(', ')}`);
+  return left.length ? 1 : 0;
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch((e) => { console.error(e.message); return 2; }).then((code) => process.stdout.write('', () => process.exit(code)));

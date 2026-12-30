@@ -5,8 +5,9 @@ const fs = require('node:fs');
 const { unxml } = require('../../src/xml');
 
 // A route's id holds an @; the report's other cases (a cleanup, the replay itself) are no route.
-const failedRoutes = (xml) => [...xml.matchAll(/<testcase [^>]*? name="([^"]*)"[^>]*>(.*?)<\/testcase>/gs)]
-  .filter(([, name, body]) => /<(failure|error) /.test(body) && /^[\w~-]+@[\w~-]+$/.test(unxml(name))).map(([, name]) => unxml(name));
+const routes = (xml) => [...xml.matchAll(/<testcase [^>]*? name="([^"]*)"[^>]*>(.*?)<\/testcase>/gs)]
+  .map(([, name, body]) => ({ id: unxml(name), failed: /<(failure|error) /.test(body), skipped: /<skipped /.test(body) })).filter((r) => /^[\w~-]+@[\w~-]+$/.test(r.id));
+const failedRoutes = (xml) => routes(xml).filter((r) => r.failed).map((r) => r.id);
 
 if (require.main === module) {
   const file = process.argv[2];
@@ -14,4 +15,4 @@ if (require.main === module) {
   if (ids.length) console.log(`^(${ids.join('|')})$`);
 }
 
-module.exports = { failedRoutes };
+module.exports = { routes, failedRoutes };

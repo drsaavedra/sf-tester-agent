@@ -10,6 +10,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { junit } = require('../src/replay');
 const { failedRoutes } = require('../.github/repair/failed-routes');
+const { main: replays } = require('../.github/repair/replay');
 
 const GITHUB = path.join(__dirname, '..', '.github');
 const read = (f) => fs.readFileSync(path.join(GITHUB, 'workflows', f), 'utf8');
@@ -106,6 +107,19 @@ test('a long note is cut after its indent, so that the text of the pull request 
   assert.equal(r.status, 0, r.stderr);
   const size = fs.statSync(path.join(dir, 'body.md')).size;
   assert.ok(size > 49_000 && size < 51_000, String(size));
+});
+
+test('a route that the repair makes skip is not a repaired route', async () => {
+  const xml = (a, b) => junit([{ id: 'a@page', status: a, ms: 1, error: 'x' }, { id: 'b@page', status: b, ms: 1, error: 'x', reason: 'production' }]);
+  const run = async (before, after, code = 0) => {
+    const lines = [], answers = [{ code: 1, xml: before }, { code, xml: after }];
+    return [await replays(['--org', 'o', '--src', 's', '--only', '^(a@page|b@page)$'], { log: (l) => lines.push(l), replay: async () => answers.shift() }), lines.at(-1)];
+  };
+  assert.deepEqual(await run(xml('fail', 'fail'), xml('pass', 'pass')), [0, 'With the repair: each of the routes must pass']);
+  assert.deepEqual(await run(xml('fail', 'fail'), xml('pass', 'skip')), [1, 'These routes did not pass with the repair, they did not run: b@page']);
+  assert.equal((await run(xml('fail', 'pass'), xml('pass', 'skip')))[0], 1, 'one that passed before');
+  assert.equal((await run(xml('fail', 'fail'), junit([])))[0], 1, 'a report with no route');
+  assert.equal((await run(xml('fail', 'fail'), xml('pass', 'fail'), 1))[0], 1);
 });
 
 test('a refusal ends the job, and a note goes out only after its scan', () => {
