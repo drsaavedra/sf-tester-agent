@@ -20,7 +20,8 @@ const FIRST = `<main><h1>First</h1><a href="/second" target="_blank">Open second
   <button class="soon" disabled>Quiet soon</button><button class="soon" disabled onclick="say(document.getElementById('out').textContent + ', new ' + confirm('Delete all?'))">Delete soon</button>
   <button onclick="const set = (off) => document.querySelectorAll('.soon').forEach((b) => { b.disabled = off; }); set(true); setTimeout(set, 2000, false)">Enable</button>
   <button onclick="setTimeout(() => { confirm('One?'); setTimeout(() => confirm('Two?'), 150); }, 300)">Ask twice</button>
-  <button onclick="alert('Noted'); say('noted')">Ask alert</button><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
+  <button onclick="alert('Noted'); say('noted')">Ask alert</button>
+  <span style="position:relative"><input type="checkbox" id="agree" style="width:16px;height:16px;margin:0" onclick="say('agree ' + confirm('Agree?'))"><label for="agree"><span style="position:absolute;left:0;top:0;width:16px;height:16px;background:#ccc"></span>Agree</label></span><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const PAGES = {
   '/lightning/n/First': FIRST,
   '/lightning/r/Account/001000000000002/view': FIRST,

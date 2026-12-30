@@ -163,6 +163,8 @@ test('sf_click answers a prompt, and a text never presses OK on a confirm', { ti
   assert.match((await call('sf_page_snapshot')).snapshot, /prompt Draft/);
   await call('sf_click', { name: 'Ask confirm', answer: 'no' });
   assert.match((await call('sf_page_snapshot')).snapshot, /confirm false/);
+  const box = await call('sf_click', { role: 'checkbox', name: 'Agree', answer: true });
+  assert.match((await call('sf_page_snapshot')).snapshot, /agree true/, `a checkbox under the box its label draws: ${JSON.stringify(box)}`);
   assert.equal((await call('sf_click', { role: 'link', name: 'Open second', answer: true })).code, 'NO_PROMPT');
 });
 
