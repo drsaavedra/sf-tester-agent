@@ -1275,11 +1275,12 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 68 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 71 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 1 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
+| `CONTROL_DISABLED` | 1 | `act.js` | "{...}" is disabled, and stayed so for {...} s, so it was not pressed: a user cannot press it either until the page enables it |
 | `CREATE_UNCONFIRMED` | 4 | `form.js` | record {recordId} was created, but {why} |
 | `CUSTOM_HOME` | 1 | `form.js` | the {objectApiName} home is a custom page with no standard New form: open it with sf_open_list, then use sf_click and sf_fill |
 | `DISPLAY_NOT_SHOWN` | 1 | `list.js` | the list did not show as {to} |
@@ -1301,6 +1302,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
 | `LIST_IN_PANEL` | 1 | `list.js` | {at.title} shows in the console's side panel: {nav.PANEL_WAY} |
+| `LIST_LOCKED` | 1 | `list.js` | no cell of this list can be edited in place; the list says: {says} |
 | `LIST_MISMATCH` | 2 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server; {differs(x)}) |
 | `LIST_UNAVAILABLE` | 8 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
@@ -1322,8 +1324,10 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_WATCHING` | 1 | `watch.js` | no watch on this page: sf_watch start first, or the page loaded since it started (a load ends a watch) |
 | `NO_AUTH` | 1 | `session.js` | no sf CLI alias or username {alias} has auth here; check sf alias list |
 | `NO_CATALOGUE` | 2 | `combinations.js` | pass catalogue to sf_start (or set SF_TESTER_COMBINATIONS) naming your own catalogue file to save routes; the bundled one holds only fixture routes; or the file named is not a route catalogue, or not valid JSON |
+| `NO_DIALOG` | 1 | `modal.js` | no dialog is open{...}: open it first, or look on the page without inModal |
 | `NO_DISPLAY` | 1 | `session.js` | headed: true needs a display, and this host has none; start without headed, or run where a window can open |
 | `NO_DOWNLOAD` | 1 | `act.js` | "{...}" started no download |
+| `NO_FILE_PICKER` | 1 | `files.js` | the press on the uploader opened no file picker within {...} s, so it took no file |
 | `NO_FORM` | 2 | `server.js` | call sf_edit_record, sf_edit_inline or sf_create_record first; a custom component that opened in place of a form (customForm) takes sf_fill and sf_click |
 | `NO_HIGHLIGHTS` | 1 | `nav.js` | {recordId}'s page drew no record page and no error card within {timeout} ms: a slow page, or an object the user cannot read |
 | `NO_MAP` | 1 | `server.js` | this session has no map: name flexiPages or lwcs beside to |
@@ -1335,12 +1339,13 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `OTHER_ROWS_SELECTED` | 1 | `list.js` | {already} rows are selected that are not all named ({...}): clear them before {what} |
 | `OWNER_ALREADY_SET` | 1 | `list.js` | every row is already owned by {owner}, so no change could be confirmed; nothing was submitted |
 | `OWNER_NOT_CHANGED` | 1 | `list.js` | {id} is owned by {x.name}, not {owner} |
+| `PAGE_NOT_OPENED` | 1 | `window.js` | another page load cancelled this one three times: wait for what the page shows with sf_wait, then open it again |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `PLACE_UNAVAILABLE` | 3 | `go.js` | {what} did not open: {...} |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
 | `RECORD_NOT_SHOWN` | 3 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
-| `RECORD_UNAVAILABLE` | 4 | `go.js`, `nav.js` | {recordId} did not load |
+| `RECORD_UNAVAILABLE` | 5 | `go.js`, `nav.js` | {recordId} did not load |
 | `ROUTE_FIRST` | 1 | `server.js` | scenario "{...}" matches the tested route {ids}: replay it with sf_run_route (its id, its steps with each {{placeholder}} filled, its validity) before {acts}; a green, a red or a STALE_ROUTE replay lifts this, and so does ending the scenario or a start on another org{differs} |
 | `ROUTE_STEP_FAILED` | 1 | `server.js` | step {i} {name}: {...} |
 | `ROW_NOT_FOUND` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
@@ -1361,6 +1366,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `START_FAILED` | 1 | `replay.js` | sf_start {org}: {started.text} |
 | `START_TIMEOUT` | 2 | `server.js`, `session.js` | the start deadline left under {...} s to open {app} |
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |
+| `TARGET_COVERED` | 1 | `act.js` | {...} is covered by {over}, so the mouse does not reach it: close or wait out what covers it |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
 | `TIMEOUT` | 9 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
@@ -1368,12 +1374,13 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
 | `UNSUPPORTED_LANGUAGE` | 1 | `session.js` | the user's language is {lang}; sf-tester finds Lightning's own controls by their English names |
+| `UPLOAD_COVERED` | 1 | `files.js` | the uploader is covered by {over}, so it took no file: close or wait out what covers it, then upload again |
 | `UPLOAD_FAILED` | 2 | `files.js` | the Upload Files dialog says {...}{...} |
 | `USER_NOT_FOUND` | 1 | `discover.js` | no user {user}; give a User Id (005...), a username or an sf alias |
 | `VALUE_ALREADY_SET` | 1 | `list.js` | {...} already {...} {...} in {field}: there is no change to save |
 | `VALUE_MISMATCH` | 1 | `server.js` | {expect.path} is {...}, not {...} |
 | `VALUE_NOT_FOUND` | 9 | `act.js`, `form.js` | {name} offers no "{value}" |
-| `VALUE_NOT_SET` | 11 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
+| `VALUE_NOT_SET` | 12 | `act.js`, `form.js` | {label} holds "{got}", not "{want}" |
 | `VERIFY_NOT_GREEN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VERIFY_NOT_RUN` | 1 | `server.js` | verdict {out.verdict}: {...} |
 | `VIEWER_UNKNOWN` | 1 | `validity.js` | a login failed, so nobody can say who this page runs as: sf_start again |
@@ -1384,6 +1391,11 @@ An error a tool did not code itself comes back as `LOCATOR_TIMEOUT`, for a raw P
 
 Some codes have cases that their message in the table does not show:
 
+- `LIST_LOCKED` from `sf_list` `edit` and `massEdit`: the list permits no inline edit, for example because its records have more than one record type. The message gives the words of the list.
+- `NO_DIALOG` from each tool with `inModal`: no dialog is open, and none opened during the wait.
+- `NO_FILE_PICKER` from `sf_upload_file`: the button of the uploader opened no file picker, so the page has no file.
+- `PAGE_NOT_OPENED` from each tool that opens a page: a different page load canceled this one three times.
+- `TARGET_COVERED` from `sf_hover` and `UPLOAD_COVERED` from `sf_upload_file` name the dialog or the element that is above the target.
 - `SAVE_BLOCKED`, `SAVE_CONFLICT` and `SAVE_UNCHANGED` occur only for an `sf_save` step of `sf_run_route`, thus in a replay too. A direct
   `sf_save` does not fail in these cases: it returns `outcome` `blocked`, `conflict` or `duplicate`, or `saved` with `unchanged`, which lists the
   fields. The tool gives `unchanged` only when it is sure. If an `sf_click`, an `sf_drag`, or an `sf_press` of a key other than Tab, occurred while the form was open, it does not.
@@ -1394,7 +1406,7 @@ Some codes have cases that their message in the table does not show:
 - `ROW_NOT_FOUND` and `AMBIGUOUS_ROW` from `sf_list`: a `row` is the full name of the record or its Id. A part of a name finds no row. `move` takes only the full name of the card.
   `candidates` in the evidence gives the Id and the name of each row that has the name or holds the text, to a maximum of 10. `open` also takes a part of the text.
   If the message says that the page drew only some of the rows, or that it gives no count of them, the record can be in the list. Search for the row, or use `sf_hover` on
-  the last row to draw more. For `move`, sort the Table so that the card comes first, because Kanban does not keep a search.
+  the last row to draw more. For `move`, the tool itself scrolls each column until it draws the card.
   A second record of the same name that the page did not draw gives no `AMBIGUOUS_ROW` (L44 in `docs/known-limits.md`). Give the record Id, but not to `move` or `open`: they take only a text.
 - `rows` in an `sf_list` result is the number of drawn rows, to a maximum of 50. Lightning draws the next rows when the user scrolls.
   `sort`, `search`, `filter` and `removeFilter` do a check of these rows only. They add `serverRows`, the number of rows in the first page
