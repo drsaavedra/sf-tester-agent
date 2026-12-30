@@ -16,6 +16,15 @@ test('api, no org: a non-JSON error body is API_ERROR with its status', { timeou
   await assert.rejects(api.call(s, '/limits', { as: 'admin' }), (e) => e.code === 'API_ERROR' && e.evidence.status === 401 && e.evidence.body === '<html><body>Session expired</body></html>');
 });
 
+// No org: the page's session answers 401 on every path but UI API's (measured on two orgs), so that 401 names the way on.
+test('api, no org: a 401 as the user says that session reaches UI API only', async () => {
+  const s = { apiVersion: '60.0', page: { evaluate: async () => ({ status: 401, text: '[{"errorCode":"INVALID_SESSION_ID","message":"Session expired or invalid"}]' }) } };
+  const said = (path) => api.call(s, path).then(() => assert.fail('answered'), (e) => { assert.equal(e.evidence.errorCode, 'INVALID_SESSION_ID'); return e.message; });
+  assert.match(await said('/query?q=SELECT Id FROM Account'), /reaches \/ui-api only, in every org; as=admin reads the rest/);
+  assert.match(await said('/sobjects/Account/describe'), /as=admin/);
+  assert.doesNotMatch(await said('/ui-api/object-info/Account'), /as=admin/, 'there the session itself has ended');
+});
+
 // No org: a refused connection keeps the reason Node puts in cause, not a bare "fetch failed".
 test('api and session, no org: a failed fetch keeps its cause code', { timeout: 30_000 }, async () => {
   const server = require('node:http').createServer();
