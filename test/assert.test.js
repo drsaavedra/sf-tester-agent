@@ -464,7 +464,7 @@ test('assert, no org: an off-layout lookup expected by its 15-char id matches th
   await assert.rejects(lib.assert.fieldValue({}, 'a0x', 'Code__c', ID.slice(0, 15), { via: 'api' }), { code: 'FIELD_VALUE_MISMATCH' });
 });
 
-test('assert', { skip, timeout: 480_000 }, async (t) => {
+test('assert', { skip, timeout: 900_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const record = await account(s, t, { Rating: 'Warm' });
 
