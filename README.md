@@ -90,7 +90,7 @@ The cost is real. In the same bench, the tool schemas added about 10k tokens of 
 
 ## The page, as that user
 
-The page tells you what a user gets. There's one MCP tool per user action, 51 in all, and a run's calls become its route.
+The page tells you what a user gets. There's one MCP tool per user action, 52 in all, and a run's calls become its route.
 
 | What a user does | Tools |
 |---|---|
