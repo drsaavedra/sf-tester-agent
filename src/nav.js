@@ -217,7 +217,7 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
     const blank = !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count());
     if (custom === true && !blank) return null;
     if (blank && Date.now() > blankAt) {
-      await s.page.reload({ timeout: Math.max(1, end - Date.now()) });
+      await windows.load(s, (left) => s.page.reload({ timeout: left }), Math.max(1, end - Date.now()));
       blankAt = Infinity; // once
       s.reloaded = true;
     }

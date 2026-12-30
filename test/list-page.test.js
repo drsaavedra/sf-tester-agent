@@ -1764,6 +1764,11 @@ test('sf_open_list reloads a console that stays blank, once, and says so, no org
     const got = await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 });
     assert.deepEqual([got.consolePanel, got.reloaded, loads], [true, true, 2]);
   }
+  // A page load on its way cancels the reload: it is made again.
+  loads = 0;
+  const { reload } = p;
+  p.reload = async () => { p.reload = reload; throw new Error('page.reload: net::ERR_ABORTED; maybe frame was detached?'); };
+  assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, true);
   [loads, draws] = [0, 1];
   assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, undefined);
   [loads, draws] = [0, 9]; // control: a console blank after its reload too ends coded, with no second reload
