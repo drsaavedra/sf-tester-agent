@@ -3,7 +3,7 @@
 // Act by role and accessible name inside a scope (component host, modal, page), optionally inside the one
 // table row containing some text. A miss or a tie throws with what was there, so the agent can re-aim.
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
-const { SfUiError, AT } = require('./errors');
+const { SfUiError, coverOf, AT } = require('./errors');
 const { composed } = require('./composed');
 const { within: inTime } = require('./wait');
 const windows = require('./window');
@@ -457,12 +457,48 @@ async function openedBy(el, page, { mark: before, says }) {
   }
 }
 
+// What lies over an element whose click or hover ran out of time: the dialog it is in, by its name, else its tag.
+async function coverOver(target, e) {
+  const tag = coverOf(e);
+  const dialog = tag && await target.evaluate(composed((el) => {
+    const r = el.getBoundingClientRect();
+    const d = chain(hitAt(r.x + r.width / 2, r.y + r.height / 2)).find((n) => n.matches?.('[role=dialog], [role=alertdialog]'));
+    return d && labelOf(d);
+  }), null, READ).catch(() => null);
+  return dialog ? `the dialog "${dialog}"` : tag;
+}
+
+// The one element a CSS selector matches, or the nth, counted as layer.measure lists them: a chart bar has no role and no text.
+async function bySelector(scope, { selector, nth, timeout }) {
+  const all = scope.locator(selector);
+  await all.nth((nth || 1) - 1).waitFor({ state: 'attached', timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+  const count = await all.count();
+  if (nth ? count < nth : count !== 1) throw new SfUiError(count && !nth ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} elements match ${selector}${!count ? '' : nth ? `, so no number ${nth}` : ': give nth, in the order sf_measure lists them'}`, { selector, nth, count });
+  return all.nth((nth || 1) - 1);
+}
+
+// Whether a chart's shape, filled at its centre, lies there under another shape of the same chart: a clear one over a
+// column of bars takes the mouse and opens the tooltip, so the mouse goes to that point all the same.
+async function underOwnChart(target, timeout) {
+  await target.scrollIntoViewIfNeeded({ timeout }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+  return target.evaluate(composed((el) => {
+    const r = el.getBoundingClientRect();
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    const over = chain(hitAt(x, y));
+    return !!el.ownerSVGElement && !over.includes(el) && over.includes(el.ownerSVGElement) && !!el.isPointInFill?.(new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse()));
+  }), null, { timeout });
+}
+
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a
 // focus ring). The state holds until another tool moves the mouse or the focus. Focus already elsewhere stays,
 // as it would for a user; blurring it would fire blur handlers (an inline edit saving) a real hover never fires.
-async function hover(scope, { name, role = 'button', text, row, column, nth, focus = false, timeout = 10_000 } = {}) {
-  const target = await resolve(scope, { name, role, text, row, column, nth, timeout });
-  await target.hover({ timeout });
+async function hover(scope, { name, role, text, selector, row, column, nth, focus = false, timeout = 10_000 } = {}) {
+  if (selector && [name, role, text, row, column].some((x) => x != null)) throw new SfUiError('BAD_ARGS', 'aim by selector and nth, or by name or text, not both', { selector });
+  const target = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { name, role: role ?? 'button', text, row, column, nth, timeout });
+  await target.hover({ timeout, force: !!selector && await underOwnChart(target, timeout) }).catch(async (e) => {
+    const over = await coverOver(target, e);
+    throw over ? new SfUiError('TARGET_COVERED', `${selector || `"${name ?? text}"`} is covered by ${over}, so the mouse does not reach it: close or wait out what covers it`, { selector, nth, role, name: name instanceof RegExp ? String(name) : name, text, over }) : e;
+  });
   if (focus) {
     await target.focus({ timeout });
     // :focus-within reads the real tree, so it holds under synthetic shadow too. A label standing in for a hidden input
@@ -956,4 +992,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { SECRET, lost, near, coverOver, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

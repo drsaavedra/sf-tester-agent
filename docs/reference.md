@@ -1181,7 +1181,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_fill` | `uiWrite` | Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label; a slider takes a number, by its arrow keys when it listens for nothing else (a column divider). |
 | `sf_press` | `uiWrite` | Press a key on whatever has focus ... |
 | `sf_on_top` | `readSideEffect` | Stacking and clipping check on a target ... |
-| `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page), so a tooltip opens or a hover style applies ... |
+| `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies ... |
 | `sf_viewport` | `read` | Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. |
 | `sf_measure` | `readSideEffect` | Layout readings in CSS px of the viewport ... |
 | `sf_toasts` | `read` | The toasts raised since the last action ... |

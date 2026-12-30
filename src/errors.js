@@ -31,7 +31,10 @@ async function fetchCoded(url, init) {
 // so they cannot collide with an answer's own fields; the server's wrapper merges them into at.
 const AT = Symbol('at');
 
+// What a click or a hover that ran out of time found over its target, as Playwright's log names it, else undefined.
+const coverOf = (e) => (e.name === 'TimeoutError' ? e.message.match(/(<[^\n]*?>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200) : undefined);
+
 // Bad usage of verify: it exits 2 with its usage line.
 class Usage extends Error {}
 
-module.exports = { SfUiError, Usage, fetchCoded, AT };
+module.exports = { SfUiError, Usage, fetchCoded, coverOf, AT };

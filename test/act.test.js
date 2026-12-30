@@ -1541,6 +1541,31 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   });
 });
 
+// No org: a chart draws its bars as svg shapes with no role, name or text, two of them the same but for their place.
+test('hover by selector reaches an svg bar with no name', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<svg width="200" height="100"><rect class="bar" x="10" y="20" width="30" height="80"></rect><rect class="bar" x="60" y="40" width="30" height="60"></rect></svg><p></p>
+    <script>document.querySelectorAll('.bar').forEach((b, i) => b.addEventListener('mouseenter', () => { document.querySelector('p').textContent = 'Bar ' + (i + 1); }));</script>`);
+  await act.hover(page, { selector: '.bar', nth: 2, timeout: 2_000 });
+  assert.equal(await page.locator('p').innerText(), 'Bar 2');
+  await assert.rejects(act.hover(page, { selector: '.bar', timeout: 300 }), (e) => e.code === 'AMBIGUOUS' && e.evidence.count === 2 && /give nth/.test(e.message));
+  await assert.rejects(act.hover(page, { selector: '.bar', nth: 3, timeout: 300 }), (e) => e.code === 'NOT_FOUND' && /no number 3/.test(e.message));
+  await assert.rejects(act.hover(page, { selector: '.none', timeout: 300 }), { code: 'NOT_FOUND' });
+  await assert.rejects(act.hover(page, { selector: '.bar', name: 'Go', timeout: 300 }), { code: 'BAD_ARGS' });
+});
+
+// No org: a chart lays one clear shape over a column of bars and opens its tooltip from that; a layer that is not the chart's refuses.
+test('hover by selector goes through the chart\'s own clear shape, not a layer over the chart', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<svg width="200" height="100"><rect class="bar" x="10" y="20" width="30" height="80"></rect><path class="arc" d="M100 90 A40 40 0 0 1 180 90 L170 90 A30 30 0 0 0 110 90 Z"></path><rect class="hit" x="0" y="0" width="200" height="100" fill="transparent"></rect></svg><p></p>
+    <script>document.querySelector('.hit').addEventListener('mousemove', (e) => { document.querySelector('p').textContent = 'At ' + Math.round(e.offsetX); });</script>`);
+  await act.hover(page, { selector: '.bar', timeout: 1_000 });
+  assert.match(await page.locator('p').innerText(), /^At \d+/);
+  await assert.rejects(act.hover(page, { selector: '.arc', timeout: 500 }), (e) => e.code === 'TARGET_COVERED', 'the centre of an arc is not on it');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="New Order" style="position:fixed;inset:0"></div>'));
+  await assert.rejects(act.hover(page, { selector: '.bar', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.evidence.over === 'the dialog "New Order"');
+});
+
 // act.hover on a local page: a hover colour, a tooltip shown only while the mouse is over its wrapper, and a focus
 // outline; the control for each is the same reading before the hover, or after a hover without focus.
 test('act hover, no org', { timeout: 30_000 }, async (t) => {
