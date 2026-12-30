@@ -44,7 +44,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page, with four exceptions: L28, L41, L43 and L44 can give a wrong PASS. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, and L51 from the masked passwords.
+A limit does not give a wrong PASS or a wrong FAIL about the page, with four exceptions: L28, L41, L43 and L44 can give a wrong PASS. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, and L52 and L53 from the gaps that testers recorded.
 
 ### Forms and fields
 
@@ -112,6 +112,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with four exc
   - The result does not include a change that is only a colour, a shape or a drawing on a canvas. If nothing else changed, the answer is `DRAG_NO_EFFECT`.
   - It reads the page, not the server. Thus read a saved value with `sf_assert_field`.
 - **L32** `sf_lwc_read`, and each tool that you scope with `recordId` and `lwcApiName`: a custom Aura component. An Aura component has no host element to scope by its name. The tool answers `BAD_ARGS` with the reason `auraComponent` in a maximum of 2 s. Aim at the control with its role and its name on the page.
+- **L52** `sf_lwc_read`: a component that a different component draws, when that parent is on a closed tab of the page. The tool searches only the parents that show. It answers `NOT_ON_PAGE`, and the message tells you to open the parent first. Read the parent with `sf_lwc_read`, which opens its tab, then read the component.
+- **L53** The value of a hidden `lightning-input-field`. A component can set it with JavaScript, and it is not in the page text or in an attribute. `sf_lwc_read` leaves the field out, and `sf_watch` shows only its empty `value` attribute. Save the record, then read the field with `sf_assert_field` or `sf_api`.
 
 ### App Builder pages
 
