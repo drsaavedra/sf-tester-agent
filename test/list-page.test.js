@@ -42,6 +42,10 @@ test('sf_open_list opens a list shown as Split View or as Kanban, and refuses on
   const none = await page(t, `<div role="main">${STATUS}<h3>No record selected</h3></div>`);
   assert.match((await nav.openList(none, 'SfUiProbe__c', 'All', { timeout: 1_000 })).warning, /list pane did not render/, 'main, and says so');
 
+  // An object home (no list view named) in Split View: the same pane, and the same warning.
+  assert.equal(await (await nav.openList(late, 'SfUiProbe__c', undefined, { timeout: 5_000 })).getAttribute('aria-label'), nav.SPLIT, 'a home shown as Split View');
+  assert.match((await nav.openList(none, 'SfUiProbe__c', undefined, { timeout: 1_000 })).warning ?? '', /list pane did not render/, 'a home with no pane says so');
+
   const k = await page(t, `<div role="main">${STATUS}${KANBAN}</div>`);
   assert.equal(await (await nav.openList(k, 'SfUiProbe__c', 'All', { timeout: 2_000 })).getAttribute('role'), 'main');
 

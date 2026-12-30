@@ -118,9 +118,9 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
     throw unread ? new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), ...unread }) : e;
   });
   const shown = await displayOf(s.page, gridName);
-  if (shown === 'Table' || !listViews) return main;
+  if (shown === 'Table') return main;
   const at = new URL(s.page.url()).searchParams.get('filterName');
-  if (!listViews.includes(at)) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load: the page shows ${at} as ${shown}`, { what, display: shown, url: s.page.url() });
+  if (listViews && !listViews.includes(at)) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load: the page shows ${at} as ${shown}`, { what, display: shown, url: s.page.url() });
   if (shown !== 'Split View' || await emptySplit(main).isVisible()) return main;
   // "No record selected" renders before the pane, or an empty list's text (SF UI App, measured): wait for either, else
   // the caller's snapshot holds no rows (main as before).
