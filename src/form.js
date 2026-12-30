@@ -528,6 +528,9 @@ async function setMulti(f, field, group, value) {
   landed(field, value, [...want].sort().join(';'), (await names('Chosen')).sort().join(';'));
 }
 
+// What a picklist's box shows: a button's text, or the value of an input, as an address draws its country and state.
+const pickedText = async (input, t) => (await input.evaluate((el) => (el.localName === 'input' ? el.value : el.innerText), null, t)).trim();
+
 // The box's own read right after typing, with fill's rules (act.readBack): VALUE_NOT_SET when it holds another value.
 const landed = (field, value, want, got, rich) => readBack(want, got, { rich, label: field.apiName, apiName: field.apiName, value });
 
@@ -603,7 +606,7 @@ async function setFields(f, values, { objects = {}, picklist } = {}) {
       confirm = !!(picked && (picked.byName || (picked.aura && picked.byId))) || value == null || value === '';
     } else if (field.dataType === 'Picklist') {
       await setPicklist(f, field, input, value, picklist);
-      landed(field, value, String(value), (await input.innerText()).trim());
+      landed(field, value, String(value), await pickedText(input));
     } else if (field.dataType === 'Boolean') {
       if (![true, false, 'true', 'false'].includes(value)) throw new SfUiError('INVALID_VALUE', `${apiName} takes true or false, got "${value}"`, { apiName, value });
       // Space from the keyboard: a mouse click on a box low in a long modal lands on the sticky footer instead.
@@ -664,7 +667,7 @@ async function shownIn(f, field) {
   if ((await input.count()) !== 1) return undefined;
   const t = { timeout: 2_000 };
   const text = (x) => [x, false];
-  if (field.dataType === 'Picklist') return text((await input.innerText(t)).trim().replace(/^--None--$/, ''));
+  if (field.dataType === 'Picklist') return text((await pickedText(input, t)).replace(/^--None--$/, ''));
   if (field.dataType === 'Reference') return text((await input.inputValue(t)).trim());
   if (field.dataType === 'Boolean') return text(String(await input.isChecked(t)));
   if (field.dataType === 'Date' || field.dataType === 'Time') return text(await input.inputValue(t));

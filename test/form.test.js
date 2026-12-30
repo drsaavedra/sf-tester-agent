@@ -786,6 +786,19 @@ test('a picklist whose dropdown closes before the click is opened once more, no 
   assert.equal(await opened(), '1');
 });
 
+// No org: an address draws its country as an input with a list, not as a button, so its value is not its text.
+test('a picklist drawn as an input is read back by its value, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'BillingCountryCode', label: 'Billing Country', dataType: 'Picklist', editable: true }] } };
+  const html = (takes) => `<div role="dialog"><input role="combobox" aria-label="Billing Country" readonly onclick="document.querySelector('[role=listbox]').hidden = false">
+    <div role="listbox" aria-label="Billing Country" hidden><div role="option" onclick="document.querySelector('input').value = '${takes}'; this.parentNode.hidden = true">Canada</div></div></div>`;
+  await page.setContent(html('Canada'));
+  await form.setFields(f, { BillingCountryCode: 'Canada' });
+  await page.setContent(html('')); // control: a pick that the box did not keep
+  await assert.rejects(form.setFields(f, { BillingCountryCode: 'Canada' }), { code: 'VALUE_NOT_SET' });
+});
+
 // No org: a combobox whose aria-controls names the unnamed listbox itself, outside the dialog, not a popup holding it.
 test('a picklist whose aria-controls is the listbox itself reads VALUE_NOT_FOUND, no org', { timeout: 60_000 }, async (t) => {
   const { localPage } = require('./helpers');

@@ -29,6 +29,13 @@ async function objectOf(s, recordId, { as = 'user', signal } = {}) {
 // The record types a user can pick on New: available to them, the master excluded. One alone is taken with no picker.
 const recordTypesOf = (info) => Object.values(info.recordTypeInfos || {}).filter((r) => r.available && !r.master);
 
+// With State and Country picklists on, an address holds BillingStateCode beside BillingState: the box has the label of the
+// second ("Billing State/Province"), not "Billing State/Province Code" (measured 2026-12-30).
+const codeLabel = (info, apiName) => {
+  const [f, named] = [info.fields[apiName], info.fields[apiName.replace(/Code$/, '')]];
+  return f && named && f !== named && f.compoundFieldName && f.compoundFieldName === named.compoundFieldName ? named.label : undefined;
+};
+
 // The form this user gets for this record: fields in layout order, with label, type, editability.
 // For a record not yet made (mode Create, recordId null), objectApiName names the object; the default record type
 // applies, named when it is the user's only one or, of several, the one marked as the user's default. Given the record page's FlexiPage, a Dynamic Forms page defines the form.
@@ -49,7 +56,7 @@ async function formModel(s, recordId, { mode = 'Edit', objectApiName: given, rec
     item.layoutComponents.filter((c) => c.componentType === 'Field').map((c) => ({
       apiName: c.apiName,
       // The form shows the layout item's label; a compound item (an address) labels each part instead.
-      label: item.layoutComponents.length > 1 ? c.label : item.label,
+      label: item.layoutComponents.length > 1 ? codeLabel(info, c.apiName) || c.label : item.label,
       itemLabel: item.label, // what the view's pencil is named after ("Edit Billing Address")
       dataType: info.fields[c.apiName] ? info.fields[c.apiName].dataType : undefined,
       scale: info.fields[c.apiName] ? info.fields[c.apiName].scale : undefined,
@@ -86,14 +93,15 @@ async function dynamicFields(s, flexiPageApiName, info, mode, layout) {
     const behavior = (fi.fieldInstanceProperties || []).find((p) => p.name === 'uiBehavior');
     const ui = behavior ? behavior.value : 'none';
     // An address form shows no box for its coordinates, as a layout lists none (measured on a custom Address).
-    const parts = Object.values(info.fields).filter((p) => p.compoundFieldName === apiName
+    // Nor one for BillingState beside BillingStateCode: a layout lists the code alone.
+    const parts = Object.values(info.fields).filter((p) => p.compoundFieldName === apiName && info.fields[`${p.apiName}Code`]?.compoundFieldName !== apiName
       && !(field.dataType === 'Address' && /(Latitude|Longitude|GeocodeAccuracy)(__s)?$/.test(p.apiName)));
     return (parts.length ? parts : [field]).map((p) => {
       // An address's boxes keep "Site (City)"; only a location's show as "Latitude".
       const inner = field.dataType === 'Location' && new RegExp(`^${escRe(field.label)} \\((.*)\\)$`).exec(p.label);
       return {
         apiName: p.apiName,
-        label: inner ? inner[1] : shown.get(p.apiName) || p.label,
+        label: inner ? inner[1] : codeLabel(info, p.apiName) || shown.get(p.apiName) || p.label,
         itemLabel: shown.get(apiName) || field.label,
         dataType: p.dataType,
         scale: p.scale,

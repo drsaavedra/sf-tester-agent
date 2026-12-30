@@ -121,7 +121,8 @@ async function fieldValue(s, recordId, apiName, expected, { via = 'both', timeou
   // The page renders a run of spaces or tabs as one space.
   const spaced = (v) => v.replace(/[ \t]+/g, ' ');
   // A part is found inside its compound's text ("Suite 9, Oakland\n94607 CA"), between line breaks, commas or spaces.
-  const inWhole = () => want !== '' && new RegExp(`(^|[\\s,])${discover.escRe(spaced(want))}(?=$|[\\s,])`).test(spaced(result.ui));
+  // A country or state picklist stores a code (CA) that the page shows as its name (Canada): either is looked for.
+  const inWhole = () => [want, stored.display].some((v) => v && new RegExp(`(^|[\\s,])${discover.escRe(spaced(v))}(?=$|[\\s,])`).test(spaced(result.ui)));
   // Any part's text can hold the value (City "Portland" in "1 Portland Ave"), so a part also needs its stored value.
   // An empty part leaves no text to find, so it rests on the stored value alone.
   const uiOk = !('ui' in result) || (whole ? storedOk && (want === '' || inWhole()) : spaced(shown) === spaced(want)) || num(field.dataType, result.ui) === num(field.dataType, want)
