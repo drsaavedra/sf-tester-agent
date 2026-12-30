@@ -218,6 +218,15 @@ test('an upload whose file chooser never opens leaves no request listener behind
   assert.equal(p.listenerCount('request'), before);
 });
 
+test('an upload into an input under a dialog names the dialog', { timeout: 30_000 }, async (t) => {
+  const over = (inside) => `<label for="f">Up</label><input id="f" type="file"><div style="position:fixed;inset:0">${inside}</div>`;
+  const upload = async (html) => { const p = await page(t, html); return files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 1_000 }).then(() => null, (e) => e); };
+  const e = await upload(over('<div role="dialog" aria-label="Edit Account" style="height:100%">Form</div>'));
+  assert.deepEqual([e?.code, e?.evidence?.over], ['UPLOAD_COVERED', 'the dialog "Edit Account"'], String(e));
+  const spinner = await upload(over('<b class="spin" style="display:block;height:100%"></b>'));
+  assert.deepEqual([spinner?.code, /^<b [^>]*class="spin"/.test(spinner?.evidence?.over)], ['UPLOAD_COVERED', true], String(spinner));
+});
+
 test('an upload whose dialog counts fewer files stored than sent throws UPLOAD_FAILED', { timeout: 30_000 }, async (t) => {
   const p = await page(t, uploader(`<div role="dialog" aria-label="Upload Files"><span>1 of 2 files uploaded</span><button ${closes}>Done</button></div>`, 500));
   const e = await files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 10_000 }).then(() => null, (x) => x);

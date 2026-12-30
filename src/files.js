@@ -5,7 +5,7 @@
 // ponytail: drop-only zones with no file input (an ondrop handler alone) are not reached.
 const { SfUiError, AT } = require('./errors');
 const { requireEnglish } = require('./session');
-const { armToasts } = require('./act');
+const { armToasts, coverOver } = require('./act');
 
 const UPLOAD_REQUEST = /FileUploadAction|\/chatter\/handlers\/file\/body/;
 
@@ -79,7 +79,10 @@ async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
     // and the file chooser linked 8 of 8. ponytail: an input with no label falls back to the direct set.
     const label = button || (await input.evaluateHandle((el) => (el.labels && el.labels[0]) || null)).asElement();
     if (label) {
-      const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout }), label.click()]);
+      const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout }), label.click({ timeout: Math.min(timeout / 2, 30_000) }).catch(async (e) => {
+        const over = await coverOver(label, e);
+        throw over ? new SfUiError('UPLOAD_COVERED', `the uploader is covered by ${over}, so it took no file: close or wait out what covers it, then upload again`, { over }) : e;
+      })]);
       await chooser.setFiles(paths);
     } else {
       await input.setInputFiles(paths);
